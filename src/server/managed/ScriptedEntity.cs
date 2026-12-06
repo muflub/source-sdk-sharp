@@ -4167,7 +4167,7 @@ public sealed class ScriptedEntityRegistry : IEntityDirectory, IShellLessSide, I
     /// <para>
     /// ROUTED THROUGH THE DIRECTORY'S OWN WALK, not the dense list directly:
     /// the directory takes its handles first, so a walk that runs game code —
-    /// a <see cref="PlayerClientData"/> frame whose <c>PreThink</c> spawns or
+    /// a frame whose game code (a player's think) spawns or
     /// frees an entity — does not enumerate a list that the game code is
     /// editing. The direct dense-list walk threw
     /// <see cref="InvalidOperationException"/> on exactly that frame.

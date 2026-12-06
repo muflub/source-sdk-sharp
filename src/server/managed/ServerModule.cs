@@ -234,7 +234,7 @@ public sealed class ServerModule : ISideModule, IServerModule, IConVarHost, IHie
         // the route that answers game code's calls on a player's movement
         // state from those records.
         _playerMoves.Seed = (player, move) => _entities?.Get(player) is SsPlayer p && PlayerMovePublisher.Seed(p.State, move);
-        // The tools' fast mode (ss_benchmark_mode).
+        // The tools' fast mode (ss_benchmark_mode), which the movement's clock reads.
         _services.AddInstance(_services.Create<DedicatedBenchmarkMode>());
         _moveConstants = NewMoveConstants();
         _serverCommands = ServerPlayerCommands.For(_engine, _services.Require<IFwdEngineTrace>(), _surfaceProps,
@@ -345,12 +345,13 @@ public sealed class ServerModule : ISideModule, IServerModule, IConVarHost, IHie
     /// <summary>
     /// The server's movement constants from this module's own declarations
     /// (plan_server_native_v2 T4g): its convars, its registered movement
-    /// params, the globals and engine-&gt;Time().
+    /// params, the globals and engine-&gt;Time() (the game's clock in the
+    /// benchmark mode: <see cref="MovementClock"/>).
     /// </summary>
     private ServerMoveConstants NewMoveConstants()
         => new(_services.Create<MoveConVars>(), () => _movementRules?.Constants ?? Movement.Current,
                _services.Require<IEngineEnvironment>(),
-               () => _engineServer.Time());
+               _services.Create<MovementClock>());
 
     private ServerMoveConstants _moveConstants = null!;
 
@@ -1367,11 +1368,11 @@ public sealed class ServerModule : ISideModule, IServerModule, IConVarHost, IHie
         _worldSkybox = _services.Create<WorldSkybox>();
         _services.AddInstance(_worldSkybox);
 
-        // EACH PLAYER'S CLIENT-DATA UPDATE: the frame's Damage message (stock's
-        // CHL2_Player::UpdateClientData). The fog's failure mode again: without
-        // this registration hits are summed and never sent. The live gate's
-        // damage-message step is what proves it registered: it reads the
-        // client's received Damage count after a hurt.
+        // EACH PLAYER'S PRETHINK, once a command (stock's RunPreThink): the
+        // client data's Damage message (CHL2_Player::UpdateClientData) among
+        // it. OnStandalonePlayerCommand calls it at phase 0, and its animation
+        // drive at the end of phase 1 (PlayerClientDataWiringTests holds both
+        // calls; cs_sv_playercmds prints thinks= and drives= beside ran=).
         _playerClientData = _services.Create<PlayerClientData>();
         _services.AddInstance(_playerClientData);
 
@@ -2660,7 +2661,7 @@ public sealed class ServerModule : ISideModule, IServerModule, IConVarHost, IHie
 
         // PostThink's m_PlayerAnimState->Update(), after the weapon frame
         // (tf_player.cpp:2689, hl2mp_player.cpp:622).
-        _playerClientData.AfterCommand(player, CommandClock(player));
+        _playerClientData.AfterCommand(player, CommandClock(player), TickInterval());
     }
 
     /// <summary>
@@ -2683,9 +2684,14 @@ public sealed class ServerModule : ISideModule, IServerModule, IConVarHost, IHie
         if (m.TickBase <= 0)
             return _clock.Now;
 
+        return m.TickBase * TickInterval();
+    }
+
+    /// <summary>The tick interval, stock's <c>gpGlobals-&gt;frametime</c> inside a command (player_command.cpp:337).</summary>
+    private float TickInterval()
+    {
         Globals g = _services.Require<IEngineEnvironment>().Globals;
-        float tick = g.IsAvailable ? g.IntervalPerTick : ServerGameDll.DefaultTickInterval;
-        return m.TickBase * tick;
+        return g.IsAvailable ? g.IntervalPerTick : ServerGameDll.DefaultTickInterval;
     }
 
     /// <summary>

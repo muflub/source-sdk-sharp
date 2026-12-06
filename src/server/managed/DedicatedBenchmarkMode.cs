@@ -33,21 +33,36 @@ public sealed class DedicatedBenchmarkMode
     /// <summary>Whether the mode is on: one tick a frame, the game's clock in place of the wall's.</summary>
     public bool On { get; private set; }
 
-    /// <summary>Turns the mode on or off, putting <c>sv_stressbots</c> back where turning it on moved it.</summary>
-    public void Set(bool on)
+    /// <summary>Whether the last <see cref="Set"/> was refused: a listen server.</summary>
+    public bool Refused { get; private set; }
+
+    /// <summary>
+    /// Turns the mode on or off, putting <c>sv_stressbots</c> back where turning
+    /// it on moved it. Refused on a listen server (false), where the engine's
+    /// flag also lifts fps_max: its game would run at its
+    /// frame rate over one tick, not as fast as a dedicated server computes.
+    /// </summary>
+    public bool Set(bool on)
     {
+        Refused = on && !_engine.IsDedicatedServer();
+        if (Refused)
+            return false;
+
         int stress = _stressBots.Value;
         _engine.SetBenchmarkMode(on);
         if (on)
             _stressBots.SetValue(stress);
         On = on;
+        return true;
     }
 
     /// <summary>The state, as the command prints it: one line, read by the tools.</summary>
     public string Line()
-        => $"[SourceSharp] ss_benchmark_mode {(On ? 1 : 0)}: "
-         + (On ? "one tick a frame, no wait" : "the real speed")
-         + $" (sv_stressbots {_stressBots.Value})\n";
+        => Refused
+            ? "[SourceSharp] ss_benchmark_mode refused: a dedicated server's mode, and this is a listen server\n"
+            : $"[SourceSharp] ss_benchmark_mode {(On ? 1 : 0)}: "
+            + (On ? "one tick a frame, no wait" : "the real speed")
+            + $" (sv_stressbots {_stressBots.Value})\n";
 }
 
 /// <summary>

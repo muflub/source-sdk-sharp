@@ -13,4 +13,11 @@ public interface IDedicatedBenchmark
 {
     /// <summary><c>engine-&gt;SetDedicatedServerBenchmarkMode( on )</c>.</summary>
     void SetBenchmarkMode(bool on);
+
+    /// <summary>
+    /// <c>engine-&gt;IsDedicatedServer()</c>: the mode is a dedicated server's; on
+    /// a listen server the engine's flag would also lift fps_max
+    /// and run the game at its frame rate over one tick.
+    /// </summary>
+    bool IsDedicatedServer();
 }

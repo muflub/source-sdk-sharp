@@ -44,7 +44,7 @@ public class PlayerClientDataTests
         // The spawn's empty report, drained so each fact counts what it caused.
         player.UpdateClientData(0f);
         engine.Clear();
-        return (new PlayerClientData(new Directory(player)), player, engine);
+        return (new PlayerClientData(new Directory(player), new RecordingLog()), player, engine);
     }
 
     private static int DamageSends(RecordingEngine engine)
@@ -85,6 +85,22 @@ public class PlayerClientDataTests
         thinks.OnCommand(Shooter, 10f);
 
         Assert.Equal((0L, 0), (thinks.Thinks, DamageSends(engine)));
+    }
+
+    [Fact]
+    public void A_throwing_PreThink_costs_the_think_not_the_command_and_is_said_once()
+    {
+        // A player whose engine answers nothing its PreThink asks (a strict fake throws on the first read).
+        var engine = Fake();
+        var player = new SsPlayer(engine, engine, Impacts(engine), Fluid(), InfiniteAux(), PrintDamage(), messages: engine) { Handle = Self };
+        var log = new RecordingLog();
+        var thinks = new PlayerClientData(new Directory(player), log);
+
+        thinks.OnCommand(Self, 10f);
+        thinks.OnCommand(Self, 10.015f);
+
+        Assert.Equal(2L, thinks.Thinks);
+        Assert.Single(log.Lines, l => l.Warning && l.Text.Contains("PlayerClientData.OnCommand threw", StringComparison.Ordinal));
     }
 
     [Fact]

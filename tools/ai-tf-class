@@ -4,7 +4,7 @@
   tools/ai-tf-class --class scout[,medic,...] [--archetype NAME] [--items 450[,..]] [--map cp_granary] [--bots 8] [--pinned 4]
                     [--seconds 300] [--control soldier] [--control-archetype NAME (a Soldier control: Stock)] [--arms arm,control]
                     [--config debug] [--extra "+convar value"] [--cmds "cmd;cmd"] [--tag TAG] [--keep]
-                    [--listen | --dedicated [--timescale N]] [--lockstep 0|1]
+                    [--listen | --dedicated [--timescale N | --fast]] [--lockstep 0|1]
 
 Runs the map once per arm, each a headless tf2 game of its own (tools/ai-scenario's Game: its instance, temp dir,
 dev-API directory and port, from AI_SCENARIO_API_DIR, AI_SCENARIO_TMPDIR and AI_SCENARIO_PORT): a listen server and its
@@ -16,11 +16,20 @@ it at host_timescale N, NOT proven to play the same above 1 (DEFAULT_TIMESCALE s
 is the server's tick in seconds, "wall" the wall clock's). Above timescale 1 a dedicated server runs the AI in lockstep
 (ai_lockstep 1: a step lands a tick after its hand-over, a drive is never late, a corridor search and the jump desk are
 waited for), so its play is the ticks' and not the wall clock's; at 1 it is out of lockstep, as the listen game is;
---lockstep 0|1 says otherwise. Each arm's result has its "speed" (game and wall seconds) and the AI's
+--lockstep 0|1 says otherwise. --fast (dedicated only) runs it in the engine's dedicated-server benchmark mode
+(ss_benchmark_mode 1: one tick a frame with no wait, as fast as the CPU computes one, at host_timescale 1, the movement's
+CheckStuck on the game's clock), in lockstep; a fast arm no faster than the wall clock is faulted (the engine's flag read
+back by its effect). Every arm reads cs_sv_playercmds over its run and is faulted unless each command ran its player's
+PreThink and animation drive once (thinks == drives == ran). Each arm's result has its "speed" (game and wall seconds) and the AI's
 lateness counters ("ai_counters"). NEVER compare a dedicated server's number with an earlier listen server's (or the
 reverse): they are separate baselines (lane r4fast's cp_granary arms differed); report.json's "mode" ("listen",
 "dedicated ts 1", "dedicated ts 8 lockstep") says which a number is, and an arm and its control in one call share it.
-Each game counts console lines from a log of its own, so many runs at once do not see each other's lines. In each arm
+Each arm and the report also carry "steam" (loggedon, on, off or unknown: the game server's Steam state, asked with
+cs_sv_steam_status at the end of the run; the report says "mixed" when the arms differ), and the table and --rescore
+refuse arms whose states differ, naming each arm's: a Steam-less game and a Steam-up one are separate baselines too.
+A dedicated game is handed both of its installs (SOURCESHARP_ENGINE_DIR, SOURCESHARP_EXE_DIR, read once from the Steam
+libraries on disk by tools/ai-scenario's dedicated_installs), so a dedicated batch never asks the Steam client and runs
+with Steam stopped; a listen game still needs Steam running. Each game counts console lines from a log of its own, so many runs at once do not see each other's lines. In each arm
 --bots bots are added: the first --pinned of them pinned (`ai_bot_add <name> hard team=2|3 class=<c> archetype=<a>`),
 split between the teams, the rest picked by the composition. The arm pins --class (and --archetype, each a comma list taken
 in turn for a mixed team, and --items:
@@ -107,9 +116,9 @@ RUNNING = "RoundRunning"
 
 # A bot-only run's default (lane r4fast, step 4): a dedicated server at the real speed, out of lockstep, which measured as the
 # listen server does within the run-to-run spread on ctf_2fort. Not faster by default: at host_timescale 8 ctf_2fort's bots
-# were stuck twice as often (43±21 against 24±5, six runs each), because the engine then runs several ticks a frame
-# (40 frames for 2002 ticks) and once-a-frame work (each player's PreThink, at OnPreClientUpdate) falls behind, and stock's
-# CheckStuck throttles its unstick tries by the wall clock (engine->Time()). --listen runs today's listen server.
+# were stuck twice as often (43±21 against 24±5, six runs each). --fast (lane r5fast, f364ab40c0, six runs an arm, pinned
+# Soldier's stuck lines) plays cp_granary as the real speed does (6.8±2.6 against 5.8±3.0) but not ctf_2fort (23.7±1.8
+# against 17.2±1.3; the real speed in lockstep 19.5±1.6), so it is not the default. --listen runs today's listen server.
 DEFAULT_TIMESCALE = 1.0
 
 
@@ -119,6 +128,17 @@ def mode_of(listen, dedicated, timescale):
     if listen:
         return (False, 1.0) if timescale in (None, 1.0) and not dedicated else None
     return True, DEFAULT_TIMESCALE if timescale is None else timescale
+
+
+def fast_refusal(listen, dedicated, timescale, fast):
+    """Why --fast is refused with these flags, or None: it is a dedicated server's mode, at host_timescale 1."""
+    if not fast:
+        return None
+    if listen:
+        return "--fast is a dedicated server's mode: no --listen"
+    if timescale not in (None, 1.0):
+        return "--fast runs at host_timescale 1: no --timescale"
+    return None
 
 
 def first_on_objective(samples, pinned):
@@ -167,6 +187,31 @@ def samples_fault(samples):
     return None
 
 
+# cs_sv_playercmds's line (PlayerCommandsReport.Line).
+PLAYERCMDS_RE = r"\[playercmds\] batches=(\d+) queued=(\d+) ran=(\d+) ranPerBatch=\S+ thinks=(\d+) drives=(\d+)"
+
+
+def playercmds_fault(line):
+    """Why a run's cs_sv_playercmds line shows the command loop not thinking for its players, or None: every command run
+    ran its player's PreThink and animation drive once (thinks == drives == ran, above 0), stock's once a usercmd."""
+    import re
+    m = re.search(PLAYERCMDS_RE, line or "")
+    if not m:
+        return "no cs_sv_playercmds line: %r" % (line,)
+    ran, thinks, drives = int(m.group(3)), int(m.group(4)), int(m.group(5))
+    if ran <= 0 or thinks != ran or drives != ran:
+        return "commands ran %d, PreThinks %d, animation drives %d: not one each a command" % (ran, thinks, drives)
+    return None
+
+
+def speed_fault(fast, game_per_wall):
+    """Why a fast arm's speed says the benchmark mode did not take, or None: the mode's line is managed's own, so the
+    engine's flag is read back by what it does, a game faster than the wall clock."""
+    if fast and (game_per_wall is None or game_per_wall <= 1.0):
+        return "the fast mode ran %s game s a wall s, no faster than the real speed" % game_per_wall
+    return None
+
+
 def read_classes(fetch, tries=40, wait=0.25, sleep=time.sleep):
     """/ai/classes once every brain was read: a brain busy deciding answers read false and class undefined, so read again."""
     last = None
@@ -184,9 +229,9 @@ def read_classes(fetch, tries=40, wait=0.25, sleep=time.sleep):
 
 def game_args(a):
     """An arm's game: tools/ai-scenario's Game on the map, the tf2 mod with room for the bots, a dedicated server with --dedicated,
-    at --timescale, in lockstep as --lockstep says (unset: on above timescale 1 only)."""
+    at --timescale or in the fast mode (--fast), in lockstep as --lockstep says (unset: on in the fast mode or above timescale 1)."""
     return (a.map, a.config), {"extra": ("+maxplayers 16 " + a.extra).strip(), "mod": "tf2", "dedicated": a.dedicated,
-                               "timescale": a.timescale, "lockstep": a.lockstep}
+                               "timescale": a.timescale, "lockstep": a.lockstep, "fast": a.fast}
 
 
 def sample_points(game, seconds, write, wall=time.time):
@@ -216,7 +261,7 @@ def run_arm(a, arm, cls, archetype, out, items=""):
     where, how = game_args(a)
     game = sc.Game(*where, **how)
     result = {"arm": arm, "class": cls, "archetype": archetype or "", "ok": False, "dedicated": a.dedicated,
-              "mode": sc.mode_label(a.dedicated, a.timescale, sc.lockstep_for(a.dedicated, a.timescale, a.lockstep))}
+              "mode": sc.mode_label(a.dedicated, a.timescale, sc.lockstep_for(a.dedicated, a.timescale, a.lockstep, a.fast), a.fast)}
     samples = []
     try:
         game.start()
@@ -234,9 +279,17 @@ def run_arm(a, arm, cls, archetype, out, items=""):
         # of the field, such as a Pyro kept by its team's nest.
         for c in [x.strip() for x in a.cmds.split(";") if x.strip()]:
             game.cmd(c)
+        game.cmd("cs_sv_playercmds reset")
         with open(os.path.join(out, arm + ".points.jsonl"), "w") as f:
             samples, ticks, wall_s = sample_points(game, a.seconds, lambda s: f.write(json.dumps(s) + "\n"))
-        result["speed"] = {"timescale": a.timescale, "lockstep": game.lockstep, "ticks": ticks, "game_s": round(ticks * sc.TICK_S, 1),
+        game.cmd("cs_sv_playercmds")
+        try:
+            game.wait_for(PLAYERCMDS_RE, 30)
+        except SystemExit:
+            pass
+        cmds_line = next((l for l in reversed(game.lines()) if "[playercmds] batches=" in l), None)
+        result["playercmds"] = cmds_line
+        result["speed"] = {"timescale": a.timescale, "fast": game.fast, "lockstep": game.lockstep, "ticks": ticks, "game_s": round(ticks * sc.TICK_S, 1),
                            "wall_s": round(wall_s, 1), "game_per_wall": round(ticks * sc.TICK_S / wall_s, 2) if wall_s > 0 else None}
         try:
             result["ai_counters"] = {k: v for k, v in game.json("/ai/counters").items()
@@ -254,7 +307,8 @@ def run_arm(a, arm, cls, archetype, out, items=""):
         with open(os.path.join(out, arm + ".hits.json"), "w") as f:
             json.dump(hits, f, indent=1)
         destroyed = sum(1 for line in game.lines() if "[TF2/Build] object_destroyed:" in line)
-        fault = samples_fault(samples) or unread
+        fault = (samples_fault(samples) or unread or playercmds_fault(cmds_line)
+                 or speed_fault(game.fast, result["speed"]["game_per_wall"]))
         classes = classes if isinstance(classes, dict) else {}
         with open(os.path.join(out, arm + ".classes.json"), "w") as f:
             json.dump(classes, f, indent=1)
@@ -280,6 +334,7 @@ def run_arm(a, arm, cls, archetype, out, items=""):
             "pinned": summed, "abilities": abilities, "counters": counters, "clock": classes.get("clock", {}),
             "composition": sorted((b["name"], b.get("class")) for b in classes.get("bots", []) if b["name"] not in pinned),
             "hits": {k: v for k, v in hits.items() if k != "bots"}, "object_destroyed_lines": destroyed,
+            "steam": game.steam(),
         })
     finally:
         game.stop(a.keep)
@@ -307,12 +362,23 @@ def cls_raw(cls):
     return "heavyweapons" if cls == "heavy" else cls
 
 
+def report_steam(results):
+    """A report's Steam state (tools/ai-scenario's steam_state): the arms' one state, or "mixed"."""
+    states = {r.get("steam", "unknown") for r in results}
+    return states.pop() if len(states) == 1 else "mixed" if states else "unknown"
+
+
 def table(results):
+    """The arms side by side, or a refusal when their Steam states differ (a Steam-less arm and a Steam-up one are
+    separate baselines, as a dedicated and a listen one are)."""
+    mixed = sc.steam_mix([r.get("steam", "unknown") for r in results], [r["arm"] for r in results])
+    if mixed:
+        return "ai-tf-class: REFUSED: %s; the arms are not tabled" % mixed
     keys = ["first_on_objective_s", "points_changed", "kills", "deaths", "damage", "captures", "stuck_lines"]
-    rows = [["arm", "class", "archetype"] + keys + ["abilities", "counters"]]
+    rows = [["arm", "class", "archetype", "steam"] + keys + ["abilities", "counters"]]
     for r in results:
         p = r.get("pinned", {})
-        rows.append([r["arm"], r["class"], r["archetype"] or "-",
+        rows.append([r["arm"], r["class"], r["archetype"] or "-", r.get("steam", "unknown"),
                      str(r.get("first_on_objective_s")), "red %(2)s blue %(3)s" % {str(k): v for k, v in r.get("points_changed", {}).items()} if r.get("points_changed") else "-",
                      *[str(p.get(k, "-")) for k in keys[2:]],
                      ",".join("%s=%s" % kv for kv in sorted(r.get("abilities", {}).items())) or "-",
@@ -382,10 +448,51 @@ def self_test():
     import types
     for dedicated in (False, True):
         where, how = game_args(types.SimpleNamespace(map="ctf_2fort", config="release", extra="+tf_bot_x 1", dedicated=dedicated, timescale=4.0,
-                                                     lockstep=None))
+                                                     lockstep=None, fast=dedicated))
         check(where == ("ctf_2fort", "release") and how == {"extra": "+maxplayers 16 +tf_bot_x 1", "mod": "tf2", "dedicated": dedicated,
-                                                             "timescale": 4.0, "lockstep": None},
+                                                             "timescale": 4.0, "lockstep": None, "fast": dedicated},
               "an arm's game is the map's on the tf2 mod with room for 16, dedicated, timescaled and locked as asked: %r %r" % (where, how))
+
+    for dedicated in (False, True):
+        _, how = game_args(types.SimpleNamespace(map="cp_granary", config="debug", extra="", dedicated=dedicated, timescale=1.0, lockstep=None,
+                                                 fast=False))
+        env = sc.game_env({}, "/a", "27300", "/t", how["dedicated"], {"SOURCESHARP_ENGINE_DIR": "/e", "SOURCESHARP_EXE_DIR": "/x"})
+        names = (env.get("SOURCESHARP_ENGINE_DIR"), env.get("SOURCESHARP_EXE_DIR"))
+        check(names == (("/e", "/x") if dedicated else (None, None)),
+              "a dedicated arm's game is handed both installs (no Steam lookup), a listen arm's neither: %r" % (names,))
+
+    base = {"arm": "arm", "class": "soldier", "archetype": "", "pinned": {"kills": 3}}
+    same = [dict(base, steam="off"), dict(base, arm="control", steam="off")]
+    check(report_steam(same) == "off" and "REFUSED" not in table(same) and " off " in table(same).splitlines()[1],
+          "arms of one Steam state are tabled with it: %r" % table(same))
+    mixed = [dict(base, steam="loggedon"), dict(base, arm="control", steam="off")]
+    check(report_steam(mixed) == "mixed" and table(mixed).startswith("ai-tf-class: REFUSED") and "kills" not in table(mixed)
+          and "arm loggedon, control off" in table(mixed),
+          "arms of different Steam states are refused, each arm's state named, not tabled: %r" % table(mixed))
+    old = [base, dict(base, arm="control")]
+    check(sc.steam_mix(["unknown", "unknown"]) is None and "REFUSED" not in table(old) and report_steam(old) == "unknown",
+          "an old report's arms, with no Steam state, are still tabled: %r" % table(old))
+    import tempfile
+    with tempfile.TemporaryDirectory() as out:
+        with open(os.path.join(out, "report.json"), "w") as f:
+            json.dump({"results": mixed}, f)
+        import io, contextlib
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            rc = rescore(out)
+        check(rc == 1 and "REFUSED" in buf.getvalue(), "a report whose arms' Steam states differ is not rescored: %r" % buf.getvalue())
+    with tempfile.TemporaryDirectory() as out:
+        one = [dict(base, arm=arm, steam="off", pinned_seen=[["P7Pin1", "soldier", "", ""]]) for arm in ("arm", "control")]
+        with open(os.path.join(out, "report.json"), "w") as f:
+            json.dump({"results": one}, f)
+        for arm in ("arm", "control"):
+            with open(os.path.join(out, arm + ".points.jsonl"), "w") as f:
+                f.write(json.dumps({"t": 0.0, "points": []}) + "\n")
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            rc = rescore(out)
+        check(rc == 0 and "REFUSED" not in buf.getvalue() and buf.getvalue().count("first_on_objective_s") == 2,
+              "a report whose arms share one Steam state is rescored: %r" % buf.getvalue())
 
     class Clock:
         """A game whose server runs `per_wall` ticks a wall second, and a wall clock that moves only when the harness waits."""
@@ -427,6 +534,16 @@ def self_test():
     check(mode_of(False, False, 4.0) == (True, 4.0) and mode_of(False, True, 2.0) == (True, 2.0), "--timescale sets the dedicated server's speed")
     check(mode_of(True, False, None) == (False, 1.0) and mode_of(True, False, 1.0) == (False, 1.0), "--listen is today's listen server at the real speed")
     check(mode_of(True, False, 4.0) is None and mode_of(True, True, None) is None, "--listen with a speed or with --dedicated is refused")
+    good = "[SourceSharp] x [playercmds] batches=10 queued=10 ran=10 ranPerBatch=1.000 thinks=10 drives=10"
+    check(playercmds_fault(good) is None, "every command ran its PreThink and drive once: no fault")
+    check(playercmds_fault(good.replace("thinks=10", "thinks=0")) and playercmds_fault(good.replace("drives=10", "drives=9"))
+          and playercmds_fault(good.replace("ran=10", "ran=0").replace("thinks=10", "thinks=0").replace("drives=10", "drives=0"))
+          and playercmds_fault(None), "a run without a PreThink or a drive a command, with none run, or with no line, is faulted")
+    check(speed_fault(True, 1.0) and speed_fault(True, None) and not speed_fault(True, 4.4) and not speed_fault(False, 1.0),
+          "a fast arm no faster than the wall clock is faulted; a real-speed arm is not")
+    check(fast_refusal(True, False, None, True) and fast_refusal(False, False, 4.0, True) and not fast_refusal(False, False, None, True)
+          and not fast_refusal(False, False, 1.0, True) and not fast_refusal(True, False, None, False),
+          "--fast is refused with --listen and with a --timescale above 1, and taken alone")
     for f in fails:
         print("FAIL: " + f)
     print("ai-tf-class self-test: %d checks failed" % len(fails))
@@ -437,6 +554,10 @@ def rescore(out):
     """A run directory's first-on-objective times scored again from its saved samples (`--rescore <dir>`)."""
     with open(os.path.join(out, "report.json")) as f:
         report = json.load(f)
+    mixed = sc.steam_mix([r.get("steam", "unknown") for r in report["results"]], [r["arm"] for r in report["results"]])
+    if mixed:
+        print("ai-tf-class: REFUSED: %s; not rescored" % mixed)
+        return 1
     for r in report["results"]:
         pinned = {name for name, *_ in r.get("pinned_seen", [])}
         path = os.path.join(out, r["arm"] + ".points.jsonl")
@@ -482,9 +603,13 @@ def main():
     ap.add_argument("--dedicated", action="store_true", help="a dedicated server with no client (the default)")
     ap.add_argument("--listen", action="store_true", help="a listen server and its client, at the real speed, in place of the dedicated server")
     ap.add_argument("--timescale", type=float, default=None, help="host_timescale on the dedicated server (default %g; faster is not proven to play the same)" % DEFAULT_TIMESCALE)
-    ap.add_argument("--lockstep", type=int, choices=(0, 1), default=None, help="ai_lockstep (default: on for a dedicated server above timescale 1)")
+    ap.add_argument("--fast", action="store_true", help="the engine's dedicated-server benchmark mode (ss_benchmark_mode 1), in lockstep")
+    ap.add_argument("--lockstep", type=int, choices=(0, 1), default=None, help="ai_lockstep (default: on for a dedicated server in the fast mode or above timescale 1)")
     a = ap.parse_args()
     sc.own_games(os.environ, a.keep, os.getpid())
+    why = fast_refusal(a.listen, a.dedicated, a.timescale, a.fast)
+    if why:
+        ap.error(why)
     mode = mode_of(a.listen, a.dedicated, a.timescale)
     if mode is None:
         ap.error("--listen runs at the real speed and is no dedicated server: no --timescale, no --dedicated")
@@ -498,9 +623,12 @@ def main():
         results.append(run_arm(a, arm, cls, archetype, out, a.items if arm == "arm" else ""))
     with open(os.path.join(out, "report.json"), "w") as f:
         json.dump({"map": a.map, "bots": a.bots, "pinned": a.pinned, "seconds": a.seconds, "dedicated": a.dedicated, "timescale": a.timescale,
-                   "mode": sc.mode_label(a.dedicated, a.timescale, sc.lockstep_for(a.dedicated, a.timescale, a.lockstep)), "results": results}, f, indent=1)
-    print("ai-tf-class %s, %d bots (%d pinned), %g game s a run, %s at timescale %g: %s" % (
-        a.map, a.bots, a.pinned, a.seconds, "dedicated" if a.dedicated else "listen server", a.timescale, out))
+                   "fast": a.fast,
+                   "mode": sc.mode_label(a.dedicated, a.timescale, sc.lockstep_for(a.dedicated, a.timescale, a.lockstep, a.fast), a.fast),
+                   "steam": report_steam(results), "results": results}, f, indent=1)
+    print("ai-tf-class %s, %d bots (%d pinned), %g game s a run, %s %s: %s" % (
+        a.map, a.bots, a.pinned, a.seconds, "dedicated" if a.dedicated else "listen server",
+        "in the fast mode" if a.fast else "at timescale %g" % a.timescale, out))
     for r in results:
         if r.get("speed"):
             print("  %s: %s game s in %s wall s (%sx), lockstep %s" % (r["arm"], r["speed"]["game_s"], r["speed"]["wall_s"],
@@ -509,7 +637,7 @@ def main():
     for r in results:
         if not r.get("ok"):
             print("ai-tf-class: arm %s failed: %s" % (r["arm"], r.get("fault") or "no pinned bot of the class was seen"))
-    sys.exit(0 if all(r["ok"] for r in results) else 1)
+    sys.exit(0 if all(r["ok"] for r in results) and report_steam(results) != "mixed" else 1)
 
 
 if __name__ == "__main__":

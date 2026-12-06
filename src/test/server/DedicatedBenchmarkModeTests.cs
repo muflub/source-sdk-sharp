@@ -16,9 +16,11 @@ namespace SourceSharp.Tests;
 public sealed class DedicatedBenchmarkModeTests
 {
     /// <summary>The engine's call as the real engine makes it: turning the mode on sets sv_stressbots 1.</summary>
-    private sealed class Engine(SvStressBotsConVar stressBots) : IDedicatedBenchmark
+    private sealed class Engine(SvStressBotsConVar stressBots, bool dedicated = true) : IDedicatedBenchmark
     {
         public List<bool> Calls { get; } = [];
+
+        public bool IsDedicatedServer() => dedicated;
 
         public void SetBenchmarkMode(bool on)
         {
@@ -28,11 +30,11 @@ public sealed class DedicatedBenchmarkModeTests
         }
     }
 
-    private static (DedicatedBenchmarkMode Mode, Engine Engine, RecordingEngine Console, SvStressBotsConVar StressBots) Rig(string stressBots = "0")
+    private static (DedicatedBenchmarkMode Mode, Engine Engine, RecordingEngine Console, SvStressBotsConVar StressBots) Rig(string stressBots = "0", bool dedicated = true)
     {
         var console = Fake();
         var convar = DeclaredConVars.Holding<SvStressBotsConVar>(stressBots);
-        var engine = new Engine(convar);
+        var engine = new Engine(convar, dedicated);
         return (new DedicatedBenchmarkMode(engine, convar), engine, console, convar);
     }
 
@@ -66,6 +68,28 @@ public sealed class DedicatedBenchmarkModeTests
         mode.Set(true);
 
         Assert.Equal(1, stressBots.Value);
+    }
+
+    [Fact]
+    public void A_listen_server_refuses_it_and_the_command_says_so()
+    {
+        var (mode, engine, console, _) = Rig(dedicated: false);
+
+        new BenchmarkModeCommand(mode, console).Execute(1);
+
+        Assert.Empty(engine.Calls);
+        Assert.False(mode.On);
+        var said = Assert.Single(console.AllOf("Console.Msg"));
+        Assert.StartsWith("[SourceSharp] ss_benchmark_mode refused", (string)said.Args[0]!, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void A_listen_server_may_still_turn_it_off()
+    {
+        var (mode, engine, _, _) = Rig(dedicated: false);
+
+        Assert.True(mode.Set(false));
+        Assert.Equal(new[] { false }, engine.Calls);
     }
 
     [Fact]

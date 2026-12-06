@@ -12,8 +12,8 @@
   tools/ai-scenario prefire [--trials 30] [--skills skills=a,b,...] [--config debug] [--keep]
   tools/ai-scenario camp [--minutes 5] [--config debug] [--keep]
   tools/ai-scenario spectator [--config debug] [--keep]
-  tools/ai-scenario hitcorner [--trials 20] [--arms 1,0] [--seconds 10] [--soldier 700,232] [--config debug] [--keep] [--listen | --timescale N]
-  tools/ai-scenario sentrykill [--config debug] [--keep] [--listen | --timescale N]
+  tools/ai-scenario hitcorner [--trials 20] [--arms 1,0] [--seconds 10] [--soldier 700,232] [--config debug] [--keep] [--listen | --timescale N | --fast]
+  tools/ai-scenario sentrykill [--config debug] [--keep] [--listen | --timescale N | --fast]
   tools/ai-scenario --self-test
 
 Starts a headless game on the map (`make headless`, its own instance, temp
@@ -35,10 +35,17 @@ server with no client by default (`make dedicated`, the same instance, temp dir,
 for the listen server, `--dedicated` says the default); every other scenario has the listen client in it (a scripted
 player, the spectator, or an actor the bots sense in a committed recording) and refuses --dedicated. `--timescale N` runs a dedicated server at
 host_timescale N (not proven to play the same above 1: tools/ai-tf-class's DEFAULT_TIMESCALE), its AI in lockstep
-(ai_lockstep 1) above 1 only; the two scenarios wait and time out in game time (Game.sleep and Game.now, the server's tick), so their
+(ai_lockstep 1) above 1 only. `--fast` runs the dedicated server in the engine's benchmark mode instead (ss_benchmark_mode 1:
+one tick a frame, no wait, the movement's CheckStuck on the game's clock), in lockstep; every dedicated game sets the mode and
+reads its line back. The two scenarios wait and time out in game time (Game.sleep and Game.now, the server's tick), so their
 seconds are game seconds at any speed. The map is per-tree
 build output: `make map MAP=ss_ai_<name>` first; a missing map is a failure.
-The game is killed by its PID at the end (--keep leaves it up).
+The game is killed by its PID at the end (--keep leaves it up). The tree is built once per process before its first game
+(`make <config>`), and every game launches with NOBUILD=1, so games started together never race one dotnet build (lane
+r5fast: one of 16 concurrent launches died in GenerateRuntimeConfigurationFiles); AI_SCENARIO_BUILD=0 skips the build,
+for a batch of tool runs at once on one frozen build.
+A dedicated game is handed both of its installs (SOURCESHARP_ENGINE_DIR, SOURCESHARP_EXE_DIR: dedicated_installs reads
+them once from the Steam libraries on disk), so it never asks the Steam client; a listen game still needs Steam running.
 
 `tdm` (plan_bots_teams_tf2 B.8) plays ss_ai_tdm under team deathmatch (mp_teamplay 1),
 two bots a side of Teamwork 10, the listen client spectating, brains deciding and
@@ -85,7 +92,9 @@ One game per arm (`ai_bot_hit_use` 1 or 0), each --trials trials. Per trial, fro
 doing record and the Heavy's health: the hits told and how (a number, or the hit sound naming nobody), the hits placed
 (bodies, blind), the searches of a hit's place begun and reached, the hit shots' chances, aims and rockets, the
 prefire's rockets and hits, the Soldier's branches, and its next damage on the Heavy after the first rocket's and how
-long until it. Writes bin/<config>/ai-hitcorner/<utc>-<sha>/use<N>.jsonl and prints a table per arm.
+long until it. Writes bin/<config>/ai-hitcorner/<utc>-<sha>/use<N>.jsonl (a row per trial, then a last line with the
+arm's Steam state, {"use": N, "steam": ...}) and prints a table per arm; arms whose Steam states differ are refused, each
+arm's state named, and exit 1.
 
 `sentrykill` (lane r4hit): the tf2 mod on ss_ai_tf_jump, a red Soldier and a blue Engineer; once the Engineer's sentry
 stands, he is held, and the Soldier (held looking away until then) is put down the run lane facing it and fires at its
@@ -94,6 +103,7 @@ without it), the building lines, the hits told meanwhile (buildings: the hits on
 the Soldier remembered of sentries before his first rocket, and his own row after (sentries_known, sentries_found).
 """
 import collections
+import functools
 import hashlib
 import json
 import math
@@ -136,13 +146,41 @@ def game_log_name(port, token):
 
 def launch_command(root, config, map_name, port, extra="", mod=None, dedicated=False, logfile=None):
     """The make command line that starts a scenario's game: `make headless` (a listen server and its client) or, with
-    dedicated, `make dedicated` (no client); with logfile, the game also writes its console to a file of its own."""
+    dedicated, `make dedicated` (no client); with logfile, the game also writes its console to a file of its own. NOBUILD=1:
+    the tree as built (build_once builds it first), never a build per game."""
     tail = "+maxplayers 8 +sv_cheats 1%s%s" % (" " + extra if extra else "", " +con_logfile " + logfile if logfile else "")
     if dedicated:
-        return ["make", "-C", root, "dedicated", "CONFIG=" + config, "DEDICATED_MOD=" + (mod or "test"), "DEDICATED_MAP=" + map_name,
+        return ["make", "-C", root, "dedicated", "NOBUILD=1", "CONFIG=" + config, "DEDICATED_MOD=" + (mod or "test"), "DEDICATED_MAP=" + map_name,
                 "DEDICATED_PORT=" + str(port), "DEDICATED_ARGS=%s %s" % (DEDICATED_FLAGS, tail)]
     args = "$(RUN_ARGS) -assertlog -port %s %s" % (port, tail)
-    return ["make", "-C", root, "headless", "CONFIG=" + config, "MAP=" + map_name, "HEADLESS_ARGS=" + args] + (["RUN_MOD_ID=" + mod] if mod else [])
+    return ["make", "-C", root, "headless", "NOBUILD=1", "CONFIG=" + config, "MAP=" + map_name, "HEADLESS_ARGS=" + args] + (["RUN_MOD_ID=" + mod] if mod else [])
+
+
+# The configs this process has built (build_once): one build before the first game, none per game.
+BUILT = set()
+
+
+def build_command(root, config, env):
+    """The build a process runs before its first game of `config`, or None: AI_SCENARIO_BUILD=0 says the tree is built and
+    frozen (a batch of tool runs at once, which must not each build)."""
+    if env.get("AI_SCENARIO_BUILD", "1") == "0":
+        return None
+    return ["make", "-C", root, config]
+
+
+def build_once(config):
+    """Builds the tree once per process, before its first game; a failed build fails the run."""
+    if config in BUILT:
+        return
+    cmd = build_command(ROOT, config, os.environ)
+    if cmd is not None:
+        log = os.path.join(os.environ.get("AI_SCENARIO_TMPDIR", "/tmp/ss-ais-tmp-%s" % USER), "ai-scenario-build-%s.log" % config)
+        os.makedirs(os.path.dirname(log), exist_ok=True)
+        with open(log, "w") as f:
+            rc = subprocess.run(cmd, stdout=f, stderr=subprocess.STDOUT).returncode
+        if rc != 0:
+            raise SystemExit("ai-scenario: make %s failed (rc %d): see %s" % (config, rc, log))
+    BUILT.add(config)
 
 
 def ready_patterns(map_name, dedicated=False):
@@ -150,6 +188,10 @@ def ready_patterns(map_name, dedicated=False):
     own client is in (a dedicated server has none)."""
     know = r"\[SourceSharp/Ai\] %s: the bots know" % re.escape(map_name)
     return [know] if dedicated else [know, r"client 1 active"]
+
+
+# ss_benchmark_mode's line once it has set the mode (DedicatedBenchmarkMode.Line), a pattern over the value.
+BENCHMARK_LINE = r"\[SourceSharp\] ss_benchmark_mode %d: "
 
 
 def is_game(cmdline):
@@ -190,19 +232,59 @@ def curl_argv(sock, path, max_time):
     return ["curl", "-s", "--max-time", "%g" % max_time, "--unix-socket", sock, "http://x" + path]
 
 
-def mode_label(dedicated, timescale, lockstep):
-    """What kind of game a number came from, for report.json's "mode": "listen", or "dedicated ts N" with " lockstep" when
-    the AI ran in it. Numbers of different modes are separate baselines, never compared with each other."""
+def mode_label(dedicated, timescale, lockstep, fast=False):
+    """What kind of game a number came from, for report.json's "mode": "listen", "dedicated ts N", or "dedicated fast" (the
+    benchmark mode, ss_benchmark_mode 1), with " lockstep" when the AI ran in it. Numbers of different modes are separate
+    baselines, never compared with each other unless a same-build table measured them together."""
     if not dedicated:
         return "listen" + (" lockstep" if lockstep else "")
+    if fast:
+        return "dedicated fast" + (" lockstep" if lockstep else "")
     return "dedicated ts %g%s" % (timescale, " lockstep" if lockstep else "")
 
 
-def lockstep_for(dedicated, timescale, lockstep=None):
-    """Whether a game runs the AI in lockstep (ai_lockstep 1): as asked, else on a dedicated server faster than the real
+def lockstep_for(dedicated, timescale, lockstep=None, fast=False):
+    """Whether a game runs the AI in lockstep (ai_lockstep 1): as asked, else on a dedicated server in the fast mode or faster than the real
     speed only. Lockstep lands each intent a tick later than the pooled game does at the real speed and is never late, so
     at timescale 1 it is off: the dedicated game's AI timing is then the listen game's (review r4-fast finding 2)."""
-    return dedicated and timescale != 1.0 if lockstep is None else bool(lockstep)
+    return dedicated and (fast or timescale != 1.0) if lockstep is None else bool(lockstep)
+
+
+STEAM_LINE = re.compile(r"steam game server activated \(#\d+, gameserver=(yes|no), loggedon=(yes|no)")
+# cs_sv_steam_status's answer (src/server/managed/SteamStatusCommand.cs): the state now, not at a map load.
+STEAM_STATUS_LINE = re.compile(r"steam status: loggedon=(yes|no), gameserver=(yes|no)")
+
+
+def steam_state(lines):
+    """The game server's Steam state: "off" when the last `steam game server activated` line (or a status line) says
+    gameserver=no (Steam was unreachable, so bots have no SteamID and their inventories last the session only);
+    otherwise "loggedon" or "on" from the last `steam status:` line (cs_sv_steam_status, asked at the end of a run);
+    "unknown" with neither. The activation lines alone cannot tell "on" from "loggedon": the engine prints them at
+    Host_NewGame and SV_ActivateServer, so their loggedon says only whether the logon beat the map load. A Steam-less
+    run and a Steam-up run are separate baselines, as a dedicated and a listen run are."""
+    active = status = None
+    for line in lines:
+        m = STEAM_LINE.search(line)
+        if m:
+            active = m.group(1)
+        m = STEAM_STATUS_LINE.search(line)
+        if m:
+            status = m.groups()
+    if active == "no" or (status and status[1] == "no"):
+        return "off"
+    if status:
+        return "loggedon" if status[0] == "yes" else "on"
+    return "unknown"
+
+
+def steam_mix(states, labels=None):
+    """Why runs with these Steam states (steam_state) cannot be compared, naming each run's (labels, in order), or None
+    when they share one."""
+    seen = sorted(set(states))
+    if len(seen) > 1:
+        each = ", ".join("%s %s" % (l, st) for l, st in zip(labels, states)) if labels else ", ".join(seen)
+        return "the runs had different Steam states (%s): a Steam-less game and a Steam-up one are separate baselines" % each
+    return None
 
 
 def own_games(environ, keep, pid):
@@ -234,8 +316,79 @@ def next_sample_tick(tick0, k):
     return tick0 + int(round(k / TICK_S))
 
 
+# The dedicated role's two installs (mods.yaml's engine.dedicated): the engine directory is app 244310's, srcds_linux64
+# comes from 243750's. A tool names both to source# (SOURCESHARP_ENGINE_DIR, SOURCESHARP_EXE_DIR), so a dedicated game
+# never asks the Steam client for them (SteamAPI_Init) and starts with Steam not running.
+DEDICATED_ENGINE_APP = 244310
+DEDICATED_EXE_APP = 243750
+STEAM_LIBRARY_LISTS = (".steam/steam/steamapps/libraryfolders.vdf", ".local/share/Steam/steamapps/libraryfolders.vdf")
+
+
+def steam_app_dir(home, app):
+    """App APP's install directory, read from the Steam libraries' files on disk (libraryfolders.vdf, then the library's
+    appmanifest_APP.acf installdir), never from the Steam client; None if no library has it installed."""
+    for vdf in STEAM_LIBRARY_LISTS:
+        try:
+            lines = open(os.path.join(home, vdf), errors="replace").read().splitlines()
+        except OSError:
+            continue
+        for line in lines:
+            bits = line.strip().split('"')
+            if len(bits) < 4 or bits[1] != "path":
+                continue
+            apps = os.path.join(bits[3], "steamapps")
+            try:
+                manifest = open(os.path.join(apps, "appmanifest_%d.acf" % app), errors="replace").read()
+            except OSError:
+                continue
+            found = re.search(r'^\s*"installdir"\s+"([^"]+)"', manifest, re.M)
+            if found and os.path.isdir(os.path.join(apps, "common", found.group(1))):
+                return os.path.join(apps, "common", found.group(1))
+    return None
+
+
+def dedicated_role_apps(mods_yaml):
+    """(appid, exe_appid) of mods.yaml's defaults.engine.dedicated, or None when the file or the keys are missing: what
+    DEDICATED_ENGINE_APP and DEDICATED_EXE_APP must equal."""
+    import yaml
+    try:
+        with open(mods_yaml) as f:
+            role = ((yaml.safe_load(f) or {}).get("defaults") or {}).get("engine", {}).get("dedicated") or {}
+    except OSError:
+        return None
+    if "appid" not in role:
+        return None
+    return (role["appid"], role.get("exe_appid", role["appid"]))
+
+
+def dedicated_installs(environ, home):
+    """The variables that name a dedicated game's two installs to source#: those already set are kept, the rest are
+    read from the Steam libraries on disk, and one that cannot be found is left out (source# then asks Steam)."""
+    found = {}
+    for var, app in (("SOURCESHARP_ENGINE_DIR", DEDICATED_ENGINE_APP), ("SOURCESHARP_EXE_DIR", DEDICATED_EXE_APP)):
+        d = environ.get(var) or steam_app_dir(home, app)
+        if d:
+            found[var] = d
+    return found
+
+
+def game_env(environ, api_dir, port, tmp, dedicated=False, installs=None):
+    """A game's environment: the caller's with its dev-API directory, UI port and temp dir; a dedicated game also gets
+    its two installs (installs, else dedicated_installs_once), a listen game none, so it asks Steam as before."""
+    env = dict(environ, DEBUG_API_DIR=api_dir, DEBUG_API_UI_PORT=str(int(port) + 1), TMPDIR=tmp)
+    if dedicated:
+        env.update(dedicated_installs_once() if installs is None else installs)
+    return env
+
+
+@functools.lru_cache(maxsize=None)
+def dedicated_installs_once():
+    """dedicated_installs for this process's environment and home, resolved once however many games a run starts."""
+    return dedicated_installs(os.environ, os.path.expanduser("~"))
+
+
 class Game:
-    def __init__(self, map_name, config, extra="", mod=None, dedicated=False, timescale=1.0, lockstep=None):
+    def __init__(self, map_name, config, extra="", mod=None, dedicated=False, timescale=1.0, lockstep=None, fast=False):
         self.map = map_name
         self.config = config
         self.extra = extra
@@ -246,7 +399,13 @@ class Game:
         # host_timescale: game seconds per wall second (a cheat; the scenarios' line sets sv_cheats 1). The harnesses wait
         # in game time (sleep, now, until_tick), so a run's length and its waits are the same game seconds at any speed.
         self.timescale = float(timescale)
-        self.lockstep = lockstep_for(dedicated, self.timescale, lockstep)
+        # The fast mode (lane r5fast): the engine's dedicated-server benchmark mode (ss_benchmark_mode 1), one tick a frame
+        # with no wait, at host_timescale 1; a dedicated server only. Its speed is the CPU's, so the waits' wall caps are the
+        # real speed's (timescale 1), which only over-allow.
+        self.fast = bool(fast) and dedicated
+        if self.fast:
+            self.timescale = 1.0
+        self.lockstep = lockstep_for(dedicated, self.timescale, lockstep, self.fast)
         self.api_dir = os.environ.get("AI_SCENARIO_API_DIR", "/tmp/ss-ais-%s" % USER)
         self.tmp = os.environ.get("AI_SCENARIO_TMPDIR", "/tmp/ss-ais-tmp-%s" % USER)
         self.port = os.environ.get("AI_SCENARIO_PORT", "27265")
@@ -260,8 +419,9 @@ class Game:
         self.logpath = None
 
     def start(self):
+        build_once(self.config)
         before = set(os.listdir(self.api_dir))
-        env = dict(os.environ, DEBUG_API_DIR=self.api_dir, DEBUG_API_UI_PORT=str(int(self.port) + 1), TMPDIR=self.tmp)
+        env = game_env(os.environ, self.api_dir, self.port, self.tmp, self.dedicated)
         self.log = open(os.path.join(self.tmp, "ai-scenario-%s.log" % self.map), "w")
         self.make = subprocess.Popen(launch_command(ROOT, self.config, self.map, self.port, self.extra, self.mod, self.dedicated, self.logname),
                                      env=env, stdout=self.log, stderr=subprocess.STDOUT)
@@ -328,6 +488,11 @@ class Game:
                 ok = False
             if not ok:
                 raise SystemExit("ai-scenario: %s is %r, not %g, after setting it" % (name, got, value))
+        if self.dedicated:
+            # The benchmark mode, on in the fast mode and said off otherwise: the command's own line is the read-back.
+            on = 1 if self.fast else 0
+            self.cmd("ss_benchmark_mode %d" % on)
+            self.wait_for(BENCHMARK_LINE % on, 30)
 
     def convar(self, name):
         try:
@@ -342,6 +507,31 @@ class Game:
                 return f.read().decode(errors="replace").splitlines()
         except FileNotFoundError:
             return []
+
+    def all_lines(self):
+        """The game's whole log (+con_logfile), whatever the mark."""
+        try:
+            with open(self.logpath or self.console, "rb") as f:
+                return f.read().decode(errors="replace").splitlines()
+        except (FileNotFoundError, TypeError):
+            return []
+
+    def steam(self, seconds=15):
+        """The game server's Steam state (steam_state) at the end of a run: asks cs_sv_steam_status and waits for its
+        answer in the game's own log (a new `steam status:` line), then reads the log. With no answer, the activation
+        lines alone: "off" when they say gameserver=no, else "unknown"."""
+        def answers():
+            return sum(1 for l in self.all_lines() if STEAM_STATUS_LINE.search(l))
+        before = answers()
+        self.cmd("cs_sv_steam_status")
+        deadline = time.time() + seconds
+        while answers() <= before:
+            if time.time() >= deadline:
+                # No answer: keep what the activation lines prove (off when no game server came up), never an older
+                # status line's state.
+                return steam_state([l for l in self.all_lines() if not STEAM_STATUS_LINE.search(l)])
+            time.sleep(0.25)
+        return steam_state(self.all_lines())
 
     def wait_for(self, pattern, seconds):
         deadline = time.time() + seconds
@@ -1230,10 +1420,10 @@ def hitcorner_trial(game, soldier, heavy, seconds, at=HITCORNER_SOLDIER):
             "soldier_health": [own, last_own], "self_damage": self_damage, "soldier_died": last_own <= 0}
 
 
-def hitcorner_arm(config, keep, use, trials, seconds, out, at=HITCORNER_SOLDIER, dedicated=False, timescale=1.0):
+def hitcorner_arm(config, keep, use, trials, seconds, out, at=HITCORNER_SOLDIER, dedicated=False, timescale=1.0, fast=False):
     # Respawns at once (stock's mp_disable_respawn_times): a Heavy put back at full health by a death costs no wave's wait.
     game = Game(HITCORNER_MAP, config, "+maxplayers 8 +mp_disable_respawn_times 1 +ai_bot_hit_use %d" % use, mod="tf2", dedicated=dedicated,
-                timescale=timescale)
+                timescale=timescale, fast=fast)
     rows = []
     try:
         game.start()
@@ -1261,9 +1451,17 @@ def hitcorner_arm(config, keep, use, trials, seconds, out, at=HITCORNER_SOLDIER,
                 f.flush()
                 rows.append(row)
                 print("ai-scenario: hitcorner use=%d trial %d: %s" % (use, trial, json.dumps({k: row.get(k) for k in ("fault", "seen_before", "stimulus_hit", "follow_s")})))
+            finish_arm(f, use, game.steam(), rows)
     finally:
         game.stop(keep)
     return rows
+
+
+def finish_arm(f, use, steam, rows):
+    """Ends a hitcorner arm: its Steam state, read once its trials are done, as the arm file's last line and on each row."""
+    f.write(json.dumps({"use": use, "steam": steam}) + "\n")
+    for row in rows:
+        row["steam"] = steam
 
 
 def hitcorner_table(use, rows):
@@ -1294,24 +1492,37 @@ def hitcorner_table(use, rows):
     return "\n".join(lines)
 
 
-def hitcorner(config, keep, trials, arms, seconds, at=HITCORNER_SOLDIER, dedicated=False, timescale=1.0):
+def hitcorner(config, keep, trials, arms, seconds, at=HITCORNER_SOLDIER, dedicated=False, timescale=1.0, fast=False):
     sha = subprocess.run(["git", "-C", ROOT, "rev-parse", "--short=10", "HEAD"], capture_output=True, text=True).stdout.strip()
     out = os.path.join(ROOT, "bin", config, "ai-hitcorner", "%s-%s" % (time.strftime("%Y%m%dT%H%M%SZ", time.gmtime()), sha))
     os.makedirs(out, exist_ok=True)
-    tables = []
+    tables, states = [], []
     for use in arms:
-        rows = hitcorner_arm(config, keep, use, trials, seconds, out, at, dedicated, timescale)
+        rows = hitcorner_arm(config, keep, use, trials, seconds, out, at, dedicated, timescale, fast)
         tables.append(hitcorner_table(use, rows))
-    report = "ai-scenario: hitcorner at %s, %s, the Soldier at (%g %g), %d trials an arm, %g s each, mode %s: %s\n%s\n" % (
-        sha, HITCORNER_MAP, at[0], at[1], trials, seconds, mode_label(dedicated, timescale, lockstep_for(dedicated, timescale)), out, "\n".join(tables))
+        states.append(rows[0]["steam"] if rows else "unknown")
+    report, rc = hitcorner_report(sha, at, trials, seconds, mode_label(dedicated, timescale, lockstep_for(dedicated, timescale, None, fast), fast), out, tables,
+                                  states, ["use=%d" % use for use in arms])
     with open(os.path.join(out, "report.txt"), "w") as f:
         f.write(report)
     print(report, end="")
-    return 0
+    return rc
 
 
-def sentrykill(config, keep, dedicated=False, timescale=1.0):
-    game = Game(HITCORNER_MAP, config, "+maxplayers 8 +mp_disable_respawn_times 1", mod="tf2", dedicated=dedicated, timescale=timescale)
+def hitcorner_report(sha, at, trials, seconds, mode, out, tables, states, labels):
+    """The hitcorner report and its exit status: the arms' tables under one mode and one Steam state, or a refusal in their
+    place naming each arm's state (labels, in order) when the arms' Steam states differ (steam_mix)."""
+    mixed = steam_mix(states, labels)
+    head = "ai-scenario: hitcorner at %s, %s, the Soldier at (%g %g), %d trials an arm, %g s each, mode %s, steam %s: %s\n" % (
+        sha, HITCORNER_MAP, at[0], at[1], trials, seconds, mode, "mixed" if mixed else (states[0] if states else "unknown"), out)
+    if mixed:
+        return head + "ai-scenario: REFUSED: %s; the arms are not compared\n" % mixed, 1
+    return head + "\n".join(tables) + "\n", 0
+
+
+def sentrykill(config, keep, dedicated=False, timescale=1.0, fast=False):
+    game = Game(HITCORNER_MAP, config, "+maxplayers 8 +mp_disable_respawn_times 1", mod="tf2", dedicated=dedicated, timescale=timescale,
+                fast=fast)
     out = {}
     try:
         game.start()
@@ -1383,6 +1594,29 @@ def scenario_mode(which, listen, dedicated, timescale):
     return True, SCENARIO_TIMESCALE if timescale is None else timescale
 
 
+def fast_mode(which, dedicated, timescale, fast):
+    """Whether a scenario runs in the fast mode (--fast, the benchmark mode), or why it is refused: a bot-only scenario's
+    dedicated server only, at host_timescale 1."""
+    if not fast:
+        return False
+    if which not in BOT_ONLY or not dedicated:
+        return "--fast is a bot-only scenario's dedicated server's mode (%s)" % ", ".join(BOT_ONLY)
+    if timescale != 1.0:
+        return "--fast runs at host_timescale 1: no --timescale"
+    return True
+
+
+def make_builds(root, config, nobuild):
+    """Whether `make -n dedicated` and `make -n headless` would build the tree first with NOBUILD=<nobuild> (None: unset), by
+    their dry runs: [dedicated's, headless's]. The Makefile half of NOBUILD, which the launch's argv cannot show."""
+    out = []
+    for target in ("dedicated", "headless"):
+        argv = ["make", "-n", "-C", root, target, "CONFIG=" + config] + ([] if nobuild is None else ["NOBUILD=" + nobuild])
+        p = subprocess.run(argv, capture_output=True, text=True)
+        out.append("buildsourcesharp" in p.stdout)
+    return out
+
+
 def self_test():
     """The launch's own pieces, each seen red by hand against a mutant (.scratch/r4fast-mutations.log): exit 1 on a failure."""
     fails = []
@@ -1392,7 +1626,7 @@ def self_test():
             fails.append(what)
 
     listen = launch_command("/r", "debug", "cp_granary", 27300, "+maxplayers 16", "tf2")
-    check(listen == ["make", "-C", "/r", "headless", "CONFIG=debug", "MAP=cp_granary",
+    check(listen == ["make", "-C", "/r", "headless", "NOBUILD=1", "CONFIG=debug", "MAP=cp_granary",
                      "HEADLESS_ARGS=$(RUN_ARGS) -assertlog -port 27300 +maxplayers 8 +sv_cheats 1 +maxplayers 16", "RUN_MOD_ID=tf2"],
           "the listen server's launch is make headless's, as before: %r" % (listen,))
     owned = {"PATH": "/bin"}
@@ -1401,10 +1635,115 @@ def self_test():
     kept = {"PATH": "/bin", "SOURCESHARP_OWNER": "99"}
     own_games(kept, True, 4321)
     check(kept == {"PATH": "/bin"}, "a --keep run names no owner, an inherited one dropped")
+    act1 = "[SourceSharp/Server] steam game server activated (#1, gameserver=yes, loggedon=no, dedicated=yes)"
+    act2_no = "[SourceSharp/Server] steam game server activated (#2, gameserver=yes, loggedon=no, dedicated=yes)"
+    act2_yes = "[SourceSharp/Server] steam game server activated (#2, gameserver=yes, loggedon=yes, dedicated=yes)"
+    down = "[SourceSharp/Server] steam game server activated (#1, gameserver=no, loggedon=no, dedicated=yes)"
+    st_yes = "[SourceSharp/Server] steam status: loggedon=yes, gameserver=yes"
+    st_no = "[SourceSharp/Server] steam status: loggedon=no, gameserver=yes"
+    check(steam_state([act1, act2_no, st_yes]) == "loggedon",
+          "a logon that lost the race with the map load reads loggedon from the status asked at the end")
+    check(steam_state([act1, act2_yes, st_no]) == "on", "the status line, not the activation line, says whether the server is logged on now")
+    check(steam_state([act1, act2_yes]) == "unknown", "activation lines alone cannot tell on from loggedon")
+    check(steam_state([down, "[SourceSharp/Server] steam status: loggedon=no, gameserver=no"]) == "off" and steam_state([down]) == "off",
+          "a game server that never came up is off, with or without a status line")
+    check(steam_state(["client 1 active"]) == "unknown", "no Steam line at all is unknown")
+    check(steam_mix(["off", "off"]) is None and steam_mix(["loggedon", "off"]) is not None, "only arms with different Steam states are mixed")
+    check(steam_mix(["unknown", "unknown"]) is None, "old reports, whose arms carry no state, are one state and still compare")
+    named_mix = steam_mix(["loggedon", "off"], ["use=1", "use=0"]) or ""
+    check("use=1 loggedon" in named_mix and "use=0 off" in named_mix, "a refusal names each arm's state: %r" % named_mix)
+    same, rc_same = hitcorner_report("abc", (1, 2), 3, 4, "dedicated ts 1", "/o", ["use=1 table", "use=0 table"], ["off", "off"], ["use=1", "use=0"])
+    check(rc_same == 0 and "steam off" in same and "use=1 table" in same and "use=0 table" in same, "arms of one Steam state are reported: %r" % same)
+    mixed, rc_mixed = hitcorner_report("abc", (1, 2), 3, 4, "dedicated ts 1", "/o", ["use=1 table", "use=0 table"], ["loggedon", "off"], ["use=1", "use=0"])
+    check(rc_mixed == 1 and "REFUSED" in mixed and "use=1 table" not in mixed and "use=1 loggedon, use=0 off" in mixed,
+          "arms of different Steam states are refused, each arm's state named, not compared: %r" % mixed)
+
+    import io
+    arm_file, arm_rows = io.StringIO(), [{"trial": 0}, {"trial": 1}]
+    finish_arm(arm_file, 1, "off", arm_rows)
+    check(arm_file.getvalue() == '{"use": 1, "steam": "off"}\n' and all(r["steam"] == "off" for r in arm_rows),
+          "an arm's file ends with its Steam state and its rows carry it: %r %r" % (arm_file.getvalue(), arm_rows))
+
+    class StatusGame(Game):
+        """A Game over a log file whose cs_sv_steam_status appends the answer the game would print."""
+        def __init__(self, path, answer):
+            self.logpath, self.console, self.answer, self.sent = path, path, answer, []
+
+        def cmd(self, text):
+            self.sent.append(text)
+            if self.answer:
+                with open(self.logpath, "a") as f:
+                    f.write(self.answer + "\n")
+    import tempfile
+    with tempfile.TemporaryDirectory() as logs:
+        log = os.path.join(logs, "g.log")
+        with open(log, "w") as f:
+            f.write("\n".join([act1, act2_no, st_no]) + "\n")
+        g = StatusGame(log, st_yes)
+        state = g.steam(seconds=5)
+        check(state == "loggedon" and g.sent == ["cs_sv_steam_status"], "Game.steam asks for the status at the end and reads its new answer: %r %r" % (state, g.sent))
+        silent = StatusGame(log, None)
+        check(silent.steam(seconds=0.5) == "unknown", "Game.steam with no new answer is unknown, not the old status line's state")
+        down_log = os.path.join(logs, "down.log")
+        with open(down_log, "w") as f:
+            f.write(down + "\n")
+        check(StatusGame(down_log, None).steam(seconds=0.5) == "off", "Game.steam with no answer keeps what the activation line proves: off")
+    import tempfile
+    with tempfile.TemporaryDirectory() as home:
+        check(dedicated_installs({}, home) == {}, "with no Steam library on disk no install is named, so source# asks Steam as before")
+        lib = os.path.join(home, "lib")
+        os.makedirs(os.path.join(home, ".steam/steam/steamapps"))
+        with open(os.path.join(home, STEAM_LIBRARY_LISTS[0]), "w") as f:
+            f.write('"libraryfolders"\n{\n\t"0"\n\t{\n\t\t"path"\t\t"/nowhere"\n\t}\n\t"1"\n\t{\n\t\t"path"\t\t"%s"\n\t}\n}\n' % lib)
+        for app, name in ((DEDICATED_ENGINE_APP, "Ded Server"), (DEDICATED_EXE_APP, "MP Base")):
+            os.makedirs(os.path.join(lib, "steamapps", "common", name))
+            with open(os.path.join(lib, "steamapps", "appmanifest_%d.acf" % app), "w") as f:
+                f.write('"AppState"\n{\n\t"appid"\t\t"%d"\n\t"installdir"\t\t"%s"\n}\n' % (app, name))
+        common = os.path.join(lib, "steamapps", "common")
+        named = dedicated_installs({}, home)
+        check(named == {"SOURCESHARP_ENGINE_DIR": os.path.join(common, "Ded Server"), "SOURCESHARP_EXE_DIR": os.path.join(common, "MP Base")},
+              "a dedicated game's engine (244310) and executable (243750) installs are read from the library's manifests: %r" % (named,))
+        kept = dedicated_installs({"SOURCESHARP_ENGINE_DIR": "/mine"}, home)
+        check(kept == {"SOURCESHARP_ENGINE_DIR": "/mine", "SOURCESHARP_EXE_DIR": os.path.join(common, "MP Base")},
+              "an install the caller named is kept: %r" % (kept,))
+        listen_env = game_env({"PATH": "/bin"}, "/a", "27300", "/t", dedicated=False, installs=named)
+        check(listen_env == {"PATH": "/bin", "DEBUG_API_DIR": "/a", "DEBUG_API_UI_PORT": "27301", "TMPDIR": "/t"},
+              "a listen game's environment names no install, whatever was found: %r" % (listen_env,))
+        ded_env = game_env({"PATH": "/bin"}, "/a", "27300", "/t", dedicated=True, installs=named)
+        check(ded_env.get("SOURCESHARP_ENGINE_DIR") == named["SOURCESHARP_ENGINE_DIR"] and ded_env.get("SOURCESHARP_EXE_DIR") == named["SOURCESHARP_EXE_DIR"],
+              "a dedicated game's environment names both installs: %r" % (ded_env,))
+        os.rmdir(os.path.join(common, "MP Base"))
+        check(dedicated_installs({}, home) == {"SOURCESHARP_ENGINE_DIR": os.path.join(common, "Ded Server")},
+              "a manifest whose directory is gone names nothing for that app")
+    saved = {k: os.environ.get(k) for k in ("SOURCESHARP_ENGINE_DIR", "SOURCESHARP_EXE_DIR")}
+    try:
+        os.environ.update(SOURCESHARP_ENGINE_DIR="/once-e", SOURCESHARP_EXE_DIR="/once-x")
+        dedicated_installs_once.cache_clear()
+        own = game_env({}, "/a", "27300", "/t", dedicated=True)
+        check((own.get("SOURCESHARP_ENGINE_DIR"), own.get("SOURCESHARP_EXE_DIR")) == ("/once-e", "/once-x"),
+              "a dedicated Game's environment, given no installs, takes this process's (dedicated_installs_once): %r" % (own,))
+        check("SOURCESHARP_EXE_DIR" not in game_env({}, "/a", "27300", "/t"), "a listen Game's environment never resolves the installs")
+    finally:
+        for k, v in saved.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
+        dedicated_installs_once.cache_clear()
+    ded_role = dedicated_role_apps(os.path.join(ROOT, "game", "mods.yaml"))
+    check(ded_role == (DEDICATED_ENGINE_APP, DEDICATED_EXE_APP),
+          "the installs named are game/mods.yaml's defaults.engine.dedicated appid and exe_appid: %r" % (ded_role,))
+    check(dedicated_role_apps(os.path.join(ROOT, "game", "no-such-mods.yaml")) is None, "a missing mods.yaml is no answer")
     check(launch_command("/r", "debug", "ss_ai_sight", 27300)[-1] == "HEADLESS_ARGS=$(RUN_ARGS) -assertlog -port 27300 +maxplayers 8 +sv_cheats 1",
           "the test mod's listen launch names no mod and no extra")
     ded = launch_command("/r", "debug", "cp_granary", 27300, "+maxplayers 16", "tf2", dedicated=True)
-    check(ded[:6] == ["make", "-C", "/r", "dedicated", "CONFIG=debug", "DEDICATED_MOD=tf2"], "the dedicated launch is make dedicated on the mod: %r" % (ded,))
+    check(ded[:7] == ["make", "-C", "/r", "dedicated", "NOBUILD=1", "CONFIG=debug", "DEDICATED_MOD=tf2"],
+          "the dedicated launch is make dedicated on the mod, with no build: %r" % (ded,))
+    check(build_command("/r", "debug", {}) == ["make", "-C", "/r", "debug"], "a process builds the tree before its first game")
+    check(build_command("/r", "debug", {"AI_SCENARIO_BUILD": "0"}) is None, "AI_SCENARIO_BUILD=0 launches the frozen build as it is")
+    check(make_builds(ROOT, "debug", None) == [True, True], "make dedicated and make headless build the tree first")
+    check(make_builds(ROOT, "debug", "1") == [False, False], "with NOBUILD=1 they launch the tree as built")
+    check(make_builds(ROOT, "debug", "0") == [True, True], "NOBUILD=0 builds, as unset does")
     check("DEDICATED_MAP=cp_granary" in ded and "DEDICATED_PORT=27300" in ded, "the dedicated launch names the map and the port: %r" % (ded,))
     args = [a for a in ded if a.startswith("DEDICATED_ARGS=")]
     words = args[0][len("DEDICATED_ARGS="):].split() if len(args) == 1 else []
@@ -1430,6 +1769,10 @@ def self_test():
     check(scenario_mode("hitcorner", False, False, None) == (True, 1.0) and scenario_mode("sentrykill", False, True, 4.0) == (True, 4.0),
           "a bot-only scenario runs on a dedicated server at the real speed by default, at --timescale when given")
     check(scenario_mode("hitcorner", True, False, None) == (False, 1.0), "--listen runs a bot-only scenario on today's listen server")
+    check(fast_mode("hitcorner", True, 1.0, True) is True and fast_mode("sentrykill", True, 1.0, False) is False,
+          "--fast runs a bot-only scenario's dedicated server in the benchmark mode")
+    check(all(isinstance(fast_mode(w, d, t, True), str) for w, d, t in (("sight", False, 1.0), ("hitcorner", False, 1.0), ("hitcorner", True, 4.0))),
+          "--fast is refused for a listen scenario, a listen server and a --timescale")
     check(isinstance(scenario_mode("hitcorner", True, False, 2.0), str) and isinstance(scenario_mode("hitcorner", True, True, None), str),
           "--listen with a speed or --dedicated is refused")
     check(scenario_mode("sight", False, False, None) == (False, 1.0) and scenario_mode("jank", False, False, None) == (False, 1.0),
@@ -1450,9 +1793,20 @@ def self_test():
 
     class Fake(Game):
         """A Game with no process: its commands and dev-API calls recorded, its convars as set (or as `stuck` holds them)."""
-        def __init__(self, dedicated, timescale, mod="tf2", lockstep=None, stuck=None):
-            Game.__init__(self, "m", "debug", mod=mod, dedicated=dedicated, timescale=timescale, lockstep=lockstep)
+        def __init__(self, dedicated, timescale, mod="tf2", lockstep=None, stuck=None, fast=False):
+            Game.__init__(self, "m", "debug", mod=mod, dedicated=dedicated, timescale=timescale, lockstep=lockstep, fast=fast)
             self.sent, self.values, self.stuck, self.tick_now, self.waits = [], {}, stuck or {}, 1000, []
+
+        def lines(self):
+            # ss_benchmark_mode's own line, as the server prints it once the mode is set; a log given, its lines.
+            if self.logpath:
+                return Game.lines(self)
+            mode = self.values.get("ss_benchmark_mode")
+            return ["[SourceSharp] ss_benchmark_mode %s: ..." % mode] if mode is not None else []
+
+        def wait_for(self, pattern, seconds):
+            if not any(re.search(pattern, l) for l in self.lines()):
+                raise SystemExit("never saw %r" % pattern)
 
         def cmd(self, text):
             self.sent.append(text)
@@ -1479,13 +1833,26 @@ def self_test():
     check(listen.sent == [] and not listen.lockstep, "a listen server at the real speed is left as it is: %r" % listen.sent)
     fast = Fake(True, 8.0)
     fast.settings()
-    check(fast.sent == ["host_timescale 8", "ai_lockstep 1"], "a dedicated game at 8 sets the speed and lockstep: %r" % fast.sent)
+    check(fast.sent == ["host_timescale 8", "ai_lockstep 1", "ss_benchmark_mode 0"], "a dedicated game at 8 sets the speed and lockstep: %r" % fast.sent)
     real = Fake(True, 1.0)
     real.settings()
-    check(real.sent == ["host_timescale 1", "ai_lockstep 0"], "a dedicated game at the real speed says so and is out of lockstep: %r" % real.sent)
+    check(real.sent == ["host_timescale 1", "ai_lockstep 0", "ss_benchmark_mode 0"],
+          "a dedicated game at the real speed says so, is out of lockstep and out of the benchmark mode: %r" % real.sent)
+    bench = Fake(True, 1.0, fast=True)
+    bench.settings()
+    check(bench.sent == ["host_timescale 1", "ai_lockstep 1", "ss_benchmark_mode 1"],
+          "the fast mode is the benchmark mode at timescale 1, in lockstep: %r" % bench.sent)
+    check(Fake(True, 8.0, fast=True).timescale == 1.0, "the fast mode runs at host_timescale 1 whatever timescale was asked")
+    check(not Fake(False, 1.0, fast=True).fast, "a listen server has no fast mode")
+    try:
+        Fake(True, 1.0, fast=True, stuck={"ss_benchmark_mode": "0"}).settings()
+        check(False, "a benchmark mode the server did not set fails the run")
+    except SystemExit:
+        pass
+    check(mode_label(True, 1.0, True, fast=True) == "dedicated fast lockstep", "a fast game's mode says so")
     free = Fake(True, 4.0, lockstep=0)
     free.settings()
-    check(free.sent == ["host_timescale 4", "ai_lockstep 0"], "--lockstep 0 turns it off on a dedicated game: %r" % free.sent)
+    check(free.sent == ["host_timescale 4", "ai_lockstep 0", "ss_benchmark_mode 0"], "--lockstep 0 turns it off on a dedicated game: %r" % free.sent)
     for stuck in ({"host_timescale": "1"}, {"ai_lockstep": "0"}):
         try:
             Fake(True, 8.0, stuck=stuck).settings()
@@ -1589,6 +1956,10 @@ def main(argv):
         print("ai-scenario: " + mode)
         return 2
     dedicated, timescale = mode
+    fast = fast_mode(which, dedicated, timescale, "--fast" in argv)
+    if isinstance(fast, str):
+        print("ai-scenario: " + fast)
+        return 2
     if which == "jank":
         return jank(config, keep, float(argv[argv.index("--minutes") + 1]) if "--minutes" in argv else 5.0,
                     int(argv[argv.index("--streaks") + 1]) if "--streaks" in argv else 1,
@@ -1604,13 +1975,13 @@ def main(argv):
     if which == "spectator":
         return spectator(config, keep)
     if which == "sentrykill":
-        return sentrykill(config, keep, dedicated, timescale)
+        return sentrykill(config, keep, dedicated, timescale, fast)
     if which == "hitcorner":
         return hitcorner(config, keep, int(argv[argv.index("--trials") + 1]) if "--trials" in argv else 20,
                          [int(x) for x in (argv[argv.index("--arms") + 1] if "--arms" in argv else "1,0").split(",")],
                          float(argv[argv.index("--seconds") + 1]) if "--seconds" in argv else 10.0,
                          tuple([float(v) for v in argv[argv.index("--soldier") + 1].split(",")] + [HITCORNER_SOLDIER[2]]) if "--soldier" in argv else HITCORNER_SOLDIER,
-                         dedicated, timescale)
+                         dedicated, timescale, fast)
     if which == "camp":
         return camp(config, keep, minutes)
     if which == "prefire":

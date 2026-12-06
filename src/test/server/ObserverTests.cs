@@ -43,8 +43,9 @@ public class ObserverTests
         public readonly SsPlayer[] Players;
         public readonly ConVarRegistry ConVars;
         public readonly Clients Clients = new();
+        public readonly IEntityDirectory Directory;
 
-        public Rig(int count = 3, IObserverRules? rules = null)
+        public Rig(int count = 3, IObserverRules? rules = null, SourceSharp.Server.Interop.ServerPlayerMoves? moves = null)
         {
             var registry = new ScriptedEntityRegistry(TestEngines.Server());
             registry.RegisterAll(typeof(SsPlayer).Assembly);
@@ -60,7 +61,10 @@ public class ObserverTests
                            "PlayerMovement.SnapEyeAngles", "EntityPhysics.SetNotSolid", "Players.RemoveAllItems",
                            "Players.Respawn");
             services.AddInstance<IEntityDirectory>(registry);
+            if (moves is not null)
+                services.AddInstance(moves);
             registry.Services = services;
+            Directory = registry;
             for (int i = 0; i < count; i++)
                 registry.KeyValue(Handles[i], EntityNames.Player, "targetname", "p" + i);
             Players = Handles.Take(count).Select(h => (SsPlayer)registry.Get(h)!).ToArray();
@@ -231,6 +235,30 @@ public class ObserverTests
         r.Observers.CheckSettings(r.Players[0], 1f);
 
         Assert.Equal(Vector.Zero, r.Players[0].State.ViewOffset);
+    }
+
+    /// <summary>
+    /// Through the command path: the PreThink's roaming offset (phase 0) survives
+    /// the command's move, which publishes the movement record over the networked
+    /// state (PlayerMovePublisher). The record held a standing eye height; it
+    /// must carry the zero too (stock's one SetViewOffset field), or the
+    /// snapshot's eye sits 68 units above the free flight (42eb2b17a2's bug).
+    /// </summary>
+    [Fact]
+    public void A_roaming_spectators_zero_offset_survives_the_commands_move()
+    {
+        var moves = new SourceSharp.Server.Interop.ServerPlayerMoves();
+        var r = new Rig(moves: moves);
+        SsPlayer p = r.Players[0];
+        moves.For(p.Handle).Spawn(new Vector(0f, 0f, 68f));
+        p.State.ViewOffset = new Vector(0f, 0f, 68f);
+        r.Watch(p, ObserverMode.Roaming, 1f);
+        r.Engine.Strict = false;
+
+        new PlayerClientData(r.Directory, new RecordingLog(), r.Observers).OnCommand(p.Handle, 1f);
+        PlayerMovePublisher.Write(p.State, moves.For(p.Handle));
+
+        Assert.Equal(Vector.Zero, p.State.ViewOffset);
     }
 
     [Fact]

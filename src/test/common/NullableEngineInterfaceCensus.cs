@@ -28,7 +28,7 @@ internal static class NullableEngineInterfaceCensus
     // them (EngineServer, EngineClient, PhysicsSurfaceProps, the random stream).
     private static readonly string[] Slices =
     [
-        "IUniformRandom", "ISaveMemory", "IAreaPortalEngine", "IEdictSlots", "IFakeClients", "IDedicatedBenchmark", "IVPhysicsSurfaceSounds",
+        "IUniformRandom", "ISaveMemory", "IAreaPortalEngine", "IEdictSlots", "IFakeClients", "IDedicatedBenchmark", "IWallClock", "IVPhysicsSurfaceSounds",
         "IClientInputEngine", "ISteamLaunchCommands", "IPlaybackState",
     ];
 

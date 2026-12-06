@@ -435,19 +435,20 @@ public class PlayerCommandTests
     [Fact]
     public void TheReadoutLineNamesTheCommandsRunAndThePerBatchRatio()
     {
-        string line = PlayerCommandsReport.Line(batches: 4, queued: 40, ran: 40, thinks: 39);
+        string line = PlayerCommandsReport.Line(batches: 4, queued: 40, ran: 40, thinks: 39, drives: 38);
 
         Assert.Contains("batches=4", line, StringComparison.Ordinal);
         Assert.Contains("queued=40", line, StringComparison.Ordinal);
         Assert.Contains("ran=40", line, StringComparison.Ordinal);
         Assert.Contains("ranPerBatch=10.000", line, StringComparison.Ordinal);
         Assert.Contains("thinks=39", line, StringComparison.Ordinal);
+        Assert.Contains("drives=38", line, StringComparison.Ordinal);
     }
 
     [Fact]
     public void TheReadoutLineDoesNotDivideByZero()
     {
-        Assert.Contains("ranPerBatch=0.000", PlayerCommandsReport.Line(0, 0, 0, 0), StringComparison.Ordinal);
+        Assert.Contains("ranPerBatch=0.000", PlayerCommandsReport.Line(0, 0, 0, 0, 0), StringComparison.Ordinal);
     }
 
     [Fact]

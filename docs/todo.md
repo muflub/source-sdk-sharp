@@ -69,29 +69,23 @@ causes below are not shown to be the whole of the 43±21. Measured again with th
 the same arm): 33.7±21.2 pinned stuck lines (47.2±27.2 for every bot), still above the real speed's 23-25, so the desk
 was not the cause. Owner: whoever takes bot-game speed next.
 
-- The engine runs several ticks a frame once a dedicated server is behind its timescale: `ai.budget.frames` against
-  ticks was 399/400 at 1, 786/802 at 2, 774/1603 at 4 and 40/2002 at 8 (the engine's `numticks`, up to
-  `MAX_FRAMETIME * host_timescale`). Work done once a frame then falls behind: `PlayerClientData` runs every player's
-  `PreThink` at `OnPreClientUpdate` (`src/server/managed/PlayerClientData.cs`), once a frame where stock's runs once a
-  usercmd, and `serverGameDLL->Think` (the managed `EngineThink`) is the final tick's. **Next:** the engine's
-  `IVEngineServer::SetDedicatedServerBenchmarkMode(true)` runs one tick a frame with no wait (it also sets `sv_stressbots 1`, to put back): a FORWARD row on `EngineServerVtbl` and a cheat
-  command to set it, in place of host_timescale.
-- Stock's `CheckStuck` throttles its unstick tries by the wall clock (`engine->Time()`, `Movement.cs`
-  `CheckStuckMinTime`, the `Time` forward row), so at N times the speed a wedged player tries 1/N as often a game
-  second: the doors of 2fort's spawns held bots at timescale 8. **Next:** in the fast mode above, the movement's time
-  from the game's clock.
-- `PlayerClientData`'s once-a-frame `PreThink` is a divergence from stock at the real speed
-  too, wherever a frame runs two ticks (a listen server at fps_max 60 under 66.7 ticks a second). **Next:** read stock's
-  `CBasePlayer::PreThink` callers and move it to the player's command.
-- `make headless` and `make dedicated` build the tree first (`$(CONFIG)` prerequisite), so games launched together race
-  one dotnet build: one of 16 concurrent dedicated games died in `GenerateRuntimeConfigurationFiles` (IOException),
-  and after a commit every launch rebuilds (the build stamp). **Next:** a launch target with no build prerequisite for
-  the tools, which build once before a batch.
-- `src/shared/native/engine_heap.cpp:26` `FindEngineHeap` finds `g_pMemAlloc` in `libtier0.so` by name, the lookup
-  the spew port had (baae953e5e): a dedicated server also loads the client install's `libtier0.so` beside the engine's
-  `libtier0_srv.so`, so the heap it answers there is the client install's tier0's, not the engine's (review r4-fast 7).
-  **Next:** ask `libtier0_srv.so` first, as the spew port does, with a gtest in the dedicated layout
-  (`tier0_spew_dedicated_test`'s fakes), after checking what each library's `g_pMemAlloc` is in a live srcds.
+- Built by lane r5fast (74a83e782e..f364ab40c0): each player's PreThink once a usercmd (not once a frame), the
+  movement's CheckStuck stamped per player and on the game's clock in the fast mode, and `ss_benchmark_mode` (the
+  engine's `SetDedicatedServerBenchmarkMode`, one tick a frame and no wait, `sv_stressbots` put back) as `tools/ai-tf-class
+  --fast`. Measured at f364ab40c0 (debug, dedicated, 8 bots, `--class soldier`, six runs an arm, the pinned Soldier's
+  stuck lines; reports `bin/debug/ai-class/*-r5fast-f364ab40c0-*`): cp_granary plays as the real speed does (fast
+  6.8±2.6 at 5.3x against real 5.8±3.0), ctf_2fort does not (fast 23.7±1.8 at 4.5x, range 21-26, against real 17.2±1.3,
+  range 16-19). The real speed in lockstep (`--lockstep 1`) gave 19.5±1.6, so lockstep accounts for about 2 of the 6.5
+  lines and the benchmark mode itself for the rest. `--fast` stays opt-in and the default speed stays the real one.
+  **Next:** find what the benchmark mode changes on ctf_2fort beyond the tick rate (a 2-arm A/B of `--fast` against
+  `--lockstep 1` per suspect, six runs each); make `--fast` the default (`tools/ai-tf-class` DEFAULT_TIMESCALE's comment)
+  once ctf_2fort's fast arm falls within the real speed's range.
+- PreThink for a player who sends no usercmd: stock runs `CBasePlayer::RunNullCommand` once
+  `sv_player_usercommand_timeout` (3 s, cheat) passes with no command (player.cpp:3385-3390), so PreThink, PostThink and
+  the drown/time-based damage keep running for a stalled client. Since 74a83e782e PreThink runs only from a command, so a
+  human who stops sending them gets none. Change: in `src/server/interop/PlayerCommandQueue.cs`'s per-frame `Run`, give a
+  player whose last command is older than the timeout one null command (stock's: the current view angles, no buttons,
+  no movement, frametime one tick) through the same stages, with the convar declared and injected on the managed side.
 
 ## TF2 bots: batch 13's open items (2026-11-27)
 
@@ -394,6 +388,22 @@ unless `--keep` (`own_games`). Still unowned, so a SIGKILL of the tool leaves th
 `tools/tf2-gate`, `tools/concurrent-start`, `tools/stock-ab/stock-ab`, `tools/loadprof/lp`, `tools/debug-api run`, and
 a `make headless` run by hand. **Next:** in each, add `SOURCESHARP_OWNER=str(os.getpid())` (bash: `$$`) to the game's
 launch environment unless its keep switch (`--keep`, `--keep-stalled`) is given, with a self-test check of that choice.
+
+## Games that still need the Steam client (2026-12-05)
+
+A dedicated game started by `tools/ai-scenario` or `tools/ai-tf-class` runs with Steam unreachable: the tools hand
+source# both installs (`SOURCESHARP_ENGINE_DIR`, `SOURCESHARP_EXE_DIR`, read from the Steam libraries on disk), and
+srcds_linux64 goes on after "Unable to load Steam support library" with the game server off (2026-12-05 at 25ea30b35f:
+a 30 s cp_granary soldier arm under a HOME with no `.steam/sdk64` booted, added 8 bots, 0 exception lines). Still
+needing Steam: every listen game (`make headless`, `make run`, the tools' `--listen`), whose hl2_linux64 calls
+SteamAPI_Init itself; and a dedicated game started by `make dedicated` by hand or by `tools/live-gate`,
+`tools/tf2-gate` and the other launchers, which name no installs, so source# asks Steam. Also, without Steam the
+game server is off (`gameserver=no` where a Steam-up run logs `gameserver=yes, loggedon=yes`), and bots have no
+SteamID, so `[TF2/Inventory]` keeps their inventory for the session only. Decided in 13e20cd54e: they are separate baselines.
+`tools/ai-tf-class`'s report and each arm record `steam` (off, on or loggedon, read at the end of the run through
+`cs_sv_steam_status`), as hitcorner's arm files do, and the table, `--rescore` and hitcorner's report refuse arms whose
+states differ, naming each arm's. **Next:** have the other dedicated launchers (`make dedicated` by hand,
+`tools/live-gate`, `tools/tf2-gate`) pass the installs the way `dedicated_installs` does, to dedicated games only.
 
 ## The particle dev read calls a running system in slots 1-3 released (2026-11-02)
 

@@ -29,7 +29,7 @@ namespace SourceSharp.Server;
 /// </summary>
 [ConCommand("cs_sv_playercmds",
     Help = "Player command batching: PlayerCommands crossings, commands queued, commands actually "
-         + "run, commands per crossing, and the players' PreThinks they ran. 'reset' zeroes them.")]
+         + "run, commands per crossing, and the players' PreThinks and animation drives they ran. 'reset' zeroes them.")]
 public sealed class PlayerCommandsReport
 {
     private readonly IEngineConsole _console;
@@ -58,7 +58,7 @@ public sealed class PlayerCommandsReport
 
         var (batches, queued, ran) = _queue.Counters();
 
-        _console.Msg(Line(batches, queued, ran, _thinks.Thinks));
+        _console.Msg(Line(batches, queued, ran, _thinks.Thinks, _thinks.Drives));
     }
 
     /// <summary>
@@ -71,12 +71,12 @@ public sealed class PlayerCommandsReport
     /// half of.
     /// </para>
     /// </summary>
-    public static string Line(long batches, long queued, long ran, long thinks)
+    public static string Line(long batches, long queued, long ran, long thinks, long drives)
     {
         string perBatch = batches > 0
             ? ((double)ran / batches).ToString("F3", System.Globalization.CultureInfo.InvariantCulture)
             : "0.000";
 
-        return $"[playercmds] batches={batches} queued={queued} ran={ran} ranPerBatch={perBatch} thinks={thinks}\n";
+        return $"[playercmds] batches={batches} queued={queued} ran={ran} ranPerBatch={perBatch} thinks={thinks} drives={drives}\n";
     }
 }

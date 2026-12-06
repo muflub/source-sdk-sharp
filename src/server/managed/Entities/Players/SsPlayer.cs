@@ -130,13 +130,13 @@ public sealed class SsPlayer : AnimatingEntity
     }
 
     // The shared animation state (phase 0.10), container-supplied and built
-    // lazily on the first PreThink — the same machine the client runs, over
+    // lazily on the first drive — the same machine the client runs, over
     // this side's arms. OPTIONAL by decision: a player built by hand without
     // them has no machine and drives nothing, which is what the hand-built
     // server tests need (the fake would refuse the machine's reads) and what
     // the composition's absence should mean anyway. Where they are the
-    // engine's own, the machine runs exactly as stock's
-    // m_PlayerAnimState->Update() in CBasePlayer::PreThink.
+    // engine's own, the machine runs as stock's m_PlayerAnimState->Update()
+    // in CTFPlayer::PostThink, once a command after its weapon frame.
     private readonly ModelDescriptors? _models;
     private readonly IGameClock? _clock;
     // The side's layer composition (the mods' IAnimStateLayer services and
@@ -145,7 +145,6 @@ public sealed class SsPlayer : AnimatingEntity
     private readonly SourceSharp.Shared.Anim.AnimStateLayers? _animLayers;
     private SourceSharp.Shared.Anim.EngineAnimTarget? _animTarget;
     private SourceSharp.Shared.Anim.MultiplayerAnimState? _animState;
-    private float _lastAnimDrive = float.NaN;
 
     // The model the machine's dials were looked up on (stock's OnNewModel on a change).
     private string? _animModel;
@@ -955,6 +954,19 @@ public sealed class SsPlayer : AnimatingEntity
     }
 
     /// <summary>
+    /// Stock's <c>SetViewOffset</c>: the networked offset and the movement
+    /// record's, which the next move publishes over the networked one (the
+    /// record holds the offset the movement owns; stock has the one field).
+    /// Written into both so a PreThink's write survives its command's move.
+    /// </summary>
+    public void SetViewOffset(Vector offset)
+    {
+        State.ViewOffset = offset;
+        if (_moves?.Find(Handle)?.Move is { } s)
+            s.ViewOffset = offset;
+    }
+
+    /// <summary>
     /// <c>CHL2_Player::SetPlayerUnderwater</c>: the suit's breather on under
     /// water and off out of it, in the player's movement record, which the
     /// next command's suit update drains.
@@ -1015,10 +1027,12 @@ public sealed class SsPlayer : AnimatingEntity
     /// hitboxes from them as stock's SetupBones reads GetPoseParameterArray.
     /// The server has no layer arm (the divergence row names it). The eyes are the
     /// replicated eye angles (stock's server-side <c>EyeAngles()</c>) and the
-    /// frame time is measured between drives, so the yaw converge and the
-    /// autokill timers advance whatever the driver's rhythm.
+    /// frame time is the caller's: the tick interval once a command, as stock's
+    /// PostThink hands <c>gpGlobals-&gt;frametime</c> to every command's update
+    /// (never a difference of command clocks, which a tick base corrected back
+    /// makes negative).
     /// </summary>
-    public void UpdateAnimState(float now)
+    public void UpdateAnimState(float now, float frameTime)
     {
         if (_clock is null || _models is null)
             return;
@@ -1026,9 +1040,6 @@ public sealed class SsPlayer : AnimatingEntity
         SourceSharp.Shared.Anim.MultiplayerAnimState? state = EnsureAnimState();
         if (state is null)
             return;
-
-        float frameTime = float.IsNaN(_lastAnimDrive) ? 0f : now - _lastAnimDrive;
-        _lastAnimDrive = now;
 
         // A new model (a class change) is a different instrument: the dials
         // are looked up again, as stock's CTFPlayer::UpdateModel calls

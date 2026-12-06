@@ -76,7 +76,7 @@ public class PlayerLookParityTests
         player.State.Flags = 1u;
 
         for (int tick = 0; tick < 4; tick++)
-            player.UpdateAnimState(10f + tick * 0.015f);
+            player.UpdateAnimState(10f + tick * 0.015f, 0.015f);
 
         return (LastWrites(engine.AllOf("EntityRender.SetPoseParameter").Select(c => (c.ArgAs<int>(1), c.ArgAs<float>(2)))),
                 player.State.EyePitch);

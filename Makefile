@@ -262,6 +262,7 @@ help:
 	@echo "  make ai-jank [MINUTES=5]            the jank score's standard run: dm_lockdown, four bots, a scripted client, recorded and scored"
 	@echo "  make mapformats-pack                pack SourceSharp.MapFormats + MapTools (the AI's .nav3d reader and builder) in MAPTOOLS_DIR at maptools.lock"
 	@echo "  make dedicated [DEDICATED_MOD=tf2_descent] [HOSTED=1]   a dedicated server (unhosted unless HOSTED=1)"
+	@echo "  make headless|dedicated NOBUILD=1   launch the tree as built, no build first (the tools, after one build)"
 	@echo "  make join ADDR=host:port [JOIN_MOD=tf2_descent]         a client joining a server"
 	@echo "  make town                            generate and compile tf2_descent_town into the tf2_descent mod"
 	@echo "  make descent-rooms [DEPTH=n]         write and pack depth n's Descent room library (MAPTOOLS_DIR=...)"
@@ -502,11 +503,18 @@ run-debug: $(CONFIG)
 	@echo "==> it will wait for a debugger; attach with F5 in VS Code (\"Debug the game (C#)\")"
 	@cd $(GAME) && . $(GPU_OFFLOAD) && SOURCESHARP_DEBUG=1 $(LAUNCH) $(LAUNCH_MOD) $(RUN_ARGS) +map $(MAP)
 
+# NOBUILD=1 (and only 1) launches the tree as it is built, with no build first: for the
+# tools (tools/ai-scenario), which build once before a batch, so games started
+# together do not race one dotnet build (one of 16 concurrent dedicated games
+# died in GenerateRuntimeConfigurationFiles, lane r4fast) and a commit made
+# during a batch does not rebuild the next game's tree (the build stamp).
+LAUNCH_BUILD = $(if $(filter 1,$(NOBUILD)),,$(CONFIG))
+
 # Unattended: no dialogs, assertions logged rather than fatal, and in the
 # background (BACKGROUND=0 to have it take the focus).
 headless: BACKGROUND ?= 1
 headless: INSTANCE ?= 1
-headless: $(CONFIG)
+headless: $(LAUNCH_BUILD)
 	$(call require-setup,$(CONFIG))
 	@mkdir -p $(RUN_TMP)
 	@echo "==> running $(MAP) from $(GAME) headless (temp dir $(RUN_TMP))"
@@ -524,7 +532,7 @@ DEDICATED_PORT  ?= 27015
 DEDICATED_ARGS  ?= -debugapi -debugapisocket -condebug -nomessagebox -nocrashdialog -assertlog +maxplayers 8 $(DEDICATED_TIMED_LOG_ARGS)
 HOST_LOCAL_FILE ?= $(HOST_ROOT)/bin/local/local-host.json
 
-dedicated: $(CONFIG)
+dedicated: $(LAUNCH_BUILD)
 	$(call require-setup,$(CONFIG))
 	@mkdir -p $(RUN_TMP)
 	@echo "==> dedicated $(DEDICATED_MOD) on $(DEDICATED_MAP), port $(DEDICATED_PORT)$(if $(HOSTED), hosted by $(HOST_LOCAL_FILE), unhosted)"
