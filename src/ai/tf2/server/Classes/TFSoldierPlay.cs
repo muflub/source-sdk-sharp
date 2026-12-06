@@ -59,9 +59,10 @@ public sealed partial class TFDecider
             D.RocketJump();
         }
 
-        public override void Died()
+        public override void LifeEnded(bool died)
         {
-            TallyDeath();
+            TallyDeath(died);
+            PocketLifeEnded();
             _clips.Clear();
             _reserves.Clear();
             _wasFull = _bannerOut = false;

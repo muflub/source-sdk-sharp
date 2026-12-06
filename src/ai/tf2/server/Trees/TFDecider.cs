@@ -164,21 +164,7 @@ public sealed partial class TFDecider : IDecider
         if (!_self.Alive)
         {
             AliveDecided = false;
-            _tree.Reset();
-            _prefire.End();
-            DiedOnTry();
-            _roaming = _defendPicked = _healing = false;
-            TeamPlayDied();
-            _lastTarget = null;
-            _jumpUntil = default;
-            (_courseNeed, _courseNoWaySince) = (0f, -1);
-            HealthJumpDied();
-            AmmoDied();
-            PrimaryAmmoDied();
-            TeleporterDied();
-            _classPlay?.Died();
-            if (_endsLastTick.Value > 0)
-                ForgetEnds();
+            EndLife();
             Trace.Begin(tick);
             Trace.End(default);
             Doing = new DoingRecord("dead", "", false, default, ActorId.None, "", 0f, 0f, 0f, 0f, 0f, 0f, tick);
@@ -188,6 +174,10 @@ public sealed partial class TFDecider : IDecider
         _class = (TFClass)_self.Class;
         if (_class != _namedClass || _classPlay is null)
         {
+            // A class changed alive (the respawn room's re-evaluation respawns him as the new class at once) is a life that ended: the
+            // old play and the per-life state end as at a death (the Fable review of r5med, finding 4).
+            if (_classPlay is not null && AliveDecided)
+                EndLife(died: false);
             _namedClass = _class;
             _classPlay = PlayOf(_class);
             _subtree = _classPlay.Name;
@@ -652,6 +642,32 @@ public sealed partial class TFDecider : IDecider
         var side = new AiVector(-to.Y, to.X, 0f);
         AiVector dir = to * approach + side * _strafeSign;
         _move = dir.Length < 0.05f ? MoveIntent.Hold : new MoveIntent(MoveKind.Strafe, MoveSpeed.Run, 0, default, default, default, default, dir.Normalised(), false, 0);
+    }
+
+    /// <summary>
+    /// What a life's end forgets (a death, each decide the bot lies dead; or a class changed alive): the tree, the prefire, a route try,
+    /// the team play's, the jumps', the errands' and the class play's per-life state.
+    /// </summary>
+    private void EndLife(bool died = true)
+    {
+        _tree.Reset();
+        _prefire.End();
+        if (died)
+            DiedOnTry();
+        else
+            _tryOn = false;
+        _roaming = _defendPicked = _healing = false;
+        TeamPlayDied();
+        _lastTarget = null;
+        _jumpUntil = default;
+        (_courseNeed, _courseNoWaySince) = (0f, -1);
+        HealthJumpDied(died);
+        AmmoDied();
+        PrimaryAmmoDied();
+        TeleporterDied();
+        _classPlay?.LifeEnded(died);
+        if (_endsLastTick.Value > 0)
+            ForgetEnds();
     }
 }
 

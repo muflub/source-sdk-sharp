@@ -141,15 +141,12 @@ lane named.
 - r5med: a heard Medic call is answered again in the second after its caller was healed whole (`TFMedicHeal.Called`: the answered
   call clears `_caller`, so `call.Speaker != _caller` takes the same call once more), a one-decide flick back to the caller; key the
   answer on the call's tick, not on the caller.
-- r5med: the user's Über push (2026-12-05) still does not fire live. At 2dfa4b804d (dedicated, ts 1, `tools/ai-tf-class --class medic
-  --extra "+ai_tf_medic_trace 2"`, 4 pinned Medics of 8 bots: two Medics, a Soldier and a Scout a team; six runs a map):
-  - cp_granary: the stock-gun Medic held a full bar for 1,828 decides; the advance (`Advance`) was true on 139, the lead on 68 %,
-    but the team around the patient (`TeamAround`: two teammates besides him and the Medic within 750 u) on 5, and all three on none.
-    With the Medic himself counted as one of the two, advance, team and lead held on 18 decides. Rule on the team test.
-  - ctf_2fort: no bar was said full in six runs; the beam is on 13 % of alive decides (cp_granary 25 %) because the Medic has no
-    patient on 64-75 % of decides (cp_granary 38-46 %), not for chasing Scouts (a Scout was his patient on 4-7 % of decides). Our pick
-    ranks as stock's `CSelectPrimaryPatient` does (tf_bot_medic_heal.cpp:60-74, :173-200); stock retreats to spawn without one.
-    Read why no teammate is known (the Soldier dead, the Scout away) before changing the seek.
+- r5med: the user's Über push (2026-12-05) still does not fire live for the stock gun. At 3490e092e4 (dedicated, ts 1, a Medic, Heavy,
+  Soldier, Pyro and Demoman a team, `ai_tf_medic_trace 2`, six runs a map) every filled bar popped (cp_granary 7 of 7, ctf_2fort 3 of 3),
+  but as saves and Kritz pops: no advance or rally pop. On full-bar decides an enemy was known ahead (the fight or the advance) on
+  2.6 % (cp_granary, all a Kritz Medic's) and 0.6 % (ctf_2fort); on ctf_2fort the lead never held with it (an enemy Medic known alive).
+  Read why a full-bar Medic so seldom knows an enemy near his patient (he hangs back; the patient's fights out of his sight) and
+  whether the lead should count an enemy Medic whose bar was seen spent.
 
 ## Two derived jump edges on ctf_2fort no body can take (2026-11-24)
 

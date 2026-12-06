@@ -310,6 +310,38 @@ public sealed class TFMedicRound2Tests
         Assert.Equal((true, false), (Bubbles(true), Bubbles(false)));
     }
 
+    /// <summary>The bubble saves the team being wiped (the user's ruling, 2026-12-05): two teammates killed near him with an enemy in sight, nobody hurt and the resist not on the threat, counted as a team save; with none killed, no bubble.</summary>
+    [Fact]
+    public void TheBubbleSavesTheTeam()
+    {
+        var saves = new List<long>();
+        var mate6 = new ActorId(6, 0x4000_0001);
+        var mate7 = new ActorId(7, 0x4000_0001);
+        bool Bubbles(bool twoKilled)
+        {
+            TFField f = Field(Vacc(TFMedicClass.ResistBullet));
+            f.StepDrawn(Me(), TFField.Ctf(), Patient(), TFMedicTests.Mate(mate6, East(300f), TFClass.Pyro), TFMedicTests.Mate(mate7, East(-300f), TFClass.Demoman));
+            if (twoKilled)
+                f.StepHearing(Me(), TFField.Ctf(), [AiEvent.KillFeed(f.Bot, new Tick(f.Tick + 1), f.Memory.Board.Actor(mate6.Slot).Id, Enemy),
+                                                    AiEvent.KillFeed(f.Bot, new Tick(f.Tick + 1), f.Memory.Board.Actor(mate7.Slot).Id, Enemy)],
+                              Patient());
+            for (int k = 0; k < 8; k++)
+            {
+                if (IsRow(f, f.StepDrawn(Me(), TFField.Ctf(), Patient(), TFMedicTests.Foe(Enemy, East(1200f))), TFMedicClass.Bubble))
+                {
+                    saves.Add(Counter(f, "medic.pop_team_saves"));
+                    return true;
+                }
+
+            }
+
+            return false;
+        }
+
+        Assert.Equal((true, false), (Bubbles(true), Bubbles(false)));
+        Assert.Equal([1L], saves);
+    }
+
     /// <summary>Hurt with the resist on bullets against Soldiers: the press first, no bubble of the wrong type.</summary>
     [Fact]
     public void AWrongResistIsPressedBeforeAnyBubble()

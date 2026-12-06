@@ -124,12 +124,14 @@ public sealed partial class TFDecider
         }
 
         /// <summary>A death, by the class of the enemy last in sight (the target the bot fought): once a death, though the tree is told it is dead at every decide till it respawns.</summary>
-        private void TallyDeath()
+        private void TallyDeath(bool died)
         {
-            if (_deathTallied)
+            // The blade's stamp goes with every life's end; the death is tallied only for a death, once (a class changed alive is none:
+            // the Fable review of r5med, third round, finding 4).
+            _bladeOut = _bladeKilled = false;
+            if (!died || _deathTallied)
                 return;
             _deathTallied = true;
-            _bladeOut = _bladeKilled = false;
             if ((uint)_lastTargetClass < (uint)_deathsFacing.Length && _lastTargetClass != 0)
                 _deathsFacing[_lastTargetClass]++;
         }

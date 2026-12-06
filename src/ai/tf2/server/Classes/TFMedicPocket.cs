@@ -143,6 +143,9 @@ public sealed partial class TFDecider
             chosen = default;
             if (!PocketAlive() || !TryMate(_pocket, out Mate pocket) || !MayBePrimary(pocket.Class))
                 return false;
+            // Another player's beam on him (stock's another-Medic rule, tf_bot_medic_heal.cpp:110-127): stock's pick decides, for now.
+            if ((pocket.Conditions & ActorConditions.HealedByAnother) != 0)
+                return false;
             // Out of the beam's reach (or out of sight: C1), the pocket gives way for now to stock's pick when a teammate in sight is within
             // it: stock's same-rank tolerance then decides between them. Live at 8b36e9ea8b (one cp_granary run) the Medic kept on a
             // pocket out of reach and beamed 28 % of his life (wave 2's stock pick: 49 %).
@@ -191,12 +194,12 @@ public sealed partial class TFDecider
         }
 
         /// <summary>A life's end, once a death (the decider tells every dead decide): the pocket is kept (a living one is gone back to); a charge lost over the class keep's line is counted.</summary>
-        private void PocketDied()
+        private void PocketDied(bool died)
         {
             if (_pocketDead)
                 return;
             _pocketDead = true;
-            _diedOverKeep += TFMedicClassKeep.Keeps(medigunInHand: true, _charge) ? 1 : 0;
+            _diedOverKeep += died && TFMedicClassKeep.Keeps(medigunInHand: true, _charge) ? 1 : 0;
             _pocketDiedWith = _pocket.IsValid;
         }
 
@@ -354,6 +357,17 @@ public sealed partial class TFDecider
             _pocketJumpHolds++;
             D.Jumps?.LinkRefused(D._bot.Slot, D._now, D._goal, Jump.JumpLinkRefusal.Pocket);
             return true;
+        }
+
+        /// <summary>
+        /// A life's end (<see cref="SoldierPlay.Died"/>): the latch on his Medic, the bond and the look are let go, and his route planner is
+        /// told his own floor again, so his next life's first route may take blast links (the Fable review of r5med, finding 6: a Pocket
+        /// who died under the beam left the 1000 floor in his slot through the death).
+        /// </summary>
+        private void PocketLifeEnded()
+        {
+            (_pocketMedic, _pocketBonded, _pocketBeamed, _pocketPushing, _pocketLookSince, _pocketReadAt) = (0, false, false, false, new Tick(-1), new Tick(-1));
+            D.Jumps?.Floor(D._bot, JumpFloor);
         }
 
         /// <summary>The floor his route planner is told: <see cref="TFMedicPocket.NoLinkFloor"/> with a Medic (the beam on him or the latch), else <paramref name="floor"/>.</summary>

@@ -1274,7 +1274,7 @@ public sealed partial class TFDecider
 
         // ------------------------------------------------------------------ a life and the counters
 
-        public override void Died()
+        public override void LifeEnded(bool died)
         {
             (_atSpot, _zoomed, _jarPhase, _held, _leaveAt, _behindUntil, _reserveSeen) = (false, false, 0, null, default, default, -1);
             (_critJarAt, _critJarOn) = (new(-100000), ActorId.None);
@@ -1282,7 +1282,7 @@ public sealed partial class TFDecider
             _spotsMade = false;
             _spotCache.Clear();
             _givenUp.Clear();
-            BowDied();
+            BowDied(died);
             // A slot cleared and made again between two decides must not hide the next hit's attacker (the review's L8).
             _takenFrom.Clear();
         }

@@ -45,10 +45,17 @@ public sealed class TFViewWiringTests
     {
         public Dictionary<int, int> By { get; } = new();
 
+        /// <summary>Who heals each patient, by entry index (<see cref="ITFPlayerHealing.HealerIndexes"/>); a patient in <see cref="By"/> alone has nameless healers.</summary>
+        public Dictionary<int, int[]> Who { get; } = new();
+
         public static ITFPlayerHealing None() => DispatchProxy.Create<ITFPlayerHealing, Healers>();
 
-        protected override object? Invoke(MethodInfo? method, object?[]? args)
-            => method?.Name == nameof(ITFPlayerHealing.NumHealers) ? By.GetValueOrDefault((int)args![0]!) : throw new InvalidOperationException($"asked {method?.Name}");
+        protected override object? Invoke(MethodInfo? method, object?[]? args) => method?.Name switch
+        {
+            nameof(ITFPlayerHealing.NumHealers) => Who.TryGetValue((int)args![0]!, out int[]? who) ? who.Length : By.GetValueOrDefault((int)args![0]!),
+            nameof(ITFPlayerHealing.HealerIndexes) => Who.GetValueOrDefault((int)args![0]!) ?? [],
+            _ => throw new InvalidOperationException($"asked {method?.Name}"),
+        };
     }
 
     /// <summary>The players' bodies a fact sets (round 2's S4); anyone else dry and on the ground.</summary>

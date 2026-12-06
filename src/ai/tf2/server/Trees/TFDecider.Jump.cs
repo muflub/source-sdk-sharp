@@ -602,10 +602,18 @@ public sealed partial class TFDecider
     /// jump by health's landing, or in it, it counts against the rule, and within as long of a plain jump's landing by a place
     /// against those; nothing is owed.
     /// </summary>
-    private void HealthJumpDied()
+    private void HealthJumpDied(bool died = true)
     {
         if (_packLinkSought)
-            SeekEnded(PackSeekEnd.Died);
+            SeekEnded(died ? PackSeekEnd.Died : PackSeekEnd.Other);
+        // A class changed alive (the Fable review of r5med, third round, finding 2): the jump's state ends, no death is counted and no
+        // owed visit is lost to one.
+        if (!died)
+        {
+            (_jumpByHealth, _jumpHealOwed, _jumpLanded, _landedByHealth) = (false, false, default, false);
+            return;
+        }
+
         if (_livedSinceDeath)
             Deaths++;
         _livedSinceDeath = false;

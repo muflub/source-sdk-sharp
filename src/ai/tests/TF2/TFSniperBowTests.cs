@@ -455,6 +455,18 @@ public sealed class TFSniperBowTests
         return f;
     }
 
+    /// <summary>
+    /// A draw held as the class changes alive is no death's end (the Fable review of r5med, third round, finding 2): the Sniper who
+    /// becomes a Soldier alive with the bow drawn counts no <c>sniper.draw_end_death</c>; the control, killed drawn, counts one.
+    /// </summary>
+    [Fact]
+    public void ADrawHeldAsTheClassChangesAliveIsNoDeathsEnd()
+    {
+        TFField changed = Ended(s => s with { Class = (int)TFClass.Soldier }, decides: 1);
+        TFField killed = Ended(s => s with { Flags = SelfFlags.None }, decides: 1);
+        Assert.Equal((0L, 1L), (Counter(changed, "sniper.draw_end_death"), Counter(killed, "sniper.draw_end_death")));
+    }
+
     /// <summary>A draw whose bar empties as the bow's rounds fall is one draw that ended in an arrow.</summary>
     [Fact]
     public void ADrawEndingAsTheRoundsFallEndsInAnArrow()

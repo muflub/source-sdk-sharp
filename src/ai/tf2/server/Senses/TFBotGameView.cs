@@ -156,10 +156,22 @@ public sealed class TFBotGameView(ITFActorFacts actors, ITFPlayerData players, I
         int dress = disguises.DressOf(them.EntryIndex) is { } row ? weapons.IndexOf(row) : -1;
         if (!Draw(viewerTeam, in drawn, dress, ref facts, bodies.BodyOf(them)))
             return false;
-        // A Medic's beam on him, which every client draws (lane r3hit).
+        // A Medic's beam on him, which every client draws (lane r3hit); and whether one of them is another player's than the viewer's.
         if (healing.NumHealers(them.EntryIndex) > 0)
-            facts = facts with { Conditions = facts.Conditions | ActorConditions.Healed };
+            facts = facts with { Conditions = facts.Conditions | ActorConditions.Healed | (HealedByAnother(viewer, them) ? ActorConditions.HealedByAnother : 0) };
         return true;
+    }
+
+    /// <summary>Whether a player other than <paramref name="viewer"/> heals <paramref name="them"/> (a dispenser is no player: stock's <c>IsPlayer</c> test, tf_bot_medic_heal.cpp:115).</summary>
+    private bool HealedByAnother(EntityHandle viewer, EntityHandle them)
+    {
+        foreach (int healer in healing.HealerIndexes(them.EntryIndex))
+        {
+            if (healer != viewer.EntryIndex && actors.TryRead(healer, out _))
+                return true;
+        }
+
+        return false;
     }
 
 

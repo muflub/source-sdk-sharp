@@ -104,6 +104,9 @@ public sealed class KnownActor
 
     public bool Dead { get; internal set; }
 
+    /// <summary>The kill feed's tick of its last death (default: none heard), stamped at every death, the board's flag set or not.</summary>
+    public Tick DiedTick { get; internal set; }
+
     /// <summary>
     /// The team it was last shown on (plan_bots_teams_tf2 B.3): its rendered team when
     /// sighted, the <c>player_team</c> event and the scoreboard's column otherwise; 0 none.

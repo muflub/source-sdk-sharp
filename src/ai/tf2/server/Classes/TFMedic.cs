@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using SourceSharp.Abi;
 using SourceSharp.Ai.TF2.Knowledge;
 using TF2.Server.Econ;
 using TF2.Shared;
@@ -87,6 +88,26 @@ public static class TFMedicClass
     public static TFClassSpec Spec() => new(TFClass.Medic, Ready, Abilities(), Archetypes());
 }
 
+/// <summary>The Medic's pop trace (<see cref="TFDecider.MedicTrace"/>): a line each decide a Medic bot's charge is at 90 % or more, naming each pop gate's answer.</summary>
+[ConVar("ai_tf_medic_trace", "0", Help = "1: a Medic bot with its charge at 90 % or more (2: at any charge) logs a [SourceSharp/Ai] medic-pop line each decide (the medigun, the patient, the lead, the team, the threat, each pop gate's answer); for bots added afterwards", Flags = ConVarFlags.Cheat)]
+public sealed class TFMedicTraceConVar : IntConVar { }
+
+/// <summary>Where a Medic bot with no patient goes (<see cref="TFDecider.MedicSeeksTeam"/>): the measured A/B's switch.</summary>
+[ConVar("ai_tf_medic_seek", "1", Help = "1: a Medic bot with no patient goes to where a teammate may be found (a caller, the last one perceived, the team's way); 0: back to where he spawned, as stock's CTFBotMedicRetreat; for bots added afterwards", Flags = ConVarFlags.Cheat)]
+public sealed class TFMedicSeekConVar : IntConVar { }
+
+public sealed partial class TFDecider
+{
+    /// <summary>Where a Medic bot's pop trace goes (<c>ai_tf_medic_trace</c> on when he was added); null, no trace.</summary>
+    public Action<string>? MedicTrace { get; set; }
+
+    /// <summary>Whether the pop trace writes every decide, whatever the charge (<c>ai_tf_medic_trace 2</c>: why the beam is off).</summary>
+    public bool MedicTraceEvery { get; set; }
+
+    /// <summary>Whether a Medic bot with no patient seeks the team (<c>ai_tf_medic_seek 1</c>), or goes back to where he spawned as stock's retreat.</summary>
+    public bool MedicSeeksTeam { get; set; } = true;
+}
+
 public sealed partial class TFDecider
 {
     /// <summary>
@@ -148,6 +169,13 @@ public sealed partial class TFDecider
             into.Add(new("medic.seek_picks", _seekPicks));
             into.Add(new("medic.pop_sends", _popSends));
             into.Add(new("medic.push_held", _pushHeld));
+            into.Add(new("medic.pop_team_saves", _popsBy[PopTeamSave]));
+            into.Add(new("medic.pop_rally_pushes", _popsBy[PopRallyPush]));
+            into.Add(new("medic.pop_advance_pushes", _popsBy[PopAdvancePush]));
+            into.Add(new("medic.pop_saves", _popsBy[PopSave]));
+            into.Add(new("medic.pop_fight_pushes", _popsBy[PopFightPush]));
+            into.Add(new("medic.unpatient_decides", _unpatientDecides));
+            into.Add(new("medic.patient_finds", _patientFinds));
             into.Add(new("medic.beam_drops", _beamDrops));
             into.Add(new("medic.beam_oneshots", _beamOneShots));
             into.Add(new("medic.beam_plain", _beamPlain));
@@ -169,6 +197,6 @@ public sealed partial class TFDecider
             CountPocketInto(into);
         }
 
-        public override void Died() => MedicDied();
+        public override void LifeEnded(bool died) => MedicDied(died);
     }
 }

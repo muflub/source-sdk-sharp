@@ -101,7 +101,7 @@ public sealed class TFMedicClassKeepTests : IDisposable
             red[(int)TFClass.Medic] = 2;
             red[(int)TFClass.Soldier] = 4;
             for (int frame = 0; frame < 2; frame++)
-                pick.Step(10f + frame, false, [new TFClassSeat(3, Bot, (int)TFTeam.Red, TFClass.Medic, false, null, holds)], red, new int[(int)TFClass.CountAll], 30f, 120f);
+                pick.Step(10f + frame, false, [new TFClassSeat(3, Bot, (int)TFTeam.Red, TFClass.Medic, false, null, holds)], red, new int[(int)TFClass.CountAll], 30f, 120f, reevaluate: false);
             return (pick.Clock.Kept(TFClass.Medic), sent.Sent.Count);
         }
 

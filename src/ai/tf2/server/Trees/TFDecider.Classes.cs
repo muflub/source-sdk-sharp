@@ -167,6 +167,13 @@ public sealed partial class TFDecider
         public virtual void Died()
         {
         }
+
+        /// <summary>
+        /// A life ended (<see cref="TFDecider.EndLife"/>): by a death (<paramref name="died"/>), or by a class changed alive in the respawn
+        /// room, which forgets as a death does but tallies none (no death faced, no life lost, no Über dropped; the Fable review of r5med,
+        /// second and third rounds). A play that tallies deaths overrides this; the rest forget with <see cref="Died"/>.
+        /// </summary>
+        public virtual void LifeEnded(bool died) => Died();
     }
 
     /// <summary>A class with no play of its own (a class the mod adds, the civilian): the general play, named by its class.</summary>

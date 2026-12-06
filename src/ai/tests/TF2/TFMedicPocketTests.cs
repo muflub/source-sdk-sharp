@@ -217,6 +217,33 @@ public sealed class TFMedicPocketTests
         Assert.Equal(Soldier, BeamAfterTheCall(TFClass.Sniper, 1f));
     }
 
+    /// <summary>
+    /// Stock's another-Medic rule (tf_bot_medic_heal.cpp:110-127): a teammate another player's beam is on gives way, as the current pick
+    /// (a Soldier 100 u off under another beam loses to a Heavy 300 u off) and as a contender (a Soldier 100 u off under another beam does
+    /// not take the beam from a Heavy 500 u off, where 400 u nearer would); and a pocket another beam comes onto gives way to the Heavy.
+    /// The controls, with no other beam: the Soldier both times, and the pocket kept.
+    /// </summary>
+    [Fact]
+    public void ATeammateAnotherMedicHealsIsPassedOver()
+    {
+        ActorFacts Sol(float at, bool other) => TFMedicTests.Mate(Soldier, East(at), TFClass.Soldier,
+                                                                   other ? ActorConditions.Healed | ActorConditions.HealedByAnother : ActorConditions.None);
+        ActorFacts Hvy(float at) => TFMedicTests.Mate(Heavy, East(-at), TFClass.HeavyWeapons);
+        ActorId First(params ActorFacts[] seen) => MedicField().StepDrawn(Medic(Mid), TFField.Ctf(), seen).Look.Actor;
+
+        Assert.Equal((Heavy, Soldier), (First(Sol(100f, true), Hvy(300f)), First(Sol(100f, false), Hvy(300f))));
+        Assert.Equal((Heavy, Soldier), (First(Hvy(500f), Sol(100f, true)), First(Hvy(500f), Sol(100f, false))));
+
+        ActorId PocketAfter(bool other)
+        {
+            TFField f = MedicField();
+            f.StepDrawn(Medic(Mid), TFField.Ctf(), Sol(200f, false));
+            return f.StepDrawn(Medic(Mid), TFField.Ctf(), Sol(200f, other), Hvy(300f)).Look.Actor;
+        }
+
+        Assert.Equal((Heavy, Soldier), (PocketAfter(true), PocketAfter(false)));
+    }
+
     // ------------------------------------------------------------------ the Soldier's side
 
     private static TFKitItem Item(TFLoadoutSlot slot, int defindex, string itemClass, int kind) => new(slot, defindex, itemClass, kind, []);
@@ -324,6 +351,28 @@ public sealed class TFMedicPocketTests
         Assert.True(refused > 0, "the held jump is told");
         Assert.Equal((TFDecider.RocketJumpHealthFloor, 0), Run(TFMedicPocket.Archetype, SoldierHud()));
         Assert.Equal((TFDecider.RocketJumpHealthFloor, 0), Run(TFSoldierClass.Stock, SoldierHud(healer: MedicSlot)));
+    }
+
+    /// <summary>
+    /// A Pocket who dies under the beam tells his route his own floor at his death (the Fable review of r5med, finding 6), not the 1000
+    /// that plans no link, and his next life does not go back to that Medic. The control: beamed and alive, he tells 1000.
+    /// </summary>
+    [Fact]
+    public void APocketWhoDiesTellsHisRouteHisOwnFloor()
+    {
+        var ear = new RouteEar();
+        TFField f = SoldierAs(TFMedicPocket.Archetype, SoldierHud(healer: MedicSlot), ear);
+        int start = f.Tick;
+        do
+            f.Step(TFField.Self(Mid), TFField.Ctf());
+        while ((f.Tick - start) * 0.015f < 4f);
+        Assert.Equal(TFMedicPocket.NoLinkFloor, ear.Floor);
+        f.Hud = SoldierHud();
+        f.Step(TFField.Self(Mid) with { Flags = SelfFlags.None }, TFField.Ctf());
+        Assert.Equal(TFDecider.RocketJumpHealthFloor, ear.Floor);
+        for (int k = 0; k < 10; k++)
+            f.Step(TFField.Self(East(700f)), null);
+        Assert.NotEqual("back to my Medic", f.Decider.Doing.Verdict);
     }
 
     /// <summary>

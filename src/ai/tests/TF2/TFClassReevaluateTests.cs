@@ -2,6 +2,7 @@ using SourceSharp.Abi;
 using SourceSharp.Ai.Server;
 using SourceSharp.Ai.Server.Senses;
 using SourceSharp.Ai.TF2;
+using SourceSharp.Ai.Tests.Senses;
 using SourceSharp.Server;
 using SourceSharp.Server.Interop;
 using TF2.Shared;
@@ -128,6 +129,165 @@ public sealed class TFClassReevaluateTests
         Assert.Equal(2, Changes);
     }
 
+    /// <summary>
+    /// A death starts the draw again (stock rebuilds the bot's behaviour at every spawn, NextBotPlayer.h:550): a draw started at 10 s and
+    /// run out while he was out of the room is not carried over his death, so back in the room at 30 s he waits a new 1 to 2 s, and changes
+    /// by 32 s. (The dead seat holds his class, so the death itself makes no change.)
+    /// </summary>
+    [Fact]
+    public void TheDrawStartsAgainAfterADeath()
+    {
+        Step(10f, true, Living(3));
+        Step(11f, true, Living(3, inRoom: false));
+        Step(20f, true, new TFClassSeat(3, Player(3), (int)TFTeam.Red, TFClass.Soldier, false, null, HoldsClass: true));
+        Step(30f, true, Living(3));
+        Assert.Equal(0, Changes);
+        Step(32f, true, Living(3));
+        Assert.Equal(1, Changes);
+    }
+
+    /// <summary>A pick with the frame's reads (<see cref="TFBotClassPick.Seat"/>): the bot's life and team, the respawn rooms, and the convar.</summary>
+    private static (TFBotClassPick Pick, List<bool> Asked) Reading(bool on, bool alive)
+    {
+        var asked = new List<bool>();
+        var convars = new ConVarRegistry(new NamedConVars(new Dictionary<string, string> { ["ai_bot_reevaluate_class_in_spawnroom"] = on ? "1" : "0" }));
+        IEnginePlayers players = FakeEngine.Of<IEnginePlayers>((m, a) => m.Name switch
+        {
+            "IsAlive" => alive,
+            "GetTeam" => (int)TFTeam.Red,
+            _ => throw FakeEngine.Unasked(m),
+        });
+        var rooms = FakeEngine.Of<global::TF2.Server.Entities.Rooms.ITFRespawnRooms>((m, a) =>
+        {
+            if (m.Name != "InRespawnRoom")
+                throw FakeEngine.Unasked(m);
+            asked.Add((bool)a[1]!);
+            return (bool)a[1]!;
+        });
+        var pick = new TFBotClassPick(null!, players, null!, new Commands(), null!, new TFBotPins(), null!, null!, null!, null!, null!, null!, null!,
+                                      convars.Declare<AiBotReevaluateClassInSpawnroomConVar>(), rooms);
+        return (pick, asked);
+    }
+
+    /// <summary>
+    /// The frame's read of a bot (what OnPostThink seats): alive, with the convar on, the respawn rooms are asked for his own team's room
+    /// only (sameTeamOnly), and he is seated in it; with the convar off, or dead, the rooms are not asked and he is not.
+    /// </summary>
+    [Fact]
+    public void TheFrameSeatsALivingBotInHisOwnTeamsRoomWithTheConVarOn()
+    {
+        (TFBotClassPick on, List<bool> askedOn) = Reading(on: true, alive: true);
+        TFClassSeat seat = on.Seat(3, Player(3), TFClass.Soldier, null);
+        Assert.Equal((true, true, (int)TFTeam.Red), (seat.InSpawnRoom, seat.Alive, seat.Team));
+        Assert.Equal([true], askedOn);
+
+        (TFBotClassPick off, List<bool> askedOff) = Reading(on: false, alive: true);
+        Assert.False(off.Seat(3, Player(3), TFClass.Soldier, null).InSpawnRoom);
+        (TFBotClassPick dead, List<bool> askedDead) = Reading(on: true, alive: false);
+        Assert.False(dead.Seat(3, Player(3), TFClass.Soldier, null).InSpawnRoom);
+        Assert.Equal((0, 0), (askedOff.Count, askedDead.Count));
+    }
+
+    /// <summary>
+    /// A class changed alive (the respawn room's re-evaluation) ends the old play's life (the Fable review of r5med, finding 4): a Medic
+    /// with a full bar says "ÜberCharge ready!", becomes a Soldier alive and a Medic again with the bar still full, and says it again
+    /// (his life's state, the bar's last reading, began anew); the control, a Medic who plays on, says it once.
+    /// </summary>
+    [Fact]
+    public void ALivingClassChangeEndsTheOldLife()
+    {
+        long ReadySaid(bool changes)
+        {
+            TFField f = TFMedicTests.Field(TFMedicTests.Hud(charge: 1f));
+            SelfState As(TFClass c) => TFField.Self(new AiVector(300f, 256f, 0f), health: 150, weapon: TFMedicTests.Medigun, clip: 0, playerClass: c);
+            for (int k = 0; k < 3; k++)
+                f.Step(As(TFClass.Medic), TFField.Ctf());
+            for (int k = 0; k < 3; k++)
+                f.Step(As(changes ? TFClass.Soldier : TFClass.Medic), TFField.Ctf());
+            for (int k = 0; k < 3; k++)
+                f.Step(As(TFClass.Medic), TFField.Ctf());
+            return f.Decider.ClassCounters().Single(c => c.Key == "medic.ready_said").Value;
+        }
+
+        Assert.Equal((2L, 1L), (ReadySaid(changes: true), ReadySaid(changes: false)));
+    }
+
+    /// <summary>The bot's first life as <paramref name="first"/>, then three decides changed alive to <paramref name="then"/> or killed.</summary>
+    private static TFField EndedAs(TFClass first, TFClass then, bool dies)
+    {
+        bool medic = first == TFClass.Medic;
+        TFField f = medic ? TFMedicTests.Field(TFMedicTests.Hud(charge: 1f)) : new TFField();
+        SelfState As(TFClass c) => TFField.Self(new AiVector(300f, 256f, 0f), health: 150, weapon: medic ? TFMedicTests.Medigun : TFField.Launcher, clip: 0, playerClass: c);
+        var foe = TFMedicTests.Foe(new ActorId(9, 0x4000_0001), new AiVector(900f, 256f, 0f));
+        for (int k = 0; k < 5; k++)
+            f.StepDrawn(As(first), TFField.Ctf(), foe);
+        for (int k = 0; k < 3; k++)
+            f.StepDrawn(dies ? As(first) with { Flags = SelfFlags.None } : As(then), TFField.Ctf());
+        return f;
+    }
+
+    private static long Count(TFField f, string key) => f.Decider.ClassCounters().Single(c => c.Key == key).Value;
+
+    /// <summary>A Medic with a full bar who becomes a Soldier alive drops no Über (the Fable review of r5med, second round, a row); killed, he does.</summary>
+    [Fact]
+    public void ALivingClassChangeDropsNoUber()
+        => Assert.Equal((0L, 1L), (Count(EndedAs(TFClass.Medic, TFClass.Soldier, dies: false), "medic.dropped"),
+                                   Count(EndedAs(TFClass.Medic, TFClass.Soldier, dies: true), "medic.dropped")));
+
+    /// <summary>A Spy who becomes a Soldier alive has no life counted (the Fable review of r5med, second round, a row); killed, he has.</summary>
+    [Fact]
+    public void ALivingClassChangeLosesNoSpyLife()
+        => Assert.Equal((0L, 1L), (Count(EndedAs(TFClass.Spy, TFClass.Soldier, dies: false), "spy.lives"),
+                                   Count(EndedAs(TFClass.Spy, TFClass.Soldier, dies: true), "spy.lives")));
+
+    /// <summary>A Soldier fighting a Soldier who becomes a Medic alive has no death facing him counted (the Fable review of r5med, second round, a row); killed, he has.</summary>
+    [Fact]
+    public void ALivingClassChangeFacesNoSoldierDeath()
+        => Assert.Equal((0L, 1L), (Count(EndedAs(TFClass.Soldier, TFClass.Medic, dies: false), "soldier.deaths_facing_soldier"),
+                                   Count(EndedAs(TFClass.Soldier, TFClass.Medic, dies: true), "soldier.deaths_facing_soldier")));
+
+    /// <summary>
+    /// A Soldier's class changed alive is not in the decider's deaths (the Fable review of r5med, third round, finding 2: the jump rule's
+    /// death total): a Soldier who becomes a Medic alive leaves <see cref="TFDecider.Deaths"/> at 0; the control, the Soldier killed, counts 1.
+    /// </summary>
+    [Fact]
+    public void ALivingClassChangeIsNotInTheDecidersDeaths()
+    {
+        int Deaths(bool dies)
+        {
+            var f = new TFField();
+            SelfState Me(TFClass c) => TFField.Self(new AiVector(300f, 256f, 0f), playerClass: c);
+            for (int k = 0; k < 5; k++)
+                f.Step(Me(TFClass.Soldier), TFField.Ctf());
+            for (int k = 0; k < 3; k++)
+                f.Step(dies ? Me(TFClass.Soldier) with { Flags = SelfFlags.None } : Me(TFClass.Medic), TFField.Ctf());
+            return f.Decider.Deaths;
+        }
+
+        Assert.Equal((0, 1), (Deaths(dies: false), Deaths(dies: true)));
+    }
+
+    /// <summary>
+    /// A Medic whose class changes alive over his class keep (a full bar) is not counted as dying over it (the Fable review of r5med, third
+    /// round, finding 4): <c>medic.died_over_keep</c> 0; the control, the same Medic killed, 1.
+    /// </summary>
+    [Fact]
+    public void ALivingClassChangeIsNoMedicDeathOverHisKeep()
+    {
+        long OverKeep(bool dies)
+        {
+            TFField f = TFMedicTests.Field(TFMedicTests.Hud(charge: 1f));
+            SelfState As(TFClass c) => TFField.Self(new AiVector(300f, 256f, 0f), health: 150, weapon: TFMedicTests.Medigun, clip: 0, playerClass: c);
+            for (int k = 0; k < 3; k++)
+                f.Step(As(TFClass.Medic), TFField.Ctf());
+            for (int k = 0; k < 3; k++)
+                f.Step(dies ? As(TFClass.Medic) with { Flags = SelfFlags.None } : As(TFClass.Soldier), TFField.Ctf());
+            return f.Decider.ClassCounters().Single(c => c.Key == "medic.died_over_keep").Value;
+        }
+
+        Assert.Equal((0L, 1L), (OverKeep(dies: false), OverKeep(dies: true)));
+    }
+
     /// <summary>A pinned bot never changes in his respawn room.</summary>
     [Fact]
     public void APinnedBotNeverChangesInTheRoom()
@@ -139,23 +299,85 @@ public sealed class TFClassReevaluateTests
     }
 
     /// <summary>
-    /// The pick's two new parts are on the server: the game's respawn rooms registered by the TF2 game's and the AI's assemblies, and the
-    /// convar a [ConVar] the registry binds (stock's name with ai_bot_ in front, default 1 as stock's). The control: a type no assembly
-    /// registers is not.
+    /// The pick built by the server's own container (the TF2 game's, the AI's and the core's registrations): every part it asks for is
+    /// the registered one, and only what no assembly registers (the engine's, the convars' registry) is filled with a stand-in, found by
+    /// the container's own "cannot be constructed" answers. The game's respawn rooms and the Medic's meters come from the registrations,
+    /// never a stand-in.
     /// </summary>
     [Fact]
-    public void TheReevaluationsPartsAreRegisteredOnTheServer()
+    public void TheServersContainerBuildsThePick()
     {
         var services = new ServiceContainer();
-        SideServices.Register(services, Side.Server, [.. typeof(global::TF2.Server.Player.TFServerActorFacts).Assembly.GetTypes(),
-                                                      .. typeof(VisionPass).Assembly.GetTypes(), .. typeof(TFBotGame).Assembly.GetTypes()]);
-        Type[] parts = [.. typeof(TFBotClassPick).GetConstructors().Single().GetParameters().Select(p => p.ParameterType)];
-        Assert.Contains(typeof(AiBotReevaluateClassInSpawnroomConVar), parts);
-        Assert.Contains(typeof(global::TF2.Server.Entities.Rooms.ITFRespawnRooms), parts);
-        var declared = (ConVarAttribute)Attribute.GetCustomAttribute(typeof(AiBotReevaluateClassInSpawnroomConVar), typeof(ConVarAttribute))!;
-        Assert.Equal(("ai_bot_reevaluate_class_in_spawnroom", "1"), (declared.Name, declared.DefaultValue));
-        Assert.True(services.IsRegistered(typeof(global::TF2.Server.Entities.Rooms.ITFRespawnRooms)));
-        Assert.True(services.IsRegistered(typeof(TFBotClassPick)));
-        Assert.False(services.IsRegistered(typeof(TFClassReevaluateTests)));
+        Type[] all = [.. typeof(global::TF2.Server.Player.TFServerActorFacts).Assembly.GetTypes(), .. typeof(VisionPass).Assembly.GetTypes(),
+                      .. typeof(TFBotGame).Assembly.GetTypes()];
+        SideServices.Register(services, Side.Server, all);
+        List<Type> filled = Fill(services, typeof(TFBotClassPick), all);
+        Assert.IsType<TFBotClassPick>(services.Resolve(typeof(TFBotClassPick)));
+        Assert.DoesNotContain(typeof(global::TF2.Server.Entities.Rooms.ITFRespawnRooms), filled);
+        Assert.DoesNotContain(typeof(SourceSharp.Ai.TF2.Senses.TFMedigunMeters), filled);
+        Assert.DoesNotContain(typeof(TFBotPins), filled);
+    }
+
+    /// <summary>Resolves <paramref name="wanted"/>, filling each parameter the container says nothing registers with a stand-in that answers defaults, and standing in whole a part whose constructor works over those defaults; answers what was filled.</summary>
+    internal static List<Type> Fill(ServiceContainer services, Type wanted, Type[] types)
+    {
+        var filled = new List<Type>();
+        var parse = new System.Text.RegularExpressions.Regex("^(\\S+) cannot be constructed: parameter '([^']+)' cannot be filled because no service is registered for (\\S+)$");
+        for (int round = 0; round < 500; round++)
+        {
+            try
+            {
+                services.Resolve(wanted);
+                return filled;
+            }
+            catch (ServiceResolutionException e)
+            {
+                var m = parse.Match(e.Message);
+                Assert.True(m.Success, e.Message);
+                Type owner = types.Concat(AppDomain.CurrentDomain.GetAssemblies().SelectMany(SafeTypes))
+                                  .First(t => t.Name == m.Groups[1].Value && t.GetConstructors().Any(c => c.GetParameters().Any(p => p.Name == m.Groups[2].Value)));
+                Type need = owner.GetConstructors().SelectMany(c => c.GetParameters()).First(p => p.Name == m.Groups[2].Value).ParameterType;
+                object stand = need.IsInterface
+                    ? typeof(System.Reflection.DispatchProxy).GetMethod(nameof(System.Reflection.DispatchProxy.Create), 2, Type.EmptyTypes)!
+                        .MakeGenericMethod(need, typeof(Quiet)).Invoke(null, null)!
+                    : System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(need);
+                services.AddInstance(need, stand);
+                filled.Add(need);
+            }
+            catch (Exception e) when (e is not ServiceResolutionException && e is not Xunit.Sdk.XunitException)
+            {
+                // A constructor of the graph that does work over a stand-in's defaults: that part is stood in whole, as itself and
+                // under each interface the container knows it by.
+                Type broke = new System.Diagnostics.StackTrace(e.GetBaseException()).GetFrames()
+                                 .Select(f => f.GetMethod()).First(mb => mb is System.Reflection.ConstructorInfo)!.DeclaringType!;
+                object stand = System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(broke);
+                foreach (Type known in broke.GetInterfaces().Append(broke).Where(services.IsRegistered))
+                {
+                    services.AddInstance(known, stand);
+                    filled.Add(known);
+                }
+            }
+        }
+
+        throw new InvalidOperationException("the fill did not settle");
+    }
+
+    /// <summary>A stand-in that answers every call with its return type's default (a constructor of the graph may ask one).</summary>
+    public class Quiet : System.Reflection.DispatchProxy
+    {
+        protected override object? Invoke(System.Reflection.MethodInfo? method, object?[]? args) =>
+            method is null || method.ReturnType == typeof(void) || !method.ReturnType.IsValueType ? null : Activator.CreateInstance(method.ReturnType);
+    }
+
+    private static IEnumerable<Type> SafeTypes(System.Reflection.Assembly a)
+    {
+        try
+        {
+            return a.GetTypes();
+        }
+        catch (System.Reflection.ReflectionTypeLoadException e)
+        {
+            return e.Types.Where(t => t is not null)!;
+        }
     }
 }

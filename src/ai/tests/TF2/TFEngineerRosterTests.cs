@@ -95,7 +95,7 @@ public sealed class TFEngineerRosterTests
     {
         (TFBotClassPick pick, Commands sent) = Pick();
         pick.Step(10f, false, [new TFClassSeat(3, Engineer, (int)TFTeam.Red, TFClass.Engineer, false, null, holds)], Team(),
-                  new int[(int)TFClass.CountAll], 30f, 120f);
+                  new int[(int)TFClass.CountAll], 30f, 120f, reevaluate: false);
         return [.. sent.Sent.Select(s => s.Command)];
     }
 

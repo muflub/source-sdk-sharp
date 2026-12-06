@@ -172,6 +172,24 @@ public sealed class TFRouteFamilyTests
         Assert.Equal((South.Bin.Packed, TFDecider.DoorScore, false, TFField.Red), (t.Choice, t.Score, t.Drawn, t.Team));
     }
 
+    /// <summary>
+    /// A class changed alive past the door is no try (the Fable review of r5med, second round, a row: a living change is no death): the
+    /// same run as the quarter's, the bot a Medic alive at the death's place, keeps no try; and the Soldier's run does not carry into the
+    /// Medic's life to be scored at his death there (the third round, finding 4).
+    /// </summary>
+    [Fact]
+    public void AClassChangedAlivePastTheDoorIsNoTry()
+    {
+        TFField f = Attacker(Store());
+        Run(f, decides: 6, from: South.At + new AiVector(-300f, 0f, 0f));
+        Assert.True(f.Decider.FamilyRuns >= 1);
+        AiVector there = South.At + new AiVector(200f, 0f, 0f);
+        f.Step(TFField.Self(there, playerClass: global::TF2.Shared.TFClass.Medic), TFField.Ctf());
+        Assert.Empty(f.Decider.FamilyTries);
+        f.Step(TFField.Self(there, playerClass: global::TF2.Shared.TFClass.Medic) with { Flags = SelfFlags.Grounded, Health = 0 }, TFField.Ctf());
+        Assert.DoesNotContain(f.Decider.FamilyTries, t => t.Class == (int)global::TF2.Shared.TFClass.Soldier);
+    }
+
     [Fact]
     public void APickupIsATryScoredOne()
     {

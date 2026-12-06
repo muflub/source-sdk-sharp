@@ -132,8 +132,9 @@ public readonly record struct TFClassSeat(int Slot, EntityHandle Player, int Tea
 /// <item>A living bot in its own team's respawn room weighs a change too (stock's spawn-room re-evaluation,
 /// tf_bot_behavior.cpp:152-173, <c>ai_bot_reevaluate_class_in_spawnroom</c>): the first frame there starts a draw of 1 to 2 s,
 /// and when it has run the bot weighs a change as a dead bot does, under the same window and stay; its class keep (stock's
-/// <c>CanChangeClass</c>) stops it. The draw is not started again until it has run (stock's timer is not reset on leaving the
-/// room or dying). Stock's bot then kills itself and picks on its death (<c>ReEvaluateCurrentClass</c>, tf_bot.cpp:1394-1399); a
+/// <c>CanChangeClass</c>) stops it. Leaving the room does not start the draw again (stock's timer is invalidated only when it has
+/// run), but a death does: stock rebuilds the bot's behaviour at every spawn (<c>NextBotPlayer::Spawn</c> resets the bot,
+/// NextBotPlayer.h:550), so each life's timer starts unstarted. Stock's bot then kills itself and picks on its death (<c>ReEvaluateCurrentClass</c>, tf_bot.cpp:1394-1399); a
 /// player sends <c>joinclass</c>, which in the respawn room respawns him at once as the new class
 /// (<c>HandleCommand_JoinClass</c>, tf_player.cpp:6981), and so does the bot.</item>
 /// <item>A class whose file is not ready (<see cref="TFClassSpecs.Ready"/>) is never fielded unless
@@ -225,14 +226,24 @@ public sealed class TFBotClassPick(AiBots bots, IEnginePlayers players, TFPlayer
             if (player == EntityHandle.None)
                 continue;
             TFClass desired = carriers.Part<TFPlayerClass>(player.EntryIndex)?.Desired ?? TFClass.Undefined;
-            bool alive = players.IsAlive(player);
-            bool inRoom = alive && reevaluate.Value && rooms.InRespawnRoom(player, sameTeamOnly: true);
-            _seats.Add(new TFClassSeat(bot.Id.Slot, player, players.GetTeam(player), desired, alive, pins.Of(bot.Id),
-                                       HoldsClass(buildings, player, desired) || TFMedicClassKeep.Keeps(medigunMeters, players, player, desired, alive, _meters), inRoom));
+            _seats.Add(Seat(bot.Id.Slot, player, desired, pins.Of(bot.Id)));
         }
 
         CountTeams();
         Step(clock.Now, round.InSetup, _seats, _red, _blue, cooldown.Value, stay.Value, reevaluate.Value);
+    }
+
+    /// <summary>
+    /// What the frame reads of one bot (<see cref="OnPostThink"/>): his life and team, his class keep, and whether he stands alive in
+    /// his own team's respawn room (the game's <c>PointInRespawnRoom</c>, same team only), asked only with
+    /// <c>ai_bot_reevaluate_class_in_spawnroom</c> on.
+    /// </summary>
+    public TFClassSeat Seat(int slot, EntityHandle player, TFClass desired, TFBotPin? pin)
+    {
+        bool alive = players.IsAlive(player);
+        bool inRoom = alive && reevaluate.Value && rooms.InRespawnRoom(player, sameTeamOnly: true);
+        return new TFClassSeat(slot, player, players.GetTeam(player), desired, alive, pin,
+                               HoldsClass(buildings, player, desired) || TFMedicClassKeep.Keeps(medigunMeters, players, player, desired, alive, _meters), inRoom);
     }
 
     /// <summary>
@@ -242,7 +253,7 @@ public sealed class TFBotClassPick(AiBots bots, IEnginePlayers players, TFPlayer
     /// dead, and with <paramref name="reevaluate"/> for the living in their respawn room whose draw has run, the one change the
     /// window lets through this frame.
     /// </summary>
-    public void Step(float now, bool setup, IReadOnlyList<TFClassSeat> seats, int[] red, int[] blue, float cooldownSeconds, float staySeconds, bool reevaluate = false)
+    public void Step(float now, bool setup, IReadOnlyList<TFClassSeat> seats, int[] red, int[] blue, float cooldownSeconds, float staySeconds, bool reevaluate)
     {
         _wants.Clear();
         _wantsPlayer.Clear();
@@ -289,6 +300,8 @@ public sealed class TFBotClassPick(AiBots bots, IEnginePlayers players, TFPlayer
                 continue;
             }
 
+            // A death starts the respawn room's draw again (stock's behaviour is rebuilt at the spawn).
+            _reevaluateAt.Remove(slot);
             if (_weighed.GetValueOrDefault(slot) || seat.HoldsClass)
             {
                 // A death whose change the class keep stopped, counted once (the keep re-read each frame: it may let go).

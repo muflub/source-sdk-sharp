@@ -123,6 +123,24 @@ public sealed class TFSoldierSamuraiTests
         Assert.Equal(ActionKind.None, again.Action.Kind);
     }
 
+    /// <summary>
+    /// A class changed alive resets the blade's stamp as a death does, though it tallies no death (the Fable review of r5med, third round,
+    /// finding 4): the blade's kill paid, the Soldier is a Medic alive for three decides and a Soldier again with the blade in hand, and at
+    /// 120 health it stays out (its old kill does not pay again).
+    /// </summary>
+    [Fact]
+    public void AClassChangedAliveResetsTheBladesStamp()
+    {
+        var f = As(TFSoldierClass.Soldierai);
+        for (int n = 0; n < 12; n++)
+            f.StepDrawn(TFField.Self(Mid, clip: 3, health: 120, weapon: Katana), TFField.Ctf(), Foe(100f));
+        KillWithTheBladeOut(f, 120);
+        for (int n = 0; n < 3; n++)
+            f.Step(TFField.Self(Mid, clip: 3, health: 120, weapon: Katana, playerClass: TFClass.Medic), TFField.Ctf());
+        IntentCommand again = FirstSelect(f, TFField.Self(Mid, clip: 3, health: 120, weapon: Katana));
+        Assert.Equal(ActionKind.None, again.Action.Kind);
+    }
+
     /// <summary>A kill in the blade's first half second (its deploy: a rocket fired before the switch) is not the blade's: at 120 health it stays out.</summary>
     [Fact]
     public void AKillBeforeTheBladeIsReadyIsNotItsOwn()
