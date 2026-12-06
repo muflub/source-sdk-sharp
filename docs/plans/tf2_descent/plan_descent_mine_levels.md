@@ -1,5 +1,10 @@
 # plan_descent_mine_levels.md: the fifteen levels of the Descent mine shaft
 
+> **Reviewed 2026-12-06:** Phases 0 to 6 have been worked through, and the
+> status table dated 2026-11-10 is stale. Phase 7 and tasks B3, B4, B5, A2
+> and A14 are listed open and were not re-checked against code: step 39 of
+> `docs/plans/plan_finish_all.md`. The text below is as it was written.
+
 Status: reviewed and committed 2026-11-10. Brief p18 (2026-11-20): level 5 a square maze of 512 cells round a narrowed arena (section 1.3l, M35, M36). Brief p14 (2026-11-16): Act III, levels 11 to 14, themed, lit and checked in game (section 1.3h). Brief p9 (2026-11-14): the brightness gate on the game's scale, Act II's second look pass, and the logic session's asks (section 1.3e). Phases 0 to 2 done; Phase 3 (Act I) built and reviewed from its preview sheets on 2026-11-10 (section 1.3a, section 11's status table), a third review pass the same day (brief p3c: the great halls' interiors, a door frame per theme, the boss arenas on the 1024 kit), waiting on the user's checkpoint; Phase 4 (Act II, levels 6 to 9) built and reviewed from its sheets in three rounds and two more on levels 8 and 9 (brief p4, section 1.3c), with the three Act I leftovers of that brief.
 
 This plan designs the fifteen dungeon levels of TF2 Descent as one mine shaft
@@ -1964,7 +1969,7 @@ facts and the three gates. "Not done" is what is left.
 
 | # | Task | Today |
 |---|---|---|
-| D1 | Place an arriving party at the level's arrival and spawn points from the `.nav3d` | Not done. A `.nav3d` reader exists for the bots (`src/ai/server/Nav/Nav3dNavSource.cs`) |
+| D1 | Place an arriving party at the level's arrival and spawn points from the `.nav3d` | Not done. A `.nav3d` reader exists for the bots (`src/ai/nav/Nav/Nav3dNavSource.cs`) |
 | D2 | Returning to the town arrives at the `tf2_descent_arrival` spawns | Name unused |
 | D3 | Travel from the town takes the picked depth, not always 1 | `HostLink.Travel.cs` asks for depth 1 |
 | D4 | Camps: record the boss kills, offer the camps, enable the camp hoists | New |

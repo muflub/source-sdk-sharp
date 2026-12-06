@@ -1,5 +1,9 @@
 # plan_tf2_rpg.md — a Diablo-shaped action RPG in the Team Fortress universe, written in managed C# on the SourceSharp host
 
+> **Reviewed 2026-12-06:** The design reference. The build plan is
+> `plan_descent_logic.md`; the open design questions are Q14 of
+> `docs/plans/plan_finish_all.md`. The text below is as it was written.
+
 Measured at `85a7449d1` (`integrate-p13`, the merge that landed the managed entity
 port). Working title **Descent** (placeholder: mod dir `game/mod_descent`, assembly
 prefix `Descent.*`; rename is one sed). Untracked until reviewed.
@@ -110,7 +114,7 @@ The ask, in execution order:
 | TF / NextBot / nav rows in the build | **0 / 0 / 0**, debug and release | `grep -c 'game/server/tf/\|game/shared/tf/\|game/client/tf/'`, `'NextBot/'`, `'server/nav_'` over `src/_vpc_/ninja/sdk_csharp_*.ninja` |
 | managed TF code | 0 files | `grep -rli 'CTFBot\|tf_player\|mann_vs_machine' src/sourcesharp/managed` |
 | managed entity sites | 285 `[ScriptedEntity(` under `SourceSharp.Server`; families are Brushes … Weapons, **no NPC/AI family** | `grep -rn '^\s*\[ScriptedEntity('` ; `ls Entities` |
-| ABI | `SOURCESHARP_ABI_VERSION 244` | `src/sourcesharp/host/sourcesharp.h:38` |
+| ABI | `SOURCESHARP_ABI_VERSION 244` | `src/host/native/sourcesharp.h:38` |
 | HTTP client / Steam ticket code | 0 files | `grep -rl 'HttpClient\|GetAuthSessionTicket\|BeginAuthSession' src/sourcesharp` |
 | per-client transmit control | only `SetTransmitAlways(entity, bool)` — no per-recipient filter | `EngineAreas.Entities.cs:543` |
 | map compilers on Linux | not built (`[$WINDOWS]` in `projects.vgc`); `make map` runs Orange Box-era `vbsp.exe / vvis.exe / vrad.exe` under Wine, BSP v20 | `Makefile:301-314, 600-603` |

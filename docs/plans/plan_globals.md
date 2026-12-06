@@ -1,5 +1,8 @@
 # plan_globals.md — No static state in the server DLL
 
+> **Reviewed 2026-12-06:** Superseded by `plan_server_native_v2.md` T6 and
+> `plan_client_native_t6.md`. The text below is as it was written.
+
 > **RE-MEASURED 2026-09-20 AT THE plan_shim INTEGRATION TIP, AND EVERY NUMBER BELOW IS STALE.**
 > The figures in this document were taken at `216533fa8` — **229 commits back**, the Phase 0 tip.
 > `plan_shim.md` has since run Phases 1 through 6 and deleted a great deal of what this plan
@@ -249,7 +252,7 @@ removes by construction rather than by a list of `= 0` somebody has to remember.
    added after the first draft, and it removes the accessor that draft kept.) The tree already
    has the pattern end to end, and new shim interfaces follow it exactly:
    - an `abstract_class IShim<Area>` in its own header, blittable arguments only
-     (`game/server/ishim_level.h:43`, `ishim_frame.h:71` — 22 and 19 methods);
+     (`src/server/native/ishim_level.h:43`, `ishim_frame.h:71` — 22 and 19 methods);
    - a `chain=[...]` row in `tools/vtable-layout` (:494, :514), which generates the typed struct
      in `SourceSharp.Abi/VtableLayouts.g.cs`;
    - the entry count from the compiler — `VTableHook::MemberOf( &IShimLevel::LoadSaveGameState )

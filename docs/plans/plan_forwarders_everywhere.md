@@ -1,5 +1,8 @@
 # plan_forwarders_everywhere.md: no vtable crosses between native and managed
 
+> **Reviewed 2026-12-06:** Done: on main as `9fb726b931`. The text below is
+> as it was written.
+
 Status: approved for execution 2026-10-18 (see Decisions). Follows
 plan_engine_forwarders.md, whose phase 6 left `src/abi/VtableLayouts.g.cs`
 holding only our own tables.

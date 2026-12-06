@@ -1,5 +1,9 @@
 # plan_engine_forwarders.md: engine interfaces through generated native forwarders
 
+> **Reviewed 2026-12-06:** Done: phases 1 to 6 are on main.
+> `plan_forwarders_everywhere.md` continued it. The text below is as it was
+> written.
+
 Status: phase 1 merged (#7). Phases 2-4 built on branch
 `claude/engine-forwarders-all` from main 7a3b12f (section 8b); phases 5-6
 not started.

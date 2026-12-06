@@ -1,5 +1,9 @@
 # Plan: faster map loads (material reload, preload, JIT)
 
+> **Reviewed 2026-12-06:** Done for the approved scope (P0, P1, P3b, P5, P6,
+> P8). The items the user parked 2026-10-03 are question Q3 of
+> `plan_finish_all.md`. The text below is as it was written.
+
 Status: APPROVED 2026-10-02 (P0 → P1, stop with numbers, then P3b). P2: match map HDR (user, 2026-10-02).
 RE-RANK PROPOSED 2026-10-02 after the remote-client profile (see "Remote clients"); awaiting the user's review.
 

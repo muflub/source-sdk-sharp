@@ -1,5 +1,8 @@
 # Managed-built objects that survive a reload
 
+> **Reviewed 2026-12-06:** Done, then superseded by
+> `plan_forwarders_everywhere.md`. The text below is as it was written.
+
 Status: reviewed. L0 is taken up BEFORE `plan_engineapi_vtables.md` E-last,
 because E-last deletes the ManagedApi fields tools/managed-areas reads its
 signatures from. L1-L6 follow E-last AND that plan's Phase R (the user,

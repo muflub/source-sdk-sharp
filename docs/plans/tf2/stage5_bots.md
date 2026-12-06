@@ -1,5 +1,8 @@
 # TF2 port — Stage 5: bots on the event-fed AI architecture (D3), and what follows
 
+> **Reviewed 2026-12-06:** Superseded by `docs/plans/plan_bots_teams_tf2.md`
+> and `docs/plans/tf2_ai/`. The text below is as it was written.
+
 Status: DRAFT, uncommitted. Part of `docs/plans/plan_tf2_port.md` (§0 D3,
 D5). Starts only after the Stage 4 milestone. This file is the **brief for a
 separate plan**, not a phase list to execute: it fixes the architecture,
@@ -11,7 +14,7 @@ written by an agent from this repo alone.
 The user's ruling D3 points at Appendix B of `plan_tf2_rpg.md` in
 `~/git/sharp-fresh/docs/plans/` — a sibling clone of this repo whose plan
 file is **uncommitted** and not in this repo's history (checked 2026-10-11:
-`git log --all -- docs/plans/plan_tf2_rpg.md` is empty here). An agent
+`git log --all -- docs/plans/tf2_descent/plan_tf2_rpg.md` is empty here). An agent
 working from this repo cannot read it, so the load-bearing content is
 restated below with `Descent.*` renamed to `TF2.*`. If the two disagree,
 the sharp-fresh text is the ruling and this section is updated.

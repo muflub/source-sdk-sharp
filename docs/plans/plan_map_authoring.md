@@ -1,5 +1,9 @@
 # Plan: map authoring Claude can see, measure and improve
 
+> **Reviewed 2026-12-06:** Not started. By ruling U1 it is a separate
+> project, and O1 to O3 are unanswered (question Q4 of
+> `plan_finish_all.md`). The text below is as it was written.
+
 Status: DRAFT for user iteration (2026-10-11). Uncommitted until reviewed.
 
 ## Goal

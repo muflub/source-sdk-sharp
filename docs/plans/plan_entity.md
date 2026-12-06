@@ -1,5 +1,9 @@
 # Entities in managed code
 
+> **Reviewed 2026-12-06:** Done in substance: neither `src/` nor `vendor/`
+> defines `CBaseEntity` or `C_BaseEntity`. Its census was not re-run in this
+> review. The text below is as it was written.
+
 A plan for moving every entity, on both sides, into C#, and reducing what C++
 holds about an entity to the vtables the engine calls through. It follows the
 two principles in `plan.md` §1a: native code exists only to bind the engine, and
@@ -74,8 +78,8 @@ both sides; what is missing is the deletion of everything beside it.
 
 | | where |
 |---|---|
-| A server entity that is not a `CBaseEntity`: `CStandaloneEntity : IServerEntity, IServerNetworkable, ICollideable, IGameEntity` | `src/sourcesharp/game/server/shell_standalone.h:166` |
-| A client entity that is not a `C_BaseEntity`: `C_StandaloneEntity : IClientEntity, ICollideable, IGameEntity` | `src/sourcesharp/game/client/shell_standalone_client.h:92` |
+| A server entity that is not a `CBaseEntity`: `CStandaloneEntity : IServerEntity, IServerNetworkable, ICollideable, IGameEntity` | `src/server/native/shell_standalone.h:166` |
+| A client entity that is not a `C_BaseEntity`: `C_StandaloneEntity : IClientEntity, ICollideable, IGameEntity` | `src/client/native/shell_standalone_client.h:92` |
 | The blob allocated past the object, sized per class, with no un-sized `new` | `shell_standalone_base.cpp:546-573`; client `shell_standalone_client.cpp:2182` |
 | Runtime send/recv tables built from one shared declaration | `shell_nettable.cpp`, `shell_recvtable.cpp`, `SourceSharp.Abi/StandaloneNetStates.cs` |
 | Blob-backed managed fields with compile-time layout | `SourceSharp.Generators/NetStateGenerator.cs`, `SourceSharp.Abi/NetState.cs` |
@@ -897,7 +901,7 @@ the live server.
 
 **1h — Physics game data is the handle.** Owns `shell_physicsobjects.cpp`,
 `shell_constraints.cpp` (cast family 4), `shell_motioncontrollers.cpp`,
-`game/shared/physicsowner.h`, the `InitPhysics` arm of `shell_standalone_base.cpp`.
+`src/shared/native/physicsowner.h`, the `InitPhysics` arm of `shell_standalone_base.cpp`.
 Needs 1c. `SetGameData(handle + 1)`; `PhysicsOwnerOf` becomes a slot-table
 resolve; the file-scope `g_PhysicsOwners` registry is deleted. Gate: a gtest
 that a stale handle in game data resolves to null; the census shows zero

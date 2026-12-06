@@ -47,7 +47,7 @@ finish; memory `glm-text-tool-calls`).
 | F02 | TF map nav spike (`ssmap nav3d` on ctf_2fort, cp_dustbowl, koth_viaduct, pl_badwater) | S | **stronger model / coordinator** | — | none in the repo (a report) |
 | F03 | bot arms in the mod: `CanBeAutobalanced`'s bot refusal, `mp_humans_must_join_team`'s bot arm | S (2 commits) | GLM or Qwen | — | `TFAutobalance.cs`, `TFJoinTeamCommand.cs`, `src/tf2/tests/Rules/TFAutobalanceTests.cs`, `TFJoinTeamPanelTests.cs` |
 | F04 | the per-entity collide rule (`IEntityCollideRule`) in the server trace filter and the client's prediction | M | **stronger model** | — | `src/server/interop/TraceFilterRules.cs`, `src/shared/interface`, client prediction, `docs/plans/tf2/seams.tsv` |
-| F05 | TF2 teammates pass through + push-away + spawn rules | M (3 commits) | Qwen | F04 | `src/tf2/shared/Movement/`, `src/tf2/server/Player/TFTeamCollide.cs` (new), `src/tf2/tests/TFMovementTests.cs`, `src/tf2/tests/Player/` |
+| F05 | TF2 teammates pass through + push-away + spawn rules | M (3 commits) | Qwen | F04 | `src/tf2/shared/Movement/`, `src/tf2/server/Rules/TFTeamCollide.cs` (new), `src/tf2/tests/TFMovementTests.cs`, `src/tf2/tests/Player/` |
 | F06 | the per-client transmit rule (`ITransmitRule`) | M | **stronger model** | — | core transmit path, `seams.tsv` |
 | F07 | the respawn-room visualizer: solid to the other team, sent only to it | M (2 commits) | Qwen | F04, F06 | `src/tf2/server/Entities/Rooms/FuncRespawnRoomVisualizer.cs`, `src/tf2/tests/Entities/Rooms/` |
 | F08 | a body keeps the team and class it died on (TF2 proxies read the body's own) | M (2 commits) | Qwen | — | `src/tf2/client/Proxies/TFMaterialProxies.cs`, `src/tf2/server/Player/TFBurnRagdoll.cs`, `src/tf2/shared/Player/`, `src/tf2/tests/Player/` |

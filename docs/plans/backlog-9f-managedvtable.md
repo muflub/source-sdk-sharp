@@ -1,5 +1,9 @@
 # Backlog: lane 9f-managedvtable (the reverse vtable direction)
 
+> **Reviewed 2026-12-06:** Abandoned: native code calls managed through the
+> tables `tools/managed-areas` generates. The text below is as it was
+> written.
+
 Status: **paused, 1 of 7 steps done, not merged.** Phase 0 of `plan_sharp_repo.md`
 decided not to land its code on the fork; this note is what survives of the lane.
 
@@ -82,7 +86,7 @@ was never recorded. Below are the brief's remaining items, ordered as the lane's
    - in `shell_gamedll.cpp`, the `OnSystemStop` call site moves to `UnloadManagedRuntime`,
      and the later `UnloadManagedRuntime` is dropped;
    - `CShellGameDll::m_pManagedRuntime` holds the managed-built pointer;
-   - **the adapter in `src/sourcesharp/game/server/managed_runtime_server.cpp` is deleted**
+   - **the adapter in `src/server/native/managed_runtime_server.cpp` is deleted**
      (355 lines at fork `02851a196`).
 
    Managed side: `Bootstrap/ServerRuntime.cs` (the interface, a sealed implementation and a

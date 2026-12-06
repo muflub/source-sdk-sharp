@@ -1,5 +1,9 @@
 # SourceSharp.Abi audit: plumbing vs. hot-reloadable code
 
+> **Reviewed 2026-12-06:** Carried out. Its exit criteria were not re-
+> checked one by one in this review; the no-statics criterion is held by
+> SS0001 and `StaticStateCensusTests`. The text below is as it was written.
+
 Read-only audit of `../ss-engineapi` (branch `engineapi-vtables`). Everything cited is at **HEAD `ad7914d`**. The integrator's uncommitted SE1 edits (Entry.cs, Crossings.cs, native, ServerEntry/ClientEntry.cs) are excluded. Line numbers in Entry.cs are checked against `git show ad7914d:src/host/managed/Entry.cs`.
 
 **Instruments.** File and type references come from a regex scan of `src/` with comments and strings stripped: every type declared in `src/abi/*.cs`, matched on word boundaries. This is not a Roslyn graph. Each pair of files records only its first hit, and a pair-level filter drops the false positives I found, such as fields named after enums (`public int MoveType;`) and shim-area field names (`ShimRef<...> Transform`). The "stay" line counts for SPLIT files are body-extent estimates. Nothing was built.
@@ -397,7 +401,7 @@ Abbreviations:
 | 9 | Layering: Shared.Interop cannot see Shared | NetStateGenerator.cs:1181 (`: NetState` emitted into Shared); GameAssembliesAreSafeTests.cs:54 | D2: Shared → Shared.Interop |
 | 10 | Generators and tests match `SourceSharp.Abi.X` by metadata name | src/generators/*.cs; CoreAccessTests.cs:26 | Keep the namespace when moving files; rename later in one sweep |
 | 11 | `ISideModule` carries dispatch hooks with defaults (`OnStandalonePlayerCommand`, `OnClientPredictionUpdate`, `ReloadSave/Restore`, `SaveCollect/Restore`) | ISideModule.cs | After SE2, shrink it to load/unload; move the hooks to IServerModule/IClientModule in the Interop assemblies |
-| 12 | `AbiResidency.Measure` rules on "touches the engine", not on "is plumbing" | src/test/managed/AbiResidency.cs:43-52, 120-150 | Rewrite its seeds to the criterion in section 2 (generated boundary, plus closure, plus the explicit plumbing list) and regenerate the TSV. Its "pinned by the Bootstrap" fixpoint is exactly the coupling D1/SE2 removes. |
+| 12 | `AbiResidency.Measure` rules on "touches the engine", not on "is plumbing" | src/test/server/AbiResidency.cs:43-52, 120-150 | Rewrite its seeds to the criterion in section 2 (generated boundary, plus closure, plus the explicit plumbing list) and regenerate the TSV. Its "pinned by the Bootstrap" fixpoint is exactly the coupling D1/SE2 removes. |
 
 Per-side Abi (plan_side_isolation P5) makes Abi's statics per side, but does not change which files count as plumbing. Abi still needs a process restart to change.
 

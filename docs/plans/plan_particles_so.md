@@ -1,5 +1,10 @@
 # plan_particles_so.md: Valve's particle library in its own shared object
 
+> **Reviewed 2026-12-06:** Done: `libss_particles` is built and linked
+> (phase 4 is `b1350d3c61`). The managed control-point API of section 8
+> stays deferred until something needs it. The text below is as it was
+> written.
+
 Status: PARKED (user, 2026-10-12). Pick up once the rest of the client port
 (C7-C10 in plan_client_novalve.md) is done. Start with the spike in section 5,
 not a commit series.
@@ -16,7 +21,7 @@ still links Valve libraries:
     utlsymbol 7, memstack 5, utlbinaryblock 3 and utlstring 3 symbols.
   - particles.a pulls utlsymbol 5, KeyValues 4, strtools 4, uniqueid 4,
     utlbuffer 4 and utlstring 3.
-- The tier2 stand-ins (src/client/native/particles_tier2_stubs.cpp) exist only
+- The tier2 stand-ins (src/client/native/particles_lib/particles_tier2_stubs.cpp) exist only
   for particles.a: CBeamSegDraw::Start/NextSeg/End and RenderWireframeBox/
   Sphere. They are counted no-ops; the live counters read 0.
 - particles.a and dmxloader.a import g_pMemAlloc and other tier0 symbols, which

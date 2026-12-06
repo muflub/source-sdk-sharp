@@ -28,12 +28,12 @@ Entries by owner (the file keeps its order; this is the index):
   port follow-ups (small); the render plan (C7) follow-ups; the render debug
   views to Debug.Api; one managed input system; C7 particles; the new-style
   effects' camera object; QueueOverlayRenderView; the client flashlight;
-  Client C9; entity entry 264 after the second map load.
+  Client C9.
 - **The ABI tail**: the serialised pass ran 2026-10-20 (docs/abi-retirements.md);
   its follow-up is "Game logic the ABI pass left unreferenced" under client
   port follow-ups.
 - **TF2**: Pyro vision's facts; the convar callbacks and waiting-for-players default.
-- **descent and the host**: the hosted-reload hazard; descent-death P3-P6; the motion worker's Windows CI timeout.
+- **descent and the host**: the hosted-reload hazard; descent-death's k3s run and gate 2x; the horde's smoothing cost; the motion worker's Windows CI timeout.
 - **Unowned infrastructure**: the vtable trap's re-entry; -assertstack per
   DLL; sdk-links/windows.txt.
 - **The perf pass** (after the port, user ruling 2026-10-12): the ViewEffects
@@ -107,7 +107,6 @@ From batch 13's lane reviews (round 2 wave 3), one row each with its change poin
   nothing outside its range sees it. Next: a spot inside the range round a corner (the gun's facing is not in a bot's
   view: `ThingFacts` has no angles), or the table's "no spot" split by why (no sight, not walked to). The default stays
   1 (user 2026-11-26).
-- r5pyr: a friendly building's swing (the wrench's, the Homewrecker's on a sapper) traces its line ignoring only the swinger, where stock's `CTraceFilterIgnorePlayers` ignores every player (`tf_weapon_wrench.cpp:170-186`): an Engineer hugging his sentry stops a Pybro's swing at the sapper (`TFSapperUse.PickFriendlyBuilding`, the buildings' game side). Next: trace the line on past a struck player from its end, ignoring him, a few times; a hull blocked by a player falls to the reach pick below it; `BuildingsRig` answers `IsPlayer` per handle and honours the ignore handle, with a fact for an Engineer on the line.
 - r5pyr: the Pyro's push flight lets an airborne body climb a kerb up to a step over its feet (`TFPyro.Shoves.cs` `Fly`, the wall test `solid > q.Z + StepRise`), where in the air a body steps up nothing (stock's `AirMove` has no step move). Input: `ARailingAtTheRimStopsTheBody`'s layout with the rail 20 u high instead of 32: a level push leaves at 592 u/s flat and 100 u/s up, the feet are 5.8 u up at the rail 54 u on, and 20 is under 23.8, so the body lands on the rail, slides off and reads Lethal. Walling that rail needs an airborne tolerance under 14.2 u. The free space cannot give one: it is the nav's 16 u voxel columns (`VoxelColumns.FromNav`), each with one floor height per span, so over a walkable slope (normal z down to the nav's `FloorNormalZ`, about 45 degrees) a column's floor lies up to 16 u from the floor under the body's point, and an airborne tolerance under that walls a body flying low over a slope. The nav3d reader gives no per-leaf slope (MapFormats 1.0.8). Next: a flat-floor flag or floor normal per leaf in the nav3d (map-tools), then a tolerance of a few units over flat columns and the step over sloped ones, with a fact on the 20 u rail and one on a 45-degree slope (review r5pyr2, finding 5).
 - r5snp: a Sniper's first spot is drawn before it knows of its team's other Snipers: on cp_granary (two Marksmen on
   red, six runs) every Sniper drew its first spot alone and learnt of the other only after (the dropped redraw's
@@ -224,40 +223,11 @@ Owner: Descent's horde (src/tf2_descent/server/Horde/Nav).
 
 ## A straight line through a cell's corner is no walk (2026-12-06)
 
-`NavGraph.WalkableLine` (src/ai/core/Nav/NavGraph.cs) samples the line every
-4 u and needs each sample's cell to be the last one's or a Walk/Door neighbour
-of it. When two samples fall on either side of a cell's corner, the cell
-between them is skipped, a diagonal neighbour is no edge, and the line is
-refused. On an open 30 by 10 grid of 16 u cells (lane r5nav's probe for
-`PathSmootherMemoTests.TheMarginFromTheBotsPlaceIsAskedOnceACell`), about one
-start point in five, on a 3 by 1.5 u lattice, had no walk to a corner 390 u
-away across open floor. So a shortcut is refused there and the path keeps the
-funnel's corners. Next step: walk the line cell by cell (the exits of each
-cell's box) instead of sampling, or take a diagonal step through either
-shared neighbour. Then count the ctf_2fort corridors whose corners change.
-Owner: src/ai/core/Nav/NavGraph.cs.
+Fixed by r5nav2's 2f93137dbc (`NavGraph.WalkableLine` steps through a corner when both cells beside it are walks); left: count the ctf_2fort corridors whose path corners change. Owner: src/ai/core/Nav/NavGraph.cs.
 
 ## A bot standing on an enemy's head is not on the ground for its jump program (2026-11-24)
 
-Staged on ss_ai_tf_jump (round 2 lane r2s1, `.scratch/r2s1-stage3-garden` at 5a213e3755): a Soldier's 250 u ledge
-link landed on a Heavy standing by its touch, and the bot stood there ("stuck at (1128 1144 348)": the ledge's 266 and
-the Heavy's 82) while its program counted it in the air: air 2.4 to 7.6 s against the plan's 1.59 s, ending Landed when
-it walked off or Moved when the try teleported it. The program reads the ground from the bot's facts
-(`AbilityBody.OnGround`, `BotSelfFacts.OnGround`), which a player resting on another player's box evidently does not set (the air times say so; not traced); so its
-flight, the hands it lends in the air (round 2's S1) and the jump's tally run on until it steps off. Open: whether the
-game's own ground entity is the player under it (stock's `CGameMovement::CategorizePosition` traces the hull down and takes what it meets),
-and which of the facts or the program should see it. Owner: the game's movement lane,
-then the jump program.
-
-Read 2026-12-05 (lane r5nav, 8239232727; code only, no live probe ran): the facts' ground is `FL_ONGROUND` in the
-managed player state (`PlayerStances.OnGround`, read by `BotSelf` into `AbilityBody.OnGround` and `JumpBody.OnGround`);
-the movement sets it from `MoveTrace.HasGround` (`Movement.SetGroundEntity`, src/shared/interop/Movement.cs), which
-native fills from `MovementGroundFromTrace` (src/shared/native/movement_ground.h): the world, or any hit with a game
-entity behind it, NULL only for a static prop. `TFMovementRules.Footing` has no player arm. So by reading a player on
-another player's box should be on the ground, and the air times above are not explained. Next step: stage the r2s1
-garden on ss_ai_tf_jump and log, each tick the Soldier stands at z 348, `SsPlayer.State.Flags & 1`, the movement's
-`HasGround` and the native trace's entity class: the first that reads false owns it (the movement lane for the flag,
-the jump program if the flag is set and `JumpPilot.Step`'s `body.OnGround` still reads false).
+Fixed by r5nav2's a6b1faff53 (the ground trace takes the mover's `PlayerSolidMask()`, as stock's `CategorizePosition`); left: re-stage the r2s1 garden on ss_ai_tf_jump and confirm the Soldier's air times end on the Heavy's head. Owner: the jump program.
 
 ## The client prediction still walks through box-solid entities (2026-11-15)
 

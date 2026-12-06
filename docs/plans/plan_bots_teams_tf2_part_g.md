@@ -1,5 +1,9 @@
 # Part G of the TF2 bots plan: human feel, learning from players, and blast jumps
 
+> **Reviewed 2026-12-06:** G0 to G9 are on main (section G.15). The rooms
+> proposal that followed is not started and waits on the user (question Q8
+> of `plan_finish_all.md`). The text below is as it was written.
+
 Status: written 2026-11-10 and started the same day on the user's "Ok to push
 and continue". **On main: G0, G1 (ten of its eleven pieces) with its cost
 cut, G3, and of G5 the simulator, the pilot, the recipe search and the

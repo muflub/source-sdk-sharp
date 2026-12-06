@@ -1,5 +1,8 @@
 # plan_server_novalve.md: server.so without Valve game source or tier libs
 
+> **Reviewed 2026-12-06:** Done: server.so builds from `vendor/`, and `sdk-
+> links/server.txt` lists nothing. The text below is as it was written.
+
 Measured at this repo's `53dd88a` against the fork at `0c627ba61`, debug config
 (`farm/debug/build`), on 2026-09-28. Every number below comes from a command in
 §8; re-run them at the tip before starting a phase. Untracked until reviewed.

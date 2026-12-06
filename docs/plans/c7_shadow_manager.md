@@ -1,5 +1,9 @@
 # C7 cluster 12: clientshadowmgr.cpp, a survey and a plan
 
+> **Reviewed 2026-12-06:** Done: S0 to S3 are on main (`9b73dd5e30`,
+> `94224585d8`). Two small leftovers are step 10 of `plan_finish_all.md`.
+> The text below is as it was written.
+
 Status: survey done 2026-10-19 at main a001d7a31 (worktree
 agent-a1c5c1e9284f43072, `make setup ROOT=../source-sdk-2013` and
 `make debug`). Reviewed 2026-10-19: Q1 and Q2 are ruled (Decisions). S0 and S1 are built,

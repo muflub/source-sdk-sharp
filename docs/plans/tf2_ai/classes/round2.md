@@ -1,5 +1,10 @@
 # P7 round 2: the classes' second round
 
+> **Reviewed 2026-12-06:** The shared hooks S1 to S14 are on main, and the
+> round-2 lanes have landed through batch 24. Open: section 8, with Medic
+> and Sniper not yet Ready (steps 30 to 32 of
+> `docs/plans/plan_finish_all.md`). The text below is as it was written.
+
 A plan, 2026-11-22: no code yet. It builds on round 1's plans ([README.md](README.md)) and what the round-1 lanes
 and their Fable reviews found.
 

@@ -1,5 +1,7 @@
 # TF2 port — Stage 0: core seams (no TF2 code yet)
 
+> **Reviewed 2026-12-06:** Done. The text below is as it was written.
+
 Status: DRAFT, uncommitted (repo rule). Part of `docs/plans/plan_tf2_port.md`;
 read that file's §0 rulings, §2 "how TF2 attaches to the core" and §6 agent
 contract first. Measured at main `375193a4c` (2026-10-11); re-check every

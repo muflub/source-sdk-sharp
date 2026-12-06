@@ -1,5 +1,9 @@
 # server.so: what is left, and how it leaves (v2)
 
+> **Reviewed 2026-12-06:** Done: T0 to T6 are closed. The small leftovers
+> are rows in `docs/todo.md` and step 25 of `plan_finish_all.md`. The text
+> below is as it was written.
+
 Uncommitted draft (repo rule: plans wait for user review). Base: main
 42b718990 (2026-10-18). Supersedes the inventory, per-file verdicts and
 phases of `plan_server_native_min.md` (2026-10-11, base baaebbe6a), whose

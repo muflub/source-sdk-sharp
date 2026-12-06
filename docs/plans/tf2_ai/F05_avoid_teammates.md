@@ -42,7 +42,7 @@ apart when overlapping; enemies, including a disguised Spy, still collide.
 
 ## Build
 
-1. **The collide rule** (commit 1): `src/tf2/shared/Movement/TFTeamCollide.cs`
+1. **The collide rule** (commit 1): `src/tf2/server/Rules/TFTeamCollide.cs`
    (new, Valve header, a `valve-header-new.tsv` row "ports
    CTFPlayer::ShouldCollide (tf_player.cpp)"), `[SideService(Side.Server)]` and
    registered on the client the same way, implementing `IEntityCollideRule`:

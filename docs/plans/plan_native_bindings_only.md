@@ -1,5 +1,9 @@
 # Plan: native code is the engine binding and nothing else
 
+> **Reviewed 2026-12-06:** Superseded: its goal was carried out under
+> `plan_server_native_v2.md` and `plan_client_novalve.md`. The text below is
+> as it was written.
+
 Status: DRAFT for review (2026-10-01). Not committed until the user has read it.
 Measured at main 307edcb, debug build unless stated.
 

@@ -31,7 +31,7 @@ deleted.
    passed `Responds`, and the shake/dust that `PhysicsCollisionResponse`
    emits (`PhysicsCollisionResponse.cs:146-177`) have never fired.** The xUnit
    facts that prove the rules feed `MoveType0 = VPhysics` by hand
-   (`src/test/managed/PhysicsCollisionTests.cs:181`); the live-gate log has no
+   (`src/test/server/PhysicsCollisionTests.cs:181`); the live-gate log has no
    `cs_sv_physics_events` readout (`grep -n "physics events\|responded" tools/.live-gate.log` → 0 lines),
    so "responded > 0" has never been measured. The engine block already has a
    `MoveType` field (`src/shared/native/engine_block_generated.h:113-114`,
@@ -210,7 +210,7 @@ exceeds `VPHYS_MAX_DISTSQR`/`VELSQR`, with the frozen-controller recovery and
 the stuck fix. `shell_standalone_player.cpp:1100-1115` records the absence
 ("a player is not pushed by props and is not crushed by them"). The managed
 `PlayerShadow.Step` already owns the forward state machine
-(`src/abi/PlayerShadow.cs`) via `ShadowProbe`/`ShadowApply`
+(`src/server/interop/PlayerShadow.cs`) via `ShadowProbe`/`ShadowApply`
 (`shell_standalone_player.cpp:1596-1770`). Port: add to
 `SourceSharpPlayerShadowState` the controller's `GetShadowPosition` result,
 `GetShadowVelocity`, `WasFrozen`, and whether the active hull is PENETRATING

@@ -1,5 +1,8 @@
 # TF2 port — Stage 2: server core (`src/tf2/server`, with shared state in `src/tf2/shared`)
 
+> **Reviewed 2026-12-06:** Done. What it left is rows in `deferred.tsv`. The
+> text below is as it was written.
+
 Status: DRAFT, uncommitted. Part of `docs/plans/plan_tf2_port.md` (§0 rulings
 D6, D7, D9; §2; §6). Requires Stages 0 and 1. Stock paths are under
 `../source-sdk-2013/src/game/`; line numbers measured 2026-10-11 at the fork's

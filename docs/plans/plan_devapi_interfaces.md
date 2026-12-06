@@ -1,5 +1,8 @@
 # plan_devapi_interfaces: the dev API links only its side's Interface assembly
 
+> **Reviewed 2026-12-06:** Done: `Debug.Api.Server.Interfaces` and
+> `Debug.Api.Client.Interfaces` exist. The text below is as it was written.
+
 ## 0. The user's rulings (2026-10-02)
 
 These reverse plan_side_isolation ruling 10 ("DevApi may use Abi").

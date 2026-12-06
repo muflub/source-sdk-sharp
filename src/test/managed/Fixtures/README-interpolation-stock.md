@@ -42,16 +42,16 @@ compared against the wrong arm.
 
 ## How to record it again
 
-    git checkout 69680b72 -- src/sourcesharp/game/client/shell_standalone_client.cpp \
-                             src/sourcesharp/game/client/shell_standalone_client.h
-    cp src/sourcesharp/game/client/shell_standalone_client.cpp /tmp/pristine.cpp
-    cp src/sourcesharp/game/client/shell_standalone_client.h   /tmp/pristine.h
+    git checkout 69680b72 -- src/client/native/shell_standalone_client.cpp \
+                             src/client/native/shell_standalone_client.h
+    cp src/client/native/shell_standalone_client.cpp /tmp/pristine.cpp
+    cp src/client/native/shell_standalone_client.h   /tmp/pristine.h
     git apply tools/6a-probe-interp.diff
     src/buildsourcesharp debug
     export DEBUG_API_DIR=/tmp/ss-debug-api-6a
     tools/6a-record-interp /tmp/raw.tsv          # 60 frames, ~11k rows
-    cp /tmp/pristine.cpp src/sourcesharp/game/client/shell_standalone_client.cpp
-    cp /tmp/pristine.h   src/sourcesharp/game/client/shell_standalone_client.h
+    cp /tmp/pristine.cpp src/client/native/shell_standalone_client.cpp
+    cp /tmp/pristine.h   src/client/native/shell_standalone_client.h
     touch src/sourcesharp/game/client/shell_standalone_client.*
     tools/6a-select-interp /tmp/raw.tsv <this directory>/interpolation-stock.tsv 30
 

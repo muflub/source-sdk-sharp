@@ -1,5 +1,8 @@
 # plan_side_isolation.md: client and server isolated in one host
 
+> **Reviewed 2026-12-06:** Done: P2 to P7 landed in October. The text below
+> is as it was written.
+
 Written 2026-10-01 against main 47a68b1, then revised for the reviewer's
 rulings with main at 14b8728. Facts marked *(read)* come from a survey of the
 tree; *(measure)* ones stay open until the phase that owns them runs its

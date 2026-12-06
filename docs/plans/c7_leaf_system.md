@@ -1,5 +1,8 @@
 # C7 cluster 12: clientleafsystem.cpp, a survey and a plan
 
+> **Reviewed 2026-12-06:** Done: L0 to L3 are on main (`c7c99f0809`,
+> `c18b7ab3bc`). The text below is as it was written.
+
 Status: survey done (2026-10-18, lane C7 flashlight, at main b32ca3536 +
 the flashlight lane). Reviewed 2026-10-19: the user's rulings are in
 Decisions, and L0-L3 below follow them. L0 and L1 done 2026-10-19 (lane

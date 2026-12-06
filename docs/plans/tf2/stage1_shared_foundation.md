@@ -1,5 +1,8 @@
 # TF2 port — Stage 1: shared foundation (`src/tf2/shared`, compiled into both sides)
 
+> **Reviewed 2026-12-06:** Done. What it left is rows in `deferred.tsv`. The
+> text below is as it was written.
+
 Status: DRAFT, uncommitted. Part of `docs/plans/plan_tf2_port.md` (read §0, §2,
 §6 there first). Requires Stage 0 complete (`docs/plans/tf2/seams.tsv` exists).
 Stock paths are under `../source-sdk-2013/src/game/` (read-only; never write
@@ -412,7 +415,7 @@ in the final commit message.
 
 ## Corrections (measured 2026-10-13 at main `43171f0c1`; they override the phase text above)
 
-1. Files: inject `IEngineFiles` and read with `ReadGameFileBytes` on the GAME path (`src/shared/interop/EngineAreas.Files.cs`); a mod cannot use `IShimEngine`/`Abi.Engine` (SS0012). TF content is GAME-path only (`game/mod_tf2/gameinfo.txt`); stock reads MOD — divergence row.
+1. Files: inject `IEngineFiles` and read with `ReadGameFileBytes` on the GAME path (`src/shared/interface/EngineAreas.Files.cs`); a mod cannot use `IShimEngine`/`Abi.Engine` (SS0012). TF content is GAME-path only (`game/mod_tf2/gameinfo.txt`); stock reads MOD — divergence row.
 2. Class files: `scripts/playerclasses/{scout,sniper,soldier,demoman,medic,heavyweapons,pyro,spy,engineer,civilian}` (`tf_classdata.cpp:15-24`, `g_aRawPlayerClassNames`), `.txt` first then `.ctx` (`ReadEncryptedKVFile`, `shared/weapon_parse.cpp:202-271`). Parser is `ParseData` (:144-210) and includes the `AmmoMax` block (:173-181). Missing file: stock leaves the data zeroed; the log + sentinel is ours.
 3. Decrypt: ICE level 0 (`src/mathlib/IceKey.cpp`), key `GetTFEncryptionKey()` = `"E2NcUkG2"` (`tf_shareddefs.cpp:1614-1617`); whole 8-byte blocks only, the tail stays as read (`UTIL_DecodeICE`, pristine `util_shared.cpp:993-1022`; the fork's body is removed). The class numbers come from the decrypted files; no stock source holds them.
 4. `items_game.txt` is LOOSE at `content/tf/scripts/items/items_game.txt` (plain, 7.9 MB). Prefabs `"a b"` apply b, then a, then the item (`MergeDefinitionPrefab`, `econ_item_schema.cpp:2940-2968`); the method is `BInitDefinitionPrefabs` (:4894).
@@ -420,6 +423,6 @@ in the final commit message.
 6. Conditions: expiry is a seconds countdown decremented by frametime, server-only (`ConditionGameRulesThink`, `#ifdef GAME_DLL`); storage `m_ConditionData[].m_flExpireTime`; re-add keeps the max; names `URINE` (24), `MAD_MILK` (27), `CRITBOOSTED` (11), `HEALTH_OVERHEALED` (23) — no `SLOWED`/`KRITZKRIEGED`/`JARATED`. `TF_COND_LAST` = 131; `TF_WEAPON_COUNT` = 110; ten `TF_DAMAGE_*` defines; loadout enum `tf_item_constants.h:47-82`.
 7. Movement: `IMovementRules.MaxSpeedScale` returns the new max SPEED, not a factor (`Movement.cs` assigns it). Heavy aiming is a flat 110, sniper aiming 80, bow 160, keyed on `TF_COND_AIMING` (`tf_player_shared.cpp:10910-10935`).
 8. Weapons: scripts are `scripts/tf_weapon_*` with the same `.txt`/`.ctx` fallback (`basecombatweapon_shared.cpp:258`); no per-class `clip_size` (per-class maxima are the class `AmmoMax` block); TF keys in `tf_weapon_parse.cpp:68-230`; `CTFProjectile_Syringe` is `shared/tf/tf_projectile_nail.h`; random crits off still lets a crit-boosted player crit (`HelperNoCrits`).
-9. Core seams 1.8/1.9 assume and Stage 0 did not add: an airborne jump/dash decision in `JumpRequest`/`IMovementRules`; per-weapon damage and a crit flag on the bullet/melee arms; a command seed and weapon/owner index in `WeaponAttackContext`; the engine random stream in shared (today `src/client/managed/Effects/UniformStream.cs`); per-player max ammo (`AmmoType` has one `MaxCarry`). Added by a core lane before 1.8/1.9.
+9. Core seams 1.8/1.9 assume and Stage 0 did not add: an airborne jump/dash decision in `JumpRequest`/`IMovementRules`; per-weapon damage and a crit flag on the bullet/melee arms; a command seed and weapon/owner index in `WeaponAttackContext`; the engine random stream in shared (today `src/shared/managed/UniformStream.cs`); per-player max ammo (`AmmoType` has one `MaxCarry`). Added by a core lane before 1.8/1.9.
 10. Registration: only `TFMovementRules` (single owner) uses `As=[typeof(IMovementRules)]`; catalogue/behaviour sources and loadout providers use the plain `[SideService(Side.X)]` mark (`docs/plans/tf2/seams.tsv`). `ILoadoutProvider` is a chain of class names with a unique `HookOrder`. No `static readonly` tables in TF2 assemblies (SS0010). Core already declares `mp_waitingforplayers_time` (`MultiplayerConVars.cs`); a duplicate throws. Crit bucket convars `basecombatweapon_shared.cpp:60-62` (1000 / -250 / 300).
 11. Oracle facts read the pristine clone through `ValveSdk` (`src/test/oracle/managed/ValveSdk.cs`, internal to the oracle project): either put them in the oracle project or link the helper into `TF2.Tests`.

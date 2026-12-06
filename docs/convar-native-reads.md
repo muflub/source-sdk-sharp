@@ -50,7 +50,7 @@ Grouped by the file the read is in, because that is who owns the decision.
 |---|---|---|
 | 129 | `vcollide_wireframe` | `static CManagedConVarRef vcollide_wireframe( "vcollide_wireframe" );` |
 
-### `src/sourcesharp/game/client/shell_clientdll.cpp` — 1 site
+### `src/client/native/shell_clientdll.cpp` — 1 site
 
 *Compiled into: client.*
 
@@ -58,7 +58,7 @@ Grouped by the file the read is in, because that is who owns the decision.
 |---|---|---|
 | 599 | `—` | `CManagedConVarRef		m_r_lightmap_bicubic_set;` |
 
-### `src/sourcesharp/game/client/shell_effects_sim.cpp` — 31 sites
+### `src/client/native/shell_effects_sim.cpp` — 31 sites
 
 *Compiled into: client.*
 
@@ -104,7 +104,7 @@ Grouped by the file the read is in, because that is who owns the decision.
 |---|---|---|
 | 156 | `soundscape_fadetime` | `static CManagedConVarRef soundscape_fadetime( "soundscape_fadetime" );` |
 
-### `src/sourcesharp/game/client/shell_te_backends_client.cpp` — 1 site
+### `src/client/native/shell_te_backends_client.cpp` — 1 site
 
 *Compiled into: client.*
 
@@ -112,7 +112,7 @@ Grouped by the file the read is in, because that is who owns the decision.
 |---|---|---|
 | 1054 | `r_drawmodeldecals` | `static CManagedConVarRef r_drawmodeldecals( "r_drawmodeldecals" );` |
 
-### `src/sourcesharp/game/server/server_util_library.cpp` — 1 site
+### `src/server/native/server_util_library.cpp` — 1 site
 
 *Compiled into: server.*
 
@@ -128,7 +128,7 @@ Grouped by the file the read is in, because that is who owns the decision.
 |---|---|---|
 | 117 | `sv_alternateticks` | `static CManagedConVarRef sv_alternateticks( "sv_alternateticks" );` |
 
-### `src/sourcesharp/game/shared/util_shared_library.cpp` — 4 sites
+### `src/shared/native/util_shared_library.cpp` — 4 sites
 
 *Compiled into: client+server.*
 

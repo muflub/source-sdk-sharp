@@ -1,5 +1,10 @@
 # plan_descent_logic.md: TF2 Descent game logic and gameplay
 
+> **Reviewed 2026-12-06:** 65 of 66 packages are on main (CR2 was ruled
+> out). Section 8.5 is stale: Unusual effects have landed. What is left is
+> step 38 of `docs/plans/plan_finish_all.md`. The text below is as it was
+> written.
+
 Measured at `ce143b36b` (main, 2026-11-10). Reviewed and committed that day
 ("commit it and start on CR").
 
@@ -62,10 +67,10 @@ their row, so the two plans do not both assign them.
 | Phases 3 and 7: service, leases, orchestrator, gateway, MapForge | A separate repo, `../source-sdk-sharp-host`, reached through the `SourceSharp.Host.Sdk` package (`src/tf2_descent/Directory.Build.props`). `HostLink`, `HostService`, `PlayerService`, `TravelService`, `DeathService`, `LevelHop`, `LevelPrefetch` exist in `src/tf2_descent/server` | Not this plan's work. Logic calls `IHostLink` (`src/tf2_descent/server/IHostLink.cs`). Contract gaps are section 7, raised with the host's owner, never edited from here. |
 | `Descent.Rules` shared by game and service | `TF2.Descent.Rules` implements the host's `IGameRules` (`Host.Contracts` 1.0.0) and references nothing else. The host loads and replays it in its own process. Today it is a port of the host's fake rules: 8 hard-coded bases, a `Sheet` of 7 fields | Rules stay engine-free and reference-free. All content tables ship inside the rules assembly (RU1). |
 | `Descent.Ai`, a new off-thread AI | `SourceSharp.Ai` (`src/ai/core`) is that design, built and engine-free: sessions, pooled and inline transports, recorder and replayer, nav graph, flow fields, behaviour-tree runtime, skills, memory | Reuse it. Do not write a second AI core. Its bots are fake clients keyed by player slot, which a horde cannot be (section 3.6). |
-| D20: a nav graph stitched from room fragments | Levels link to `.nav3d`; the AI derives its `NavGraph` from it (`src/ai/server/Nav/Nav3dNavSource.cs`) | Use `.nav3d`. No stitched graph. |
+| D20: a nav graph stitched from room fragments | Levels link to `.nav3d`; the AI derives its `NavGraph` from it (`src/ai/nav/Nav/Nav3dNavSource.cs`) | Use `.nav3d`. No stitched graph. |
 | `TransmitRecipients`, a field to be added | `ITransmitRule.ShouldTransmit(entity, recipientSlot)` exists (`src/shared/interface/TransmitRule.cs`), used by `src/tf2/server/Rules/TFGlowTransmit.cs` | Instanced loot needs no core work. |
 | Phase 4: build the Soldier | The TF2 port has the classes, 498 item rows, the attribute system, conditions, the damage layer and the projectiles | The hero is a TF2 player with a Descent component. Phase 4 shrinks to HE1 to HE10. |
-| Phase 8: build the UI | Thirteen screens exist in `src/tf2_descent/ui/screens`, all on `*.Samples.cs` data. Nothing implements the `IDescent*` sources (`src/tf2_descent/ui/DescentUiSources.cs`), and `game/mods.yaml` lists no `client_ui` for `tf2_descent` | The logic side fills the sources (track UI). |
+| Phase 8: build the UI | Thirteen screens exist in `src/tf2_descent/ui/screens`, all on `*.Samples.cs` data. Nothing implements the `IDescent*` sources (`src/tf2_descent/interface/DescentUiSources.cs`), and `game/mods.yaml` lists no `client_ui` for `tf2_descent` | The logic side fills the sources (track UI). |
 | Phase 10: death | `plan_descent_death.md` P1 and P2 landed; P3 to P6 (teleporter, corpse loot) did not | WO4, WO5. |
 | Markers are entities | Markers are `info_poi` rows compiled into the navigation and cost no edict (`src/mapgen/Descent/Markers.cs`): `descent_spawn_pack`, `descent_mark_shrine`, `_container`, `_dispenser`, `_barrel`, `_trap`, `descent_map_marker`, `arrival`, `spawn` | WO1 reads them. |
 
@@ -458,7 +463,7 @@ What CR1, CR5 and CR6 gave, by name (all on main):
 | changing a weapon mid-life | `ITFKitRefresh.Refresh(player)`: no heal, no move | `src/tf2/server/Player/TFKitRefresh.cs` |
 
 | a horde session that never waits | `AiSession.TeamCallouts = false` | `src/ai/core/Transport/AiSession.cs` |
-| routes by body size | `NavNumbers.ExtraHulls` (up to six `NavHull`), giving `ClearanceClass.Hull2` to `Hull7` on each cell | `src/ai/server/Nav/NavNumbers.cs`, `src/ai/core/Nav/NavGraph.cs` |
+| routes by body size | `NavNumbers.ExtraHulls` (up to six `NavHull`), giving `ClearanceClass.Hull2` to `Hull7` on each cell | `src/ai/nav/Nav/NavNumbers.cs`, `src/ai/core/Nav/NavGraph.cs` |
 | a cheap brain | a memory makes a predictor only for an enemy it has lost or heard: 48,792 bytes a brain at 54 slots, from 2,518,448 | `src/ai/core/Memory/BotMemory.cs` |
 
 | attributes on every client | nothing to call: an item's own attributes, a runtime attribute and a standing source all reach every client on the player's own state (1,764 of its 2,048 bytes; at most 16 providers and 32 values a player, a truncation counted and logged) | `src/tf2/shared/Econ/TFAttributeWire.cs` |
@@ -574,7 +579,7 @@ adds to it.
 | HE1 | **The mode.** `DescentMode : IGameMode` and its selector: no rounds, heroes on one team, robots on the other, no friendly fire, the respawn gate `DeathService` already answers, no TF objectives. `RoundEndGate` folds in. | engine | CR8 | `src/tf2_descent/server/Mode` | a boot on a generated level and on the town: a hero joins as Soldier with no round timer and no team menu; `tf2` mod boot unchanged |
 | HE2 | **Hero component and its networked state.** An `IPlayerComponent` per hero holding the live sheet, and one networked entity a hero: life max, mana, mana max, level, XP, XP to next, points, downed state (public), with owner-only fields behind `ITransmitRule` or a second owner-only state if the split needs it. | engine | RU2, RU13, HE1 | `src/tf2_descent/server/Hero`, `shared/HeroNetState.cs` | join, read mana on the client through `tools/debug-api`, write on the server, read again; second map load |
 | HE3 | **Sheet to stats.** Derived stats become TF attributes on the player through CR5's surviving provider (max health, move speed, damage by family, crit, resistances) and, where TF has no attribute, a Descent `IDamageModifier` ordered after TF's layer. | engine | CR5, HE2 | `src/tf2_descent/server/Hero` | damage on a target equals the Rules prediction within rounding for three sheets; a broken or inactive item contributes nothing live |
-| HE4 | **Equipment.** The equipped items are the hero's kit through CR5's item source; equip and unequip mid-life; requirements refuse; wearables for hat, body, feet. | engine | CR5, HE0, RU3, RU5 | `src/tf2_descent/server/Hero/Equipment.cs` | `tf2_descent_give` a rolled launcher, equip, the `deployed` line names it and its affix shows in damage; an unmet requirement leaves it inactive |
+| HE4 | **Equipment.** The equipped items are the hero's kit through CR5's item source; equip and unequip mid-life; requirements refuse; wearables for hat, body, feet. | engine | CR5, HE0, RU3, RU5 | `src/tf2_descent/rules/Items/Equipment.cs` | `tf2_descent_give` a rolled launcher, equip, the `deployed` line names it and its affix shows in damage; an unmet requirement leaves it inactive |
 | HE5 | **XP and levels.** A kill pays XP to heroes in range (D10); level-up applies RU2 and **refills (L3)**; a checkpoint follows a level-up. | engine | HE2, CR1 | `src/tf2_descent/server/Hero/Experience.cs` | kill a test robot at a set level, XP matches Rules; level-up at 1 HP leaves full life and mana |
 | HE6 | **Skills runtime.** Key actions for skill slots and the belt (`[KeyAction]`, as `src/tf2/client/TFKeyActions.cs`), the client command, mana spend and refusal, cooldowns, and a binder from each RU6 primitive to the engine: CR6 projectiles, traces, radius sweeps, TF conditions for hero buffs, `TFBlastJumpState` for the triggered passives. | engine | RU6, CR6, HE2 | `src/tf2_descent/server/Skills`, `client/KeyActions.cs` | casting with no mana is refused and says so; a cooldown holds; one fact per primitive binder against a fake world |
 | HE7 | **The Soldier's first six skills.** *Patriot Missile*, *Marksmanship*, *Jump Training*, *Death From Above*, *Battle Orders*, *EMP Charge* (RPG plan 4c). | engine | HE6 | data plus any binder gap | each skill live against a test robot, numbers from Rules |

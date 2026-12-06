@@ -1,5 +1,8 @@
 # plan_sharp_repo.md: move SourceSharp into ../source-sdk-sharp
 
+> **Reviewed 2026-12-06:** Done: this repo is the result. The text below is
+> as it was written.
+
 ## Goal
 
 Move every SourceSharp-authored file into a new repo at `../source-sdk-sharp`.
@@ -37,7 +40,7 @@ Git history is not carried over. What counts is a clean, working build of the ne
 | 36 files in `src/sourcesharp` carry a Valve copyright; about 21 are relocated Valve files (e.g. `physics.cpp` 4,310 lines, `bone_setup.cpp`, `collisionproperty.cpp`), and 6 are `shell_*_sim.cpp` splits | survey agent |
 | `game/mod_sharp`: 43 tracked files, 39 of them verbatim `mod_hl2mp` copies. Only `resource/mod_sharp_english.txt` is ours. | blob compare against `master:game/mod_hl2mp` |
 | `tools/`: 630 MB, of which 613 MB is untracked downloads (`node`, `.npm-cache`, `steamcmd`) | `du -sh tools/*` |
-| Managed solution: `src/sourcesharp/managed/SourceSharp.slnx`, 9 csproj files | `find -name '*.csproj'` |
+| Managed solution: `SourceSharp.slnx`, 9 csproj files | `find -name '*.csproj'` |
 | 34 C# root-finder helpers; the root marker is `src/buildsourcesharp` in 21 of them | survey agent |
 | Native tests assume cwd = `src/`: 1,292 `"game/…"` literals, 992 `"sourcesharp/…"` literals; `../tools/.cpptest` is their output | survey agent |
 | Container mounts only the repo root, at `/my_mod`; `PROJECTDIR=/my_mod/src/<proj>` is embedded in ninja | `src/sdk_container:38-41` |
@@ -55,7 +58,7 @@ The new repo's physical layout is new: `src/`, `game/`, `bin/`, `tools/`, `docs/
   src/sourcesharp/managed/SourceSharp.Server -> <REPO>/src/server/managed      (ours, dir link)
   src/sourcesharp/managed/SourceSharp.Abi    -> <REPO>/src/abi
   src/sourcesharp/game/server/entity_host.cpp -> <REPO>/src/server/native/entity_host.cpp
-  src/sourcesharp/game/server/physics.cpp -> <ROOT>/src/sourcesharp/game/server/physics.cpp  (relocated Valve, per-file)
+  src/server/native/physics.cpp -> <ROOT>/src/sourcesharp/game/server/physics.cpp  (relocated Valve, per-file)
   src/buildsourcesharp             -> <REPO>/tools/build/buildsourcesharp
   src/lib/public/linux64/tier1.a   (real file: built output, never linked)
   tools -> <REPO>/tools    docs -> <REPO>/docs
@@ -189,7 +192,7 @@ Work in a dedicated worktree of `source-sdk-2013` whose branch starts at the for
 
 ## Phase 1: classify every file at T (the move ledger)
 
-`tools/move-classify` writes `docs/move-ledger.tsv`, one row per tracked file at `T` (plus the untracked `plan_*` files), with exactly one class:
+`tools/move-classify` writes `docs/move/ledger.tsv`, one row per tracked file at `T` (plus the untracked `plan_*` files), with exactly one class:
 
 | Class | Meaning | Goes to |
 |---|---|---|
@@ -554,7 +557,7 @@ The host has gcc 15.2, glibc 2.43, **cmake 4.2.3, ninja 1.13.2 and clang 22.1.8*
    - Map-tools-only entries are dropped and listed in the handover.
    - A rule: a new file that ports or translates Valve logic gets the attribution header from `tools/valve-header.txt`, and its ledger row says why. The `valve-header check` leg of `make test` enforces it.
    - A new section, "Two repos": which repo an edit belongs in (the ledger classes), the rule that fork edits are made in `source-sdk-2013`, and that `sdk-root.lock` is re-pinned with them.
-3. **docs/**: `docs/plans/` for all plans, `docs/move-ledger.tsv`, and fixes to dangling doc links (`docs/README.md` is referenced but missing today).
+3. **docs/**: `docs/plans/` for all plans, `docs/move/ledger.tsv`, and fixes to dangling doc links (`docs/README.md` is referenced but missing today).
 4. **Replay:** any fork commits after `T` touching OURS paths are replayed through the path map (`git format-patch T..` rewritten by the ledger map, then `git am`). Rerun the Phase 4 and 5 gates.
 5. **Checkpoint (needs your approval; destructive on the fork):** delete OURS, OURS-OVERLAY and MOD-COPY paths from the fork's working branch in one commit, leaving the fork as Valve plus edits plus derived files. Then run `make setup --accept-root`, and a cold build, the tests and a live run of the new repo **against the cleaned fork**. This proves there is no hidden dependency on the fork's copies. Hand over as a fast-forward; do not push.
 

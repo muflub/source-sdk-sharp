@@ -2,7 +2,7 @@
 
 `docs/convar-ledger.tsv` is the ruling on every `ConVar`, `ConCommand` and
 `CON_COMMAND` declared natively under `src/sourcesharp/`. One row per name.
-`src/sourcesharp/test/convar_ledger_test.cpp` pins it against the tree in both
+`src/test/native/convar_ledger_test.cpp` pins it against the tree in both
 directions, so it is a gate rather than a document.
 
 The rule it exists to enforce is `plan_entity.md` §6's:
@@ -87,5 +87,5 @@ gtests. The name itself survives a move — `Engine.RegisterConVar` and
 `Engine.RegisterConCommand` construct a real native object in the engine's
 registry — so the risk is **ordering**, not existence: a `ConVarRef` built
 before `ConVarRegistry.RegisterAll` runs caches the miss forever and then reads
-as zero. `src/sourcesharp/game/shared/managed_convar_ref.h`'s
+as zero. `src/shared/native/managed_convar_ref.h`'s
 `CManagedConVarRef` is the native-side answer; it retries until it resolves.

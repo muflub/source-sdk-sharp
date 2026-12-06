@@ -1,5 +1,9 @@
 # Plan: retire EngineSide
 
+> **Reviewed 2026-12-06:** PR 1 (Phases 0 to 3) is on main as `1f8f3e52d4`.
+> PR 2 (Phase 4) and PR 3 (Phase 5 and "No runtime side") are open: steps 19
+> and 20 of `plan_finish_all.md`. The text below is as it was written.
+
 Status: approved 2026-10-25; PR 1 (Phases 0 to 3) done, in review. Hooks
 (`IHooks<T>`) are out of scope.
 
