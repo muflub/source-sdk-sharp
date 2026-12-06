@@ -745,8 +745,8 @@ Seams by name, for the packages that build on them; then what did not hold.
   `robot_conditions.json`, `StatusBook`. Found: `on_direct_hit` and
   `on_knock_airborne` are never raised by the skills runtime; a taunt is told
   to a brain as a hit of 0. Not done from the plan's HO8 row: the push clamp
-  for bullets and melee, the impact sound, the hit-group ruling, stock's
-  on-hit walk for a boss victim.
+  for bullets and melee, the impact sound, the hit-group ruling (stock's
+  on-hit walk for a boss victim landed 2026-12-05, d12-onhit).
 - HO7 and HO6: `RobotAttacks` (the action sink: melee, hitscan, projectiles,
   flame, the medic's heal; interval, windup, clip), the content table
   `robot_attacks.json`, the deciders in `src/tf2_descent/ai/Families` (the
@@ -1140,10 +1140,13 @@ Nothing here is done by a lane of this plan.
    the roster row's life, or the hurt hook misreports health left; refuse
    hits on a dead body, or the death hook fires again; rule on the hit group
    itself, since a non-player victim gets no headshot arm. Stock's on-hit
-   walk for a boss victim (heal on hit, ammo refund, rage and meters) is not
-   run for a non-player victim yet: it is a row in
-   `docs/plans/tf2/deferred.tsv`, and HO8 ports it before a Black Box can
-   heal off a robot.
+   walk for a boss victim (heal on hit, ammo refund, rage and meters) runs
+   for a robot body and the dummy (d12-onhit, 2026-12-05: `ITFBossVictim`;
+   the Tank's body is stock's tank and pays the ammo refund alone). The
+   Black Box still heals off no robot: its heal is the blast's
+   `add_health_on_radius_damage`, which stock pays over enemy players alone
+   (`tf_gamerules.cpp:5652-5655`); a robot counting there would be a ruling
+   beyond stock.
 3. **The pool at 48** may make large rooms feel thin in a party of four
    (D11 adds 25 % pack size a member). HO0's numbers decide whether 64 fits
    the tick budget; the edict budget already allows it.

@@ -12,7 +12,8 @@ lists the closed ones that code or docs still cite.
 Entries by owner (the file keeps its order; this is the index):
 
 - **The live gate** (tools/live-gate, tools/daily-gate): live-gate's
-  fault check across a hot reload; chat's second
+  trigger step and its plain setpos's shadow; the step log around a managed
+  reload's swap; chat's second
   client exits during connect; no step covers screen shakes and fades; a
   rename cannot be driven on a Steam client; gib-ragdoll's budget and the
   fan debris' friction crossings.
@@ -374,21 +375,41 @@ unless `--keep` (`own_games`). Still unowned, so a SIGKILL of the tool leaves th
 a `make headless` run by hand. **Next:** in each, add `SOURCESHARP_OWNER=str(os.getpid())` (bash: `$$`) to the game's
 launch environment unless its keep switch (`--keep`, `--keep-stalled`) is given, with a self-test check of that choice.
 
+## live-gate's trigger step: a plain setpos's shadow caught up "in None command(s)" (2026-12-05)
+
+Once in 3 passes of the full order up to gib-ragdoll at c5e4161747 (`tools/live-gate --steps join,...,gib-ragdoll
+--passes 3`, the second pass): "and a plain setpos's shadow caught up too: in None command(s)"; the other two passes
+passed. Not looked into. (The daily gate's gib-ragdoll budget flake of 2026-12-05 is closed: the step is held to its
+28.728 ceiling net of the background the earlier steps leave, NET_OF_BACKGROUND, and in that run it added 1.2, 0.0
+and 2.3 crossings per frame over backgrounds of 22.9, 24.7 and 34.9; its raw 37.2 in the third pass would have failed
+the old check.) **Next:** run `--steps trigger` in the full order until it reproduces and read which command count is
+None.
+
+## live-gate's step log: the lines around a managed reload's swap go unread (2026-12-05)
+
+`StepLog` (tools/live-gate, ce4e714289) keeps a step's managed-log window across `cs_sv_reload`: it reads the old log
+up to `Gate.before_managed_reload` and the new log from its start. Still unread (review r5-flaky5 S3, from the
+structure; whether anything logs there in practice is not traced): what the old server logs after that read (the
+tick or ticks until "managed reload queued for the next frame" runs, and the old module's teardown, whose ring dies
+with its `DebugApiServer`), and what the new module logs before its `DebugApiServer` subscribes its ring
+(`src/debug_api/DebugApiServer.cs`, "from here on"). The console mirror does not close it: its ring is an instance
+field of the same server and goes with the reload (ConsoleMirror's docstring). Only the console file holds both
+sides, and /console names no file once the engine feed attaches. **Next:** log through `ILog` into a buffer that
+outlives the module (the host's), or have the old server hand its tail to the new one at the swap.
+
 ## Games that still need the Steam client (2026-12-05)
 
-A dedicated game started by `tools/ai-scenario` or `tools/ai-tf-class` runs with Steam unreachable: the tools hand
-source# both installs (`SOURCESHARP_ENGINE_DIR`, `SOURCESHARP_EXE_DIR`, read from the Steam libraries on disk), and
-srcds_linux64 goes on after "Unable to load Steam support library" with the game server off (2026-12-05 at 25ea30b35f:
-a 30 s cp_granary soldier arm under a HOME with no `.steam/sdk64` booted, added 8 bots, 0 exception lines). Still
-needing Steam: every listen game (`make headless`, `make run`, the tools' `--listen`), whose hl2_linux64 calls
-SteamAPI_Init itself; and a dedicated game started by `make dedicated` by hand or by `tools/live-gate`,
-`tools/tf2-gate` and the other launchers, which name no installs, so source# asks Steam. Also, without Steam the
-game server is off (`gameserver=no` where a Steam-up run logs `gameserver=yes, loggedon=yes`), and bots have no
-SteamID, so `[TF2/Inventory]` keeps their inventory for the session only. Decided in 13e20cd54e: they are separate baselines.
-`tools/ai-tf-class`'s report and each arm record `steam` (off, on or loggedon, read at the end of the run through
-`cs_sv_steam_status`), as hitcorner's arm files do, and the table, `--rescore` and hitcorner's report refuse arms whose
-states differ, naming each arm's. **Next:** have the other dedicated launchers (`make dedicated` by hand,
-`tools/live-gate`, `tools/tf2-gate`) pass the installs the way `dedicated_installs` does, to dedicated games only.
+Every dedicated game started through `make dedicated` (by hand, by `tools/ai-scenario` and `tools/ai-tf-class`, by
+`tools/local-hosted`) runs with Steam unreachable: the recipe evals `tools/steam_installs.py`, which names source# both
+installs (`SOURCESHARP_ENGINE_DIR`, `SOURCESHARP_EXE_DIR`, read from the Steam libraries on disk, per mod from
+`game/mods.yaml`), and srcds_linux64 goes on after "Unable to load Steam support library" with the game server off.
+Measured 2026-12-05 under a HOME with only `libraryfolders.vdf`: `make dedicated` booted cp_granary at fa72b30b6c and
+stopped at "SteamAPI_Init failed!" on 97cfe48631's Makefile. `tools/live-gate` and `tools/tf2-gate` start listen games
+only. Still needing Steam: every listen game (`make headless`, `make run`, the gates, the tools' `--listen`), whose
+hl2_linux64 calls SteamAPI_Init itself. Without Steam the game server is off (`gameserver=no`) and bots have no SteamID,
+so `[TF2/Inventory]` keeps their inventory for the session only; decided in 13e20cd54e: separate baselines, and the
+ai tools' reports record `steam` and refuse to compare arms whose states differ. **Next:** nothing for dedicated
+games; a listen game without Steam needs the engine's own SteamAPI_Init answered.
 
 ## The particle dev read calls a running system in slots 1-3 released (2026-11-02)
 
@@ -407,59 +428,6 @@ the whole session: an `ss::FindLoadedSymbol` caller that does not cache its
 answer (`keyvalues_client.cpp`'s `KVSystem()` is one candidate). Each call is
 a `dl_iterate_phdr` walk plus a `dlopen`/`dlclose`. Find the caller with the
 tracer, cache the pointer, and measure the frame before and after.
-
-## live-gate's kill-feed icon check fails on main since 582926fef
-
-"and its icon is drawn from the icon atlas through the surface's texture (3
-textured quads)" fails 3 of 3 at 654e16363 and 2 of 2 at 582926fef (2026-10-27,
-`tools/live-gate --steps join,kill-feed`); every other kill-feed check passes,
-the death line included. It passed 1 of 1 on lane t6-globals at a d22e4b864
-base the same day, so it arrived with d22e4b864..582926fef: the pickup-history,
-weapon-selection and icon-atlas commits (4ff041332 makes the atlas a power of
-two tall). **Owner:** the HUD lane. **Next:** bisect the step over those 13
-commits (`tools/3f-gatebisect --steps kill-feed`).
-
-## live-gate's second-client step fails when its pass runs slow
-
-"the newcomer's own input moved its player 0.0 units on the server" (2026-10-27,
-lane t6-globals, the game-rules conversion): 3 of 4 passes failed in one
-window, each taking 22.6-23.2 s and 1548-1579 ticks, then 3 of 3 passed on the
-same build at 13.7-15.4 s; 0ff873533 passed 3 of 3 at 13.9-15.9 s. The
-newcomer's input is read inside a window the slow passes outrun.
-Again 2026-10-27 at the edict-mark change (lane t6-globals): 2 of 8 passes
-failed, both at 21.9 s / 1480-1535 ticks; the 6 at 13.8-15.4 s passed. Main
-4544b0f1e passed 8 of 8 at 13.9-19.7 s.
-**Owner:** the live gate. **Next:** wait for the newcomer's first usercmd
-before timing its movement, and print the pass's tick count beside the verdict.
-
-## live-gate's damage step depends on the spawn point
-
-`tools/live-gate --steps damage,pickup` (at 95e7543c9 plus the hierarchy
-conversion, 2026-10-27) failed once with the player at spawn
-[-4116.0, 4600.0, 3.0]: the damage reply said 100 -> 60 and the entity then
-read 85, 25 over (a health kit's amount), and the pickup step's kit then
-healed 85 -> 85. Six passes each on 15776d06d and on the lane, from three
-other spawns, all passed. The step reads health back after the server has
-run ticks in which a respawned or joined player can stand on a kit.
-
-**Owner:** the live gate. **Next:** read the health back in the same tick as
-the damage, or place the player away from items before the step, and confirm
-which spawn sits on an item_healthkit.
-
-## live-gate's fault check does not see across a hot reload
-
-Every step fails on a managed EXCEPTION IN or `could not acquire "` line in
-its log (c0902624e). The hot-reload step restarts the managed log, so the
-step's window is re-read from the new log's start and reported "NOT ALL": the
-lines between the step's start and the reload are not looked at (500 lines
-read in each pass at 760ca80fc). Reading the native console feed (/console,
-epoch-aware, which ConsoleFeed already pages) beside the managed log, or
-marking the log before the reload, would close it.
-
-**Owner:** the live gate. The window's line count is printed with "NOT ALL"
-(tools/live-gate:9828 at 4c808928c). **Next:** mark the managed log before the
-reload, or read /console beside it, and give the hot-reload step a self-test
-row that fails when a pre-reload EXCEPTION line goes unread.
 
 ## Player-movement controls and entity fields that answer nothing: ports owed
 
@@ -1676,7 +1644,10 @@ spinning fan, and five unbreakable debris (buckets, shoe, cinder block,
 plank) wake there and rub, pressed by fan_wind, for the rest of the level;
 every step after trigger pays for them. Night runs from 2026-11-03 read
 30.5-37.5 (red). Not a ceiling to raise (CLAUDE.md: a blown budget is a
-boundary-design task). **Owner:** the live gate / the physics boundary.
+boundary-design task). Since c5e4161747 gib-ragdoll is gated net of this
+background (NET_OF_BACKGROUND), so the friction cost no longer shows in
+gib-ragdoll's verdict and is held only by skinned-model's and
+viewmodel-merge's ceilings. **Owner:** the live gate / the physics boundary.
 **Next:** check in stock whether those debris settle against the fan (the
 A/B probe technique); if they rub there too, batch Friction natively into
 the event ring rather than one crossing per report.
