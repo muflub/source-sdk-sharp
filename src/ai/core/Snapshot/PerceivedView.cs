@@ -76,6 +76,13 @@ public enum ActorConditions : ushort
     /// </summary>
     Healed = 1 << 6,
 
+    /// <summary>
+    /// A beam on him from another player than the viewer (a Medic's, not a dispenser's or the viewer's own): the beams every client
+    /// draws, with their ends (stock's Medic bot passes over a patient another Medic heals, tf_bot_medic_heal.cpp:110-127; lane r5med).
+    /// Bit 7, the last of format 10's byte: no format before 13 set it, so an older recording reads no other healer.
+    /// </summary>
+    HealedByAnother = 1 << 7,
+
     /// <summary>Soaked in Jarate: the drips every client draws on him.</summary>
     Jarated = 1 << 8,
 

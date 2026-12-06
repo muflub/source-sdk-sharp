@@ -53,6 +53,9 @@ public sealed class AiCounters
     /// <summary>Steps the main thread waited for under <see cref="AiSession.Lockstep"/>: not finished when a later tick took them back.</summary>
     public long LockstepWaits { get; internal set; }
 
+    /// <summary>Steps the main thread waited for at a tick's start under <see cref="AiSession.Lockstep"/> (<see cref="AiSession.FinishInFlight"/>): still running when the next tick began.</summary>
+    public long TickStartWaits { get; internal set; }
+
     /// <summary>Steps handed over and not yet taken back (a pool's backlog).</summary>
     public int InFlight { get; internal set; }
 
@@ -154,6 +157,10 @@ public sealed class AiSession
 
     // The tick of the newest Publish: in lockstep, the steps handed over at it are the next tick's to take back.
     private Tick _publishing;
+
+    // In lockstep, the newest tick whose steps are due before the next publish: set at a tick's start
+    // (FinishInFlight), once they are finished, so the tick's take-backs land them where the real speed's do.
+    private Tick _landThrough = new(int.MinValue);
 
     public SnapshotRing Snapshots { get; }
 
@@ -278,6 +285,9 @@ public sealed class AiSession
     public void Publish(AiSnapshot snapshot)
     {
         Snapshots.Publish(snapshot);
+        // A tick before the last (a level's clock restarted): nothing of the old count is due.
+        if (snapshot.Tick < _publishing)
+            _landThrough = new Tick(int.MinValue);
         _publishing = snapshot.Tick;
         if (Lockstep && !Transport.Inline)
         {
@@ -395,6 +405,43 @@ public sealed class AiSession
         }
     }
 
+    /// <summary>
+    /// Under <see cref="Lockstep"/>, pooled: every step handed over is finished, not taken back, and then the game's own
+    /// work they asked for is settled (<see cref="LockstepSettle"/>). Called at the start of a tick, before anything of it
+    /// runs: at the real speed the workers usually finish in the engine's wait between ticks (in lane r5fast2's real-speed
+    /// lockstep runs on ctf_2fort, 1014 to 3148 of about 26,700 steps, 4 to 12%, were still running at the next tick's
+    /// start); a faster server has no wait, and without this its steps ran while the next tick moved the bots and played
+    /// the world they read. They are not taken back here; from here they are due at the tick's first take-back
+    /// (the binding's <see cref="Drain"/>, before its drives), where at the real speed a step finished in the wait lands.
+    /// Nothing to do out of lockstep or inline.
+    /// </summary>
+    public void FinishInFlight()
+    {
+        if (!Lockstep || Transport.Inline)
+            return;
+
+        foreach (BrainStepJob job in _handed)
+        {
+            if (job.State is not (JobState.Queued or JobState.Running))
+                continue;
+
+            Counters.TickStartWaits++;
+            if (job.Lane.Start() && !Transport.Dispatch(job.Lane))
+            {
+                job.Lane.Idle();
+                throw new InvalidOperationException("a step waits on a transport that runs nothing");
+            }
+
+            WaitFor(job, lockstep: true);
+        }
+
+        LockstepSettle?.Invoke();
+
+        // Every step handed over so far is finished: the tick's take-backs (the binding's, before its drives) land them,
+        // as at the real speed a step done in the wait between ticks lands at the next tick's first take-back.
+        _landThrough = _publishing;
+    }
+
     /// <summary>Takes back every step handed over at or before <paramref name="through"/>, waiting for one that has not finished.</summary>
     private void DrainThrough(Tick through)
     {
@@ -459,8 +506,9 @@ public sealed class AiSession
     /// Stops at the first unfinished step. With <paramref name="wait"/> it
     /// waits for every step handed over (the facts and the replay tool; never
     /// the game). In <see cref="Lockstep"/> it takes back every step handed
-    /// over before the newest published tick, waiting for one not finished,
-    /// and none handed over at that tick.
+    /// over before the newest published tick, waiting for one not finished;
+    /// a step handed over at that tick only once a tick's start has finished it
+    /// (<see cref="FinishInFlight"/>), and none before.
     /// </summary>
     public void Drain(bool wait = false)
     {
@@ -468,7 +516,7 @@ public sealed class AiSession
         {
             // In lockstep a step is due at the first take-back after its tick, and not before; inline it is done already.
             bool lockstep = Lockstep && !wait && !Transport.Inline;
-            if (lockstep && job.Tick >= _publishing)
+            if (lockstep && job.Tick >= _publishing && job.Tick > _landThrough)
                 return;
             JobState state = job.State;
             if (state is JobState.Queued or JobState.Running)
@@ -543,6 +591,8 @@ public sealed class AiSession
 
         foreach (Lane? lane in _lanes)
             lane?.Reset();
+        // The next level counts its ticks afresh: no tick of this one is published or due there.
+        _publishing = _landThrough = new Tick(int.MinValue);
         _callouts.Clear();
         _spoken.Clear();
         _teamed = false;

@@ -351,6 +351,72 @@ public sealed class HitSenseTests
         Assert.Equal((HitCues.Ding, 0), (e.Cues, e.Code2));
     }
 
+    /// <summary>A wall of <paramref name="contents"/> between the bot and a building 600 u off.</summary>
+    private void WallOf(uint contents) => _w.Occluder(new AiVector(250, -200, -10), new AiVector(266, 200, 300), contents);
+
+    private (bool Sight, bool Number, bool InCone) LinesToBuilding()
+    {
+        EntityHandle sentry = Building(new AiVector(600, 0, 0));
+        Run(2);
+        return _sense.LinesTo(_botId.Slot, sentry, Fov)!.Value;
+    }
+
+    /// <summary>The hidden-sentry stage's lines (wave 5): with nothing between, the sight line and the number's line are clear, in the cone.</summary>
+    [Fact]
+    public void WithNothingBetweenBothLinesToABuildingAreClear()
+        => Assert.Equal((true, true, true), LinesToBuilding());
+
+    /// <summary>A wall that only blocks sight (<c>CONTENTS_BLOCKLOS</c>) hides the building from sight and leaves its number's line clear.</summary>
+    [Fact]
+    public void ABlockLosWallHidesTheBuildingButNotItsNumber()
+    {
+        WallOf(0x40);
+        Assert.Equal((false, true, true), LinesToBuilding());
+    }
+
+    /// <summary>A window blocks the number's brush-only line, not sight; a moveable prop blocks both (it is in both masks).</summary>
+    [Fact]
+    public void AWindowBlocksTheNumberAndAPropBothLines()
+    {
+        WallOf(SenseWorld.Window);
+        Assert.Equal((true, false, true), LinesToBuilding());
+        var prop = new HitSenseTests();
+        prop.WallOf(SenseWorld.Moveable);
+        Assert.Equal((false, false, true), prop.LinesToBuilding());
+    }
+
+    /// <summary>A building behind the bot is out of its cone, both lines clear.</summary>
+    [Fact]
+    public void ABuildingBehindTheBotIsOutOfItsCone()
+    {
+        EntityHandle sentry = Building(new AiVector(-600, 0, 0));
+        Run(2);
+        Assert.Equal((true, true, false), _sense.LinesTo(_botId.Slot, sentry, Fov)!.Value);
+    }
+
+    /// <summary>A building the view does not hold answers nothing.</summary>
+    [Fact]
+    public void AnUnreadBuildingHasNoLines()
+    {
+        Run(2);
+        Assert.Null(_sense.LinesTo(_botId.Slot, new EntityHandle(601u), Fov));
+    }
+
+    /// <summary>The route (<c>/ai/hits/lines</c>) answers the lines by the bot's slot and the building's raw handle; a bad ask 400, an unread building 404.</summary>
+    [Fact]
+    public void TheLinesRouteAnswersByTheBotsSlotAndTheBuildingsHandle()
+    {
+        WallOf(0x40);
+        EntityHandle sentry = Building(new AiVector(600, 0, 0));
+        Run(2);
+        var route = new SourceSharp.Ai.TF2.Trees.TFHitsRoute(null!, null!, _sense);
+        var ok = route.Handle(SourceSharp.Ai.TF2.Trees.TFHitsRoute.LinesRoute,
+                              new Dictionary<string, string> { ["bot"] = "1", ["handle"] = sentry.Value.ToString(System.Globalization.CultureInfo.InvariantCulture) });
+        Assert.Equal((200, "{\"sight\":false,\"number\":true,\"in_cone\":true}"), (ok.Status, ok.Json));
+        Assert.Equal(400, SourceSharp.Ai.TF2.Trees.TFHitsRoute.Lines(_sense, new Dictionary<string, string> { ["bot"] = "1" }).Status);
+        Assert.Equal(404, SourceSharp.Ai.TF2.Trees.TFHitsRoute.Lines(_sense, new Dictionary<string, string> { ["bot"] = "1", ["handle"] = "601" }).Status);
+    }
+
     [Fact]
     public void WithTheUseOffABuildingsHitTellsNothing()
     {

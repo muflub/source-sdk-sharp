@@ -81,12 +81,13 @@ public readonly record struct JumpRecipe(Vector Takeoff, Vector Landing, float R
 
     /// <summary>
     /// Where a body that flies it starts in a simulation: standing
-    /// <see cref="RunUp"/> behind the takeoff, looking the way it will go.
+    /// <see cref="RunUp"/> behind the takeoff, looking the way it will go; in water whose surface is at <paramref name="waterSurface"/>
+    /// (NaN: none).
     /// </summary>
-    public JumpStart Start()
+    public JumpStart Start(float waterSurface = float.NaN)
     {
         float yaw = TravelYaw * (MathF.PI / 180f);
         var origin = new Vector(Takeoff.X - MathF.Cos(yaw) * RunUp, Takeoff.Y - MathF.Sin(yaw) * RunUp, Takeoff.Z);
-        return new JumpStart(origin, Vector.Zero, new Vector(0f, TravelYaw, 0f), Ducked: false, OnGround: true);
+        return new JumpStart(origin, Vector.Zero, new Vector(0f, TravelYaw, 0f), Ducked: false, OnGround: true, WaterSurface: waterSurface);
     }
 }

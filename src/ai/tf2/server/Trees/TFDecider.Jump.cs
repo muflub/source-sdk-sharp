@@ -35,6 +35,12 @@ public sealed partial class TFDecider
     /// <summary>The level's jumps, or null: a tree given none makes no rocket jump.</summary>
     public IJumpAdvisor? Jumps { get; init; }
 
+    /// <summary>The level's sticky jumps (round 2's S3: the Demoman's route links), or null: a tree given none makes no sticky jump.</summary>
+    public IJumpAdvisor? StickyJumps { get; init; }
+
+    /// <summary>The book the bot's route links are in: a Demoman's the sticky jumps', anyone else's the rocket jumps'.</summary>
+    private IJumpAdvisor? LinkBook => _class == TFClass.Demoman ? StickyJumps : Jumps;
+
     /// <summary>A jump is begun with at least this many rockets loaded: one for the jump, one to spare.</summary>
     public const int RocketJumpRockets = 2;
 
@@ -132,7 +138,7 @@ public sealed partial class TFDecider
         plan = null;
         refused = JumpLinkRefusal.Health;
         paid = JumpPaid.No;
-        if (Jumps!.RouteLink(_bot.Slot, _now, _goal) is not { } link)
+        if (LinkBook?.RouteLink(_bot.Slot, _now, _goal) is not { } link)
             return false;
         if (_self.Clip < RocketsFor(link))
         {
@@ -179,8 +185,19 @@ public sealed partial class TFDecider
     /// <summary>The least health a jump may be asked about with: the hard floor with the health rule on (a jump by health may go under the floor), else the floor.</summary>
     private float JumpHealthLeast => Feel.JumpHealth ? JumpHealthRule.HardFloor : JumpFloor;
 
-    /// <summary>The health a jump leaves the bot with at least: its class play's (a Soldier roamer's is lower, P7), else <see cref="RocketJumpHealthFloor"/>.</summary>
-    private float JumpFloor => _classPlay is SoldierPlay soldier ? soldier.JumpFloor : RocketJumpHealthFloor;
+    /// <summary>
+    /// The health a jump leaves the bot with at least: its class play's (a Soldier roamer's is lower, P7), else
+    /// <see cref="RocketJumpHealthFloor"/>; a Demoman's sticky jump instead starts over its bar (<see cref="TFDemomanClass.JumpHealthFloor"/>,
+    /// <see cref="PaysPlainly"/>), which a heal place by the landing must bring him back to.
+    /// </summary>
+    private float JumpFloor => _classPlay is SoldierPlay soldier ? soldier.JumpFloor : _class == TFClass.Demoman ? TFDemomanClass.JumpHealthFloor : RocketJumpHealthFloor;
+
+    /// <summary>
+    /// Whether the bot's health pays for <paramref name="plan"/>'s blast plainly: a Demoman's when he is over his bar whatever the
+    /// sticky costs (the class plan, demoman.md:357), anyone else's when the blast leaves it at its floor.
+    /// </summary>
+    private bool PaysPlainly(JumpPlan plan)
+        => _class == TFClass.Demoman ? JumpHealthRule.Above(_self.Health, JumpFloor) : JumpHealthRule.Plain(_self.Health, CostOf(plan), JumpFloor);
 
     private AiVector _paidAt;
     private bool _paidCabinet, _paidPlace;
@@ -197,7 +214,7 @@ public sealed partial class TFDecider
     private JumpPaid PaidFor(JumpPlan plan)
     {
         _paidPlace = false;
-        if (JumpHealthRule.Plain(_self.Health, CostOf(plan), JumpFloor))
+        if (PaysPlainly(plan))
         {
             // Paid plainly: the nearest place by its landing the bot may use is still the one it takes next, when the place
             // is worth it once down (lane G9b, JumpBegun): a route weighs such a link with the health given back.
@@ -518,7 +535,7 @@ public sealed partial class TFDecider
     private bool Affords(JumpPlan plan, in JumpHeal heal)
     {
         int max = MaxHealth;
-        return JumpHealthRule.Plain(_self.Health, CostOf(plan), JumpFloor)
+        return PaysPlainly(plan)
                || JumpHealthRule.ByHealth(_self.Health, CostOf(plan), JumpHealthRule.Fall(plan, max), JumpHealthRule.Pays(heal.Cabinet, heal.Kind, max), JumpFloor);
     }
 
@@ -585,10 +602,18 @@ public sealed partial class TFDecider
     /// jump by health's landing, or in it, it counts against the rule, and within as long of a plain jump's landing by a place
     /// against those; nothing is owed.
     /// </summary>
-    private void HealthJumpDied()
+    private void HealthJumpDied(bool died = true)
     {
         if (_packLinkSought)
-            SeekEnded(PackSeekEnd.Died);
+            SeekEnded(died ? PackSeekEnd.Died : PackSeekEnd.Other);
+        // A class changed alive (the Fable review of r5med, third round, finding 2): the jump's state ends, no death is counted and no
+        // owed visit is lost to one.
+        if (!died)
+        {
+            (_jumpByHealth, _jumpHealOwed, _jumpLanded, _landedByHealth) = (false, false, default, false);
+            return;
+        }
+
         if (_livedSinceDeath)
             Deaths++;
         _livedSinceDeath = false;
@@ -660,7 +685,7 @@ public sealed partial class TFDecider
             return false;
 
         float since = (_now - _jumpBegan) * _tick;
-        bool approach = since <= RocketJumpBusySeconds;
+        bool approach = since <= (_class == TFClass.Demoman ? TFDemomanClass.StickyJumpBusySeconds : RocketJumpBusySeconds);
         _jumpLowHealth = Math.Min(_jumpLowHealth, _self.Health);
         // A death clears the hold: the next life's first decide finds it gone.
         if (_jumpUntil.Value == 0 || since > RocketJumpMostSeconds || (!approach && (_self.Flags & SelfFlags.Grounded) != 0))
@@ -673,7 +698,7 @@ public sealed partial class TFDecider
                 (_jumpLanded, _jumpLandHealth, _landedByHealth) = (_now, _jumpLowHealth, _jumpByHealth);
                 // Down nowhere near its place (the jump fizzled, was called off or fell short: lane G9b, live on cp_granary a bot
                 // under an upper floor's pack went for it for the heal branch's 15 s): nothing is owed, and it is counted.
-                if (Jumps!.LandedBy(_self.Origin, _jumpHealAt) == false)
+                if ((LinkBook ?? Jumps)!.LandedBy(_self.Origin, _jumpHealAt) == false)
                 {
                     if (_jumpHealPlain)
                         PackJumpsOff++;

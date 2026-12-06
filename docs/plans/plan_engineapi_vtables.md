@@ -1,5 +1,9 @@
 # plan_engineapi_vtables.md: retire `EngineApi` on the server, both directions through vtables
 
+> **Reviewed 2026-12-06:** Done, then superseded:
+> `plan_forwarders_everywhere.md` replaced the vtables with generated
+> forwarders. The text below is as it was written.
+
 Measured at `54e8ea3` (ss-novalve worktree). Untracked until reviewed.
 
 ## The ask, as read

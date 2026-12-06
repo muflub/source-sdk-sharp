@@ -55,11 +55,21 @@ public sealed class TFFlameEffects(IEngineEntities entities, IEnginePlayers play
                                    TFPlayerCarriers carriers,
                                    AttributeHooks hooks, ITFPlayerResupply health, IEngineGameEvents events,
                                    ILagCompensation lagCompensation, TFAfterburns afterburns,
-                                   TFDamageRecords records, IGameClock clock, ITFPlayerStats stats)
+                                   TFDamageRecords records, IGameClock clock, ITFPlayerStats stats,
+                                   TFPunchImpulse punches, IUniformRandom random)
     : ITFFlameEffects, IOrderedHook
 {
     /// <summary>Stage 2.11's band (+960..+979 of TF2's thousand).</summary>
     public const int Order = 1_000_000 - 1_000 + 960;
+
+    /// <summary>The airblast's view punch on the pushed player, <c>RandomInt( 10, 15 )</c> degrees of pitch (tf_weapon_flamethrower.cpp:1707).</summary>
+    public const int ViewPunchMin = 10, ViewPunchMax = 15;
+
+    /// <summary>The blaster's attribute that pushes no player (<c>CanAirBlastPushPlayer</c>, :377-378).</summary>
+    public const string NoPushAttribute = "airblast_pushback_disabled";
+
+    /// <summary>The blaster's attribute that spares the pushed player the punch (:1704-1705).</summary>
+    public const string NoViewPunchAttribute = "airblast_pushback_no_viewpunch";
 
     /// <summary><c>DeflectProjectiles</c>' 64 (tf_weaponbase.cpp:5918).</summary>
     private const int MaxDeflected = 64;
@@ -212,7 +222,7 @@ public sealed class TFFlameEffects(IEngineEntities entities, IEnginePlayers play
             else if (directory.Get(target) is TFPipebomb pipe)
             {
                 if (NotOwnTeam(pipe.State.TeamNumber, owner))
-                    Deflect(pipe, owner, eye, forward, targetCenter);
+                    Deflect(pipe, owner, eye, forward, targetCenter, script.Primary.Damage);
             }
             else if (directory.Get(target) is TFStickybomb bomb)
             {
@@ -285,13 +295,15 @@ public sealed class TFFlameEffects(IEngineEntities entities, IEnginePlayers play
     /// above, then the pipe's own <c>Deflected</c> (:6086) — and the facing to
     /// match the direction it leaves on (:6088-6090).
     /// </summary>
-    private void Deflect(TFPipebomb pipe, EntityHandle owner, Vector eye, Vector forward, Vector pipeCenter)
+    private void Deflect(TFPipebomb pipe, EntityHandle owner, Vector eye, Vector forward, Vector pipeCenter, float scriptDamage)
     {
         Vector direction = Arc(pipe.Handle, owner, eye, forward, pipeCenter);
+        // The pipe's launcher is the deflector's weapon now (tf_weapon_grenade_pipebomb.cpp:1249): its script damage is
+        // what the deflector's own pass in the pipe's blast takes (tf_weaponbase_grenadeproj.cpp:387).
         pipe.DeflectedBy(owner, conditions.InCond(owner, TFCond.Critboosted),
-                         players.GetActiveWeapon(owner));
+                         players.GetActiveWeapon(owner), scriptDamage);
         entities.SetAngles(pipe.Handle, Angles.FromVector(direction));
-        log.Msg($"[TF2/Flames] {TFProjectileEntityNames.Pipebomb} deflected by {owner}\n");
+        log.Msg($"[TF2/Flames] {TFProjectileEntityNames.Pipebomb} deflected by {owner}, its own pass worth {pipe.SelfBaseDamage}\n");
     }
 
     /// <summary>
@@ -404,6 +416,11 @@ public sealed class TFFlameEffects(IEngineEntities entities, IEnginePlayers play
             return;
         }
 
+        // Stock's CanAirBlastPushPlayer (:368-381, the gate at :1660): a blaster whose item carries
+        // airblast_pushback_disabled pushes no enemy, and so punches none.
+        if (hooks.Int(0, NoPushAttribute, item) != 0)
+            return;
+
         // Stock's IsImmuneToPushback (:1661-1662; tf_player_shared.cpp:8135-8152): a
         // Quick-Fix Über, the immune condition, or a spun-up Heavy whose kit grants it.
         if (ImmuneToPushback(target))
@@ -418,6 +435,11 @@ public sealed class TFFlameEffects(IEngineEntities entities, IEnginePlayers play
                                           eye, forward, 2f * DeflectionRadius(item),
                                           hooks.Float(1f, "mult_airblast_cone_scale", item) * TFAirBlastDefs.AirBlastConeAngle))
             return;
+
+        // The punch (:1702-1709): the pushed player's view pitched 10 to 15 degrees down by his own ApplyPunchImpulseX,
+        // unless the blaster's item carries airblast_pushback_no_viewpunch.
+        if (hooks.Int(0, NoViewPunchAttribute, item) == 0)
+            punches.ApplyX(target, random.RandomInt(ViewPunchMin, ViewPunchMax));
 
         // The push direction is the aim with the direction to the target's
         // yaw (:1722-1736): pitch control is off.

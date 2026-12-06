@@ -481,10 +481,10 @@ internal sealed partial class BuildingsRig
 
             // Brushes-only traces see the map's solids, not the standing
             // buildings; the solid mask is what names the struck entity.
-            if (call.ArgAs<TraceMask>(3) != TraceMask.Solid)
+            if (call.ArgAs<TraceMask>(2) != TraceMask.Solid)
                 return default;
 
-            EntityHandle struck = NearestStruck(start, end, Vector.Zero);
+            EntityHandle struck = NearestStruck(start, end, Vector.Zero, call.ArgAs<EntityHandle>(3));
             if (struck == EntityHandle.None)
                 return default;
 
@@ -500,10 +500,17 @@ internal sealed partial class BuildingsRig
             Vector maxs = call.ArgAs<Vector>(3);
             Vector pad = new(Math.Max(-mins.X, maxs.X), Math.Max(-mins.Y, maxs.Y), Math.Max(-mins.Z, maxs.Z));
 
-            EntityHandle struck = NearestStruck(start, end, pad);
+            EntityHandle struck = NearestStruck(start, end, pad, call.ArgAs<EntityHandle>(5));
             return struck == EntityHandle.None
                 ? default
                 : new HullResult(true, false, struck);
+        });
+        // A player is what the registry does not drive (the rig's builders and
+        // bystanders); a building, a sapper or a projectile is no player.
+        Engine.ReturnsEachCall("Entities.IsPlayer", () =>
+        {
+            EntityHandle who = (Engine.Last("Entities.IsPlayer") ?? default).ArgAs<EntityHandle>(0);
+            return Registry.Get(who) is null;
         });
         // The unknown entity is a standing player — the hull the projectile
         // rig answers, and the shape a box retest reads.
@@ -522,7 +529,7 @@ internal sealed partial class BuildingsRig
     /// A sapper answers for nothing: it rides its building, and the building
     /// is what the trace names.
     /// </summary>
-    private EntityHandle NearestStruck(Vector start, Vector end, Vector pad)
+    private EntityHandle NearestStruck(Vector start, Vector end, Vector pad, EntityHandle ignore = default)
     {
         // The corridor: the segment's box, widened by the hull's half-widths.
         Vector lo = new(Math.Min(start.X, end.X) - Math.Abs(pad.X),
@@ -541,7 +548,7 @@ internal sealed partial class BuildingsRig
         float bestAlong = float.MaxValue;
         foreach ((EntityHandle handle, Vector centre) in Centers)
         {
-            if (Registry.Get(handle) is TFSapper)
+            if (Registry.Get(handle) is TFSapper || (handle == ignore && ignore != EntityHandle.None))
                 continue;
 
             if (centre.X + half.X < lo.X || centre.X - half.X > hi.X

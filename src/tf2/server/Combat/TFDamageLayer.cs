@@ -113,7 +113,7 @@ public sealed class TFDamageLayer(ITFPlayerData players, IEnginePlayers enginePl
                                   IEngineNetworking networking, IEngineWorldQuery world,
                                   TFRocketPackImpactPushMinConVar rocketPackPushMin,
                                   TFRocketPackImpactPushMaxConVar rocketPackPushMax,
-                                  ITFSpyState spies)
+                                  ITFSpyState spies, TFPunchImpulse punches)
     : IDamageModifier, IOrderedHook
 {
     /// <summary>Stage 2.7's band (+700..+799 of TF2's thousand).</summary>
@@ -276,7 +276,7 @@ public sealed class TFDamageLayer(ITFPlayerData players, IEnginePlayers enginePl
             var item = owners.ItemOf(hit.Attacker.EntryIndex, weaponName);
             if (attributes.Int(0, "set_weapon_mode", item) != 1
                 && (attributes.Int(0, "sniper_no_headshot_without_full_charge", item) == 0
-                    || FullyCharged(hit.Attacker))
+                    || punches.FullyCharged(hit.Attacker))
                 && (attributes.Int(0, "sniper_crit_no_scope", item) != 0
                     || clock.Now - zoomTimes.ZoomedAt(hit.Attacker.EntryIndex) >= TFSniperRifleBehaviour.NoCritAfterZoomTime))
             {
@@ -1503,17 +1503,6 @@ public sealed class TFDamageLayer(ITFPlayerData players, IEnginePlayers enginePl
     }
 
     /// <summary>
-    /// <c>CTFSniperRifle::IsFullyCharged</c> (tf_weapon_sniperrifle.cpp:565-568):
-    /// the charge has reached <c>TF_WEAPON_SNIPERRIFLE_DAMAGE_MAX</c>. The
-    /// charge is the attacker's active weapon's (<c>m_flChargedDamage</c>,
-    /// <see cref="TFSniperRifleBehaviour.Charge"/>); an unreadable weapon is
-    /// not charged.
-    /// </summary>
-    private bool FullyCharged(EntityHandle attacker) =>
-        directory.Get(enginePlayers.GetActiveWeaponEntity(attacker)) is SsWeapon { State: { } state }
-        && TFSniperRifleBehaviour.Charge(state, clock.Now) >= TFSniperRifleBehaviour.DamageMax;
-
-    /// <summary>
     /// <c>CTFRevolver::GetDamageType</c>'s freshness gate
     /// (<c>tf_weapon_revolver.cpp:85</c>): a second past the shot's accuracy
     /// stamp (<c>m_flLastAccuracyCheck</c>, the behaviour's kept time on the
@@ -1532,17 +1521,16 @@ public sealed class TFDamageLayer(ITFPlayerData players, IEnginePlayers enginePl
     internal const float MinigunFlinchRangeSq = 750f * 750f;
 
     /// <summary>The Cozy Camper's no-flinch attribute (tf_player.cpp:3419).</summary>
-    public const string NoFlinchAttribute = "aiming_no_flinch";
+    public const string NoFlinchAttribute = TFPunchImpulse.NoFlinchAttribute;
 
     /// <summary>
     /// The hit's flinch (<c>CTFPlayer::OnTakeDamage</c>, tf_player.cpp:9599-9621):
     /// a hit with any kind of bit at all and damage that lands, unless the
     /// sniper holding their aim stands over 750 units from a minigun
     /// (:9603-9612). What survives asks the victim's own
-    /// <c>ApplyPunchImpulseX</c> (:3406-3434), whose no-flinch is the sniper
-    /// aiming through a fully charged sniper rifle whose item carries
-    /// <see cref="NoFlinchAttribute"/> — the punch lands when any of that
-    /// chain fails, the pitch set, the yaw and roll kept (:3430). The punch
+    /// <c>ApplyPunchImpulseX</c> (<see cref="TFPunchImpulse"/>, shared with the
+    /// airblast's push), whose no-flinch is the sniper aiming through a fully
+    /// charged sniper rifle whose item carries <see cref="NoFlinchAttribute"/>. The punch
     /// that lands plays the region flinch (<c>PlayFlinch</c>, :15072-15113):
     /// alive and undisguised, the event the hitgroup names.
     /// </summary>
@@ -1563,23 +1551,9 @@ public sealed class TFDamageLayer(ITFPlayerData players, IEnginePlayers enginePl
                 flinch = false;
         }
 
-        if (flinch && victim.Class() == TFClass.Sniper && victimConds.Has(TFCond.Aiming))
-        {
-            string heldName = enginePlayers.GetActiveWeapon(hit.Victim);
-            TFWeaponId held = heldName.Length > 0 && scripts.Get(heldName) is { } heldScript
-                ? heldScript.Id : TFWeaponId.None;
-            if (TFDamageModifyRules.IsSniperRifle(held) && FullyCharged(hit.Victim)
-                && attributes.Int(0, NoFlinchAttribute, owners.ManagerOf(hit.Victim.EntryIndex)) != 0)
-                flinch = false;                                                            // :3418-3423
-        }
-
-        if (!flinch)
+        // The victim's own ApplyPunchImpulseX(-2) (:9617; TFPunchImpulse): the aimed, charged rifle's no-flinch refuses it.
+        if (!flinch || !punches.ApplyX(hit.Victim, -FlinchPunch))
             return;
-
-        Vector punch = enginePlayers.GetPunch(hit.Victim);
-        Vector velocity = directory.Get(hit.Victim) is SsPlayer holder
-            ? holder.State.PunchAngleVel.AsVector() : default;
-        enginePlayers.SetPunch(hit.Victim, new Vector(-FlinchPunch, punch.Y, punch.Z), velocity);   // :3430
 
         if (!enginePlayers.IsAlive(hit.Victim) || victimConds.Has(TFCond.Disguised))       // :15074, :15079
             return;

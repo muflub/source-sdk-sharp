@@ -44,6 +44,20 @@ public sealed class NavBuildTally
         _lastHops = string.Join('|', _recentHops);
     }
 
+    /// <summary>The smoothing memos' questions and their answers from memory, summed over the followers (<see cref="PathSmootherMemo"/>).</summary>
+    public long MemoAsks => Interlocked.Read(ref _memoAsks);
+
+    public long MemoHits => Interlocked.Read(ref _memoHits);
+
+    private long _memoAsks, _memoHits;
+
+    /// <summary>A follower's smoothing asked its memo <paramref name="asks"/> more questions, <paramref name="hits"/> of them answered from memory.</summary>
+    public void NoteMemo(long asks, long hits)
+    {
+        Interlocked.Add(ref _memoAsks, asks);
+        Interlocked.Add(ref _memoHits, hits);
+    }
+
     public void Note()
     {
         Builds++;
@@ -79,6 +93,10 @@ public sealed class NavFollower
     private readonly FlowField _field = new();
     private readonly List<CellId> _corridor = new();
     private readonly List<PathCorner> _corners = new();
+
+    // What the smoothing has worked out of the graph for this body (the portals' wall margins, the shortcuts' between corners).
+    private readonly PathSmootherMemo _smoothing = new();
+    private long _memoAsked, _memoHit;
     private readonly HashSet<int> _avoided = new();
     private int _avoidLeft;
 
@@ -540,11 +558,17 @@ public sealed class NavFollower
             _linkPhase = LinkPhase.None;
         AiVector end = link >= 0 ? LinkStart(link)
                      : _corridor[^1] == Objective ? Target with { Z = _graph.Cell(Objective).FloorZ } : _graph.Cell(_corridor[^1]).Centre;
-        PathSmoother.Funnel(_graph, _corridor, origin, end, _corners, Class);
+        PathSmoother.Funnel(_graph, _corridor, origin, end, _corners, Class, _smoothing);
         // Routing round a stuck spot, the corners keep to the corridor: a
         // shortcut's straight line knows nothing of the avoided cells.
         if (_avoided.Count == 0)
-            PathSmoother.Shortcut(_graph, Class, _obstacles, _corners);
+        {
+            PathSmoother.Shortcut(_graph, Class, _obstacles, _corners, _smoothing);
+            // A forced door hop is met along its own line, not across it into a jamb.
+            PathSmoother.SquareHops(_graph, Class, _obstacles, _corners, _smoothing);
+            Tally?.NoteMemo(_smoothing.Asks - _memoAsked, _smoothing.Hits - _memoHit);
+            (_memoAsked, _memoHit) = (_smoothing.Asks, _smoothing.Hits);
+        }
 
         // A corner the bot already stands by (its own cell's, behind it at a
         // drop's edge) is passed: steering back to it holds the bot at the

@@ -14,6 +14,7 @@
   tools/ai-scenario spectator [--config debug] [--keep]
   tools/ai-scenario hitcorner [--trials 20] [--arms 1,0] [--seconds 10] [--soldier 700,232] [--extra "+convar v ..."] [--config debug] [--keep] [--listen | --timescale N | --fast]
   tools/ai-scenario sentrykill [--config debug] [--keep] [--listen | --timescale N | --fast]
+  tools/ai-scenario hiddensentry [--trials 20] [--config debug] [--keep] [--listen | --timescale N | --fast]
   tools/ai-scenario --self-test
 
 Starts a headless game on the map (`make headless`, its own instance, temp
@@ -30,7 +31,7 @@ scripted target through the bots' own command path (`ai_bot_act`,
 which the scenario facts replay (SsAiScenarioTests). NEVER compare a dedicated server's number with an earlier listen
 server's (or the reverse): they are separate baselines (lane r4fast's cp_granary arms differed), and a report names its
 mode. Each game writes its console to a log of its own (+con_logfile ssg-<port>-<token>.log, removed at stop), so games
-of one tree at once count only their own lines. The bot-only scenarios (hitcorner, sentrykill) run on a dedicated
+of one tree at once count only their own lines. The bot-only scenarios (hitcorner, sentrykill, hiddensentry) run on a dedicated
 server with no client by default (`make dedicated`, the same instance, temp dir, dev-API directory and port; `--listen`
 for the listen server, `--dedicated` says the default); every other scenario has the listen client in it (a scripted
 player, the spectator, or an actor the bots sense in a committed recording) and refuses --dedicated. `--timescale N` runs a dedicated server at
@@ -102,6 +103,18 @@ stands, he is held, and the Soldier (held looking away until then) is put down t
 base until it falls. Prints what the console and /ai/hits showed: the "[TF2/Build] object_destroyed:" line (exit 1
 without it), the building lines, the hits told meanwhile (buildings: the hits on it the Soldier's client showed), what
 the Soldier remembered of sentries before his first rocket, and his own row after (sentries_known, sentries_found).
+
+`hiddensentry` (wave 5's Demoman lane, r4hit's open stage): whether a sentry hidden from a bot's sight is found by a
+hit whose number shows. A bot's sight line to a building (ThingSight: to its centre, origin + 24, under the world-and-
+props mask) and its hit number's (HitSense: brush-only, from its world-space centre, origin + 33) differ only where a
+lip hides the lower point and not the higher: no prop does it (a prop is in both masks), no body (in neither), and no
+shipped map has a BLOCKLOS brush. So on ss_ai_tf_jump a blue Engineer builds a sentry (ai_bot_cmd build 2 0) on the
+north room's floor at x 1028, the sentry does no damage (tf_sentrygun_damage 0), and each trial adds a fresh red
+Demoman (no memory of the sentry) on the 250 u ledge in line with it, stepped back from the lip until /ai/hits/lines
+says his sight line is blocked and the number's clear, facing away; then he lobs pipes at elevations in turn until a
+building hit is told. Each trial's row: the lines, the hits told on the building, his sentries_known before and after
+and sentries_found. Writes bin/<config>/ai-hiddensentry/<utc>-<sha>/trials.jsonl and prints the table; exit 1 when no
+trial found the place where the lines differ.
 """
 import collections
 import hashlib
@@ -245,8 +258,9 @@ def mode_label(dedicated, timescale, lockstep, fast=False):
 
 def lockstep_for(dedicated, timescale, lockstep=None, fast=False):
     """Whether a game runs the AI in lockstep (ai_lockstep 1): as asked, else on a dedicated server in the fast mode or faster than the real
-    speed only. Lockstep lands each intent a tick later than the pooled game does at the real speed and is never late, so
-    at timescale 1 it is off: the dedicated game's AI timing is then the listen game's (review r4-fast finding 2)."""
+    speed only. Lockstep finishes each tick's steps at the next tick's start and lands them at its first take-back, where a
+    pooled game at the real speed usually lands them (700ef8f0a6), but it is never late where the pooled game sometimes is,
+    so at timescale 1 it is off: the dedicated game's AI timing is then the listen game's (review r4-fast finding 2)."""
     return dedicated and (fast or timescale != 1.0) if lockstep is None else bool(lockstep)
 
 
@@ -443,6 +457,12 @@ class Game:
         except FileNotFoundError:
             return []
 
+    def copy_log(self, dest):
+        """The game's own log copied to dest (none asked, or no log yet: nothing)."""
+        if dest and self.logpath and os.path.exists(self.logpath):
+            with open(self.logpath, "rb") as src, open(dest, "wb") as out:
+                out.write(src.read())
+
     def all_lines(self):
         """The game's whole log (+con_logfile), whatever the mark."""
         try:
@@ -532,13 +552,17 @@ class Game:
         if '"ok":true' not in out:
             raise SystemExit("ai-scenario: teleport of player %d to (%g %g %g) failed: %s" % (slot, x, y, z, out[:300]))
 
-    def stop(self, keep):
+    def stop(self, keep, log_to=None):
+        """Ends the game (unless kept) and removes its own log; with log_to, the log is copied there first, once the game has
+        exited, so the copy holds its last lines (a kept game's is copied as it stands)."""
         if keep or self.pid is None:
+            self.copy_log(log_to)
             return
         args = open("/proc/%d/cmdline" % self.pid, "rb").read() if os.path.exists("/proc/%d" % self.pid) else b""
         if is_game(args):
             os.kill(self.pid, signal.SIGTERM)
         self.make.wait(timeout=60)
+        self.copy_log(log_to)
         if self.logpath and os.path.basename(self.logpath) == self.logname:
             try:
                 os.remove(self.logpath)
@@ -1534,9 +1558,339 @@ def sentrykill(config, keep, dedicated=False, timescale=1.0, fast=False):
     print(json.dumps(out, indent=1))
     return 0 if out.get("object_destroyed") else 1
 
+
+HIDDEN_LEDGE = {"x": (900.0, 1156.0), "edge_y": 1278.0, "top": 266.0}   # TFAiTestMaps' 250 u ledge (brush 10): its north lip
+HIDDEN_ENGINEER = (1028.0, 1800.0, 16.0)                               # the north room's floor between the platforms, facing north
+HIDDEN_ENGINEER_AWAY = (1500.0, 232.0, 16.0)                          # the run lane, walled off from the north room past x 400
+HIDDEN_ELEVATIONS = [-20.0, -16.0, -12.0, -8.0, -4.0, 0.0, 4.0, 8.0, -18.0, -14.0, -10.0, -6.0, -2.0, 2.0, 6.0]
+
+
+def hidden_aim_point(eye, target, elevation_deg):
+    """The point a look from eye at elevation_deg (up positive) toward target's flat direction passes over target. PURE."""
+    dx, dy = target[0] - eye[0], target[1] - eye[1]
+    flat = math.hypot(dx, dy)
+    return (target[0], target[1], eye[2] + flat * math.tan(math.radians(elevation_deg)))
+
+
+def hidden_spot(sentry, back):
+    """Where the Demoman stands on the ledge: in line with the sentry across the lip, back units from it, on the top. PURE."""
+    x = min(max(sentry[0], HIDDEN_LEDGE["x"][0] + 20.0), HIDDEN_LEDGE["x"][1] - 20.0)
+    return (x, HIDDEN_LEDGE["edge_y"] - back, HIDDEN_LEDGE["top"])
+
+
+def hidden_sentry_standing(game):
+    return [e for e in json.loads(game.api("ents", "obj_sentrygun")).get("entities", []) if e.get("health", 0) > 0]
+
+
+def hidden_build(game, tries=3):
+    """A fresh Engineer (fresh metal) put on the north floor builds a sentry there; its entity once built up, or a failure. A
+    sentry built anywhere else (the teleport missed him) is refused and built again."""
+    for _ in range(tries):
+        built = hidden_build_once(game)
+        if math.hypot(built["origin"][0] - HIDDEN_ENGINEER[0], built["origin"][1] - HIDDEN_ENGINEER[1]) <= 150.0:
+            return built
+        HIDDEN_RAW.append("a sentry built off the north floor, at %s: built again" % built["origin"])
+    raise SystemExit("ai-scenario: no sentry was built on the north floor in %d tries" % tries)
+
+
+def hidden_build_once(game):
+    game.cmd("ai_bot_kick HideEngineer")
+    # Gone from the roster before the next is added: a lookup of the name just after the kick found the old bot's slot, and the
+    # teleport missed the new one (the second run's sentry stood in the middle lane).
+    deadline = game.now() + 15
+    while game.now() < deadline and "HideEngineer" in bots_by_name(game):
+        game.sleep(0.5)
+    game.cmd("ai_bot_add HideEngineer hard team=3 class=engineer")
+    deadline = game.now() + 30
+    while game.now() < deadline and "HideEngineer" not in bots_by_name(game):
+        game.sleep(0.5)
+    eng = bots_by_name(game).get("HideEngineer")
+    if eng is None or not hitcorner_alive(game, eng):
+        raise SystemExit("ai-scenario: the Engineer did not come in")
+    game.cmd("ai_bot_act HideEngineer hold 900 %g %g %g" % (HIDDEN_ENGINEER[0], 2100.0, 40.0))
+    game.api("teleport", "pos=%g,%g,%g" % (HIDDEN_ENGINEER[0], HIDDEN_ENGINEER[1], HIDDEN_ENGINEER[2] + 1), "ang=0,90,0",
+             "player=%d" % eng, "settle=1", "timeout=100")
+    for attempt in range(3):
+        game.cmd("ai_bot_cmd HideEngineer build 2 0")
+        game.sleep(1.0)
+        game.cmd("ai_bot_act HideEngineer fire 0.5 %g %g %g" % (HIDDEN_ENGINEER[0], 2100.0, 0.0))
+        deadline = game.now() + 6
+        while game.now() < deadline and not hidden_sentry_standing(game):
+            game.sleep(0.5)
+        if hidden_sentry_standing(game):
+            break
+    if not hidden_sentry_standing(game):
+        raise SystemExit("ai-scenario: no sentry was placed: %s" % [l for l in game.lines() if "[TF2/Build]" in l][-4:])
+    # Out of the way of the pipes and of the Demoman's sight: the run lane, walled off from the north room past x 400.
+    game.api("teleport", "pos=%g,%g,%g" % (HIDDEN_ENGINEER_AWAY[0], HIDDEN_ENGINEER_AWAY[1], HIDDEN_ENGINEER_AWAY[2] + 1), "ang=0,0,0",
+             "player=%d" % eng, "settle=1", "timeout=100")
+    game.cmd("ai_bot_act HideEngineer hold 900 %g %g %g" % (2000.0, HIDDEN_ENGINEER_AWAY[1], 40.0))
+    game.sleep(14)   # built up on its own
+    return hidden_sentry_standing(game)[0]
+
+
+HIDDEN_RAW = []
+
+
+def hidden_hold_engineer(game):
+    """The Engineer held again where he stands, looking down the run lane: a hold runs out, and his own brain then carried the
+    sentry away (the second trial's sentry went that way)."""
+    game.cmd("ai_bot_act HideEngineer hold 60 %g %g %g" % (2000.0, HIDDEN_ENGINEER_AWAY[1], 40.0))
+    game.cmd("ai_bot_act HideKeeper hold 60 %g %g %g" % (2000.0, HIDDEN_ENGINEER_AWAY[1], 40.0))
+
+
+def hidden_lines(game, slot, handle):
+    text = game.api("route", "/ai/hits/lines", "bot=%d" % slot, "handle=%d" % handle)
+    try:
+        got = json.loads(text)
+    except ValueError:
+        got = {}
+    if "sight" not in got and len(HIDDEN_RAW) < 20:
+        HIDDEN_RAW.append(text[:200])
+    return got
+
+
+def hidden_steady(game, slot, handle, tries=8):
+    """The lines once two reads 0.3 s apart agree (after a teleport the bot's eye is read a few ticks late); {} when they never do."""
+    last = hidden_lines(game, slot, handle)
+    for _ in range(tries):
+        game.sleep(0.3)
+        now = hidden_lines(game, slot, handle)
+        if now == last and "sight" in now:
+            return now
+        last = now
+    return {}
+
+
+def hidden_demo(game):
+    game.cmd("ai_bot_kick HideDemo")
+    deadline = game.now() + 15
+    while game.now() < deadline and "HideDemo" in bots_by_name(game):
+        game.sleep(0.5)
+    game.cmd("ai_bot_add HideDemo hard team=2 class=demoman archetype=Combo")
+    deadline = game.now() + 30
+    while game.now() < deadline and "HideDemo" not in bots_by_name(game):
+        game.sleep(0.5)
+    slot = bots_by_name(game).get("HideDemo")
+    if slot is None or not hitcorner_alive(game, slot):
+        raise SystemExit("ai-scenario: the Demoman did not come in")
+    return slot
+
+
+def hidden_row(game, slot):
+    for b in game.json("/ai/hits").get("bots", []):
+        if b["slot"] == slot:
+            return b
+    return {}
+
+
+def hidden_trial(game, sentry):
+    sx, sy, sz = sentry["origin"]
+    slot = hidden_demo(game)
+    game.cmd("ai_aim_tough %d 175" % slot)
+    row = {"sentry": [round(sx), round(sy), round(sz)], "handle": sentry["handle"]}
+    away = (sx, HIDDEN_LEDGE["edge_y"] - 2000.0, HIDDEN_LEDGE["top"] + 68.0)   # looking south, the sentry behind him
+    game.cmd("ai_bot_act HideDemo hold 300 %g %g %g" % away)
+    game.sleep(3)   # his senses read him from their next ticks
+    # Facing away, out of the cone, stepped back from the lip until the lines differ (the search, facing the sentry, then away again).
+    found = None
+    coarse = list(range(100, 300, 3))
+    flip, clear_before = None, False
+    for back in coarse:
+        hidden_hold_engineer(game)
+        at = hidden_spot((sx, sy, sz), float(back))
+        game.api("teleport", "pos=%g,%g,%g" % (at[0], at[1], at[2] + 1), "ang=0,270,0", "player=%d" % slot, "settle=1", "timeout=100")
+        read = hidden_steady(game, slot, sentry["handle"])
+        seen = bool(read.get("sight", False))
+        hp = [e.get("health") for e in hidden_sentry_standing(game) if e["handle"] == sentry["handle"]]
+        eng = bots_by_name(game).get("HideEngineer")
+        engineer = json.loads(game.api("ent", "index=%d" % eng)) if eng is not None else {}
+        row.setdefault("coarse", []).append([back, int(seen), int(bool(read.get("number"))), hp[0] if hp else None,
+                                             hidden_row(game, slot).get("sentries_known"), eng, engineer.get("health"),
+                                             [round(v) for v in engineer.get("origin", [])], engineer.get("classname")])
+        if clear_before and not seen:
+            flip = back
+            break
+        clear_before = bool(seen)
+    steps = [flip - 4.0 + 0.25 * k for k in range(0, 41)] if flip is not None else []
+    band = []
+    for back in steps:
+        hidden_hold_engineer(game)
+        at = hidden_spot((sx, sy, sz), float(back))
+        game.api("teleport", "pos=%g,%g,%g" % (at[0], at[1], at[2]), "ang=0,270,0", "player=%d" % slot, "settle=1", "timeout=100")
+        lines = hidden_steady(game, slot, sentry["handle"])
+        row.setdefault("search", []).append([back, int(bool(lines.get("sight"))), int(bool(lines.get("number"))), int(bool(lines.get("in_cone")))])
+        if lines.get("number") and not lines.get("sight"):
+            band.append(back)
+        elif band and "number" in lines and not lines["number"]:
+            break   # past the band: the number's line is blocked too (an unsteady read, {}, is stepped over)
+    if band:
+        # The middle of the run where the lines differ, not its edge (review r5-dem round 2, finding 3: at the edge, a lift of
+        # 1 u cleared his sight).
+        back = band[len(band) // 2]
+        at = hidden_spot((sx, sy, sz), float(back))
+        game.api("teleport", "pos=%g,%g,%g" % (at[0], at[1], at[2]), "ang=0,270,0", "player=%d" % slot, "settle=1", "timeout=100")
+        lines = hidden_steady(game, slot, sentry["handle"])
+        row["band"] = [band[0], band[-1]]
+        if lines.get("number") and not lines.get("sight"):
+            found = (back, at, lines)
+    if found is None:
+        row["fault"] = "no place on the ledge where the sight line is blocked and the number's clear"
+        row["first_lines"] = hidden_lines(game, slot, sentry["handle"])
+        row["sentries_now"] = [{k: e.get(k) for k in ("index", "handle", "origin", "health")} for e in hidden_sentry_standing(game)]
+        row["slot"] = slot
+        return row
+    back, at, lines = found
+    row["known_before"] = hidden_row(game, slot).get("sentries_known")
+    # Turned to the sentry where its centre is behind the lip: the lines as he faces it (in the cone now).
+    game.cmd("ai_bot_act HideDemo hold 300 %g %g %g" % (sx, sy, sz + 33))
+    game.sleep(1.0)
+    lines = hidden_steady(game, slot, sentry["handle"])
+    row.update(back=back, at=[round(v, 1) for v in at], lines=lines, known_facing=hidden_row(game, slot).get("sentries_known"))
+    if not (lines.get("number") and not lines.get("sight") and lines.get("in_cone")):
+        row["fault"] = "facing the sentry the lines no longer differ: %s" % lines
+        game.cmd("ai_bot_kick HideDemo")
+        return row
+    hits0 = game.json("/ai/hits")
+    eye = (at[0], at[1], at[2] + 68.0)
+    game.cmd("ai_bot_act HideDemo select 0")
+    game.sleep(0.3)
+    game.cmd("ai_bot_act HideDemo hold 30 %g %g %g" % (sx, sy, sz + 33))   # the select is an action of its own: held again at once
+    game.sleep(0.8)
+    volleys = 0
+    for e in HIDDEN_ELEVATIONS:
+        hidden_hold_engineer(game)
+        aim = hidden_aim_point(eye, (sx, sy, sz + 20.0), e)
+        game.api("teleport", "pos=%g,%g,%g" % (at[0], at[1], at[2]), "player=%d" % slot, "settle=1", "timeout=100")
+        before = hidden_steady(game, slot, sentry["handle"], tries=3)
+        row.setdefault("volley_lines", []).append([int(bool(before.get("sight"))), int(bool(before.get("number"))), int(bool(before.get("in_cone"))),
+                                                   hidden_row(game, slot).get("sentries_known")])
+        if before.get("sight", True):
+            # His sight line is clear (or unread) before the volley: none is fired, and it is counted void.
+            row["voided"] = row.get("voided", 0) + 1
+            continue
+        def eye_now():
+            for b in game.json("/ai/world").get("bots", []):
+                if b.get("slot") == slot and b.get("truth"):
+                    return b["truth"].get("eye")
+            return None
+        eyes = [eye_now()]
+        # The fire outlasts the wait, and the hold replaces it while it runs: his own brain never has a tick (it jumped once, and
+        # a jump's 23 u cleared the lip).
+        game.cmd("ai_bot_act HideDemo fire 1.5 %g %g %g" % aim)
+        for _ in range(4):
+            game.sleep(0.2)
+            eyes.append(eye_now())
+        row.setdefault("eyes", []).append(eyes)
+        # Looking at the sentry while the pipe flies and goes off: the number shows only to a view with it in the cone.
+        game.cmd("ai_bot_act HideDemo hold 30 %g %g %g" % (sx, sy, sz + 33))   # longer than a volley: his own brain never walks him off
+        t_end = game.now() + 2.4   # the flight and the Iron Bomber's fuse
+        trace = []
+        while game.now() < t_end:
+            me = hidden_row(game, slot)
+            hp = [e.get("health") for e in hidden_sentry_standing(game) if e["handle"] == sentry["handle"]]
+            hb = game.json("/ai/hits").get("buildings", 0) - hits0.get("buildings", 0)
+            cur = (me.get("sentries_known"), me.get("thing_hits"), hp[0] if hp else None, hb)
+            if not trace or trace[-1][1:] != list(cur):
+                trace.append([round(game.now(), 2)] + list(cur))
+            game.sleep(0.05)
+        row.setdefault("volley_trace", []).append(trace)
+        volleys += 1
+        hits = game.json("/ai/hits")
+        standing = [e.get("health") for e in hidden_sentry_standing(game) if e["handle"] == sentry["handle"]]
+        me = hidden_row(game, slot)
+        actor = [a for a in game.json("/ai/world").get("actors", []) if a.get("slot") == slot]
+        row.setdefault("origin_after", []).append(actor[0].get("at") if actor else None)
+        row.setdefault("per_volley", []).append([e, hits.get("told", 0) - hits0.get("told", 0), hits.get("buildings", 0) - hits0.get("buildings", 0),
+                                                 standing[0] if standing else None, me.get("read"), me.get("sentries_known"), me.get("sentries_found")])
+        if hits.get("buildings", 0) > hits0.get("buildings", 0) or hidden_row(game, slot).get("sentries_found", 0) > 0:
+            row["elevation"] = e
+            break
+    hits = game.json("/ai/hits")
+    mine = hidden_row(game, slot)
+    row.update(volleys=volleys, buildings_told=hits.get("buildings", 0) - hits0.get("buildings", 0),
+               told=hits.get("told", 0) - hits0.get("told", 0), known_after=mine.get("sentries_known"),
+               thing_hits=mine.get("thing_hits"), thing_hits_known=mine.get("thing_hits_known"),
+               sentries_found=mine.get("sentries_found"), lines_after=hidden_lines(game, slot, sentry["handle"]))
+    game.cmd("ai_bot_kick HideDemo")
+    return row
+
+
+def hiddensentry(config, keep, trials, dedicated=True, timescale=1.0, fast=False):
+    sha = subprocess.run(["git", "-C", ROOT, "rev-parse", "--short=10", "HEAD"], capture_output=True, text=True).stdout.strip()
+    out = os.path.join(ROOT, "bin", config, "ai-hiddensentry", "%s-%s" % (time.strftime("%Y%m%dT%H%M%SZ", time.gmtime()), sha))
+    os.makedirs(out, exist_ok=True)
+    game = Game(HITCORNER_MAP, config, "+maxplayers 8 +mp_disable_respawn_times 1", mod="tf2", dedicated=dedicated, timescale=timescale,
+                fast=fast)
+    rows = []
+    try:
+        game.start()
+        # The sentry's shells do nothing (its eye at origin + 32 clears the lip, and a shell's push moved the Demoman into sight).
+        set_reply = game.api("convar", "tf_sentrygun_damage", "0")
+        if '"0' not in game.api("convar", "tf_sentrygun_damage"):
+            raise SystemExit("ai-scenario: tf_sentrygun_damage did not take 0: %s" % set_reply[:200])
+        # No team balance: a kicked Demoman leaves blue one up, and a balance moving the Engineer destroys his sentry.
+        game.cmd("mp_autoteambalance 0")
+        game.cmd("mp_teams_unbalance_limit 0")
+        # A keeper on blue for the whole run, held in the run lane: the server never empties between a trial's Demoman and a
+        # rebuild's Engineer. Emptied, the round goes back to its pregame (stock's State_Think_RND_RUNNING, no active players),
+        # and the next join's wait for players ends in a restart whose CleanUpMap took the new sentry with no destroyed line:
+        # the 15 lost sentries of the first 20-trial run.
+        game.cmd("ai_bot_add HideKeeper hard team=3 class=heavy")
+        game.cmd("mp_waitingforplayers_cancel 1")
+        game.sleep(3)
+        game.cmd("ai_bot_act HideKeeper hold 3600 %g %g %g" % (2000.0, HIDDEN_ENGINEER_AWAY[1], 40.0))
+        sentry = None
+        with open(os.path.join(out, "trials.jsonl"), "w") as f:
+            for trial in range(trials):
+                lost = 0
+                while True:
+                    if sentry is None or not any(e["handle"] == sentry["handle"] for e in hidden_sentry_standing(game)):
+                        sentry = hidden_build(game)
+                    row = hidden_trial(game, sentry)
+                    # A sentry gone in the search is the stage's fault, not the trial's: built again and the trial run again, at
+                    # most twice, the attempt written as discarded.
+                    gone = not any(e["handle"] == sentry["handle"] for e in hidden_sentry_standing(game))
+                    if not (row.get("fault") and gone) or lost >= 2:
+                        break
+                    lost += 1
+                    f.write(json.dumps(dict(row, trial=trial, discarded=True, attempt=lost)) + "\n")
+                row["trial"], row["sentries_lost_in_search"] = trial, lost
+                f.write(json.dumps(row) + "\n")
+                f.flush()
+                rows.append(row)
+                print("ai-scenario: hiddensentry trial %d: %s" % (trial, json.dumps({k: row.get(k) for k in ("fault", "back", "lines", "known_before", "elevation", "buildings_told", "sentries_found", "known_after")})), flush=True)
+        lines = game.lines()
+        exceptions = [l for l in lines if "EXCEPTION IN" in l or "cannot be" in l]
+        with open(os.path.join(out, "console-notes.txt"), "w") as f:
+            f.write("".join(l if l.endswith("\n") else l + "\n" for l in lines
+                            if any(k in l for k in ("HideEngineer", "TF2/Build", "stuck", "class", "suicide", "respawn"))))
+    finally:
+        game.stop(keep)
+    if HIDDEN_RAW:
+        print("ai-scenario: hiddensentry: /ai/hits/lines answered no lines %d times, e.g. %s" % (len(HIDDEN_RAW), HIDDEN_RAW[:3]))
+    good = [r for r in rows if not r.get("fault")]
+    hit = [r for r in good if r.get("buildings_told", 0) > 0]
+    report = ("ai-scenario: hiddensentry at %s, %s, %d trials, mode %s: %s\n"
+              "  the lines differ (sight blocked, number clear, in the cone) in %d of %d; known before the first volley in %d\n"
+              "  a building hit told in %d of those (volleys %s, %d void); sentries found by a hit in %d; known before the hit (every building hit the\n"
+              "  tree read was of a sentry it knew) in %d; the sentry known after in %d\n"
+              "  attempts discarded (the sentry gone in the search): %d\n"
+              "  faults: %s\n  exceptions: %s\n") % (
+        sha, HITCORNER_MAP, trials, mode_label(dedicated, timescale, lockstep_for(dedicated, timescale, None, fast), fast), out,
+        len(good), len(rows), sum(1 for r in good if r.get("known_before")), len(hit), [r.get("volleys") for r in hit],
+        sum(r.get("voided", 0) for r in hit), sum(1 for r in hit if r.get("sentries_found", 0) > 0),
+        sum(1 for r in hit if r.get("thing_hits") and r.get("thing_hits_known") == r.get("thing_hits")), sum(1 for r in hit if r.get("known_after")),
+        sum(r.get("sentries_lost_in_search", 0) for r in rows),
+        sorted(set(r["fault"] for r in rows if r.get("fault"))), exceptions[:3])
+    with open(os.path.join(out, "report.txt"), "w") as f:
+        f.write(report)
+    print(report, end="")
+    return 0 if good else 1
+
 # The scenarios that read nothing of a client: bots only, so a dedicated server can run them. Every other scenario's
 # listen client is in it (a scripted player, the spectator, an actor the bots sense in the committed recordings).
-BOT_ONLY = ("hitcorner", "sentrykill")
+BOT_ONLY = ("hitcorner", "sentrykill", "hiddensentry")
 # A bot-only scenario's default speed on its dedicated server: the real one (lane r4fast's step 4: faster is not proven to
 # play the same; tools/ai-tf-class's DEFAULT_TIMESCALE says why).
 SCENARIO_TIMESCALE = 1.0
@@ -1698,7 +2052,16 @@ def self_test():
     check(is_game(b"/x/bin/debug/engines/dedicated/srcds_linux64\0-game\0/tmp/ssi/1/tf2") and is_game(b"/x/hl2_linux64\0-game"),
           "the listen and the dedicated servers' executables are games stop() kills")
     check(not is_game(b"make\0-C\0/r\0dedicated") and not is_game(b"bash\0tools/ai-scenario"), "make and a shell are no game")
-    check(set(BOT_ONLY) == {"hitcorner", "sentrykill"}, "only the bot-only scenarios take a dedicated server")
+    check(set(BOT_ONLY) == {"hitcorner", "sentrykill", "hiddensentry"}, "only the bot-only scenarios take a dedicated server")
+    import inspect
+    check(all(inspect.signature(globals()[w]).parameters.get("fast") is not None
+              and inspect.signature(globals()[w]).parameters["fast"].default is False for w in BOT_ONLY),
+          "every bot-only scenario takes fast=False, so a dedicated --fast is not accepted and dropped")
+    check(hidden_aim_point((0.0, 0.0, 100.0), (300.0, 400.0, 0.0), 45.0) == (300.0, 400.0, 600.0)
+          and abs(hidden_aim_point((0.0, 0.0, 100.0), (300.0, 400.0, 0.0), -10.0)[2] - (100.0 - 500.0 * math.tan(math.radians(10.0)))) < 1e-9,
+          "the lob's aim point passes over the target at the elevation's height")
+    check(hidden_spot((1028.0, 1880.0, 16.0), 180.0) == (1028.0, 1098.0, 266.0) and hidden_spot((700.0, 1880.0, 16.0), 0.0)[0] == 920.0,
+          "the Demoman stands on the ledge in line with the sentry, back from the lip, kept off the ledge's sides")
     check(scenario_mode("hitcorner", False, False, None) == (True, 1.0) and scenario_mode("sentrykill", False, True, 4.0) == (True, 4.0),
           "a bot-only scenario runs on a dedicated server at the real speed by default, at --timescale when given")
     check(scenario_mode("hitcorner", True, False, None) == (False, 1.0), "--listen runs a bot-only scenario on today's listen server")
@@ -1876,7 +2239,7 @@ def main(argv):
     if argv == ["--self-test"]:
         return self_test()
     if not argv or argv[0] not in ("sight", "hearing", "duel", "routes", "nav", "tdm", "jank", "live", "traits", "habit", "prefire", "camp", "spectator",
-                                   "hitcorner", "sentrykill"):
+                                   "hitcorner", "sentrykill", "hiddensentry"):
         print(__doc__)
         return 2
     which = argv[0]
@@ -1909,6 +2272,8 @@ def main(argv):
         return spectator(config, keep)
     if which == "sentrykill":
         return sentrykill(config, keep, dedicated, timescale, fast)
+    if which == "hiddensentry":
+        return hiddensentry(config, keep, int(argv[argv.index("--trials") + 1]) if "--trials" in argv else 20, dedicated, timescale, fast)
     if which == "hitcorner":
         return hitcorner(config, keep, int(argv[argv.index("--trials") + 1]) if "--trials" in argv else 20,
                          [int(x) for x in (argv[argv.index("--arms") + 1] if "--arms" in argv else "1,0").split(",")],

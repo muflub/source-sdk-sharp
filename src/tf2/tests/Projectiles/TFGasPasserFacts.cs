@@ -248,10 +248,11 @@ public sealed class TFGasPasserFacts
 
     /// <summary>
     /// The full bar's throw and spend: once the sixty seconds' walk is past
-    /// (stock's fill under the COMBO type, :7882), the press throws under the
-    /// gas name and spends the bar to zero with the round — stock's
-    /// <c>RemoveJarGas</c> setting the secondary meter back to zero beside the
-    /// grenade (:261-262).
+    /// (stock's fill under the COMBO type, :7882), the press spends the
+    /// grenade (every jar's RemoveProjectileAmmo, tf_weaponbase_gun.cpp:352)
+    /// and the toss 0.1 s on throws under the gas name and spends the bar to
+    /// zero — stock's <c>RemoveJarGas</c> inside <c>CreateJarProjectile</c>
+    /// (:84-89, :261), not at the press. No grenade comes back between.
     /// </summary>
     [Fact]
     public void AFullyRefilledGasPasserThrowsAndSpendsItsMeter()
@@ -260,9 +261,13 @@ public sealed class TFGasPasserFacts
         gun.ItemMeter = 1f;                               // where fact A's walk leaves the bar
 
         world.Run(gun, vm, Attack, 10f);
+        Assert.Equal((1f, 0), (gun.ItemMeter, gun.Reserve)); // the grenade spent, the bar not yet
+        world.Run(gun, vm, 0, 10.05f);
+        Assert.Equal((0, 0), (gun.Reserve, gun.Clip));    // the full bar gives no round back while the toss waits
+        world.Run(gun, vm, 0, 10.1f);                     // FireJar's toss, 0.1 s behind the press
 
         Assert.Equal("tf_weapon_jar_gas", Assert.Single(world.Effects.Projectiles).Weapon);
-        Assert.Equal(0f, gun.ItemMeter, 2);               // spent to zero for the refill's next walk
+        Assert.Equal(0f, gun.ItemMeter, 2);               // spent to zero with the toss, for the refill's next walk
         Assert.Equal(0, gun.Reserve);                     // the grenade behind it
         Assert.Empty(world.Arms.Bullets);                 // the jar throws, it does not shoot
     }
@@ -285,6 +290,7 @@ public sealed class TFGasPasserFacts
         Assert.True(gun.ItemMeter >= 1f, "the first walk never reached full");
 
         world.Run(gun, vm, Attack, 100f);
+        world.Run(gun, vm, 0, 100.1f);
         Assert.Single(world.Effects.Projectiles);
 
         for (int k = 62; k <= 123 && gun.ItemMeter < 1f; k++)
@@ -292,6 +298,7 @@ public sealed class TFGasPasserFacts
         Assert.True(gun.ItemMeter >= 1f, "the second walk never reached full");
 
         world.Run(gun, vm, Attack, 200f);
+        world.Run(gun, vm, 0, 200.1f);
 
         Assert.Equal(2, world.Effects.Projectiles.Count);      // the refill walked the throw back
     }

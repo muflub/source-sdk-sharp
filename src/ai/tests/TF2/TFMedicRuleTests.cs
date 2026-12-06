@@ -58,26 +58,48 @@ public sealed class TFMedicRuleTests
         Assert.Equal((true, false), (popsHurt, popsSteady));
     }
 
-    /// <summary>The pop waits the bot's reaction (1 s here): not in the first 0.5 s, by 1.5 s.</summary>
+    /// <summary>
+    /// The push's pop waits the bot's reaction (1 s here): not in the first 0.5 s, by 1.5 s. A save goes at once, as stock's every pop
+    /// (GetUberDeployDelayDuration -1, tf_bot.cpp:4981-4991): the patient at 80 of 200 pops on the first decide, counted as a save.
+    /// </summary>
     [Fact]
-    public void ThePopWaitsTheReaction()
+    public void ThePushWaitsTheReactionAndASaveDoesNot()
     {
-        TFField f = Field(Whole(health: 80), tune: p => p with { ReactionMs = 1000f });
-        bool early = PopsWithin(f, 5, _ => f.StepDrawn(Me(Mid), TFField.Ctf(), Mate(Soldier, East(200f), TFClass.Soldier)));
-        bool late = PopsWithin(f, 12, _ => f.StepDrawn(Me(Mid), TFField.Ctf(), Mate(Soldier, East(200f), TFClass.Soldier)));
-        Assert.Equal((false, true), (early, late));
+        TFField f = Field(Whole(), tune: p => p with { ReactionMs = 1000f });
+        IntentCommand Fight(int k) => f.StepDrawn(Me(Mid), TFField.Ctf(), [Mate(Soldier, East(200f), TFClass.Soldier, activity: ActorActivity.Firing),
+                                                  Foe(Enemy, East(900f)), Foe(Enemy2, East(950f)), .. TFMedicTests.TeamBy(East(200f))]);
+        bool early = PopsWithin(f, 5, Fight);
+        bool late = PopsWithin(f, 12, Fight);
+        TFField saved = Field(Whole(health: 80), tune: p => p with { ReactionMs = 1000f });
+        bool atOnce = PopsWithin(saved, 1, _ => saved.StepDrawn(Me(Mid), TFField.Ctf(), Mate(Soldier, East(200f), TFClass.Soldier)));
+        Assert.Equal((false, true, true), (early, late, atOnce));
+        Assert.Equal((0L, 1L), (TFMedicTests.Counter(f, "medic.pop_saves"), TFMedicTests.Counter(saved, "medic.pop_saves")));
     }
 
-    /// <summary>The reaction's wait is not begun again by a patient hovering at half health (stock's timer runs on): wanted every other decide, the pop still goes within 1.5 s.</summary>
+    /// <summary>
+    /// A save goes at once even when a push began the reaction's wait (the Fable review's second round, a row): the push wanted on the
+    /// first decide (1 s of reaction), the patient at 80 of 200 on the second, the pop on the second.
+    /// </summary>
     [Fact]
-    public void AHoveringPatientDoesNotRestartThePopsWait()
+    public void ASaveDoesNotWaitOutAPushsReaction()
     {
-        TFField f = Field(Whole(health: 80), tune: p => p with { ReactionMs = 1000f });
-        bool pops = PopsWithin(f, 17, k =>
-        {
-            f.Hud = Whole(health: k % 2 == 0 ? 80 : 120);
-            return f.StepDrawn(Me(Mid), TFField.Ctf(), Mate(Soldier, East(200f), TFClass.Soldier));
-        });
+        TFField f = Field(Whole(), tune: p => p with { ReactionMs = 1000f });
+        bool first = PopsWithin(f, 1, _ => f.StepDrawn(Me(Mid), TFField.Ctf(), [Mate(Soldier, East(200f), TFClass.Soldier, activity: ActorActivity.Firing),
+                                                    Foe(Enemy, East(900f)), Foe(Enemy2, East(950f)), .. TFMedicTests.TeamBy(East(200f))]));
+        f.Hud = Whole(health: 80);
+        bool second = PopsWithin(f, 1, _ => f.StepDrawn(Me(Mid), TFField.Ctf(), [Mate(Soldier, East(200f), TFClass.Soldier, activity: ActorActivity.Firing),
+                                                     Foe(Enemy, East(900f)), Foe(Enemy2, East(950f)), .. TFMedicTests.TeamBy(East(200f))]));
+        Assert.Equal((false, true), (first, second));
+    }
+
+    /// <summary>The push's wait is not begun again by a push that comes and goes (stock's timer runs on): wanted every other decide, the pop still goes within 1.5 s.</summary>
+    [Fact]
+    public void AHoveringPushDoesNotRestartThePopsWait()
+    {
+        TFField f = Field(Whole(), tune: p => p with { ReactionMs = 1000f });
+        bool pops = PopsWithin(f, 17, k => k % 2 == 0
+            ? f.StepDrawn(Me(Mid), TFField.Ctf(), [Mate(Soldier, East(200f), TFClass.Soldier, activity: ActorActivity.Firing), Foe(Enemy, East(900f)), Foe(Enemy2, East(950f)), .. TFMedicTests.TeamBy(East(200f))])
+            : f.StepDrawn(Me(Mid), TFField.Ctf(), [Mate(Soldier, East(200f), TFClass.Soldier, activity: ActorActivity.Firing), .. TFMedicTests.TeamBy(East(200f))]));
         Assert.True(pops);
     }
 
@@ -107,15 +129,15 @@ public sealed class TFMedicRuleTests
         Assert.Equal((true, false), (Trades(1400f), Trades(1600f)));
     }
 
-    /// <summary>The push counts enemies within 900 u of the patient: two at 950 and 1,000 u from him do not pop it; at 700 and 750 they do.</summary>
+    /// <summary>The fight's push counts enemies within 900 u of the patient (standing, the team around him): two at 950 and 1,000 u from him do not pop it; at 700 and 750 they do.</summary>
     [Fact]
     public void ThePushHasItsReach()
     {
         bool Pushes(float a, float b)
         {
             TFField f = Field(Whole(health: 200));
-            return PopsWithin(f, 8, _ => f.StepDrawn(Me(Mid), TFField.Ctf(), Mate(Soldier, East(200f), TFClass.Soldier, activity: ActorActivity.Firing),
-                                                    Foe(Enemy, East(200f + a)), Foe(Enemy2, East(200f + b))));
+            return PopsWithin(f, 8, _ => f.StepDrawn(Me(Mid), TFField.Ctf(), [Mate(Soldier, East(200f), TFClass.Soldier, activity: ActorActivity.Firing),
+                                                    Foe(Enemy, East(200f + a)), Foe(Enemy2, East(200f + b)), .. TFMedicTests.TeamBy(East(200f))]));
         }
 
         Assert.Equal((true, false), (Pushes(700f, 750f), Pushes(950f, 1000f)));

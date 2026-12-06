@@ -6063,6 +6063,32 @@ def self_test():
     check(not bots_jump_verdict("course", 1, course_ok)[0] and not bots_jump_verdict("course", "timeout", course_ok)[0],
           "the tool's failure or a timeout fails it")
     check("bots-jump" not in DEFAULT_STEPS and select_steps("bots-jump") == ["bots-jump"], "bots-jump runs only when named")
+    class _FakeDisplays:
+        """displays.py's seam: Awake records when it is entered and left."""
+        def __init__(self, order):
+            self.order = order
+
+        def Awake(self, say=None):
+            order = self.order
+
+            class _A:
+                def __enter__(self):
+                    order.append("awake")
+
+                def __exit__(self, *exc):
+                    order.append("restored")
+                    return False
+            return _A()
+    order = []
+    saved = lg._displays, globals()["run_gate"]
+    try:
+        lg._displays = lambda: _FakeDisplays(order)
+        globals()["run_gate"] = lambda selected: order.append("run") or 0
+        rc_main = main(["--steps", "join"])
+    finally:
+        lg._displays, globals()["run_gate"] = saved
+    check(order == ["awake", "run", "restored"] and rc_main == 0,
+          "the gate's games run with the displays awake, put back afterwards: %r" % order)
     check("bots-sentrykill" not in DEFAULT_STEPS and select_steps("bots-sentrykill") == ["bots-sentrykill"]
           and "bots-sentrykill" in LIVE_STEPS, "bots-sentrykill runs only when named, and is a live step")
     good = {"soldier_userid": 3, "destroyed": True,
@@ -6109,7 +6135,9 @@ def main(argv=None):
     selected = select_steps(args.steps)
     if selected is None:
         return 2
-    return run_gate(selected)
+    # The gate's two listen games always launch (run.launch), whatever steps are named: displays awake.
+    with lg._displays().Awake(say=lambda text: print("== " + text, flush=True)):
+        return run_gate(selected)
 
 
 if __name__ == "__main__":

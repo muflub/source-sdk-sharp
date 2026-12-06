@@ -29,18 +29,41 @@ public static class TFDemomanClass
     /// </summary>
     public const bool Ready = true;
 
-    /// <summary>The Demoman's ability rows' names: the second trigger's two jobs, a launcher's detonation and a shield's charge.</summary>
-    public const string Detonate = "demo_detonate", Charge = "demo_charge";
+    /// <summary>The Demoman's ability rows' names: the second trigger's two jobs, a launcher's detonation and a shield's charge; and the sticky jump's program.</summary>
+    public const string Detonate = "demo_detonate", Charge = "demo_charge", StickyJump = "demo_sticky_jump";
+
+    /// <summary>The Demoman's health, stock's 175 (tf_playerclass), read when the class table answers nothing.</summary>
+    public const int MaxHealth = 175;
+
+    /// <summary>How far under his full health a sticky jump is still paid plainly (the class plan, demoman.md:357).</summary>
+    public const float JumpHealthMargin = 25f;
+
+    /// <summary>
+    /// His sticky jump's health bar (the class plan, demoman.md:357-358, the coordinator's ruling of 2026-12-05): over max − 25
+    /// he jumps whatever the sticky costs (<see cref="Jump.JumpHealthRule.Above"/>); at or under it only when a heal place in
+    /// reach of the landing brings him back to it (<see cref="Jump.JumpHealthRule.ByHealth"/> with this floor). Stricter than
+    /// the plan's floor of 80, as one stock sticky costs 45 to 114 (wiki: "only jump at full health or overheal").
+    /// </summary>
+    public const float JumpHealthFloor = MaxHealth - JumpHealthMargin;
+
+    /// <summary>
+    /// How long from the sticky jump's one-shot the approach keeps the hands off before his feet say whether he flew: the
+    /// rocket's (<see cref="TFDecider.RocketJumpBusySeconds"/>) and the sticky's wait on the ground from its trigger to the
+    /// jump (<see cref="Jump.JumpSearchSettings.ForSticky"/>: 62 commands, 0.93 s), rounded up.
+    /// </summary>
+    public const float StickyJumpBusySeconds = 2.3f;
 
     /// <summary>
     /// The Demoman's ability rows, appended in its own block of the one table (<see cref="TFClassSpecs.BlockOf"/>): a row
     /// added here moves no other row, so recordings keep their meaning. Add at the end only. Both are the second
     /// trigger tapped (TFClassSpecialSkill: the launcher's detonation from any weapon, or with no launcher the shield's
-    /// charge); two rows, so the harness counts each.
+    /// charge); two rows, so the harness counts each. The third is the sticky jump's program (round 2's S3, the binding's
+    /// sticky <see cref="Jump.RocketJumpProgram"/>), which flies a sticky link's plan as the rocket's flies a rocket's.
     /// </summary>
     public static ImmutableArray<AbilityRow> Abilities() => [
         new AbilityRow(Detonate, AbilityRun.Buttons, Buttons: (int)InputButtons.Attack2, HoldTicks: 2),
         new AbilityRow(Charge, AbilityRun.Buttons, Buttons: (int)InputButtons.Attack2, HoldTicks: 2),
+        new AbilityRow(StickyJump, AbilityRun.Program, HoldTicks: Knowledge.TFAbilities.RocketJumpCommands),
     ];
 
     /// <summary>The archetypes' names (research §2).</summary>
@@ -228,6 +251,13 @@ public sealed record TFDemomanKit(bool Pipes, bool Stickies, bool Shield, bool I
     /// <summary>Whether the stickies arm sooner than stock's (the Quickiebomb's <c>sticky_arm_time</c> −0.2): made to be detonated in the air.</summary>
     public bool AirDetonate => Stickies && ArmSeconds < TFProjectileDefs.StickyArmTime - 0.01f;
 
+    /// <summary>
+    /// Whether he sticky-jumps (round 2's S3): stickies that arm no later than stock's 0.8 s, as the jump's recipe lays its sticky
+    /// an arm's time before the jump (<see cref="Jump.JumpSearchSettings.ForSticky"/>). The Scottish Resistance's (+0.8) would be
+    /// unarmed at the jump, which stock skips (tf_weapon_pipebomblauncher.cpp:551-558): review r5-dem, finding 1.
+    /// </summary>
+    public bool StickyJumps => Stickies && ArmSeconds <= TFProjectileDefs.StickyArmTime + 0.01f;
+
     /// <summary>The stock kit's: pipes and stickies, eight out, armed in 0.8 s (TFProjectileDefs).</summary>
     public static TFDemomanKit Stock => new(true, true, false, false, false, false, false, false, TFProjectileDefs.MaxStickies, TFProjectileDefs.StickyArmTime);
 
@@ -401,6 +431,7 @@ public sealed partial class TFDecider
         {
             Refresh();
             SeeSentryKill();
+            SentryFedDestroyed();
             if (_sentryId != int.MinValue)
                 SeeSentryGone();
             if (D.Busy)
@@ -506,6 +537,13 @@ public sealed partial class TFDecider
         public override void OneShots()
         {
             NoteHeads();
+            if (Kit.StickyJumps)
+            {
+                if (ClearForTheJump())
+                    return;
+                D.StickyJump(StickyKind, _outCount);
+            }
+
             if (!D.Busy)
             {
                 ChargeSwing();
@@ -542,8 +580,7 @@ public sealed partial class TFDecider
             else if (_sentryDue)
             {
                 _sentryDetonations++;
-                if (!SentryInSight(out _))
-                    _unseenSets++;
+                _unseenSets++;
                 CountResting();
                 (_blownSentry, _blownAt, _blownUntil) = (_sentryId, _sentryAt, D._now + (int)(TFDemomanClass.SentryKillSeenSeconds / D._tick));
             }
@@ -563,6 +600,66 @@ public sealed partial class TFDecider
         }
 
         private bool _sentryDue, _airDue, _leftoverDue;
+        private long _jumpClears;
+
+        // A sticky jump begun and not yet seen with nothing of his out (its sticky detonates on the jump's command): one cut
+        // short (a stun, a knock) leaves its sticky at the takeoff (review r5-dem round 2, finding 6).
+        private bool _jumpStickyOut;
+        private int _jumpsSeen;
+        /// <summary>
+        /// At a sticky link's start, stickies of his left out that nothing needs are set off, as they would refuse the jump
+        /// (<see cref="Jump.JumpLinkRefusal.StickiesOut"/>) for the rest of the life (review r5-dem, finding 2): none being
+        /// laid at a sentry or as a trap, none of the trap laid at the objective, nobody in sight, and none armed by him. The next
+        /// decide finds none out and jumps. After a sticky jump cut short before its detonation, the same anywhere, once he is
+        /// out of its sticky's blast (round 2, finding 6). Whether it was sent.
+        /// </summary>
+        private bool ClearForTheJump()
+        {
+            if (D.StickyJumpsBegun != _jumpsSeen)
+                (_jumpsSeen, _jumpStickyOut) = (D.StickyJumpsBegun, true);
+            if (_outCount == 0)
+                _jumpStickyOut = false;
+            // At a link's start, or, after a sticky jump cut short, wherever he is: its sticky at the takeoff would refuse that
+            // link (he always stands by it there), so it goes once he is out of its blast on the walk round.
+            if (_outCount == 0 || DetonateRow < 0 || D.Busy || !(D.StickyLinkAhead || _jumpStickyOut) || _laying || LayingTrap || EnemySighted())
+                return false;
+            bool trap = TrapCentre(out AiVector centre);
+            bool armed = false;
+            for (int i = 0; i < _outCount; i++)
+            {
+                if (HullDistance(_out[i].At) < TFDemomanClass.SelfSafe || (trap && _out[i].At.DistanceTo(centre) <= TFDemomanClass.TrapSpread * 2.5f))
+                    return false;
+                armed |= Armed(in _out[i]);
+            }
+
+            if (!armed)
+                return false;
+            D._action = new ActionIntent(ActionKind.Ability, FireStyle.Tap, AbilityCall.Pack(DetonateRow, 0), ++D._oneShot);
+            D._verdict = "detonate for the jump";
+            _detonations++;
+            _jumpClears++;
+            int kept = 0;
+            for (int i = 0; i < _outCount; i++)
+            {
+                if (!Armed(in _out[i]))
+                    _out[kept++] = _out[i];
+            }
+
+            _outCount = kept;
+            return true;
+        }
+
+        /// <summary>Whether an enemy is in the bot's sight now.</summary>
+        private bool EnemySighted()
+        {
+            foreach (ref readonly ActorFacts f in D._view.Sighted)
+            {
+                if (!TeamRule.Friends(D._self.Team, f.Team))
+                    return true;
+            }
+
+            return false;
+        }
 
         private int _blownSentry = int.MinValue;
         private AiVector _blownAt;
@@ -693,6 +790,16 @@ public sealed partial class TFDecider
                 int want = FightWeapon(primary, sticky, melee);
                 if (want >= 0 && want != active)
                     D.Select(want);
+                return;
+            }
+
+            // At a sticky link's start (round 2's S3): the stickies out for the jump, loaded.
+            if (Kit.StickyJumps && sticky >= 0 && HasAmmo(sticky) && D.StickyLinkAhead)
+            {
+                if (active != sticky)
+                    D.Select(sticky);
+                else if (D._self.Clip < TFDecider.RocketJumpRockets)
+                    ReloadHeld();
                 return;
             }
 
@@ -858,6 +965,7 @@ public sealed partial class TFDecider
         private bool PickSentry()
         {
             _sentryGiveUps.RemoveAll(g => D._now >= g.Until);
+            SentryFedDestroyed();
             if ((!Kit.Stickies && !Kit.Pipes) || D.Carrying || D.HealthShare <= TFDemomanClass.SentryHealthShare)
                 return ForgetSentry();
             SeenSentry? best = null;
@@ -1077,10 +1185,13 @@ public sealed partial class TFDecider
             into.Add(new("demoman.sentry_dry_ends", _sentryDryEnds));
             into.Add(new("demoman.sentry_self_blast_ends", _sentrySelfBlastEnds));
             into.Add(new("demoman.sentry_idle_ends", _sentryIdleEnds));
+            into.Add(new("demoman.sentry_fed_ends", _sentryFedEnds));
             into.Add(new("demoman.sentry_unseen_ends", _sentryUnseenEnds));
             into.Add(new("demoman.sentry_pipe_ends", _sentryPipeEnds));
             into.Add(new("demoman.sentry_hurt_ends", _sentryHurtGiveUps));
             into.Add(new("demoman.sentry_time_give_ups", _sentryTimeGiveUps));
+            into.Add(new("demoman.sticky_jumps", D.StickyJumpsBegun));
+            into.Add(new("demoman.sticky_jump_clears", _jumpClears));
             into.Add(new(TFDemomanClass.LayingDecides, _layingDecides));
             into.Add(new(TFDemomanClass.RestingSum, _restSum));
             into.Add(new(TFDemomanClass.RestingCount, _restCount));
@@ -1108,6 +1219,63 @@ public sealed partial class TFDecider
             into.Add(new(TFDemomanClass.TrimpLaunches, _trimpLaunches));
         }
     }
+
+    private int _stickyJumpRow = -2;
+
+    /// <summary>Sticky jumps begun (an ability one-shot sent), for the facts and the counters.</summary>
+    public int StickyJumpsBegun { get; private set; }
+
+    /// <summary>Whether the bot's route stands at a sticky link's start on its way to this decide's goal (its follower's last word).</summary>
+    private bool StickyLinkAhead
+        => _hasGoal && StickyJumps?.RouteSaid(_bot.Slot, _now, _goal) is { IsLink: true, AtStart: true };
+
+    /// <summary>
+    /// The Demoman's sticky jump (round 2's S3, plan C.3.2, demoman.md's "Sticky jump"): the link his route takes, which he
+    /// stands at the start of, begun under the rocket jump's link rule (<see cref="RouteLinkAdvised"/>, <see cref="PaidFor"/>:
+    /// over his bar <see cref="TFDemomanClass.JumpHealthFloor"/>, or a heal place by the landing that brings him back to it): the sticky launcher in
+    /// hand with two loaded, on the ground, nobody in sight, nothing carried and none of his own stickies out (the detonation
+    /// would set them off). One ability one-shot carries the plan's number to the sticky program, which lays the sticky, waits
+    /// for its arm, jumps and detonates. No stretch jump: only the links the route search took.
+    /// </summary>
+    private void StickyJump(int stickyKind, int stickiesOut)
+    {
+        if (StickyJumps is not { } book || stickyKind < 0)
+            return;
+        if (_stickyJumpRow == -2)
+            _stickyJumpRow = AbilityRow(TFDemomanClass.StickyJump);
+        if (_stickyJumpRow < 0)
+            return;
+        book.Floor(_bot, JumpFloor);
+        NoteHealthJump();
+        if (JumpUnderWay())
+            return;
+        Jump.JumpLinkRefusal why = StickyRefusalNow(stickyKind, stickiesOut), refused = why;
+        if (LinkMayBegin(why) && RouteLinkAdvised(out Jump.JumpPlan? plan, out refused, out JumpPaid paid))
+        {
+            _action = new ActionIntent(ActionKind.Ability, FireStyle.Tap, AbilityCall.Pack(_stickyJumpRow, plan.Id), ++_oneShot);
+            _jumpUntil = _now + (int)(TFDemomanClass.StickyJumpBusySeconds / _tick);
+            StickyJumpsBegun++;
+            JumpBegun(plan, paid);
+            _verdict = "sticky jump";
+            return;
+        }
+
+        book.LinkRefused(_bot.Slot, _now, _goal, refused);
+    }
+
+    /// <summary>The first part of the sticky jump's rule that fails now (the rocket's <see cref="JumpRefusalNow"/> with the sticky launcher), or none.</summary>
+    private Jump.JumpLinkRefusal StickyRefusalNow(int stickyKind, int stickiesOut)
+        => _self.ActiveWeapon != stickyKind ? Jump.JumpLinkRefusal.Launcher
+           : _self.Clip < RocketJumpRockets ? Jump.JumpLinkRefusal.Clip
+           : (_self.Flags & SelfFlags.Reloading) != 0 ? Jump.JumpLinkRefusal.Reloading
+           : (_self.Flags & SelfFlags.Grounded) == 0 ? Jump.JumpLinkRefusal.Airborne
+           : _targetSighted ? Jump.JumpLinkRefusal.Sighted
+           : Carrying ? Jump.JumpLinkRefusal.Carrying
+           : stickiesOut > 0 ? Jump.JumpLinkRefusal.StickiesOut
+           : _self.Health < JumpHealthLeast ? Jump.JumpLinkRefusal.Health
+           : !_hasGoal || _move.Kind != MoveKind.Follow ? Jump.JumpLinkRefusal.NoGoal
+           : _glance.Holding(_now) ? Jump.JumpLinkRefusal.Glance
+           : Jump.JumpLinkRefusal.None;
 
     /// <summary>The Demoman's: forgets the remembered sentry <paramref name="id"/>, which the bot looked for where it stood and did not see.</summary>
     private void DemomanForgetSentry(int id)

@@ -1,5 +1,10 @@
 # Plan: HL2MP AI — a player-equivalent, event-fed, off-thread AI (generic core + HL2MP binding)
 
+> **Reviewed 2026-12-06:** Phases 0 to 6 and 5c landed 2026-11-02, and later
+> work (the recording tap, the roster, chat, aim) landed after. Whether
+> Phase 5b closed was not confirmed in this review. The text below is as it
+> was written.
+
 Status: DRAFT, written 2026-11-01 at main `6ba2676f4`; amended the same day
 (tip `ad7e68a59`) with the user's rulings and six further features (§12.1).
 APPROVED by the user 2026-11-01 ("Plan is good, commit then start
@@ -90,7 +95,7 @@ feature's scripted scenario.
 | Reference facts | `LoadedAssemblyTests.EveryScannedAssemblyReferencesTheAbi` (`src/test/server/LoadedAssemblyTests.cs:80`) is the `GetReferencedAssemblies` precedent | |
 | Native census | `tools/native-symbols` compares the build with `docs/native-symbols.tsv` (4,406 rows; module, source, function) and is a routine check (`tools/checks.tsv:37`) | |
 | Dev API + web UI | `DebugApiServer` routes (`/map/geometry`, `/entities`, `/events`, `/counters`, `/player/aim`, …; `src/debug_api/DebugApiServer.cs:1069,1335`), `IDebugServerHooks` (log, build, catalog, status, world, counter groups; `src/debug_api/interfaces/IDebugServerHooks.cs`), web UI map tab with a hand-written WebGL wireframe renderer (`src/webui/src/map/viewport/renderer.ts`), graph pane, inspector; `tools/debug-api` subcommands | |
-| Client UI toolkit | `UiScreen` screens in `src/client/ui/screens/` built by DI from data interfaces (`src/client/interface/Ui/UiSources.cs`; a mod's interfaces live in its UI assembly, its adapters in its client assembly — `src/tf2_descent/ui/DescentUiSources.cs`, `IDescentSheetActions.Stage/Apply/Reset` :214-218 is the point-spend precedent, with golden `charsheet-mid-spend-l18` in `src/test/client/Ui/UiGoldenTests.cs:41`); parts: `ui.Dialog`, `ui.FormGrid`, `ui.Tabs`, `ui.VirtualList`, `ui.Meter`, `ui.Button`, forms with `ui.Slider(key, value, min, max, step)` (`src/client/ui/toolkit/Forms/UiFormWidgets.cs:17`), `ui.Choice`, `ui.EditText`; menus open by name (`cs_ui_open scoreboard|teammenu|motd|console|serverbrowser|mouseoptions|keybindings`, `src/client/managed/Ui/UiRuntimeContract.cs:108`); the loop and goldens in `docs/ui/authoring.md` §2 and `.claude/skills/ui-screen` | |
+| Client UI toolkit | `UiScreen` screens in `src/client/ui/screens/` built by DI from data interfaces (`src/client/interface/Ui/UiSources.cs`; a mod's interfaces live in its UI assembly, its adapters in its client assembly — `src/tf2_descent/interface/DescentUiSources.cs`, `IDescentSheetActions.Stage/Apply/Reset` :214-218 is the point-spend precedent, with golden `charsheet-mid-spend-l18` in `src/test/client/Ui/UiGoldenTests.cs:41`); parts: `ui.Dialog`, `ui.FormGrid`, `ui.Tabs`, `ui.VirtualList`, `ui.Meter`, `ui.Button`, forms with `ui.Slider(key, value, min, max, step)` (`src/client/ui/toolkit/Forms/UiFormWidgets.cs:17`), `ui.Choice`, `ui.EditText`; menus open by name (`cs_ui_open scoreboard|teammenu|motd|console|serverbrowser|mouseoptions|keybindings`, `src/client/managed/Ui/UiRuntimeContract.cs:108`); the loop and goldens in `docs/ui/authoring.md` §2 and `.claude/skills/ui-screen` | |
 | Client → engine commands | `InputHost.ClientCmdUnrestricted(string)` (`src/client/interface/Input/InputHost.cs:35`); the server browser's Connect button is the model (`src/client/ui/screens/ServerBrowser.cs:82`) | |
 | Server → client data | networked entity state (`[NetState]`, `StandaloneNetStates.Discover`, `ServerModule.cs:232`; client classes via `IClientStandalones`, e.g. `ScoreboardUi` `src/client/managed/Ui/MenuSources.cs:14`); string tables (the MOTD's `InfoPanel`, `MenuSources.cs:204`); user messages (`[UserMessage]`, `src/shared/managed/UserMessages.cs`, `IUserMessageOutbox`/`IUserMessageDispatch`; stock ones are a few bytes, `Size = 13` at most) | |
 | Client files | `EngineBaseFileSystem` (shared interop, both sides): `FileExists`, `ReadAll`, `Open(name, options, pathId)`, `Write`, `Close` (`src/shared/interop/EngineBaseFileSystem.cs:147-223`; the `BaseFileSystemVtbl` row carries `Write`, `tools/engine-forwarders:183`) | |
@@ -111,7 +116,7 @@ feature's scripted scenario.
   are stubbed in the vendor header (`vendor/shared/public/eiface.h:211,385`
   `unused_…`; also `unused_SetFakeClientConVarValue` :295) by
   `tools/vendor-strip --stub`. No FORWARD row (`grep FakeClient
-  src/server/interop/ServerForwarders.g.cs src/shared/interop/SharedForwarders.g.cs`:
+  src/server/interop/ServerForwarders.g.cs src/abi/SharedForwarders.g.cs`:
   0 hits), no shim row, nothing on `IEnginePlayers`
   (`src/shared/interface/EngineAreas.Players.cs`). Stage 5's "check
   `IEnginePlayers` for a bot-add call" finds none. The live gate's

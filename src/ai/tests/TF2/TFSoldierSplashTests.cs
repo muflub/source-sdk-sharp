@@ -388,6 +388,27 @@ public sealed class TFSoldierSplashTests
     }
 
     /// <summary>
+    /// The lead keeps off a search (review r5-sol4 finding 1): gone to look into a shot he heard, the sentry coming into view as
+    /// he reloads (the search's commitment holds against the shelling's small lead), the look is not the gun's body (the
+    /// reloading fact above is the control).
+    /// </summary>
+    [Fact]
+    public void ADirectHitsLeadKeepsOffASearch()
+    {
+        var f = Field(DirectHit);
+        AiVector body = SentryAt + new AiVector(0f, 0f, TFDecider.SentryBody), noise = Mid + new AiVector(800f, -128f, 0f);
+        f.StepSeeing(TFField.Self(Mid, clip: 0), null, []);
+        f.StepSeeing(TFField.Self(Mid, clip: 0), null, [],
+                     [AiEvent.SoundHeard(f.Bot, new Tick(f.Tick + DecideSchedule.Period), SoundKind.Gunfire, noise, 1f, ActorId.None, -1)]);
+        for (int k = 0; k < 12 && !f.Decider.Doing.Branch.EndsWith(TFDecider.Search, StringComparison.Ordinal); k++)
+            f.StepSeeing(TFField.Self(Mid, clip: 0), null, []);
+        Assert.EndsWith(TFDecider.Search, f.Decider.Doing.Branch);
+        IntentCommand i = f.StepSeeing(TFField.Self(Mid, clip: 0), null, [Sentry]);
+        Assert.EndsWith(TFDecider.Search, f.Decider.Doing.Branch);
+        Assert.True(i.Look.Kind != LookKind.Point || i.Look.Point.DistanceTo(body) > 32f, $"searching: not led ({i.Look.Kind} {i.Look.Point})");
+    }
+
+    /// <summary>
     /// With the shovel out the lead leaves the look on the Engineer it swings at (review r5-sol3 finding 2): the Engineer 120 u
     /// off beside his sentry, the look is his actor look; with the shotgun out (not fired), the lead's (the shotgun fact above).
     /// </summary>

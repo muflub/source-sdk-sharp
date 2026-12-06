@@ -49,9 +49,12 @@ namespace SourceSharp.Ai.TF2.Nav;
 [SideService(Side.Server, As = [typeof(INavProfile)])]
 public sealed class TFNavProfile(ITFActorFacts actors, ITFLevelEntities placed, IEngineEntities entities, TFBlastLinks links,
                                   ExperienceRouteSlot? routes = null, TFRouteWeights? weights = null, TFRouteVariation? variation = null,
-                                  ITFOwnKit? kits = null) : INavProfile
+                                  ITFOwnKit? kits = null, ITFOwnHype? hype = null, ILog? log = null) : INavProfile
 {
     private readonly Dictionary<int, OwnKit> _kits = new();
+
+    /// <summary>Whether each player's routes plan the double jump on its meter, as last read (<see cref="TFJumpKit.DoublesOnHype"/>).</summary>
+    private readonly Dictionary<int, bool> _doubling = new();
 
     /// <summary>The derivation's numbers, worked from the mod's movement constants.</summary>
     public static NavNumbers ModNumbers
@@ -83,7 +86,33 @@ public sealed class TFNavProfile(ITFActorFacts actors, ITFLevelEntities placed, 
     /// only for a player's own routes.
     /// </summary>
     public JumpReach Reach(EntityHandle player)
-        => !actors.TryRead(player.EntryIndex, out TFActorFacts facts) ? JumpReach.None : Own(player.EntryIndex, facts.Class)?.Reach ?? ReachOf(facts.Class);
+    {
+        if (!actors.TryRead(player.EntryIndex, out TFActorFacts facts))
+            return JumpReach.None;
+        OwnKit? own = Own(player.EntryIndex, facts.Class);
+        JumpReach reach = own?.Reach ?? ReachOf(facts.Class);
+        return own is { HypeCost: > 0 } && hype is not null ? OnHype(player.EntryIndex, reach, own.HypeCost) : reach;
+    }
+
+    /// <summary>
+    /// A kit whose dash spends boost (the Baby Face's Blaster): its double jump only while the player's own meter is under a
+    /// dash's cost, with the band (<see cref="TFJumpKit.DoublesOnHype"/>), so NavFollower.ReachChanged does not rebuild on
+    /// every flicker of the meter.
+    /// </summary>
+    private JumpReach OnHype(int entIndex, JumpReach reach, int cost)
+    {
+        float meter = hype!.HypeOf(entIndex);
+        lock (_kits)
+        {
+            bool known = _doubling.TryGetValue(entIndex, out bool was);
+            bool now = TFJumpKit.DoublesOnHype(!known || was, meter, cost);
+            _doubling[entIndex] = now;
+            // A line each time the reach changes (and at the first read), the live check's: with the band, a few a life.
+            if (!known || was != now)
+                log?.Msg($"[SourceSharp/Ai] player {entIndex} plans {(now ? "the double jump" : "no double jump")}: hype {meter:F0}, a dash costs {cost}\n");
+            return now ? reach : reach & ~(JumpReach.Double | JumpReach.Triple);
+        }
+    }
 
     /// <summary>What the player's kit says, read again only when it is handed a new kit or changes class; null with no kit service or no kit.</summary>
     private OwnKit? Own(int entIndex, TFClass playerClass)
@@ -96,13 +125,13 @@ public sealed class TFNavProfile(ITFActorFacts actors, ITFLevelEntities placed, 
             if (_kits.TryGetValue(entIndex, out OwnKit? known) && known.Version == version && known.Class == playerClass)
                 return known.Empty ? null : known;
             IReadOnlyList<TFOwnKitItem> kit = kits.KitOf(entIndex);
-            var read = new OwnKit(version, playerClass, kit.Count == 0, TFJumpKit.ReachOf(playerClass, kit), TFJumpBudget.CostShare(kit));
+            var read = new OwnKit(version, playerClass, kit.Count == 0, TFJumpKit.ReachOf(playerClass, kit), TFJumpBudget.CostShare(kit), TFJumpKit.HypePerDash(kit));
             _kits[entIndex] = read;
             return read.Empty ? null : read;
         }
     }
 
-    private sealed record OwnKit(int Version, TFClass Class, bool Empty, JumpReach Reach, float CostShare);
+    private sealed record OwnKit(int Version, TFClass Class, bool Empty, JumpReach Reach, float CostShare, int HypeCost);
 
     /// <summary>The jump reaches of a player of <paramref name="playerClass"/>: the Scout's double jump, the Soldier's blast jump, else none.</summary>
     public static JumpReach ReachOf(TFClass playerClass) => playerClass switch
@@ -116,7 +145,8 @@ public sealed class TFNavProfile(ITFActorFacts actors, ITFLevelEntities placed, 
     public bool LongSightLines => true;
 
     /// <summary>
-    /// A player with the blast reach takes the level's links (none while they are being found), spending on one no more
+    /// A player with the blast reach takes the level's links (none while they are being found; a Demoman's the sticky links,
+    /// round 2's S3, under his own floor), spending on one no more
     /// than its health over the jump's floor as it stands now (<see cref="LinkHealthOf(int, float)"/>), each costing what its own kit
     /// pays for the blast (round 2's S13, <see cref="TFJumpBudget"/>: the Gunboats' 0.4, nothing for the Rocket Jumper), and none of those the
     /// experience's snapshot leaves out (lane G5e: the routes' <see cref="ExperienceRoutes.LinksShut"/>, when it is over
@@ -124,12 +154,18 @@ public sealed class TFNavProfile(ITFActorFacts actors, ITFLevelEntities placed, 
     /// </summary>
     public NavLinkAllowance LinksFor(EntityHandle player)
     {
-        if ((Reach(player) & JumpReach.Blast) == 0 || links.Set is not { } set)
+        if ((Reach(player) & JumpReach.Blast) == 0)
+            return default;
+        bool known = actors.TryRead(player.EntryIndex, out TFActorFacts facts);
+        // A Demoman's blast reach is his sticky launcher's (round 2's S3): the sticky links, and his floor.
+        bool sticky = known && facts.Class == TFClass.Demoman;
+        if ((sticky ? links.StickySet : links.Set) is not { } set)
             return default;
         NavLinkMask? shut = routes?.Current.LinksShut is { } mask && mask.IsOver(set.Links) ? mask : null;
-        float share = actors.TryRead(player.EntryIndex, out TFActorFacts facts) && Own(player.EntryIndex, facts.Class) is { } own ? own.CostShare : 1f;
-        float floor = links.Floors.Of(player.EntryIndex, TFDecider.RocketJumpHealthFloor);
-        return new NavLinkAllowance(set.Links, LinkHealthOf(entities.GetHealth(player), floor), shut, SpendsOf(set, share));
+        float share = known && Own(player.EntryIndex, facts.Class) is { } own ? own.CostShare : 1f;
+        float floor = links.Floors.Of(player.EntryIndex, sticky ? TFDemomanClass.JumpHealthFloor : TFDecider.RocketJumpHealthFloor);
+        int health = entities.GetHealth(player);
+        return new NavLinkAllowance(set.Links, sticky ? StickyLinkHealthOf(health, floor) : LinkHealthOf(health, floor), shut, SpendsOf(set, share));
     }
 
     private JumpLinkSet? _spendsSet;
@@ -195,6 +231,13 @@ public sealed class TFNavProfile(ITFActorFacts actors, ITFLevelEntities placed, 
 
     /// <summary>The health a bot of <paramref name="health"/> whose jumps leave it at <paramref name="floor"/> (its tree's, <see cref="JumpFloors"/>) may spend on a link.</summary>
     public static float LinkHealthOf(int health, float floor) => health - floor;
+
+    /// <summary>
+    /// The health a Demoman of <paramref name="health"/> may spend on a sticky link (the class plan, demoman.md:357-358): over his
+    /// <paramref name="bar"/> all of it, whatever the sticky costs; at or under it what he has over the bar, under 0, so only a
+    /// link whose landing's heal place brings him back to the bar (its spend under 0 by as much) is his.
+    /// </summary>
+    public static float StickyLinkHealthOf(int health, float bar) => JumpHealthRule.Above(health, bar) ? health : health - bar;
 
     /// <summary>
     /// The visualizers' solids, from the map's lump or, when the lump is compressed (every shipped

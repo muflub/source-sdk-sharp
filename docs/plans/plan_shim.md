@@ -1,5 +1,9 @@
 # plan_shim.md — Closing the native shim
 
+> **Reviewed 2026-12-06:** Superseded: the build is CMake now, and the work
+> was finished under `plan_server_native_v2.md` and
+> `plan_client_novalve.md`. The text below is as it was written.
+
 Measured at `85a7449d1` (the fork's working branch, the entity-port merge). Untracked until reviewed.
 
 Three asks, in the order they will be executed:
@@ -1661,7 +1665,7 @@ seventeen. Measured on that branch, every one of them can be a managed declarati
   have **zero** live native readers — they exist as `game.h` externs and nothing else.
 - **Name reachability survives the move**, which is the point: `RegisterConVar` constructs a real
   native `ConVar` in the engine's registry, so the engine's own lookup of `mapcyclefile`,
-  managed `FindConVarValue`, and the five names `game/mod_sharp/cfg/settings.scr` sets all still
+  managed `FindConVarValue`, and the five names `game/mod_test/cfg-seed/settings.scr` sets all still
   resolve.
 
 So this is a Phase 5 move, not a Phase 2 one: it waits on 3d taking the three readers, and then

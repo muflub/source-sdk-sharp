@@ -112,4 +112,40 @@ public sealed record JumpSearchSettings
 
     /// <summary>The most flights one search may spend; it stops looking further when they are spent.</summary>
     public int MaxFlights { get; init; } = 160;
+
+    /// <summary>A grid that tries nothing: no pitch (its first is past its last).</summary>
+    public static JumpGrid NoGrid => new(0f, 1f, 0f, 1f, 0, 0, 1);
+
+    /// <summary>The sticky jump's pitches: from <see cref="StickyPitchFrom"/> to straight down, <see cref="StickyPitchStep"/> apart.</summary>
+    public const float StickyPitchFrom = 50f, StickyPitchTo = 89f, StickyPitchStep = 13f;
+
+    /// <summary>
+    /// The commands a sticky recipe's trigger comes before its jump, beyond the arm's: the trigger's own hold (the game's sticky
+    /// leaves as the trigger is let go, <see cref="JumpPilot.TriggerCommands"/> after the simulator's), the trials' shot jitter
+    /// and a refinement step either way, and one more, so a trial or a live jump never detonates an unarmed sticky.
+    /// </summary>
+    public const int StickyArmMargin = 2;
+
+    /// <summary>
+    /// The Demoman's sticky jump's search (round 2's S3, plan C.3.2, demoman.md's "Sticky jump"): from standing only (the Up
+    /// family; the sticky lies where it was laid, so a run at it leaves it behind), the sticky tapped at the feet behind him
+    /// at a pitch from <see cref="StickyPitchFrom"/> to straight down, the trigger <see cref="JumpLauncher.ArmCommands"/> and
+    /// <see cref="StickyArmMargin"/>'s margin before the jump (crouched), on which the sticky is detonated
+    /// (<see cref="JumpPilot.Detonating"/>). No run-up family and no second shot in the air: a second sticky would not be
+    /// armed in a flight's time.
+    /// </summary>
+    public static JumpSearchSettings ForSticky(JumpLauncher launcher, float tickSeconds)
+    {
+        JumpSearchSettings stock = new();
+        int before = -(launcher.ArmCommands(tickSeconds) + JumpPilot.TriggerCommands + stock.ShotJitter + 1 + StickyArmMargin);
+        return stock with
+        {
+            Up = new JumpGrid(0f, StickyPitchFrom, StickyPitchTo, StickyPitchStep, before, before, 1),
+            Forward = NoGrid,
+            Double = NoGrid,
+            WallFirst = NoGrid,
+            DoubleMaxFlights = 0,
+            WallMaxFlights = 0,
+        };
+    }
 }

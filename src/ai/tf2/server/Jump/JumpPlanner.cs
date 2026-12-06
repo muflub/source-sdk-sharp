@@ -38,6 +38,9 @@ public enum JumpRefusal : byte
 
     /// <summary>The planner threw on the stretch (the desk's answer, so the stretch is not asked about over and over).</summary>
     Faulted,
+
+    /// <summary>The takeoff stands in water deeper than a wade, where the game moves the body by its water movement, which the simulator has not.</summary>
+    Water,
 }
 
 /// <summary>
@@ -208,6 +211,7 @@ public sealed record JumpPlanSettings
 public sealed class JumpPlanner : IJumpPlanner
 {
     private readonly NavGraph _graph;
+    private readonly JumpWater? _water;
     private readonly JumpSearch _search;
     private readonly JumpFlier _flier;
     private readonly JumpFlier _open;
@@ -218,8 +222,10 @@ public sealed class JumpPlanner : IJumpPlanner
     private readonly List<JumpPoint> _track = [];
     private JumpEnvelope? _envelope;
 
-    public JumpPlanner(NavGraph graph, JumpSearch search, JumpFlier flier, JumpFlier open, NavObstacleState obstacles, float runSpeed, JumpPlanSettings settings)
+    public JumpPlanner(NavGraph graph, JumpSearch search, JumpFlier flier, JumpFlier open, NavObstacleState obstacles, float runSpeed, JumpPlanSettings settings,
+                       JumpWater? water = null)
     {
+        _water = water;
         _graph = graph;
         _search = search;
         _flier = flier;
@@ -234,14 +240,18 @@ public sealed class JumpPlanner : IJumpPlanner
     /// and, for its reach, <paramref name="open"/> (a simulator of <see cref="JumpEnvelope.OpenAir"/>),
     /// with every door open and nothing known of walking but the class's run.
     /// </summary>
-    public static JumpPlanner Of(NavGraph graph, BlastJumpSim sim, BlastJumpSim open, in JumpPilotLimits limits, JumpSearchSettings search, JumpPlanSettings settings)
+    public static JumpPlanner Of(NavGraph graph, BlastJumpSim sim, BlastJumpSim open, in JumpPilotLimits limits, JumpSearchSettings search, JumpPlanSettings settings,
+                                 JumpWater? water = null)
     {
         var flier = new JumpFlier(sim, limits);
         return new JumpPlanner(graph, new JumpSearch(flier, new NoJumpWalk(), search), flier, new JumpFlier(open, limits),
-                               new NavObstacleState(graph.ObstacleCount) { OpenDoors = true }, limits.RunSpeed, settings);
+                               new NavObstacleState(graph.ObstacleCount) { OpenDoors = true }, limits.RunSpeed, settings, water);
     }
 
     public JumpPlanSettings Settings => _settings;
+
+    /// <summary>The level's water at its cells, which a takeoff's jump is priced or refused by; null: none known (every takeoff dry).</summary>
+    public JumpWater? Water => _water;
 
     /// <summary>The simulated flights it has flown, its envelope's among them.</summary>
     public long Flights { get; private set; }
@@ -288,7 +298,12 @@ public sealed class JumpPlanner : IJumpPlanner
         float floor = _graph.Cell(from).FloorZ + VoxelMoveWorld.DistEpsilon;
         var takeoff = new Vector(ask.Origin.X + way.X * _settings.Lead, ask.Origin.Y + way.Y * _settings.Lead, floor);
         var landing = new Vector(takeoff.X + way.X * jump, takeoff.Y + way.Y * jump, floor);
-        var wanted = new JumpAsk(takeoff, landing, _settings.Tolerance, JumpFamilies.Forward);
+        // The water is the takeoff's, where the blast goes off, not the asker's (review b22 D1): too deep for the simulator's
+        // body, no jump; a wade, priced in it; a puddle or none, dry.
+        JumpWaterAt water = _water?.At(_graph.FindCell(new AiVector(takeoff.X, takeoff.Y, takeoff.Z + 1f))) ?? JumpWaterAt.Dry;
+        if (water.Deep)
+            return new JumpPlanned(null, JumpRefusal.Water, (int)(Flights - before));
+        var wanted = new JumpAsk(takeoff, landing, _settings.Tolerance, JumpFamilies.Forward, WaterSurface: water.Surface);
         JumpSearchResult result = _search.Find(wanted);
         Flights += result.Flights;
         if (result.Found is not { } found)
@@ -340,7 +355,7 @@ public sealed class JumpPlanner : IJumpPlanner
     /// One recipe flown from its own start and judged: it lands on the ask's landing, keeps its
     /// headroom, and beats the walk from its start to where it comes down.
     /// </summary>
-    private JumpRefusal Fly(in JumpAsk ask, in JumpRecipe recipe, out JumpOutcome flown, out float walk) => Fly(ask, recipe, recipe.Start(), out flown, out walk);
+    private JumpRefusal Fly(in JumpAsk ask, in JumpRecipe recipe, out JumpOutcome flown, out float walk) => Fly(ask, recipe, recipe.Start(ask.WaterSurface), out flown, out walk);
 
     /// <summary>The same from <paramref name="start"/>, a body standing at the recipe's start.</summary>
     private JumpRefusal Fly(in JumpAsk ask, in JumpRecipe recipe, in JumpStart start, out JumpOutcome flown, out float walk)

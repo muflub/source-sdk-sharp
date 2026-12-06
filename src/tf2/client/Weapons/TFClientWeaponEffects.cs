@@ -37,6 +37,7 @@ public sealed class TFClientWeaponEffects(TFPlayerPrediction players) : ITFWeapo
 
     /// <summary>The shove is the server's trace and impulse; the replay arms nothing.</summary>
     public void Shove(in WeaponAttackContext attack, TFWeaponScript script) { }
+    public void TossLater(in WeaponAttackContext attack, TFWeaponScript script, ShotDamage shot, float at) { }
 
     /// <summary>The orb is the server's spawn; the client's muzzle fizzle
     /// (<c>dxhr_sniper_fizzle</c>, tf_weapon_mechanical_arm.cpp:294-299) waits

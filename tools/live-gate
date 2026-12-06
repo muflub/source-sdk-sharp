@@ -230,6 +230,7 @@ Save and load WAS in this list and is now step 17.
 import argparse
 import importlib.util
 import collections
+import contextlib
 import inspect
 import json
 import math
@@ -553,6 +554,17 @@ class ClientView:
 
     def alive(self):
         return self.process_api.alive()
+
+
+def _displays():
+    """tools/displays.py, by path: the displays kept awake for a run of windowed games (KWin 6.6.7 maps no X11 window
+    while they are DPMS-off, and the game then never opens its socket)."""
+    import importlib.util as _iu
+    path = os.path.join(os.path.dirname(os.path.realpath(__file__)), "displays.py")
+    spec = _iu.spec_from_file_location("displays", path)
+    mod = _iu.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
 
 
 def _local_launch():
@@ -12882,6 +12894,42 @@ def self_test():
     ok(blind[0] == "fail" and any("background window" in f[1] for f in blind[3]),
        "an unreadable background window fails the step's verdict, not only the run: %r" % ((blind[0], blind[3]),))
 
+    class _FakeDisplays:
+        """displays.py's seam: Awake records when it is entered and left."""
+        def __init__(self, order):
+            self.order = order
+
+        def Awake(self, say=None):
+            order = self.order
+
+            class _A:
+                def __enter__(self):
+                    order.append("awake")
+
+                def __exit__(self, *exc):
+                    order.append("restored")
+                    return False
+            return _A()
+    order = []
+    saved = globals()["_displays"], globals()["_run"]
+    try:
+        globals()["_displays"] = lambda: _FakeDisplays(order)
+        globals()["_run"] = lambda args, steps, state: order.append("run") or 0
+        rc_main = main(["--steps", "join"])
+    finally:
+        globals()["_displays"], globals()["_run"] = saved
+    ok(order == ["awake", "run", "restored"] and rc_main == 0,
+       "the gate's games run with the displays awake, put back afterwards: %r" % order)
+    order = []
+    saved = globals()["_displays"], globals()["_run"]
+    try:
+        globals()["_displays"] = lambda: _FakeDisplays(order)
+        globals()["_run"] = lambda args, steps, state: order.append("run") or 0
+        main(["--self-test"])
+    finally:
+        globals()["_displays"], globals()["_run"] = saved
+    ok(order == ["run"], "--self-test takes no hold on the displays: %r" % order)
+
     #-- the shadow trace is read for our own player only -----------------
     trace = ["[cs_sv_playershadow_trace] #7 plan cmd 1: origin (1, 2, 3) old (0, 0, 0) shadow (1, 2, 3)",
              "[cs_sv_playershadow_trace] #9 plan cmd 1: origin (5, 5, 5) old (0, 0, 0) shadow (5, 5, 5)",
@@ -14642,7 +14690,10 @@ def main(argv=None):
     state = {"verdicts": {}, "failures": [], "skip_failures": []}
     rc = 70   # an exception escaping _run is a failure, never a pass
     try:
-        rc = _run(args, order, state)
+        # The self-test starts no game, so it takes no hold (a checks-leg row would turn the monitors on).
+        hold = contextlib.nullcontext() if args.self_test else _displays().Awake(say=lambda text: print("== " + text, flush=True))
+        with hold:
+            rc = _run(args, order, state)
         return rc
     finally:
         if args.verdicts:

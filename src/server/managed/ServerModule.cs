@@ -82,6 +82,18 @@ public sealed class ServerModule : ISideModule, IServerModule, IConVarHost, IHie
     // load context across a reload.
     private IDisposable? _descriptorAttachment;
 
+    /// <summary>
+    /// The spawn hook chain and the core's own member of it: the spawn's eye
+    /// (<see cref="SpawnEyeHeight"/>), ordered after every mod's hook, so it
+    /// reads the class the mods wrote. Resolved at the first spawn, after the
+    /// movement rules it reads are registered.
+    /// </summary>
+    internal static void RegisterSpawnHooks(ServiceContainer services, ILog log)
+    {
+        services.AddFactory<IHooks<IPlayerSpawnHook>>(locator => new Hooks<IPlayerSpawnHook>(locator, log));
+        services.Add<SpawnEyeHeight>();
+    }
+
     /// <summary>This composition's container, for a fact that composes two.</summary>
     internal IServiceLocator Services => _services;
 
@@ -872,7 +884,7 @@ public sealed class ServerModule : ISideModule, IServerModule, IConVarHost, IHie
         _services.AddFactory<IHooks<ILoadoutProvider>>(locator => new Hooks<ILoadoutProvider>(locator, log));
         // The mods' arms around that kit (tf2 stage 2.3, IPlayerSpawnHook): a
         // class game sets the class before the kit and the health after it.
-        _services.AddFactory<IHooks<IPlayerSpawnHook>>(locator => new Hooks<IPlayerSpawnHook>(locator, log));
+        RegisterSpawnHooks(_services, log);
         // The mods' veto on the kit itself (tf2 spawnfix, IKitGate): a class
         // game keeps its unassigned players weaponless observers, as stock's
         // TF2 does — the gate is asked between the OnSpawning arms and the
@@ -3022,13 +3034,10 @@ public sealed class ServerModule : ISideModule, IServerModule, IConVarHost, IHie
         // T4g): a client, walking, the eye at the hull's view height. The
         // record is published with the spawn's other state (OnPlayerSpawn).
         //
-        // The eye's height is the rules' (IMovementRules.EyeHeight): stock
-        // TF2 spawns each class at its own (CTFPlayer::Spawn's
-        // SetViewOffset( GetClassEyeHeight() ), src/game/server/tf/tf_player.cpp).
-        Vector view = (_movementRules?.Constants ?? Movement.Current).View;
-        if (_movementRules is not null)
-            view.Z = _movementRules.Rules.EyeHeight(_entityApi.GetIndex(player), view.Z);
-        _playerMoves.For(player).Spawn(view);
+        // The eye stands at the constants' view here; its class height is
+        // SpawnEyeHeight's, a spawn hook run after the mods wrote the class
+        // (stock TF2's Spawn sets it after ForceRespawn's class Init).
+        _playerMoves.For(player).Spawn((_movementRules?.Constants ?? Movement.Current).View);
 
         // The choice and the placement, both managed (SpawnPoints): a spot an
         // ISpawnSelector or the active mode names is placed exactly as the

@@ -775,15 +775,6 @@ public class MovementRulesSeamTests
         }
     }
 
-    /// <summary>The server spawns a player with the rules' eye (stock TF2's CTFPlayer::Spawn sets the class eye).</summary>
-    [Fact]
-    public void The_server_spawns_a_player_at_the_rules_eye_height()
-    {
-        var code = Read(ServerModuleSource);
-        Assert.Contains("view.Z = _movementRules.Rules.EyeHeight(_entityApi.GetIndex(player), view.Z);", code, StringComparison.Ordinal);
-        Assert.Contains("_playerMoves.For(player).Spawn(view);", code, StringComparison.Ordinal);
-    }
-
     [Fact]
     public void Both_bindings_build_their_pack_over_the_module_getters()
     {

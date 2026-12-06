@@ -316,6 +316,7 @@ public sealed class TFHitUseTests
         f.StepHearing(TFField.Self(Mid), null, [SentryHit(f, TFField.Blue)]);
         SeenSentry s = Assert.Single(f.Decider.Sentries.ToArray());
         Assert.Equal((77, 2, 1), (s.Id, s.Level, f.Decider.SentriesFoundByHit));
+        Assert.Equal((1, 0), (f.Decider.ThingHitsRead, f.Decider.ThingHitsKnown));
     }
 
     /// <summary>
@@ -355,6 +356,40 @@ public sealed class TFHitUseTests
         f.StepHearing(TFField.Self(Mid), null, [SentryHit(f, TFField.Blue)]);
         f.StepHearing(TFField.Self(Mid), null, [SentryHit(f, TFField.Blue)]);
         Assert.Equal((1, 1), (f.Decider.Sentries.Length, f.Decider.SentriesFoundByHit));
+        Assert.Equal((2, 1), (f.Decider.ThingHitsRead, f.Decider.ThingHitsKnown));
+    }
+
+    /// <summary>
+    /// The same two hits, read through <c>/ai/hits</c>' row for the bot (<see cref="TFHitsRoute.Of"/> then <see cref="TFHitsRoute.Row"/>):
+    /// <c>thing_hits</c> 2 and <c>thing_hits_known</c> 1, beside the Soldier's counters, all ints, so a field out of its place
+    /// in the route's record compiles and is caught only here (review r5-dem3, finding 2).
+    /// </summary>
+    [Fact]
+    public void ASentryAlreadyKnownReadsThroughTheHitsRoute()
+    {
+        TFField f = Sure();
+        f.StepHearing(TFField.Self(Mid), null, [SentryHit(f, TFField.Blue)]);
+        f.StepHearing(TFField.Self(Mid), null, [SentryHit(f, TFField.Blue)]);
+        using var row = System.Text.Json.JsonDocument.Parse(SourceSharp.Ai.Server.Senses.AiJson.Write(TFHitsRoute.Row(f.Bot.Slot, "demo", true, TFHitsRoute.Of(f.Brain))));
+        int Read(string key) => row.RootElement.GetProperty(key).GetInt32();
+        Assert.Equal((2, 1), (Read("thing_hits"), Read("thing_hits_known")));
+        Assert.Equal((1, 1, 0, 0, 0), (Read("sentries_found"), Read("sentries_known"), Read("hit_shot_hits"), Read("close_rocket_refusals"), Read("prefire_costly")));
+    }
+
+    /// <summary>
+    /// A sentry in the view on the decide its hit is read is known by sight, not found by the hit (review r5-dem round 2,
+    /// finding 4); the control, the same hit with the sentry out of view, is a find.
+    /// </summary>
+    [Fact]
+    public void ASentryInViewOnTheHitsDecideIsNoFind()
+    {
+        TFField f = Sure();
+        var sentry = new ThingFacts(77, ThingKind.Building, (int)TFThingType.Sentry, Mid + new AiVector(900f, 0f, 0f), AiVector.Zero, TFField.Blue, Level: 2);
+        f.StepSeeing(TFField.Self(Mid), null, [sentry], [SentryHit(f, TFField.Blue)]);
+        Assert.Equal((0, 1, 1), (f.Decider.SentriesFoundByHit, f.Decider.ThingHitsKnown, f.Decider.Sentries.Length));
+        TFField control = Sure();
+        control.StepSeeing(TFField.Self(Mid), null, [], [SentryHit(control, TFField.Blue)]);
+        Assert.Equal((1, 0), (control.Decider.SentriesFoundByHit, control.Decider.ThingHitsKnown));
     }
 
     [Fact]

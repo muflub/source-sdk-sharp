@@ -186,6 +186,216 @@ public sealed class HandOffTests
             Assert.Empty(settled);
     }
 
+    /// <summary>A decider that sleeps through one decide and says when that decide has finished.</summary>
+    private sealed class SlowDone(int at, int sleepMs) : IDecider
+    {
+        public volatile bool Done;
+
+        public BtTrace Trace { get; } = new();
+
+        public DoingRecord Doing => default;
+
+        public IReadOnlyList<string> NodeNames => [];
+
+        public IReadOnlyList<int> NodeBranches => [];
+
+        public IntentCommand Decide(Tick tick, PerceivedView view, int seq)
+        {
+            if (tick.Value == at)
+            {
+                Thread.Sleep(sleepMs);
+                Done = true;
+            }
+
+            return IntentCommand.Hold(view.Bot, tick, seq);
+        }
+    }
+
+    /// <summary>
+    /// In lockstep a tick's start finishes the step still on a worker (at the real speed it finishes in the engine's wait
+    /// between ticks; a server in the benchmark mode has none), and leaves it to land where the take-back lands it: the
+    /// slow decide of tick 4 is done after FinishInFlight, counted, but not yet the bot's intent.
+    /// </summary>
+    [Fact]
+    public void InLockstepATickStartFinishesTheStepStillRunningWithoutLandingIt()
+    {
+        using var pool = new AiWorkerPool();
+        pool.Start(1);
+        SlowDone? slow = null;
+        AiSession s = Pooled(pool, _ => slow = new SlowDone(at: 4, sleepMs: 300));
+        s.Lockstep = true;
+        s.AddBot(Bot, 1, Medium);
+        for (int t = 1; t <= 4; t++)
+            Publish(s, t, Bot);
+        Assert.False(slow!.Done, "the control: the step was still running when the tick ended");
+
+        s.FinishInFlight();
+
+        Assert.True(slow.Done);
+        Assert.Equal(1L, s.Counters.TickStartWaits);
+        Assert.Equal(-1, LatestFrom(s));
+        Assert.Equal(1, s.Counters.InFlight);
+        Publish(s, 5, Bot);
+        Assert.Equal(4, LatestFrom(s));
+    }
+
+    /// <summary>
+    /// In lockstep a step finished at a tick's start lands at that tick's first take-back (the binding's, before its
+    /// drives), where at the real speed a step done in the wait between ticks lands: tick 4's step is the bot's intent
+    /// before tick 5's publish. Without the tick's start the same take-back leaves it (the control).
+    /// </summary>
+    [Theory]
+    [InlineData(true, 4)]
+    [InlineData(false, -1)]
+    public void InLockstepAStepFinishedAtATicksStartLandsAtItsFirstTakeBack(bool tickStart, int landed)
+    {
+        using var pool = new AiWorkerPool();
+        pool.Start(1);
+        AiSession s = Pooled(pool, _ => new SlowDone(at: 4, sleepMs: 100));
+        s.Lockstep = true;
+        s.AddBot(Bot, 1, Medium);
+        for (int t = 1; t <= 4; t++)
+            Publish(s, t, Bot);
+        if (tickStart)
+            s.FinishInFlight();
+        else
+            Assert.True(SpinWait.SpinUntil(() => pool.Ran >= 1, TimeSpan.FromSeconds(10)), "the control: the worker finished tick 4's step");
+
+        s.Drain();
+
+        Assert.Equal(landed, LatestFrom(s));
+        s.Drain(wait: true);
+    }
+
+    /// <summary>
+    /// A level's clock restarting (the senses reset the snapshots at a level's start and count from low again) makes
+    /// nothing of the old count due early: the new count's step waits for the next tick as ever.
+    /// </summary>
+    [Fact]
+    public void AfterTheClockRestartsAStepWaitsForTheNextTickAgain()
+    {
+        using var pool = new AiWorkerPool();
+        pool.Start(1);
+        AiSession s = Pooled(pool, _ => new SlowDone(at: -1, sleepMs: 0));
+        s.Lockstep = true;
+        s.AddBot(Bot, 1, Medium);
+        for (int t = 1; t <= 100; t++)
+            Publish(s, t, Bot);
+        s.FinishInFlight();
+        s.Drain(wait: true);
+        long ranBefore = pool.Ran;
+        Assert.Equal(100, LatestFrom(s));
+
+        s.Snapshots.Reset();
+        for (int t = 1; t <= 4; t++)
+            Publish(s, t, Bot);
+        Assert.True(SpinWait.SpinUntil(() => pool.Ran > ranBefore, TimeSpan.FromSeconds(10)), "the control: the new count's step at 4 ran");
+        s.Drain();
+
+        // Still handed over, not taken back (an intent older than the last level's would not show as the latest).
+        Assert.Equal(1, s.Counters.InFlight);
+        s.Drain(wait: true);
+        Assert.Equal(0, s.Counters.InFlight);
+    }
+
+    /// <summary>Out of lockstep a tick's start waits for nothing: the same slow step is still running after it.</summary>
+    [Fact]
+    public void OutOfLockstepATickStartWaitsForNothing()
+    {
+        using var pool = new AiWorkerPool();
+        pool.Start(1);
+        SlowDone? slow = null;
+        AiSession s = Pooled(pool, _ => slow = new SlowDone(at: 4, sleepMs: 300));
+        s.AddBot(Bot, 1, Medium);
+        for (int t = 1; t <= 4; t++)
+            Publish(s, t, Bot);
+
+        s.FinishInFlight();
+
+        Assert.False(slow!.Done);
+        Assert.Equal(0L, s.Counters.TickStartWaits);
+        s.Drain(wait: true);
+    }
+
+    /// <summary>
+    /// And the game's own work the steps asked for is settled at the tick's start, after they finished: the settle sees the
+    /// slow step done, still in flight.
+    /// </summary>
+    [Fact]
+    public void InLockstepATickStartSettlesTheGamesWorkAfterTheStepsFinish()
+    {
+        using var pool = new AiWorkerPool();
+        pool.Start(1);
+        SlowDone? slow = null;
+        AiSession s = Pooled(pool, _ => slow = new SlowDone(at: 4, sleepMs: 200));
+        s.Lockstep = true;
+        s.AddBot(Bot, 1, Medium);
+        for (int t = 1; t <= 4; t++)
+            Publish(s, t, Bot);
+        var settled = new List<(bool Done, int InFlight)>();
+        s.LockstepSettle = () => settled.Add((slow!.Done, s.Counters.InFlight));
+
+        s.FinishInFlight();
+
+        Assert.Equal([(true, 1)], settled);
+        s.Drain(wait: true);
+    }
+
+    /// <summary>
+    /// A level's end forgets the last level's ticks: when the new level's first decide falls on the tick the old one
+    /// last published, the step handed over there still waits for the next tick (not waited for and landed in the
+    /// publish that handed it over).
+    /// </summary>
+    [Fact]
+    public void AfterALevelsEndAStepAtTheOldLastTickWaitsForTheNextTick()
+    {
+        using var pool = new AiWorkerPool();
+        pool.Start(1);
+        AiSession s = Pooled(pool, _ => new SlowDone(at: 4, sleepMs: 200));
+        s.Lockstep = true;
+        s.AddBot(Bot, 1, Medium);
+        for (int t = 1; t <= 4; t++)
+            Publish(s, t, Bot);
+        s.FinishInFlight();
+        s.Drain(wait: true);
+        long waits = s.Counters.LockstepWaits;
+
+        s.Abandon();
+        s.Snapshots.Reset();
+        s.FinishInFlight();
+        Publish(s, 4, Bot);
+
+        Assert.Equal(1, s.Counters.InFlight);
+        Assert.Equal(waits, s.Counters.LockstepWaits);
+        s.Drain(wait: true);
+    }
+
+    /// <summary>
+    /// Inline in lockstep (ai_sync 1 with ai_lockstep 1) a tick's start settles nothing: the steps were done when handed
+    /// over, and the game's work is settled where the publish settles it, not again on the main thread each tick.
+    /// </summary>
+    [Fact]
+    public void InlineLockstepATickStartSettlesNothing()
+    {
+        int settles = 0;
+        var s = new AiSession(new InlineTransport(), new NoRecording(), 8, 4)
+        {
+            World = MemoryWorld.Empty(),
+            Curves = SourceSharp.Ai.Tests.Skills.Curves.Game(),
+            Deciders = _ => new Stall(at: -1, sleepMs: 0),
+            Lockstep = true,
+            LockstepSettle = () => settles++,
+        };
+        s.AddBot(Bot, 1, Medium);
+        for (int t = 1; t <= 4; t++)
+            Publish(s, t, Bot);
+
+        s.FinishInFlight();
+
+        Assert.Equal(0, settles);
+        Assert.Equal(0L, s.Counters.TickStartWaits);
+    }
+
     /// <summary>Inline, lockstep changes nothing: the step is done when handed over and lands at its own tick.</summary>
     [Fact]
     public void InlineLockstepLandsAStepAtItsOwnTick()

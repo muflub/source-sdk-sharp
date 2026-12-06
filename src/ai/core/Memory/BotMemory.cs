@@ -447,6 +447,7 @@ public sealed class BotMemory
                     }
 
                     dead.Dead = true;
+                    dead.DiedTick = e.Tick;
                     dead.Downed = false;
                     dead.InSight = false;
                     dead.HealthEstimate = 100;

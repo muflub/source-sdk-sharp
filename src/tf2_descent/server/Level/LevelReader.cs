@@ -220,8 +220,8 @@ public static class LevelReader
     /// <summary>
     /// Why a <c>.map2d</c> is not the <c>.nav3d</c>'s level, or null: the same grid, and every
     /// placement's anchor cell names the same room in both. (The <c>.map2d</c>'s own binding, the
-    /// map checksum, is not used: tools/descent-face-sides rewrites the map after the link, so every
-    /// shipped level's checksum differs from the one its <c>.map2d</c> records.)
+    /// map checksum, is not used: levels linked before map tools 1.0.8 had their faces rewritten after
+    /// the link (tools/descent-face-sides), so their checksum differs from the one the <c>.map2d</c> records.)
     /// </summary>
     private static string? Disagrees(Map2dLevel map, Nav3dReader nav)
     {

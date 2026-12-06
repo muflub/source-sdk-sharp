@@ -1,5 +1,8 @@
 # TF2 port — Stage 3: client (`src/tf2/client`, `src/tf2/ui`)
 
+> **Reviewed 2026-12-06:** Done. What it left is rows in `deferred.tsv`. The
+> text below is as it was written.
+
 Status: DRAFT, uncommitted. Part of `docs/plans/plan_tf2_port.md` (§0 D1, §2,
 §6). Requires Stage 0.9 (mod UI assemblies reach the game) and the Stage 2
 carriers (`tf_player_data`, `tf_objective_resource`, `team_round_timer`,
@@ -30,7 +33,7 @@ read anything. 3.4–3.6 are independent of each other.
   `game/mods.yaml` `tf2.assemblies.client_ui: [TF2.Client.Ui]` (Stage 0.9).
   `tf2_descent` lists `[TF2.Client.Ui, TF2.Descent.Client.Ui]` so Descent
   keeps the TF2 HUD underneath its own.
-- `src/tf2/ui/TFUiSources.cs`: the data interfaces TF2 screens read (one per
+- `src/tf2/interface/TFUiSources.cs`: the data interfaces TF2 screens read (one per
   concern, the `UiSources.cs` pattern): `ITFLocalPlayer` (class, max health,
   conditions, cloak/charge meters, disguise), `ITFObjectives` (control
   points, cart progress, flags), `ITFRoundTimer`, `ITFTeams` (scores, counts),
@@ -232,7 +235,7 @@ particle systems, `teleported_*`, `dispenser_heal_*`, `medicgun_beam_*`,
 **Make** (`src/tf2/client/Effects/`): `IClientEffectHandler`s as
 `[SideService(Side.Client, As=[typeof(IClientEffectHandler)])]` (Stage 0.9
 discovery) for the TF2 named effects; particle systems dispatched through
-`IFxRender.DispatchParticleEffect` (`src/client/interop/FxRender.cs:96`)
+`IFxRender.DispatchParticleEffect` (`src/client/interface/FxRender.cs:96`)
 with the stock system names (they live in TF2's `particles/*.pcf`, mounted);
 `te_tfblood` as a `[ClientTempEnt("CTETFBlood")]`; crit trail and sticky
 trail on the projectile mirrors; medigun beam (`IManagedParticleSource` or a

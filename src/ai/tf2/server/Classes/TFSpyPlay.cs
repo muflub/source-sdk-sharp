@@ -657,12 +657,16 @@ public sealed partial class TFDecider
             CountStyles(into);
         }
 
-        public override void Died()
+        public override void LifeEnded(bool died)
         {
-            // Called each decide the bot lies dead: a life is counted once, at its first.
-            if (!_deadNow)
-                _lives++;
-            _deadNow = true;
+            // Called each decide the bot lies dead: a life is counted once, at its first; a class changed alive counts none.
+            if (died)
+            {
+                if (!_deadNow)
+                    _lives++;
+                _deadNow = true;
+            }
+
             _disguiseAt = _cloakAt = _sapAt = _fleeUntil = _shotAt = _stallSince = default;
             _repath = false;
             _stabbedAt = default;

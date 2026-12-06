@@ -1,5 +1,8 @@
 # plan_client_ui.md: the managed UI framework, forms, and mock-ups first
 
+> **Reviewed 2026-12-06:** Done: U1 to U5 are on main. The text below is as
+> it was written.
+
 Status: APPROVED by the user 2026-10-04 ("UI plan is good"), decisions 1–7 as
 written. This expands `plan_client_novalve.md` §3.2 and phase C3 into a
 buildable plan. It changes the C3 order so that **the first thing you get is

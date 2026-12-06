@@ -41,6 +41,28 @@ public class JumpSearchTests
         Assert.True(hop.Flew && hop.Rest.Z < 1f, $"the control: a hop rests at {hop.Rest}");
     }
 
+    /// <summary>
+    /// The ask's water surface reaches every flight of the search: under a surface over the blast's height the jump found costs more
+    /// health than the dry ask's (the airborne blast is not scaled to 0.6 in water), and a trial's start carries the surface too.
+    /// </summary>
+    [Fact]
+    public void AnAskInWaterIsSearchedInWater()
+    {
+        float height = Reachable();
+        JumpAsk ask = OntoTheLedge(height);
+        JumpAsk wade = ask with { WaterSurface = ask.Takeoff.Z + 96f };
+        JumpFound dry = Found(Search(LedgeField(height)), ask), wet = Found(Search(LedgeField(height)), wade);
+        Assert.True(wet.Health > dry.Health * 1.2f, $"in water {wet.Health} against {dry.Health} dry");
+        // The robustness trials fly in water too: the dry ask's jump, its blast now the whole damage, lands its seeded trials
+        // elsewhere (1 against 0.95 of them on the ledge at this commit), where dry trials would answer the dry number.
+        JumpSearch search = Search(LedgeField(height));
+        int spent = 0;
+        float dryRobust = search.Robustness(ask, dry.Recipe, ref spent), wetRobust = search.Robustness(wade, dry.Recipe, ref spent);
+        Assert.NotEqual(dryRobust, wetRobust);
+        Assert.Equal(wade.WaterSurface, JumpSearch.Perturbed(dry.Recipe, new JumpSearch.Trial(0f, 0f, 0f, 0f, 0), wade.WaterSurface).Start.WaterSurface);
+        Assert.True(float.IsNaN(JumpSearch.Perturbed(dry.Recipe, new JumpSearch.Trial(0f, 0f, 0f, 0f, 0)).Start.WaterSurface));
+    }
+
     [Fact]
     public void ATargetTheSimulatorCannotReachYieldsNone()
     {

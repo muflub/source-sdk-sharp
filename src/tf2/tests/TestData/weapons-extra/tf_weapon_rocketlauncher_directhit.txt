@@ -1,11 +1,11 @@
 WeaponData
 {
-	"printname"		"#TF_Weapon_RocketLauncher_Jump"
+	"printname"		"#TF_Weapon_RocketLauncher"
 	"BuiltRightHanded"	"0"
 	"weight"		"3"
 	"WeaponType"		"primary"
 	"ITEM_FLAG_NOITEMPICKUP" 	"1"
-	"Damage"		"100"
+	"Damage"		"90"
 	"Range"			"0"
 	"BulletsPerShot"	"1"
 	"Spread"		"0.0"
@@ -26,11 +26,11 @@ WeaponData
 	"ExplosionEffect"		"ExplosionCore_wall"
 	"ExplosionPlayerEffect"		"ExplosionCore_MidAir"
 	"ExplosionWaterEffect"		"ExplosionCore_MidAir_underwater"
-	"ExplosionSound"	"BaseExplosionEffect.Sound"
+	"ExplosionSound"	"Weapon_RPG_DirectHit.Explode"
 	"anim_prefix"		"gl"
 	SoundData
 	{
-		"single_shot"	"Weapon_RPG.Single"
-		"burst"			"Weapon_RPG.SingleCrit"
+		"single_shot"	"Weapon_RPG_DirectHit.Single"
+		"burst"		"Weapon_RPG_DirectHit.SingleCrit"
 	}
 }

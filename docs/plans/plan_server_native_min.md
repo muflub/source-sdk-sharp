@@ -1,5 +1,9 @@
 # Server native code: down to the minimum the managed code needs
 
+> **Reviewed 2026-12-06:** Superseded by `plan_server_native_v2.md`. Its
+> ledger, recipes and rulings stay in force. The text below is as it was
+> written.
+
 Uncommitted draft (repo rule: plans wait for user review). Base: main
 baaebbe6a (2026-10-11). Physics and bones are OUT OF SCOPE: another plan owns
 them (plan_physics_bones_native_zero.md); their rows here are `OOS` and were

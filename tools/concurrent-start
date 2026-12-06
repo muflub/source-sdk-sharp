@@ -442,6 +442,10 @@ def main():
     scen = lg.load_scenario("dm_lockdown")
     scratch = tempfile.mkdtemp(prefix="cstart-", dir="/tmp")
     stalled = total = 0
+    # Listen games: the displays are kept awake for the run (live-gate's tools/displays.py), as KWin 6.6.7 maps no X11
+    # window while they are DPMS-off and the game then never opens its socket.
+    awake = lg._displays().Awake(say=lambda text: print("== " + text, flush=True))
+    awake.__enter__()
     try:
         for r in range(1, a.rounds + 1):
             subprocess.run([os.path.join(ROOT, "tools", "box-ready"), "gate", "--wait"],
@@ -461,6 +465,7 @@ def main():
                     why = "second client: " + g["second"][1]
                 print("  NOT JOINED %s: %s" % (g["dir"], why), flush=True)
     finally:
+        awake.__exit__(None, None, None)
         if not a.keep_stalled or not stalled:
             shutil.rmtree(scratch, ignore_errors=True)
     print("%d of %d games stalled or never joined (instance %s)"

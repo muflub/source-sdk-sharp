@@ -53,25 +53,26 @@ public sealed class BlastJumpSims(TFClassTable classes, AttributeHooks hooks, IE
 
     /// <summary>
     /// A simulator over <paramref name="columns"/> firing <paramref name="launcher"/>,
-    /// with a body and a rule object of its own.
+    /// with a body and a rule object of its own: a player of <paramref name="bodyClass"/> (the Soldier's, else the Demoman's
+    /// sticky jump runs at his own speed).
     /// </summary>
-    public BlastJumpSim Create(VoxelColumns columns, JumpLauncher launcher, float tickSeconds = TickSeconds)
+    public BlastJumpSim Create(VoxelColumns columns, JumpLauncher launcher, float tickSeconds = TickSeconds, TFClass bodyClass = TFClass.Soldier)
     {
         MovementParams body = TFViewVectors.Params;
         var world = new VoxelMoveWorld(columns);
 
         // The boxes a blast measures its shooter by are the body's hulls, the ones the server gives a TF player standing and ducked.
-        return new BlastJumpSim(world, Mover(world, tickSeconds), launcher, body.HullMin, body.HullMax, body.DuckHullMin, body.DuckHullMax,
+        return new BlastJumpSim(world, Mover(world, tickSeconds, bodyClass), launcher, body.HullMin, body.HullMax, body.DuckHullMin, body.DuckHullMax,
                                 body.Gravity);
     }
 
     /// <summary>A simulated Soldier's movement alone over <paramref name="columns"/>, with a rule object of its own.</summary>
     public SoldierMover Mover(VoxelColumns columns, float tickSeconds = TickSeconds) => Mover(new VoxelMoveWorld(columns), tickSeconds);
 
-    private SoldierMover Mover(VoxelMoveWorld world, float tickSeconds)
+    private SoldierMover Mover(VoxelMoveWorld world, float tickSeconds, TFClass bodyClass = TFClass.Soldier)
     {
         MovementParams body = TFViewVectors.Params;
-        var players = new SimulatedPlayers();
+        var players = new SimulatedPlayers { Class = bodyClass, State = SimulatedPlayers.Of(bodyClass) };
         var rules = new TFMovementRules(classes, players, dashCount, cloakedCap, new NoTFWeaponOwners(), hooks, backSpeed, backSpeedMin,
                                         new RunningRound(), enginePlayers, restartFreeze, airCurrentFriction, lostFootingRestick,
                                         lostFootingFriction, chargeSpeed, new NoHeldWeapons(), entities, parachuteXY, parachuteZ,
@@ -86,7 +87,7 @@ public sealed class BlastJumpSims(TFClassTable classes, AttributeHooks hooks, IE
         };
 
         // The class table loads on first use: here, on the caller's thread, not in a flight.
-        _ = classes[TFClass.Soldier];
+        _ = classes[bodyClass];
 
         var loop = new GameMovement(world, Constants(body, tickSeconds));
         return new SoldierMover(loop, pack, players, body, tickSeconds);

@@ -1,5 +1,10 @@
 # Plan: Port Team Fortress 2 to SourceSharp (C#)
 
+> **Reviewed 2026-12-06:** Carried out: stages 0 to 3 are on main under
+> `src/tf2`. Stage 4.3 and 4.4 are open (steps 28 and 29 of
+> `plan_finish_all.md`), and what the stages left is rows in
+> `docs/plans/tf2/deferred.tsv`. The text below is as it was written.
+
 Status: DRAFT v2 — awaiting user review. Uncommitted per CLAUDE.md.
 Dates: v1 2026-10-10; v2 2026-10-11 (rewritten after measuring the core at
 main `375193a4c` and the fork at `sdk-root.lock`'s pin). Scope: base TF2

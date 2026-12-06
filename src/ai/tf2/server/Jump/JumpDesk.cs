@@ -50,6 +50,9 @@ public sealed class JumpDesk(JumpBook book, JumpTally tally, Func<double>? cpu =
     /// <summary>Whether a level's planner is in.</summary>
     public bool IsOpen => Volatile.Read(ref _planner) is not null;
 
+    /// <summary>The planner the desk works for, or null while it is shut.</summary>
+    public IJumpPlanner? Planner => Volatile.Read(ref _planner);
+
     /// <summary>A jump a bot made: tallied, and queued to be flown again in the simulator from the same launch.</summary>
     public void Flew(JumpFlown flown)
     {

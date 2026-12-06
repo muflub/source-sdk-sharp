@@ -1,5 +1,9 @@
 # TF2 port — Stage 4: the playable milestone (acceptance gates; no new subsystems)
 
+> **Reviewed 2026-12-06:** 4.1 and 4.2 are done (`make run RUN_MOD_ID=tf2`,
+> `tools/tf2-gate`). 4.3 and 4.4 are open: steps 28 and 29 of
+> `docs/plans/plan_finish_all.md`. The text below is as it was written.
+
 Status: DRAFT, uncommitted. Part of `docs/plans/plan_tf2_port.md` (§0 D4).
 Requires Stages 0–3. This stage adds **instruments and gates**, not features;
 a feature gap found here goes back to its stage as a bug with a failing test.

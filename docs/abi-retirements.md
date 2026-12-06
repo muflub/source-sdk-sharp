@@ -1,7 +1,7 @@
 # ABI slots retired, awaiting the final renumbering pass
 
 Every row here names a slot whose native body or only native caller is gone but
-whose FIELD is still in `src/sourcesharp/host/sourcesharp.h` and
+whose FIELD is still in `src/host/native/sourcesharp.h` and
 `src/sourcesharp/managed/SourceSharp.Abi/Abi.cs`, marked in both with
 
     SS_RETIRED <SlotName> lane=<lane> <one-line reason>
@@ -17,11 +17,11 @@ left unmarked, breaks that pass.
 
 **WHICH ROWS ARE STILL PENDING IS NOT DECIDED BY THIS FILE.** A slot is pending
 if and only if its `SS_RETIRED` marker is still in
-`src/sourcesharp/host/sourcesharp.h`; the rows below accumulate and are never
+`src/host/native/sourcesharp.h`; the rows below accumulate and are never
 deleted, so completed passes leave their rows in place with a "the pass ran"
 section underneath. Read the worklist out of the source, not out of this table:
 
-    grep -n 'SS_RETIRED' src/sourcesharp/host/sourcesharp.h \
+    grep -n 'SS_RETIRED' src/host/native/sourcesharp.h \
                          src/sourcesharp/managed/SourceSharp.Abi/Abi.cs
 
 and require the two counts to agree before starting. At the Phase 2 merge that
@@ -43,7 +43,7 @@ either file now answers **0** while the rows stay where they are, and that zero
 ## The pass ran — ABI 244 -> 245, lane `1e-abi`
 
 Every row above is DONE. The three fields are out of
-`src/sourcesharp/host/sourcesharp.h` and
+`src/host/native/sourcesharp.h` and
 `src/sourcesharp/managed/SourceSharp.Abi/Abi.cs`, the struct tails after them
 renumbered once, and `SOURCESHARP_ABI_VERSION` / `AbiVersion.Current` went from
 **244 to 245** in that one commit rather than once per slot.
@@ -153,13 +153,13 @@ renumber, and those are marked and left in place.
 RUNNING TOTAL FOR THIS LANE: nine slots marked, one appended
 (`ModelDescriptor`), no version bump.
 
-    grep -c 'SS_RETIRED' src/sourcesharp/host/sourcesharp.h               -> 9
+    grep -c 'SS_RETIRED' src/host/native/sourcesharp.h               -> 9
     grep -c 'SS_RETIRED' src/sourcesharp/managed/SourceSharp.Abi/Abi.cs   -> 9
 
 ## The pass ran — ABI 247 -> 248, lane `2e-abi`
 
 Every row of both Phase 2d sections above is DONE. Nine fields are out of
-`src/sourcesharp/host/sourcesharp.h` and
+`src/host/native/sourcesharp.h` and
 `src/sourcesharp/managed/SourceSharp.Abi/Abi.cs`, the struct tails after each
 renumbered once, and `SOURCESHARP_ABI_VERSION` / `AbiVersion.Current` went from
 **247 to 248** in that one commit rather than once per slot.
@@ -171,7 +171,7 @@ value after a pass is the same as before it.
 THE WORKLIST WAS READ OUT OF THE SOURCE, not out of this table, and the two
 marker counts were required to agree first:
 
-    grep -c SS_RETIRED src/sourcesharp/host/sourcesharp.h              -> 9
+    grep -c SS_RETIRED src/host/native/sourcesharp.h              -> 9
     grep -c SS_RETIRED src/sourcesharp/managed/SourceSharp.Abi/Abi.cs  -> 9
 
 WHAT WENT WITH EACH SLOT. The seven `SourceSharpEngineApi` slots each had a
@@ -259,20 +259,20 @@ that set changes in either direction.
 **These four are NOT `SourceSharpEngineApi` or
 `SourceSharpManagedApi` fields, and the difference decides which pass removes
 them.** They are virtual methods of `IShimFrame`
-(`src/sourcesharp/game/server/ishim_frame.h`), reached by managed code through
+(`src/server/native/ishim_frame.h`), reached by managed code through
 the forwarder table `SSFwd_ShimFrame` (`ShimFrameFwd` in
 `SourceSharp.Abi/SharedForwarders.g.cs`, generated), whose slots follow the
 header's order.
 
 So the worklist grep this file's preamble prescribes —
 
-    grep -c 'SS'_'RETIRED' src/sourcesharp/host/sourcesharp.h
+    grep -c 'SS'_'RETIRED' src/host/native/sourcesharp.h
     grep -c 'SS'_'RETIRED' src/sourcesharp/managed/SourceSharp.Abi/Abi.cs
 
 — **does not and must not see these four.** Neither file is touched by this
 lane; both still answer 0. The markers for these four are in
 
-    src/sourcesharp/game/server/ishim_frame.h              -> 4
+    src/server/native/ishim_frame.h              -> 4
 
 and the pass that acts on them is the deliberate `SourceSharpFrame001` ->
 `SourceSharpFrame002` version-string bump, not the ABI renumbering pass. The
@@ -346,12 +346,12 @@ either kind.
 
 Same mechanism as the IShimFrame section above, and
 the same warning applies: these are virtual methods of `IShimLevel`
-(`src/sourcesharp/game/server/ishim_level.h`), NOT `SourceSharpEngineApi` or
+(`src/server/native/ishim_level.h`), NOT `SourceSharpEngineApi` or
 `SourceSharpManagedApi` fields. The ABI worklist grep over `host/sourcesharp.h`
 and `Abi.cs` does not and must not see them; both still answer 0. The markers
 are in
 
-    src/sourcesharp/game/server/ishim_level.h              -> 2
+    src/server/native/ishim_level.h              -> 2
 
 and the pass that acts on them is the `SourceSharpLevel001` ->
 `SourceSharpLevel002` version-string bump.
@@ -404,9 +404,9 @@ RUNNING TOTAL FOR THIS LANE: four IShimFrame slots and two IShimLevel slots
 marked, zero ABI fields marked, zero slots removed, no version bump of either
 kind.
 
-    grep -c 'SS_RETIRED' src/sourcesharp/game/server/ishim_frame.h          -> 4
-    grep -c 'SS_RETIRED' src/sourcesharp/game/server/ishim_level.h          -> 2
-    grep -c 'SS_RETIRED' src/sourcesharp/host/sourcesharp.h                 -> 0
+    grep -c 'SS_RETIRED' src/server/native/ishim_frame.h          -> 4
+    grep -c 'SS_RETIRED' src/server/native/ishim_level.h          -> 2
+    grep -c 'SS_RETIRED' src/host/native/sourcesharp.h                 -> 0
     grep -c 'SS_RETIRED' src/sourcesharp/managed/SourceSharp.Abi/Abi.cs     -> 0
 ## Phase 3, lane `3e-sharedsys` — the piecewise movement arithmetic and the three policy hooks
 
@@ -419,7 +419,7 @@ THE MEASUREMENT, taken on `eaf6ae7d3` with the tree current
 (`ninja -t cleandead`, then `ninja -n` reporting `no work to do`):
 
     tools/shim-census --mtime-policy off who-imports \
-        src/sourcesharp/game/shared/shell_movement.cpp
+        src/shared/native/shell_movement.cpp
 
     server  2 object files import it   shell_standalone_player.o (g_pGameMovement),
                                        sourcesharp_gamesystem.o (MoveTrace, MoveEffect,
@@ -466,7 +466,7 @@ WHAT THE REMOVING PASS ALSO HAS TO TOUCH, so it is not discovered late:
 RUNNING TOTAL FOR THIS LANE: thirteen slots marked, none appended, no version
 bump.
 
-    grep -c 'SS_RETIRED' src/sourcesharp/host/sourcesharp.h               -> 13
+    grep -c 'SS_RETIRED' src/host/native/sourcesharp.h               -> 13
     grep -c 'SS_RETIRED' src/sourcesharp/managed/SourceSharp.Abi/Abi.cs   -> 13
 
 ## Phase 3, lane `3e-sharedsys` — two rules slots whose native caller left with IGameRules' dead members
@@ -511,7 +511,7 @@ and was seventeen.
 RUNNING TOTAL FOR THIS LANE: fifteen slots marked, none appended, no version
 bump.
 
-    grep -c 'SS_RETIRED' src/sourcesharp/host/sourcesharp.h               -> 15
+    grep -c 'SS_RETIRED' src/host/native/sourcesharp.h               -> 15
     grep -c 'SS_RETIRED' src/sourcesharp/managed/SourceSharp.Abi/Abi.cs   -> 15
 
 ## Phase 3, lane `3e-sharedsys` — the join handshake's payload
@@ -535,7 +535,7 @@ condition under which making it loud costs nothing.
 RUNNING TOTAL FOR THIS LANE: sixteen slots marked, none appended, no version
 bump.
 
-    grep -c 'SS_RETIRED' src/sourcesharp/host/sourcesharp.h               -> 16
+    grep -c 'SS_RETIRED' src/host/native/sourcesharp.h               -> 16
     grep -c 'SS_RETIRED' src/sourcesharp/managed/SourceSharp.Abi/Abi.cs   -> 16
 
 ---
@@ -581,7 +581,7 @@ nothing changes shape for any future caller.
 RUNNING TOTAL FOR THIS LANE: five ABI fields marked, zero slots removed, no
 version bump.
 
-    grep -c 'SS_RETIRED' src/sourcesharp/host/sourcesharp.h                 -> 8
+    grep -c 'SS_RETIRED' src/host/native/sourcesharp.h                 -> 8
     grep -c 'SS_RETIRED' src/sourcesharp/managed/SourceSharp.Abi/Abi.cs     -> 8
 
 (8 and 8, not 5 and 5: three were already marked by lane `3c-entityshell`.)
@@ -591,7 +591,7 @@ version bump.
 # THE THIRD PASS RAN: lane `4e-abi`, ABI **248 -> 249**
 
 Twenty-four slots, every one of them carrying a marker in BOTH
-`src/sourcesharp/host/sourcesharp.h` and
+`src/host/native/sourcesharp.h` and
 `src/sourcesharp/managed/SourceSharp.Abi/Abi.cs`. The two counts were asserted
 equal before the pass started, and the two NAME LISTS were diffed as well --
 counting alone would have passed on a one-sided marker swap, and the first
@@ -687,7 +687,7 @@ virtual, which is a different thing entirely.
 
 ## Numbers
 
-    grep -c 'SS_RETIRED' src/sourcesharp/host/sourcesharp.h              -> 0
+    grep -c 'SS_RETIRED' src/host/native/sourcesharp.h              -> 0
     grep -c 'SS_RETIRED' src/sourcesharp/managed/SourceSharp.Abi/Abi.cs  -> 0
 
 `SOURCESHARP_ABI_VERSION` and `AbiVersion.Current` were bumped ONCE, 248 -> 249,
@@ -752,7 +752,7 @@ existed in this worktree.
 worklist is empty. A grep over the whole tree does NOT answer 0, and the
 difference is not a lane having missed something:
 
-- **`src/sourcesharp/game/server/ishim_frame.h` (4) and `ishim_level.h` (2)**
+- **`src/server/native/ishim_frame.h` (4) and `ishim_level.h` (2)**
   carry markers from lane `3b-enginebind`: `PhysicsRunThinkFunctions`,
   `ServiceEventQueue`, `FireNetworkPropertyEvents`, `DeliverToSdkEntities`,
   `ResetDeleteList`, `ActivateAllEntities`. These are **pure virtuals on an

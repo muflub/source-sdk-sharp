@@ -1,5 +1,9 @@
 # Plan: GameUI in C# — replace GameUI.so wholesale
 
+> **Reviewed 2026-12-06:** Done: G0 to G4 (section 8). The Windows arm is
+> checked only by CI (step 45 of `plan_finish_all.md`). The text below is as
+> it was written.
+
 Status: APPROVED 2026-11-01 (user: "approved, start"). G0 first.
 
 Split out of `plan_client_novalve.md` §3.2a and phase C4 at the user's ask

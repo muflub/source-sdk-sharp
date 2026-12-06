@@ -1,5 +1,9 @@
 # Live-gate flakes: measurements and suspected causes
 
+> **Reviewed 2026-12-06:** Superseded: these are 2026-10-04 measurements.
+> Live flake rows are in `docs/todo.md`, and the daily gate now confirms a
+> red step over three passes. The text below is as it was written.
+
 This file is uncommitted until it has been reviewed. It was written by the verify lane on 2026-10-04 and is
 updated as each measurement loop finishes. It measures and diagnoses only; the fixes are the physics
 session's.

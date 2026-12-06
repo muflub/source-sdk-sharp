@@ -61,10 +61,12 @@ public sealed class JumpFlier
         int airFrom = -1, touchAt = -1, commands = 0;
         float top = start.Origin.Z, takeoffZ = start.Origin.Z;
         Vector touch = start.Origin;
-        bool onGround = start.OnGround;
+        bool onGround = start.OnGround, sticky = _sim.Launcher.Kind == JumpProjectile.Sticky;
         for (int i = 0; i < maxCommands; i++)
         {
             JumpPilotStep step = JumpPilot.Step(recipe, state, body, _limits);
+            if (sticky)
+                step = step with { Command = JumpPilot.Detonating(step.Command) };
             if (touchAt < 0)
             {
                 if (step.Next.Phase == JumpPhase.Landed)

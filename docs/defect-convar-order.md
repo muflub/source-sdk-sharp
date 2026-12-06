@@ -27,7 +27,7 @@ commit carrying it moves some of those lines itself.**
   ```
   $ grep -rn '"sv_gravity"' --include=*.cpp --include=*.h --include=*.cs . | grep -v /.git/
   src/sourcesharp/game/shared/movevars_shared.cpp:113:ConVar sv_gravity ( "sv_gravity", DEFAULT_GRAVITY_STRING, ...)
-  src/sourcesharp/game/shared/shell_movement.cpp:212: SetEngineConVar( "sv_gravity", s_Movement.flGravity );
+  src/shared/native/shell_movement.cpp:212: SetEngineConVar( "sv_gravity", s_Movement.flGravity );
   ```
 
   `DEFAULT_GRAVITY_STRING` is `"800"` (movevars_shared.cpp:101), and the engine
@@ -254,7 +254,7 @@ against its own declared default (`GET /convars?source=all`, 1,369 rows):
 | `sv_tags` | (empty) | `gravity` | the **engine**, tagging a non-default gameplay convar |
 | `cs_sv_greeting` | hello | howdy | `game/mod_sharp/cfg/config.cfg:65` |
 | `g_ragdoll_maxcount` | 8 | 4 | `GameRagdollManager.cs:88` executes `g_ragdoll_maxcount 4` |
-| `mp_forcerespawn` | 1 | 0 | `game/mod_sharp/cfg/settings.scr:107-111` declares the dialog default as 0 |
+| `mp_forcerespawn` | 1 | 0 | `game/mod_test/cfg-seed/settings.scr:107-111` declares the dialog default as 0 |
 
 38 rows differ in total; the remaining 30 are engine and material-system
 convars (`r_decals`, `mat_software_aa_strength`, …) with no mod declaration.

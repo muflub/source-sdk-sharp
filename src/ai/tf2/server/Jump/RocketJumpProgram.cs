@@ -117,8 +117,12 @@ public sealed record JumpFlown(JumpPlan Planned, JumpRecipe Recipe, JumpStart La
 /// <item><b>The end.</b> When the pilot says the body is back on the ground the program is over,
 /// and what the jump did goes to the sink (<see cref="JumpFlown"/>).</item>
 /// </list>
+/// The Demoman's sticky jump (round 2's S3) is the same program over the sticky links' book: his own run speed
+/// (<paramref name="runner"/>), and the second trigger on the jump's command (<paramref name="detonates"/>,
+/// <see cref="JumpPilot.Detonating"/>), the sticky laid by the recipe's trigger before it.
 /// </summary>
-public sealed class RocketJumpProgram(JumpBook book, TFClassTable classes, Action<JumpFlown> flew, int approachCommands = RocketJumpProgram.ApproachCommands) : IAbilityProgram
+public sealed class RocketJumpProgram(JumpBook book, TFClassTable classes, Action<JumpFlown> flew, int approachCommands = RocketJumpProgram.ApproachCommands,
+                                     TFClass runner = TFClass.Soldier, bool detonates = false) : IAbilityProgram
 {
     /// <summary>How near the shot's line a view counts as on it: for the slowest hand the envelope has, what a recipe's trials are perturbed by, and for the fastest.</summary>
     public const float LooseDegrees = 3f, TightDegrees = 1f;
@@ -259,8 +263,8 @@ public sealed class RocketJumpProgram(JumpBook book, TFClassTable classes, Actio
         Interlocked.Increment(ref _begun);
         if (plan.StartsStanding)
             Interlocked.Increment(ref _linksBegun);
-        JumpPilotLimits limits = JumpPilotLimits.Of(TFViewVectors.Params, classes[TFClass.Soldier].MaxSpeed, tickSeconds, motion.TurnPeakDegPerSec);
-        return new Run(plan, limits, motion, flew, approachCommands) { Owner = this, Bot = body.Bot, Before = book.HandsAsked(body.Bot) };
+        JumpPilotLimits limits = JumpPilotLimits.Of(TFViewVectors.Params, classes[runner].MaxSpeed, tickSeconds, motion.TurnPeakDegPerSec);
+        return new Run(plan, limits, motion, flew, approachCommands) { Owner = this, Bot = body.Bot, Before = book.HandsAsked(body.Bot), Detonates = detonates };
     }
 
     /// <summary>One jump under way.</summary>
@@ -308,6 +312,9 @@ public sealed class RocketJumpProgram(JumpBook book, TFClassTable classes, Actio
         /// <summary>The bot flying it, as the applier says (<see cref="AbilityBody.Bot"/>): its ask is the one lent to.</summary>
         internal ActorId Bot { get; init; }
 
+        /// <summary>A sticky jump's: the second trigger goes with the jump's command (<see cref="JumpPilot.Detonating"/>).</summary>
+        public bool Detonates { get; init; }
+
         /// <summary>The ask the bot's play had standing when the run began (one a flight before left): never lent, only a fresh one is.</summary>
         internal AirAsk? Before
         {
@@ -348,6 +355,8 @@ public sealed class RocketJumpProgram(JumpBook book, TFClassTable classes, Actio
             }
 
             JumpPilotStep step = JumpPilot.Step(_recipe, _pilot, b, _limits);
+            if (Detonates)
+                step = step with { Command = JumpPilot.Detonating(step.Command) };
             if (step.Next.Felt && !_pilot.Felt)
                 (_feltAfterShot, _leap) = (_pilot.Count - Math.Max(0, _recipe.ShotDelay), b.Velocity - _pilot.LastVelocity);
             if (step.Next.Second > 0 && _pilot.Second == 0)

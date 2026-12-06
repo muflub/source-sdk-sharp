@@ -81,19 +81,6 @@ public sealed class TFMedicKitTests
 
     // ------------------------------------------------------------------ the Kritzkrieg
 
-    /// <summary>The patient at 40 % with no enemy near: the stock gun pops to save him; the Kritzkrieg holds (crits save nobody).</summary>
-    [Fact]
-    public void TheKritzkriegDoesNotPopToSave()
-    {
-        bool PopsFor(Kit kit)
-        {
-            TFField f = Field(Hud(kit, charge: 1f, beam: Soldier.Slot, mates: [TFMedicTests.Panel(Soldier, 80, 200, East(200f))]));
-            return PopsWithin(f, () => f.StepDrawn(Me(), TFField.Ctf(), Mate(Soldier, 200f, TFClass.Soldier)));
-        }
-
-        Assert.Equal((true, false), (PopsFor(Kit.Stock), PopsFor(Kit.Kritz)));
-    }
-
     /// <summary>The Kritzkrieg pops on the push (the patient firing at two enemies near him), but not into an enemy sentry in sight.</summary>
     [Fact]
     public void TheKritzkriegPopsOnThePushButNotIntoASentry()
@@ -107,6 +94,49 @@ public sealed class TFMedicKitTests
         }
 
         Assert.Equal((true, false), (PopsWith(sentry: false), PopsWith(sentry: true)));
+    }
+
+    /// <summary>
+    /// The Kritzkrieg pops on stock's saves too (tf_bot_medic_heal.cpp:648-672 treat every medigun but the Vaccinator alike; P7's "crits
+    /// save nobody" hold is gone): a Scout patient under half health, and the Medic about to die (20 health), each with no push on and no
+    /// good Kritz patient; with the patient whole and the Medic healthy, it does not go.
+    /// </summary>
+    [Fact]
+    public void TheKritzkriegPopsOnStocksSaves()
+    {
+        bool PopsWith(int patientHealth, int selfHealth)
+        {
+            TFField f = Field(Hud(Kit.Kritz, charge: 1f, beam: Scout.Slot, mates: [TFMedicTests.Panel(Scout, patientHealth, 125, East(200f))]));
+            return PopsWithin(f, () => f.StepDrawn(Me(health: selfHealth), TFField.Ctf(), Mate(Scout, 200f, TFClass.Scout), Foe(Enemy, 900f)));
+        }
+
+        Assert.Equal((true, true, false), (PopsWith(40, 150), PopsWith(125, 20), PopsWith(125, 150)));
+    }
+
+    /// <summary>
+    /// The Kritzkrieg pops on the patient's advance too (the user's push): a Soldier running at an enemy in sight 700 u ahead, not firing.
+    /// The controls: standing; the enemy seen a moment ago and out of sight now (the coordinator's ruling on the Fable review's finding 4:
+    /// the Kritzkrieg's enemy in sight within 900 u); the enemy in sight 1,100 u ahead; the Medic 900 u behind with the beam on nobody
+    /// (finding 1).
+    /// </summary>
+    [Fact]
+    public void TheKritzkriegPopsOnTheAdvance()
+    {
+        bool PopsWith(float speed, bool inSight = true, bool far = false, float enemyEast = 900f)
+        {
+            int beam = far ? 0 : Soldier.Slot;
+            SelfState me = far ? TFField.Self(East(-700f), health: 150, weapon: Medigun, clip: 0, playerClass: TFClass.Medic) : Me();
+            TFField f = Field(Hud(Kit.Kritz, charge: 1f, beam: beam, mates: [TFMedicTests.Panel(Soldier, 200, 200, East(200f))]));
+            ActorFacts Patient() => new(Soldier, East(200f), new AiVector(speed, 0f, 0f), TFField.Launcher, ActorActivity.None, 1f, TFField.Red, (int)TFClass.Soldier);
+            f.StepDrawn(me, TFField.Ctf(), Patient(), Foe(Enemy, enemyEast));
+            return PopsWithin(f, () => inSight ? f.StepDrawn(me, TFField.Ctf(), Patient(), Foe(Enemy, enemyEast)) : f.StepDrawn(me, TFField.Ctf(), Patient()));
+        }
+
+        Assert.True(PopsWith(240f), "running at an enemy in sight");
+        Assert.False(PopsWith(0f), "standing");
+        Assert.False(PopsWith(240f, inSight: false), "the enemy out of sight");
+        Assert.False(PopsWith(240f, far: true), "the Medic 900 u behind, the beam on nobody");
+        Assert.False(PopsWith(240f, enemyEast: 1300f), "the enemy in sight 1,100 u ahead of him");
     }
 
     /// <summary>A Kritz Medic takes a Demoman over a Pyro (crits want a Soldier, Demoman or Heavy); the stock gun keeps the Pyro (stock's rank 0).</summary>
@@ -167,14 +197,14 @@ public sealed class TFMedicKitTests
         Assert.Equal((Heavy, Scout), (Patient(Kit.Stock), Patient(Kit.QuickFix)));
     }
 
-    /// <summary>The push pops the stock gun's charge, not the Quick-Fix's megaheal; the patient under half pops both.</summary>
+    /// <summary>The push (the patient's fight, the team around him) pops the stock gun's charge, not the Quick-Fix's megaheal; the patient under half pops both.</summary>
     [Fact]
     public void TheQuickFixSavesButDoesNotPush()
     {
         bool PopsFor(Kit kit, int patientHealth, bool push)
         {
             TFField f = Field(Hud(kit, charge: 1f, beam: Soldier.Slot, mates: [TFMedicTests.Panel(Soldier, patientHealth, 200, East(200f))]));
-            ActorFacts[] seen = push ? [Mate(Soldier, 200f, TFClass.Soldier, ActorActivity.Firing), Foe(Enemy, 900f), Foe(Enemy2, 950f)] : [Mate(Soldier, 200f, TFClass.Soldier)];
+            ActorFacts[] seen = push ? [Mate(Soldier, 200f, TFClass.Soldier, ActorActivity.Firing), Foe(Enemy, 900f), Foe(Enemy2, 950f), .. TFMedicTests.TeamBy(East(200f))] : [Mate(Soldier, 200f, TFClass.Soldier)];
             return PopsWithin(f, () => f.StepDrawn(Me(), TFField.Ctf(), seen));
         }
 
@@ -193,6 +223,28 @@ public sealed class TFMedicKitTests
         }
 
         Assert.Equal((true, false), (PopsAt(20), PopsAt(140)));
+    }
+
+    /// <summary>The Quick-Fix's megaheal saves the team being wiped (the user's ruling, 2026-12-05): two teammates killed near him with an enemy in sight, the patient and the Medic whole, counted as a team save; with none killed it does not go.</summary>
+    [Fact]
+    public void TheQuickFixSavesTheTeam()
+    {
+        var saves = new List<long>();
+        bool Pops(bool twoKilled)
+        {
+            TFField f = Field(Hud(Kit.QuickFix, charge: 1f, beam: Soldier.Slot, mates: [TFMedicTests.Panel(Soldier, 200, 200, East(200f))]));
+            f.StepDrawn(Me(), TFField.Ctf(), Mate(Soldier, 200f, TFClass.Soldier), Mate(Demo, 300f, TFClass.Demoman), Mate(Pyro, -300f, TFClass.Pyro));
+            if (twoKilled)
+                f.StepHearing(Me(), TFField.Ctf(), [AiEvent.KillFeed(f.Bot, new Tick(f.Tick + 1), f.Memory.Board.Actor(Demo.Slot).Id, Enemy),
+                                                    AiEvent.KillFeed(f.Bot, new Tick(f.Tick + 1), f.Memory.Board.Actor(Pyro.Slot).Id, Enemy)],
+                              Mate(Soldier, 200f, TFClass.Soldier));
+            bool popped = PopsWithin(f, () => f.StepDrawn(Me(), TFField.Ctf(), Mate(Soldier, 200f, TFClass.Soldier), Foe(Enemy, 1200f)));
+            saves.Add(TFMedicTests.Counter(f, "medic.pop_team_saves"));
+            return popped;
+        }
+
+        Assert.Equal((true, false), (Pops(true), Pops(false)));
+        Assert.Equal([1L, 0L], saves);
     }
 
     /// <summary>The patient 200 u off, in sight, unseen by any enemy: the stock Medic holds where it is (within its 250 u); the Quick-Fix closes on him.</summary>

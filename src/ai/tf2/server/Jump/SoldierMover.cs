@@ -3,8 +3,12 @@ using TF2.Shared.Player;
 
 namespace SourceSharp.Ai.TF2.Jump;
 
-/// <summary>Where a simulated body starts: its place and speed, the view and buttons it held, and whether it stands and crouches.</summary>
-public readonly record struct JumpStart(Vector Origin, Vector Velocity, Vector View, bool Ducked, bool OnGround, int Buttons = 0);
+/// <summary>
+/// Where a simulated body starts: its place, velocity, view, stance and ground, the buttons held, and the height of the water's
+/// surface it stands in (<see cref="WaterSurface"/>, NaN for none: the simulation has no water of its own, so the start says where the
+/// surface is, <see cref="JumpWater"/>; the blast's self-damage scale reads stock's <c>FL_INWATER</c> from it).
+/// </summary>
+public readonly record struct JumpStart(Vector Origin, Vector Velocity, Vector View, bool Ducked, bool OnGround, int Buttons = 0, float WaterSurface = float.NaN);
 
 /// <summary>One usercmd as the movement reads it: the view (pitch, yaw, roll), the three moves and the buttons.</summary>
 public readonly record struct JumpCommand(Vector View, float ForwardMove, float SideMove, float UpMove, int Buttons);
@@ -76,7 +80,7 @@ public sealed class SoldierMover
     /// <summary>The body as a spawn leaves it, put where <paramref name="start"/> says.</summary>
     public void Reset(in JumpStart start)
     {
-        _players.State = SimulatedPlayers.Soldier();
+        _players.State = SimulatedPlayers.Of(_players.Class);
         int flags = ServerCommandRules.FlClient | (start.OnGround ? GameMovement.FlOnGround : 0) | (start.Ducked ? GameMovement.FlDucking : 0);
         _s = new MoveState
         {
@@ -153,13 +157,19 @@ internal sealed class SimulatedPlayers : ITFPlayerData
 {
     public TFPlayerNetState State { get; set; } = Soldier();
 
+    /// <summary>The class a reset puts back (a Soldier, or the Demoman for his sticky jump).</summary>
+    public global::TF2.Shared.TFClass Class { get; init; } = global::TF2.Shared.TFClass.Soldier;
+
     /// <summary>A Soldier's carrier as a spawn leaves it: no condition, no duck spent.</summary>
-    public static TFPlayerNetState Soldier()
+    public static TFPlayerNetState Soldier() => Of(global::TF2.Shared.TFClass.Soldier);
+
+    /// <summary>A carrier of <paramref name="playerClass"/> as a spawn leaves it (the Demoman's for his sticky jump).</summary>
+    public static TFPlayerNetState Of(global::TF2.Shared.TFClass playerClass)
     {
         var state = new TFPlayerNetState();
         state.BindLocal();
         state.OwnerIndex = SoldierMover.PlayerIndex;
-        state.SetClass(global::TF2.Shared.TFClass.Soldier);
+        state.SetClass(playerClass);
         return state;
     }
 

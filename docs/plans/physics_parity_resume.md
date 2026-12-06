@@ -1,5 +1,10 @@
 # Physics stock parity: where it stands, how to resume
 
+> **Reviewed 2026-12-06:** Still paused. Item H, the penetration give-up, is
+> resolved in managed code (`PhysicsPenetrationLedger.cs`). E1b, B4c and the
+> live stages are open: step 24 of `plan_finish_all.md`. The text below is
+> as it was written.
+
 Paused 2026-10-03 at the user's request. Everything below is on `server-novalve`
 (worktree `../ss-novalve`), merged into main. Nothing is pushed.
 

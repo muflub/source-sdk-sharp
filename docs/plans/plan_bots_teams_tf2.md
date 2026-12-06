@@ -1,5 +1,9 @@
 # Teams, votes, on-demand nav, and class-based TF2 bots: the plan
 
+> **Reviewed 2026-12-06:** P0 to P6 are on main. P7: seven of nine classes
+> are Ready; Medic and Sniper are not. P8 and P9 are not started. See steps
+> 30 to 34 of `plan_finish_all.md`. The text below is as it was written.
+
 Status: reviewed and committed; the open questions accepted as recommended (user,
 2026-11-02: "commit plan but dont start"). A plan only: nothing in it is implemented,
 and work starts when the user says so.

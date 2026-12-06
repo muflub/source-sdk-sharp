@@ -1,5 +1,10 @@
 # P7 round 2: the classes' second round
 
+> **Reviewed 2026-12-06:** The shared hooks S1 to S14 are on main, and the
+> round-2 lanes have landed through batch 24. Open: section 8, with Medic
+> and Sniper not yet Ready (steps 30 to 32 of
+> `docs/plans/plan_finish_all.md`). The text below is as it was written.
+
 A plan, 2026-11-22: no code yet. It builds on round 1's plans ([README.md](README.md)) and what the round-1 lanes
 and their Fable reviews found.
 
@@ -324,7 +329,21 @@ as batch 11 (`597fd806a`, 120 commits). Open after it:
 - **Engineer** (Ready): the dispenser stand's stall under a ledge (no patience starts outside 96 u); the granary
   teleporter entrance off the Soldiers' walks (they pass 369-377 u from it); a stand's hold surviving decides that
   are not the stand's; the pad clock running through a repair; no list of given-up pad spots; a parented or
-  team-filtered `trigger_hurt` read as everyone's fixed pit; the sentry covering flank routes.
+  team-filtered `trigger_hurt` read as everyone's fixed pit; the sentry covering flank routes. Wave 5 (r5eng,
+  `8f404e7598`..`cd2443607e`): the first six landed with facts, and `engineer.sentry_up_s` skips sapped time; the
+  flank term was built, measured and dropped (`cd2443607e`: no way in found on ctf_2fort, worse spots on cp_granary).
+  Live at `6b346bd839` against base `8239232727` (dedicated, the Nest among seven Stock Soldiers, 300 s, six runs
+  each): cp_granary dispensers built 3 of 6 runs (base 1), sentry up 185-214 s (base 157-214), first on objective
+  37-41 s (base 37-39); both hold the middle in 6 of 6 (the Soldier control loses it in 4 of 6); but red's push
+  won no round in 6 (base 3 of 6): red took blue's second point in 5 and blue retook it in 4. ctf_2fort dispensers 6 of 6
+  both, sentry up 234 s in 5 of 6 both, first on objective 50-189 s (base 84-129), blue flag pickups 1 (base 3,
+  control 6). Then with no metal he goes for it unless a level 3 dispenser feeds him, and short of the exit's metal at
+  the gun's top level too, as stock's (`0dd1cfcb9a`, `debdb75b2f`). At `debdb75b2f`, ten interleaved pairs on cp_granary:
+  red round wins 1 and 1 (at `c1b0bcdb59` 1 and 1 too; base's own fell from 4 of 11 in the first batches on the same
+  build), swings with no metal 92-97 a dispenser run (base 506-843), dispensers 6 of 10 (base 2). The second review's
+  fixes (`40fd3a70d9`..`1e686032d4`): work stands keep their own clock; the exit finder's empty answer, the cause of
+  the runs with no exit (3 of 10 at `6013f0831b`, each with the finder empty 3-7 times), falls back to stock's exit
+  where he stands; at `1e686032d4` an exit stood in 10 of 10 runs.
 - **Medic** (not Ready: granary's blue captures fell outside the control's spread): the Pocket; the class keep. Both
   landed in batch 14: the keep is inert without a spawn-room class re-evaluation, the Pocket is pin-only, and the Medic
   stays not Ready.
@@ -339,7 +358,16 @@ as batch 11 (`597fd806a`, 120 commits). Open after it:
   `PathSmoother.WallMargin` (12 u): the whole 12 u when the portal's other end is open (on 16 u cells, 4 u past the edge cells' centres), and to the portal's middle when both ends are walled (a one-cell strip's centre line). At b8eb62b527, six interleaved pairs: stuck lines 351 -> 337 (the upper halls 61 -> 29), first capture 154 -> 136 s.
   Open: the block by the red bridge end is in the nav at z 53.3 on one 16 u row where its top is 64 over y 796..880
   (map-tools' nav3d), so its stuck lines stay.
-- **Grenades:** the Scout bot never throws the Flying Guillotine, so no live cleaver hit is shown; the generic
+- **Grenades:** the Scout bot throws the Flying Guillotine and its hits are logged per throw (lane r5sct,
+  `ai_tf_scout_cleaver_log`: cp_granary, 57 throws and 6 strikes by four Harassers in 300 s at `ac086b9676`). The
+  same-build A/B of `ai_tf_scout_cleaver_aim` at `d59f6230e2` (cp_granary, four Harassers, 300 s dedicated, six runs an
+  arm: 28/119, 39/120, 39/129 strikes per throw) is no verdict on the aim: its throws were at marks standing still and at
+  remembered places, because the throw's unnamed look restarted the view's reaction every decide and a running mark was
+  never thrown at. Run again at `40580e307f` (the look names its mark and leads by the
+  view's lag, no press at a mark out of sight, the 0.1 s toss; same map, bots and length): strikes per logged throw by run
+  0.26-0.65 (arm 0), 0.38-0.65 (arm 1), 0.41-0.70 (arm 2), 56/165, 76/155, 76/140 in all; the runs overlap, so no
+  effect is shown and arm 1 stays the default. Unaimed give-ups fell from 21-48 a run to 2-12; 3-17 a run give up on a
+  lost mark. The generic
   `ITFProjectileSpawner.Spawn` pipe is unfaced and unspun; the stock-ab render tracer no longer compiles.
 
 ## 9. Decisions

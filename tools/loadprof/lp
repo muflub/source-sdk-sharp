@@ -314,11 +314,14 @@ class Game:
         offload = os.path.join(ROOT, "tools", "gpu-offload")
         quoted = " ".join("'" + a.replace("'", "'\\''") + "'" for a in args)
         self.stdout = open(os.path.join(run, "game.stdout"), "w")
-        self.proc = subprocess.Popen(["bash", "-c", f". '{offload}' && exec ./source\\# {quoted}"], cwd=self.game, env=env,
+        # With the displays awake (tools/displays.py): the engine is then a grandchild, under the wrap and source#.
+        launch = f"exec python3 '{os.path.join(ROOT, 'tools', 'displays.py')}' wrap -- ./source\\# {quoted}"
+        self.proc = subprocess.Popen(["bash", "-c", f". '{offload}' && {launch}"], cwd=self.game, env=env,
                                      stdout=self.stdout, stderr=subprocess.STDOUT, start_new_session=True)
         self.engine = None
         for _ in range(120):
-            kids = sh(f"pgrep -P {self.proc.pid} -x hl2_linux64").stdout.split()
+            launchers = sh(f"pgrep -P {self.proc.pid}").stdout.split()
+            kids = [k for parent in launchers for k in sh(f"pgrep -P {parent} -x hl2_linux64").stdout.split()]
             if kids:
                 self.engine = int(kids[0])
                 break

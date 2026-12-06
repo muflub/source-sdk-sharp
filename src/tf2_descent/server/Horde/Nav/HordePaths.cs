@@ -290,8 +290,9 @@ public sealed class HordePaths : IHordePaths, IDisposable
             }
 
             Interlocked.Add(ref _pathCells, s.Cells.Count);
-            PathSmoother.Funnel(graph, s.Cells, from, end, s.Corners, cls);
-            PathSmoother.Shortcut(graph, cls, obstacles, s.Corners);
+            PathSmootherMemo memo = s.Memo(graph, cls);
+            PathSmoother.Funnel(graph, s.Cells, from, end, s.Corners, cls, memo);
+            PathSmoother.Shortcut(graph, cls, obstacles, s.Corners, memo);
             SquareDoors(data, level, cls, s.Corners, s.Squared);
 
             // The corners after the start.
@@ -479,5 +480,23 @@ public sealed class HordePaths : IHordePaths, IDisposable
         public List<PathCorner> Corners { get; } = new(64);
 
         public List<PathCorner> Squared { get; } = new(64);
+
+        // The smoothing's answers from the graph, one memo a class: a memo forgets all it holds when asked for another class.
+        // All go with the graph, so a class no later level searches holds no old level's graph.
+        private readonly Dictionary<ClearanceClass, PathSmootherMemo> _memos = new();
+        private NavGraph? _graph;
+
+        public PathSmootherMemo Memo(NavGraph graph, ClearanceClass cls)
+        {
+            if (!ReferenceEquals(graph, _graph))
+            {
+                _memos.Clear();
+                _graph = graph;
+            }
+
+            if (!_memos.TryGetValue(cls, out PathSmootherMemo? memo))
+                _memos[cls] = memo = new PathSmootherMemo();
+            return memo;
+        }
     }
 }

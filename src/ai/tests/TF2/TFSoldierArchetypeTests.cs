@@ -170,13 +170,18 @@ public sealed class TFSoldierArchetypeTests
         Assert.InRange(team, TFDecider.TeamWeight + 0.01f, TFDecider.FetchFar - 0.01f);
     }
 
-    /// <summary>A Direct Hit Soldier weighs shelling more, still under the points.</summary>
+    /// <summary>
+    /// A Direct Hit Soldier's shelling outweighs the points and the course past their commitment's 0.1 (the class plan's E, x1.5;
+    /// the user's 2026-11-26 ruling), while the stock launcher's stays under them; the weight is the shelling's own, not the
+    /// archetype's branch factor, so the class branch's errands weigh as anyone's.
+    /// </summary>
     [Fact]
-    public void ADirectHitsShellingStaysUnderThePoints()
+    public void ADirectHitsShellingOutweighsThePoints()
     {
-        float factor = TFSoldierClass.BranchFactor(TFSoldierClass.DirectHitter, TFDecider.ClassBranch);
-        Assert.True(factor > 1f);
-        Assert.True(TFDecider.SoldierShellUtility * factor < TFDecider.PointsWeight, $"shelling {TFDecider.SoldierShellUtility * factor}");
+        Assert.True(TFDecider.SoldierShellUtility * TFDecider.DirectShellWeight > TFDecider.PointsWeight + 0.1f,
+                    $"shelling {TFDecider.SoldierShellUtility * TFDecider.DirectShellWeight}");
+        Assert.True(TFDecider.SoldierShellUtility < TFDecider.PointsWeight, "the stock launcher's shelling stays under the points");
+        Assert.Equal(1f, TFSoldierClass.BranchFactor(TFSoldierClass.DirectHitter, TFDecider.ClassBranch));
     }
 
     /// <summary>No archetype weighs the fight, and the stock Soldier weighs nothing: a far fight stays under a far Fetch, a near one under Survive.</summary>

@@ -22,6 +22,23 @@ public sealed class NavFollowerTests
         return follower;
     }
 
+    /// <summary>
+    /// A follower's smoothing is answered from its memo once it has smoothed a corridor, and its tally counts the answers (the
+    /// dev API's <c>ai.follow.memo.hits</c>): a step from a unit further on asks the same portals and shortcuts again.
+    /// </summary>
+    [Fact]
+    public void AFollowersSecondStepIsAnsweredFromItsSmoothingMemo()
+    {
+        NavFollower follower = To(new AiVector(700, 256, 16));
+        var tally = new NavBuildTally();
+        follower.Tally = tally;
+        follower.Next(new AiVector(40, 40, 16), out _);
+        (long asks, long hits) = (tally.MemoAsks, tally.MemoHits);
+        follower.Next(new AiVector(41, 40, 16), out _);
+        Assert.True(asks > 0, "the first step asked its memo");
+        Assert.True(tally.MemoHits - hits > 0, $"the second step's {tally.MemoAsks - asks} asks had {tally.MemoHits - hits} answers from memory");
+    }
+
     [Fact]
     public void FarFromTheTargetItFollowsCornersTowardIt()
     {

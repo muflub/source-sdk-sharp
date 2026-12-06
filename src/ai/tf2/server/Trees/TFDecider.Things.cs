@@ -359,6 +359,12 @@ public sealed partial class TFDecider
     /// <summary>Of <see cref="SentriesFoundByHit"/>, those the bot's kill feed named destroyed after (lane r4hit's counters), by anyone.</summary>
     public int HitFoundSentriesDestroyed { get; private set; }
 
+    /// <summary>The building hits the bot's memory handed the tree (<see cref="BotMemory.ThingHits"/>), and of those the enemy sentries it already remembered: the hidden-sentry stage's account of a hit that found nothing.</summary>
+    public int ThingHitsRead { get; private set; }
+
+    /// <inheritdoc cref="ThingHitsRead"/>
+    public int ThingHitsKnown { get; private set; }
+
     // The sentries a hit found, the latest as many as the bot remembers: the thing id and when (tick 0: none, or counted).
     private readonly (int Id, Tick Found)[] _hitFound = new (int, Tick)[RememberedSentries];
     private int _hitFoundNext;
@@ -372,18 +378,39 @@ public sealed partial class TFDecider
         HitFoundDestroyed();
         foreach (BotMemory.ThingHit h in _memory.ThingHits)
         {
+            ThingHitsRead++;
             if ((TFThingType)h.Type != TFThingType.Sentry || !TeamRule.IsGameTeam(h.Team) || h.Team == _self.Team)
                 continue;
-            bool known = false;
+            bool known = InView(h.Id);
             for (int i = 0; i < _sentryCount; i++)
                 known |= _sentries[i].Id == h.Id;
             Remember(new ThingFacts(h.Id, ThingKind.Building, h.Type, h.At, AiVector.Zero, h.Team, Level: h.Level));
             if (known)
+            {
+                ThingHitsKnown++;
                 continue;
+            }
+
             SentriesFoundByHit++;
             _hitFound[_hitFoundNext] = (h.Id, _now);
             _hitFoundNext = (_hitFoundNext + 1) % _hitFound.Length;
         }
+    }
+
+    /// <summary>
+    /// Whether this decide's view holds the building <paramref name="id"/>: one seen on the decide its hit is read is known by
+    /// sight, not found by the hit (review r5-dem round 2, finding 4; <see cref="HitSentries"/> runs before the view's buildings are
+    /// remembered).
+    /// </summary>
+    private bool InView(int id)
+    {
+        foreach (ref readonly ThingFacts t in _view.Things)
+        {
+            if (t.Kind == ThingKind.Building && t.Id == id)
+                return true;
+        }
+
+        return false;
     }
 
     /// <summary>A sentry a hit found that the kill feed has since named destroyed is counted, once.</summary>

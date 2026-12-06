@@ -73,17 +73,25 @@ public static class TFSniperClass
     /// <summary>
     /// The index of a watch's first spot (stock's band leads the list, <paramref name="stock"/> long, of <paramref name="n"/>).
     /// A lone Sniper's is drawn by <paramref name="draw"/> (its slot and a coin) among the band, else among the list. With more
-    /// Snipers on the team, the spot at the bot's <paramref name="rank"/> among them: the band's spots go one to each, and the
-    /// Snipers past them take the whole list's next spots (the r3 review's finding 4: with one band spot, every Sniper of a team
-    /// drew it).
+    /// Snipers on the team, by the bot's <paramref name="rank"/> among them: the first ranks share the band (as many as it has
+    /// spots), the rest the list past it, each rank on its own residue so no two meet, and <paramref name="coin"/> picks which
+    /// of its rank's spots, so the first Sniper does not start at the band's first spot every life (review r5-snp2; the r3
+    /// review's finding 4: with one band spot, every Sniper of a team drew it).
     /// </summary>
-    public static int FirstSpot(int stock, int n, int draw, int rank, int snipers)
+    public static int FirstSpot(int stock, int n, int draw, int rank, int snipers, int coin = 0)
     {
         if (n <= 0)
             return 0;
         if (snipers <= 1)
             return draw % (stock > 0 ? stock : n);
-        return rank % n;
+        int inBand = Math.Min(snipers, stock);
+        // Each rank's spots are rank, rank + stride, ... while inside its part of the list, so every band spot is some rank's.
+        if (rank < inBand)
+            return rank + coin % ((stock - 1 - rank) / inBand + 1) * inBand;
+        int rest = snipers - inBand, past = n - stock, i = rank - inBand;
+        if (past <= 0 || rest <= 0)
+            return rank % n;
+        return rest > past ? stock + i % past : stock + i + coin % ((past - 1 - i) / rest + 1) * rest;
     }
 
     /// <summary>A body with a Medic beside it is guessed overhealed by this much (ours: stock's overheal is +50 %).</summary>
@@ -235,6 +243,8 @@ public sealed partial class TFDecider
 
         // The crit melee.
         private Tick _critSwingAt = new(-100000), _critJarAt = new(-100000);
+        // Whom the crit jar went for: the close behind it is for him alone.
+        private ActorId _critJarOn = ActorId.None;
         private long _critJars, _critSwings, _meleeKills, _critKills, _critJarCloses;
 
         // The airborne counter: the scoped aim on a jumper, the shots that went at one, their hits.
@@ -271,7 +281,8 @@ public sealed partial class TFDecider
         /// target still inside the swing's give-up: the bot then closes for the swing that follows.
         /// </summary>
         private bool CritJarPending(float dist)
-            => MeleeKind >= 0 && MeleeCrits && dist < CritGiveUp && ((_jarPhase > 0 && _jarForCrit) || Seconds(_critJarAt) < CritJarSoakSeconds);
+            => MeleeKind >= 0 && MeleeCrits && dist < CritGiveUp && D._target is { } t && t.Id == _critJarOn
+               && ((_jarPhase > 0 && _jarForCrit) || Seconds(_critJarAt) < CritJarSoakSeconds);
 
         /// <summary>Whether the melee goes to the target now for its crit: a crit melee, the target soaked or marked, in reach.</summary>
         private bool CritSwingWanted(float dist)
@@ -597,7 +608,9 @@ public sealed partial class TFDecider
             if (was < 0)
             {
                 (int rank, int snipers) = TeamSnipers();
-                start = TFSniperClass.FirstSpot(stock, n, D._bot.Slot + _rng.NextInt(2), rank, snipers);
+                int draw = D._bot.Slot + _rng.NextInt(2);
+                // A coin for a team's Snipers only, so a lone Sniper's draws are what they were.
+                start = TFSniperClass.FirstSpot(stock, n, draw, rank, snipers, snipers > 1 ? _rng.NextInt(1 << 16) : 0);
             }
             else
             {
@@ -1205,7 +1218,7 @@ public sealed partial class TFDecider
                 && (near.Conditions & MiniCritConditions) == 0 && near.Origin.DistanceTo(me) is > 64f and <= CritJarReach
                 && !(near.Class == (int)TFClass.Pyro && FacingCos(in near, me) > AimedAtCos))
             {
-                (at, _jarForCrit) = (near.Origin, true);
+                (at, _jarForCrit, _critJarOn) = (near.Origin, true, near.Id);
                 _jarOn.Clear();
                 _jarOn.Add(near.Id);
                 return true;
@@ -1261,15 +1274,15 @@ public sealed partial class TFDecider
 
         // ------------------------------------------------------------------ a life and the counters
 
-        public override void Died()
+        public override void LifeEnded(bool died)
         {
             (_atSpot, _zoomed, _jarPhase, _held, _leaveAt, _behindUntil, _reserveSeen) = (false, false, 0, null, default, default, -1);
-            _critJarAt = new(-100000);
+            (_critJarAt, _critJarOn) = (new(-100000), ActorId.None);
             (_jarForCrit, _aimAirborne) = (false, false);
             _spotsMade = false;
             _spotCache.Clear();
             _givenUp.Clear();
-            BowDied();
+            BowDied(died);
             // A slot cleared and made again between two decides must not hide the next hit's attacker (the review's L8).
             _takenFrom.Clear();
         }

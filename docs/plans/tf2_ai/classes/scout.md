@@ -382,7 +382,15 @@ in sight within 800 u or the route's next link is a double-jump edge longer than
 **G. Poker.**
 - Chip a sentry: remembered, no Engineer seen within 10 s, line of sight from outside `SentryRange` + 100. Fire the
   Pistol or Winger (buildings take no falloff, [Damage]).
-- Shove (`AltFire` on the Shortstop) a Pyro within 120 u, or an enemy on a point within 120 u.
+- Shove (`AltFire` on the Shortstop) a Pyro within 90 u, or an enemy on a point within 90 u, closing on him from the point (lane r5sct, 2026-12-05: 90 u is stock's sweep, a 16 u half hull 50 u along the aim from the eye, `tf_weapon_pistol.cpp:157,160`, meeting a 24 u half body; from 120 u a shove meets nobody). The 200 u near edge is the Poker's alone, and never off a point in play.
+- Measured (lane r5sct, `d59f6230e2`, cp_granary, four Pokers against four Flankers, 300 s dedicated, six pairs): the
+  Poker trails in every pair, kills 12 vs 35, damage 7,141 vs 11,213, captures 24 vs 27; 3-5 shoves pressed a run, 7 of
+  28 landed (the `[TF2/Shove]` lines); no chip (no lone sentry in view). The shove was pressed on the distance now while
+  the bot backed off; it is now pressed on the distance expected at the push (0.2 s on) inside 72 u, and the back-off
+  waits for the push. At `40580e307f`, six pairs again: 11 of 26 shoves pressed landed; kills 15 vs 41, damage 8,035 vs
+  11,897, captures 34 vs 26, deaths 70 vs 92. It still trails in kills and damage in every pair: weight 0 (coordinator,
+  2026-12-05). `scout.poker_backoffs` and
+  `scout.capper_closes` count decides, not events.
 
 **H. Cleaver.**
 - Throw at targets at 300–1,500 u: a cart pusher, or a fleeing target with health under 0.5.

@@ -308,9 +308,26 @@ Pop (stock `:631-701`, then ours):
 - Ours, from [W3][W4]: pop with the team's push (C.6.1's rally push) when our Über leads the enemy estimate by
   10 % or more, or the enemy has no live Medic; pop within 1 s **(measure)** of an enemy Über seen within
   1,500 u heading for us (the trade); hold otherwise.
+- **User, 2026-12-05:** "Medic uber should be used to push but can also be used to save the team from dying". Built (lane
+  r5med):
+  - the push pop for the stock medigun: the patient's fight (firing at two enemies within 900 u of him), his advance (in
+    sight, faster than 60 u/s, an enemy known, seen or heard within 5 s, within 1,500 u and 60° of his heading), or the
+    team's called push (C.6.1's rally push: his own, or one heard within 12 s) with an enemy known within 1,500 u of him;
+    each on a good Über target in the beam (the HUD's beam on him, or in sight within 450 u), with one teammate besides the
+    Medic within 750 u of the patient (the coordinator, 2026-12-06: the Medic counts as one of two, "a pair plus one") and
+    the lead (no enemy Medic known, an enemy Über seen within 36 s, or every enemy Medic known dead in the kill feed
+    within 36 s; one dead longer ago is taken as back with his bar, by the enemy Über estimate above and [W1]). The Kritzkrieg pops
+    in the beam on the fight or on the advance at an enemy in sight within 900 u (the coordinator's ruling on the Fable
+    review's finding 4), without the team or the lead (2026-12-06: the fight alone was true on no full-bar decide in a
+    traced cp_granary run);
+  - the save, for the stock gun, the Quick-Fix and the Vaccinator: stock's (the patient under half, the Medic under 50 and
+    hurt, under 25), and the team being wiped: an enemy in sight and two teammates dead within 1,000 u in the last 3 s, or
+    one dead with calling teammates (at or under 75 % within 1,000 u) making three.
 - Never: on a flag carrier patient (gets nothing) unless to save the Medic; while standing to cap or push.
   After a pop on a point, the bot does not stand in the capture zone; ubered cappers leave it to others.
-- Skill: a delay before the pop by Reaction (stock has `GetUberDeployDelayDuration`, `tf_bot.cpp:4981-4992`).
+- Skill: a delay before a push's pop by Reaction; a save (the Medic's, the patient's, the team's) goes at once, as stock's every pop
+  (`GetUberDeployDelayDuration` is -1 without the bot attribute, `tf_bot.cpp:4981-4991`). Every medigun but the Vaccinator pops on
+  stock's saves, the Kritzkrieg included (stock treats them alike, `tf_bot_medic_heal.cpp:648-672`; r5med, 2026-12-05).
 
 Survive and retreat:
 - A Medic does not take the Survive branch while beaming in combat; his regen covers lulls.
@@ -320,7 +337,9 @@ Survive and retreat:
 - Glance behind for Spies every 3-6 s while beaming **(measure)** (the beam holds without aim, [W1]: it checks
   the stick rule only, `TFMedigunWeapon.cs:550-557`, aim rechecked once a second).
 
-Class keep: a Medic over 25 % charge does not change class on respawn (stock `tf_bot.cpp:1164-1171`).
+Class keep: a living Medic over 25 % charge, the medigun in his hands, does not change class in his respawn room's
+re-evaluation (stock `tf_bot.cpp:1164-1171`, `tf_bot_behavior.cpp:152-173`; `ai_bot_reevaluate_class_in_spawnroom`, lane
+r5med); a dead Medic may change, as in stock (no active weapon).
 Composition: a Medic once the team has 4, one per 4 (stock `tf_bot.cpp:826`, `:840`).
 
 ### 4.5 Per-archetype deltas

@@ -33,7 +33,8 @@ namespace SourceSharp.Ai.TF2.Trees;
 /// patient no enemy it sees can see.</item>
 /// <item>The pop (:631-701): the patient under half health and not already invulnerable, the bot under
 /// <see cref="SelfSaveHealth"/> and hurt in the last second, or under <see cref="LastHealth"/>; and P7's push (the
-/// review's fix 5): the patient firing with two or more enemies in sight within <see cref="PushReach"/> of him; and the
+/// review's fix 5): the patient firing with two or more enemies in sight within <see cref="PushReach"/> of him, for the stock
+/// gun only in the team's push with his Über leading the enemy's (medic.md's pop, "Ours"; the Kritzkrieg pops on the fight alone); and the
 /// trade: an enemy seen invulnerable within <see cref="TradeReach"/>. Never in setup, never for a flag carrier patient
 /// unless to save the bot, after the bot's reaction time.</item>
 /// </list>
@@ -70,6 +71,30 @@ public sealed partial class TFDecider
 
         /// <summary>P7's push trigger: two or more enemies in sight within this of a firing patient; the trade: an Über seen within this.</summary>
         public const float PushReach = 900f, TradeReach = 1500f;
+
+        /// <summary>
+        /// An enemy Über seen this lately leaves his Medic's bar under 90 %: 0.9 of a stock medigun's 40 s build at the base rate
+        /// (<c>weapon_medigun_charge_rate</c>), so the stock gun's push pop has the lead medic.md asks for.
+        /// </summary>
+        public const float EnemyRebuildSeconds = 36f;
+
+        /// <summary>
+        /// The advance's push (the user's ruling, 2026-12-05): an enemy within 60° of the patient's heading (cos 0.5), with the team around
+        /// him within this (stock's better-rank reach, the Medic's own idea of near).
+        /// </summary>
+        public const float AdvanceConeCos = 0.5f, TeamAroundUnits = 750f;
+
+        /// <summary>The advance's enemy ahead: known (seen or heard) within this long, within this of the patient.</summary>
+        public const float EnemyAheadSeconds = 5f, EnemyAheadUnits = 1500f;
+
+        /// <summary>
+        /// The team save (the user's ruling, 2026-12-05): teammates dead within <see cref="TeamSaveReach"/> (stock's call-response reach,
+        /// tf_bot_medic_max_call_response_range 1,000) in the last <see cref="TeamSaveSeconds"/> (medic.md's "the last teammate in sight
+        /// died within 3 s"); two dead, or one dead with callers making three lost, is the team being wiped.
+        /// </summary>
+        public const float TeamSaveReach = 1000f, TeamSaveSeconds = 3f;
+
+        public const int TeamSaveDeaths = 2, TeamSaveLost = 3;
 
         /// <summary>The cover search's rings (stock's, :958-1047): from the stop range by 100 u to 600 u, 250 u when the patient runs or the charge is ready, 16 ways.</summary>
         public const float CoverStep = 100f, CoverFar = 600f, CoverNear = 250f;
@@ -192,6 +217,11 @@ public sealed partial class TFDecider
                && Seconds(_handOffAt) < UntakenKeepSeconds;
 
         // The counters.
+        private long _pushHeld;
+        private readonly bool[] _mateDead = new bool[65];
+        private readonly Tick[] _mateDeathTicks = new Tick[4];
+        private int _mateDeathNext;
+
         private long _peakCharge, _beamOnDecides, _popSends, _beamDrops, _beamOneShots, _glowDecides, _bubbles, _beamPlain, _beamLostPlain;
         private int _beamSlotLast;
         private bool _beamedLast;
@@ -210,6 +240,8 @@ public sealed partial class TFDecider
                 return false;
             _active = true;
             _aliveDecides++;
+            if (!_spawnSet || InOwnRespawnRoom())
+                (_spawnedAt, _spawnSet) = (D._self.Origin, true);
             _medigun = gun.WeaponKind;
             _chargeType = (int)gun.Attribute("set_charge_type", 0f);
             _minCharge = _chargeType == 3 ? 0.25f : 1f;
@@ -262,6 +294,10 @@ public sealed partial class TFDecider
             CountResist();
             PocketRespawned();
             ChoosePatient(hud);
+            if (!_patient.Known)
+                (_unpatientDecides, _unpatient) = (_unpatientDecides + 1, true);
+            else if (_unpatient)
+                (_patientFinds, _unpatient) = (_patientFinds + 1, false);
             CountPocket();
             ReadPatient(hud);
             ChooseHealTarget(hud);
@@ -447,9 +483,15 @@ public sealed partial class TFDecider
         /// <summary>Whether a charge on <paramref name="c"/> does its job (the wiki's rule; stock's IsGoodUberTarget returns false for all, the review's fix 6).</summary>
         public static bool GoodUberTarget(TFClass c) => c is not (TFClass.Medic or TFClass.Sniper or TFClass.Engineer or TFClass.Scout or TFClass.Spy);
 
-        /// <summary>Stock's SelectPreferred: the contender over the current one when nearer by <see cref="SameRankTolerance"/> at the same rank, or within <see cref="BetterRankReach"/> at a better one.</summary>
+        /// <summary>Stock's SelectPreferred: the contender over the current one when another player's beam is on the current one, never one such a beam is on, else when nearer by <see cref="SameRankTolerance"/> at the same rank, or within <see cref="BetterRankReach"/> at a better one.</summary>
         private bool Prefer(in Mate current, in Mate contender)
         {
+            // Stock's another-Medic rule (:110-127): a current patient another player's beam is on gives way to the contender; a
+            // contender another player's beam is on is passed over. The beams are drawn for every client (ActorConditions.HealedByAnother).
+            if ((current.Conditions & ActorConditions.HealedByAnother) != 0)
+                return true;
+            if ((contender.Conditions & ActorConditions.HealedByAnother) != 0)
+                return false;
             // A teammate in sight always beats one only remembered (the Fable review, C1): a stale place must not hold the beam off a
             // Soldier in plain sight.
             if (current.Sighted != contender.Sighted)
@@ -537,6 +579,24 @@ public sealed partial class TFDecider
 
         private AiVector _seekAt;
 
+        /// <summary>Where this life began, or where he last stood in his own respawn room (stock's retreat goes back there); the decides with no patient, and the patients found after them.</summary>
+        private AiVector _spawnedAt;
+
+        private bool _spawnSet, _unpatient;
+
+        /// <summary>Whether he stands in a respawn room of his own team (a round's restart respawns him there without a death).</summary>
+        private bool InOwnRespawnRoom()
+        {
+            foreach (TeamZone z in D._map.TeamZones)
+            {
+                if (z.Kind == ZoneKind.RespawnRoom && z.Team == D._self.Team && z.Contains(D._self.Origin))
+                    return true;
+            }
+
+            return false;
+        }
+        private long _unpatientDecides, _patientFinds;
+
         /// <summary>
         /// Where to find a patient with none known (stock retreats to spawn for one; ours goes to the team), held for
         /// <see cref="SeekCommitSeconds"/> once chosen or until reached (the Fable review, C2: re-asked each decide, the 250 u test on a
@@ -547,6 +607,14 @@ public sealed partial class TFDecider
         /// </summary>
         private bool Seek(out AiVector at)
         {
+            // Stock's retreat (ai_tf_medic_seek 0; CTFBotMedicRetreat, tf_bot_medic_retreat.cpp:20-105): back to where this life began,
+            // until a teammate is known.
+            if (!D.MedicSeeksTeam)
+            {
+                at = _spawnedAt;
+                return _spawnSet && D._self.Origin.DistanceTo(_spawnedAt) > ArriveUnits;
+            }
+
             if (_seekHeld && D._now < _seekUntil && D._self.Origin.DistanceTo(_seekGoal) > ArriveUnits)
             {
                 at = _seekGoal;
@@ -1090,16 +1158,24 @@ public sealed partial class TFDecider
                 return;
             }
 
+            if ((_charge >= TraceCharge || D.MedicTraceEvery) && D.MedicTrace is { } trace)
+                trace(PopTrace());
             if (_ready && !_releasing && HoldingMedigun && PopWanted())
             {
+                // A save goes at once, as stock's every pop does (GetUberDeployDelayDuration is -1 without the bot attribute, tf_bot.cpp:4981-4991):
+                // live at 4f2eeb4125 (cp_granary, ai_tf_medic_trace) a stock-gun Medic at 46 health with a full bar died inside the reaction's
+                // wait. A push waits the bot's reaction.
                 if (!_popDue)
-                    (_popDue, _popDueAt) = (true, D._now + (int)(D._p.ReactionMs / 1000f / D._tick));
+                    (_popDue, _popDueAt) = (true, D._now + (_popWhy is PopSave or PopTeamSave ? 0 : (int)(D._p.ReactionMs / 1000f / D._tick)));
+                else if (_popWhy is PopSave or PopTeamSave)
+                    _popDueAt = D._now;
                 int row = _chargeType == ResistCharge ? _bubbleRow : _popRow;
                 if (D._now >= _popDueAt && row >= 0)
                 {
                     D._action = new ActionIntent(ActionKind.Ability, FireStyle.Tap, AbilityCall.Pack(row, 0), ++D._oneShot);
                     _popDue = false;
                     _popSends++;
+                    _popsBy[_popWhy]++;
                     if (_chargeType == ResistCharge)
                         _bubbleAt = D._now;
                 }
@@ -1119,7 +1195,19 @@ public sealed partial class TFDecider
         }
 
         /// <summary>Whether the Über should go now (stock's :648-673 and P7's push and trade): the stock gun's rule; the Kritzkrieg's and the Quick-Fix's are their own (TFMedicKits.cs).</summary>
-        private bool PopWanted() => _chargeType switch
+        /// <summary>Why the pop is wanted, counted when it is sent (the user's ruling, 2026-12-05: the push and the save, read live): <see cref="PopSave"/> for stock's saves (the Medic's, the patient's, the Vaccinator's injury), <see cref="PopOther"/> for the trade and the Kritzkrieg's push.</summary>
+        public const int PopOther = 0, PopTeamSave = 1, PopRallyPush = 2, PopAdvancePush = 3, PopSave = 4, PopFightPush = 5;
+
+        private readonly long[] _popsBy = new long[6];
+        private int _popWhy;
+
+        private bool PopWanted()
+        {
+            _popWhy = PopOther;
+            return ChargePopWanted();
+        }
+
+        private bool ChargePopWanted() => _chargeType switch
         {
             KritzCharge => KritzPopWanted(),
             MegahealCharge => QuickFixPopWanted(),
@@ -1127,17 +1215,209 @@ public sealed partial class TFDecider
             _ => UberPopWanted(),
         };
 
+        /// <summary>Stock's saves (tf_bot_medic_heal.cpp:648-672): the Medic under 50 and hurt in the last second, or under 25; the patient, not invulnerable nor carrying the flag, under half health.</summary>
+        private bool StockSave()
+        {
+            if ((D._self.Health < SelfSaveHealth && Seconds(_selfHurtAt) < 1f) || D._self.Health < LastHealth)
+                return true;
+            return _patient.Known && !Carries(_patient) && (_patient.Conditions & ActorConditions.Invulnerable) == 0 && _patientMost > 0
+                   && _patientHealth < PatientLowShare * _patientMost;
+        }
+
         private bool UberPopWanted()
         {
-            bool selfSave = (D._self.Health < SelfSaveHealth && Seconds(_selfHurtAt) < 1f) || D._self.Health < LastHealth;
-            if (selfSave)
+            if (StockSave())
+            {
+                _popWhy = PopSave;
                 return true;
+            }
+
             if (!_patient.Known || Carries(_patient))
                 return false;
             bool covered = (_patient.Conditions & ActorConditions.Invulnerable) != 0;
-            if (!covered && _patientMost > 0 && _patientHealth < PatientLowShare * _patientMost)
+            if (!covered && TeamWiped())
+            {
+                _popWhy = PopTeamSave;
                 return true;
-            return Push() || Trade();
+            }
+
+            // The push (the user's ruling): the patient's fight (two enemies near him as he fires), his advance on an enemy ahead, or the
+            // team's called push with an enemy known near him; each on a good Über target in the beam, with the team around him and the
+            // Über leading (the Fable review of r5med, second round, findings 1 and 2: else the charge goes on the Medic alone, or a Scout).
+            if (!GoodTarget(_patient.Class) || !InBeam())
+                return Trade();
+            bool rally = RallyPushes() && EnemyAhead(AiVector.Zero), fight = Push();
+            if (!fight && !Advance() && !rally)
+                return Trade();
+            if (TeamAround() && UberLeads())
+            {
+                _popWhy = rally ? PopRallyPush : fight ? PopFightPush : PopAdvancePush;
+                return true;
+            }
+
+            _pushHeld++;
+            return Trade();
+        }
+
+        /// <summary>The rally's push: his own push in the team stance, or a push a teammate called within the push's join time.</summary>
+        private bool RallyPushes()
+            => D.TeamPlay == TFTeamPlay.Push
+               || (D._memory.LastPush is { Kind: CalloutKind.Push } heard && Seconds(heard.Tick) <= TFDecider.PushJoinSeconds);
+
+        /// <summary>
+        /// The patient's advance (the user's ruling, 2026-12-05: "Medic uber should be used to push"; the coordinator's rule of 2026-12-06):
+        /// the patient in sight moving faster than <see cref="PatientMovingSpeed"/> with an enemy known ahead of him (<see cref="EnemyAhead"/>),
+        /// on any level. The objective is not asked: an enemy along his way is the contested ground he heads into.
+        /// </summary>
+        private bool Advance(bool inSight = false)
+        {
+            if (!_patient.Sighted)
+                return false;
+            var v = new AiVector(_patient.Velocity.X, _patient.Velocity.Y, 0f);
+            return v.Length >= PatientMovingSpeed && (inSight ? EnemyInSightAhead(v.Normalised()) : EnemyAhead(v.Normalised()));
+        }
+
+        /// <summary>
+        /// The Kritzkrieg's advance (the coordinator's ruling on the Fable review's finding 4, 2026-12-06): an enemy in sight within
+        /// <see cref="PushReach"/> of the patient and within <see cref="AdvanceConeCos"/> of his heading, not one only remembered.
+        /// </summary>
+        private bool EnemyInSightAhead(AiVector way)
+        {
+            foreach (ref readonly ActorFacts f in D._view.Sighted)
+            {
+                if (TeamRule.IsGameTeam(f.Team) && !TeamRule.Friends(D._self.Team, f.Team) && f.Origin.DistanceTo(_patient.At) <= PushReach && Toward(way, f.Origin))
+                    return true;
+            }
+
+            return false;
+        }
+
+        /// <summary>The patient in the beam: the HUD shows the beam on him, or he is in sight within <see cref="BeamReach"/>.</summary>
+        private bool InBeam() => _patient.Known && (_beamSlot == _patient.Id.Slot || (_patient.Sighted && DistanceTo(_patient) <= BeamReach));
+
+        /// <summary>
+        /// Whether an enemy is known along <paramref name="way"/>: alive on the memory's board, seen or heard within
+        /// <see cref="EnemyAheadSeconds"/>, last placed within <see cref="EnemyAheadUnits"/> of the patient and within
+        /// <see cref="AdvanceConeCos"/> of his heading (a zero <paramref name="way"/>: in any direction).
+        /// </summary>
+        private bool EnemyAhead(AiVector way)
+        {
+            Blackboard board = D._memory.Board;
+            for (int slot = 0; slot < board.Slots; slot++)
+            {
+                KnownActor a = board.Actor(slot);
+                if (!a.Known || a.Dead || !TeamRule.IsGameTeam(a.Team) || D._memory.IsFriend(a))
+                    continue;
+                bool seenLast = a.LastSeenTick.Value >= a.LastHeardTick.Value;
+                Tick at = seenLast ? a.LastSeenTick : a.LastHeardTick;
+                AiVector place = seenLast ? a.LastSeenPos : a.LastHeardPos;
+                if (at.Value > 0 && Seconds(at) <= EnemyAheadSeconds && place.DistanceTo(_patient.At) <= EnemyAheadUnits
+                    && (way.Length < 0.5f || Toward(way, place)))
+                    return true;
+            }
+
+            return false;
+        }
+
+        /// <summary>
+        /// The team around the patient: <see cref="TFDecider.RallyLeast"/> teammates within <see cref="TeamAroundUnits"/> of him, the Medic
+        /// counted as one (the coordinator's ruling, 2026-12-06: "a pair plus one"; live at 2dfa4b804d, two besides the Medic held on 5 of
+        /// 1,828 full-bar decides on cp_granary).
+        /// </summary>
+        private bool TeamAround()
+        {
+            int around = 0;
+            for (int i = 0; i < _mateCount; i++)
+            {
+                ref readonly Mate m = ref _mates[i];
+                if (m.Id != _patient.Id && m.At.DistanceTo(_patient.At) <= TeamAroundUnits)
+                    around++;
+            }
+
+            return around + 1 >= TFDecider.RallyLeast;
+        }
+
+        /// <summary>Whether <paramref name="way"/> (a unit flat heading of the patient's) points within <see cref="AdvanceConeCos"/> of <paramref name="at"/>.</summary>
+        private bool Toward(AiVector way, AiVector at)
+        {
+            var to = new AiVector(at.X - _patient.At.X, at.Y - _patient.At.Y, 0f);
+            return to.Length > 1f && (way.X * to.X + way.Y * to.Y) / to.Length >= AdvanceConeCos;
+        }
+
+        /// <summary>
+        /// The team being wiped (the user's ruling, 2026-12-05: "save the team from dying"), read from what the Medic sees and hears: an
+        /// enemy in sight, and in the last <see cref="TeamSaveSeconds"/> at least <see cref="TeamSaveDeaths"/> teammates dead within
+        /// <see cref="TeamSaveReach"/> of him (the kill feed and the death's place); or one dead and teammates calling (his HUD's
+        /// auto-callers, at or under 75 % within 1,000 u, stock's tf_weapon_medigun.cpp:2487-2562) making <see cref="TeamSaveLost"/>.
+        /// </summary>
+        private bool TeamWiped()
+        {
+            bool fire = false;
+            foreach (ref readonly ActorFacts f in D._view.Sighted)
+            {
+                if (TeamRule.IsGameTeam(f.Team) && !TeamRule.Friends(D._self.Team, f.Team))
+                {
+                    fire = true;
+                    break;
+                }
+            }
+
+            if (!fire)
+                return false;
+            int dead = 0;
+            foreach (Tick at in _mateDeathTicks)
+                dead += at.Value > 0 && Seconds(at) <= TeamSaveSeconds ? 1 : 0;
+            if (dead >= TeamSaveDeaths)
+                return true;
+            if (dead == 0 || D.Kit is not { } hud)
+                return false;
+            int low = 0;
+            foreach (TFMateHealth m in hud.Mates)
+                low += (m.Why & TFMateSeen.Calling) != 0 && m.At.DistanceTo(D._self.Origin) <= TeamSaveReach ? 1 : 0;
+            return dead + low >= TeamSaveLost;
+        }
+
+        /// <summary>Teammates' deaths placed within <see cref="TeamSaveReach"/> of him, the last few (the team save's memory), once a death.</summary>
+        private void NoteMateDeaths()
+        {
+            Blackboard board = D._memory.Board;
+            for (int slot = 0; slot < board.Slots && slot < _mateDead.Length; slot++)
+            {
+                KnownActor a = board.Actor(slot);
+                bool dead = a.Known && a.Dead && D._memory.IsFriend(a) && a.Id != D._bot;
+                if (dead && !_mateDead[slot] && D.DeathPlace(a, out AiVector where) && where.DistanceTo(D._self.Origin) <= TeamSaveReach)
+                {
+                    _mateDeathTicks[_mateDeathNext] = D._now;
+                    _mateDeathNext = (_mateDeathNext + 1) % _mateDeathTicks.Length;
+                }
+
+                _mateDead[slot] = dead;
+            }
+        }
+
+        /// <summary>
+        /// Whether his Über leads the enemy's (medic.md's pop, "Ours": by 10 % or more, or the enemy has no live Medic): an enemy Über seen
+        /// within <see cref="EnemyRebuildSeconds"/>, or every enemy Medic known dead in the kill feed within it (medic.md's estimate is 0 at
+        /// his death or a seen pop, and he is to be assumed charged about 40 s on [W1]: his bar cannot be back over 90 % since). An enemy
+        /// Medic known with no death that recent, alive or dead longer ago, is taken as charged: no lead. No enemy Medic known: the lead.
+        /// </summary>
+        private bool UberLeads()
+        {
+            if (Seconds(_enemyUberAt) <= EnemyRebuildSeconds)
+                return true;
+            Blackboard board = D._memory.Board;
+            for (int slot = 0; slot < board.Slots; slot++)
+            {
+                if (board.Actor(slot) is not { Known: true } a || !TeamRule.IsGameTeam(a.Team) || D._memory.IsFriend(a) || a.ClassBelieved != (int)TFClass.Medic)
+                    continue;
+                // Each enemy Medic by his own last death in the kill feed (the Fable review of r5med, third round, finding 1: a second
+                // death, unseen between, set no stamp off the board's dead flag, which a sighting alone clears).
+                if (a.DiedTick.Value > 0 && Seconds(a.DiedTick) <= EnemyRebuildSeconds)
+                    continue;
+                return false;
+            }
+
+            return true;
         }
 
         /// <summary>P7's push (the review's fix 5): the patient in sight firing, with two or more enemies in sight within <see cref="PushReach"/> of him.</summary>
@@ -1155,6 +1435,37 @@ public sealed partial class TFDecider
             return n >= 2;
         }
 
+        /// <summary>The pop trace's bar: a line each decide from 90 % of a charge, so a bar that never reads ready shows why.</summary>
+        public const float TraceCharge = 0.9f;
+
+        /// <summary>
+        /// The pop trace's line (<see cref="TFDecider.MedicTrace"/>): what the pop is decided on this decide, and each of the stock gun's gates
+        /// asked without side effects, so a full bar that is not popped names the gate that said no.
+        /// </summary>
+        private string PopTrace()
+        {
+            int foes = 0, foesNearPatient = 0, matesNearPatient = 0;
+            foreach (ref readonly ActorFacts f in D._view.Sighted)
+            {
+                if (!TeamRule.IsGameTeam(f.Team) || TeamRule.Friends(D._self.Team, f.Team))
+                    continue;
+                foes++;
+                foesNearPatient += _patient.Known && f.Origin.DistanceTo(_patient.At) <= PushReach ? 1 : 0;
+            }
+
+            for (int i = 0; i < _mateCount; i++)
+                matesNearPatient += _patient.Known && _mates[i].Id != _patient.Id && _mates[i].At.DistanceTo(_patient.At) <= TeamAroundUnits ? 1 : 0;
+            bool selfSave = (D._self.Health < SelfSaveHealth && Seconds(_selfHurtAt) < 1f) || D._self.Health < LastHealth;
+            bool patientLow = _patientMost > 0 && _patientHealth < PatientLowShare * _patientMost;
+            bool covered = (_patient.Conditions & ActorConditions.Invulnerable) != 0;
+            return string.Create(System.Globalization.CultureInfo.InvariantCulture,
+                $"[SourceSharp/Ai] medic-pop t={D._now.Value} bot={D._bot.Slot} team={D._self.Team} why={_popWhy} type={_chargeType} charge={_charge:F2} ready={(_ready ? 1 : 0)} beam={_beamSlot} gun={(HoldingMedigun ? 1 : 0)} weapon={D._self.ActiveWeapon} releasing={(_releasing ? 1 : 0)} setup={(_setup ? 1 : 0)} due={(_popDue ? 1 : 0)} row={(_chargeType == ResistCharge ? _bubbleRow : _popRow)} " +
+                $"self={D._self.Health} self_hurt_s={Math.Min(99f, Seconds(_selfHurtAt)):F1} patient={(_patient.Known ? _patient.Id.Slot : 0)} class={(int)_patient.Class} sighted={(_patient.Sighted ? 1 : 0)} dist={(_patient.Known ? DistanceTo(_patient) : -1f):F0} " +
+                $"phealth={_patientHealth}/{_patientMost} phurt_s={Math.Min(99f, Seconds(_patientHurtAt)):F1} pfired_s={Math.Min(99f, Seconds(_patientFiredAt)):F1} pspeed={new AiVector(_patient.Velocity.X, _patient.Velocity.Y, 0f).Length:F0} carries={(_patient.Known && Carries(_patient) ? 1 : 0)} covered={(covered ? 1 : 0)} " +
+                $"foes={foes} foes_near_patient={foesNearPatient} mates_near_patient={matesNearPatient} lead={(UberLeads() ? 1 : 0)} " +
+                $"g_self={(selfSave ? 1 : 0)} g_patient_low={(patientLow ? 1 : 0)} g_team_wiped={(TeamWiped() ? 1 : 0)} g_push={(Push() ? 1 : 0)} g_rally={(RallyPushes() ? 1 : 0)} g_advance={(Advance() ? 1 : 0)} g_team={(TeamAround() ? 1 : 0)} g_beam={(InBeam() ? 1 : 0)} g_trade={(Trade() ? 1 : 0)}\n");
+        }
+
         /// <summary>The trade: an enemy seen invulnerable within <see cref="TradeReach"/>, so both charges fade together.</summary>
         private bool Trade()
         {
@@ -1169,11 +1480,11 @@ public sealed partial class TFDecider
         }
 
         /// <summary>What a life's end forgets; a charge of 0.9 or more lost is a dropped Über.</summary>
-        private void MedicDied()
+        private void MedicDied(bool died)
         {
-            PocketDied();
-            _seekHeld = false;
-            if (_charge >= 0.9f)
+            PocketDied(died);
+            (_seekHeld, _spawnSet) = (false, false);
+            if (_charge >= 0.9f && died)
                 _dropped++;
             (_patient, _heal, _caller, _charge, _readyWas, _popDue) = (default, default, default, 0f, false, false);
             (_lastSelfHealth, _lastPatientHealth, _lastPatientSlot, _lookingSince) = (-1, -1, 0, default);

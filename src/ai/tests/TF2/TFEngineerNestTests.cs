@@ -105,9 +105,46 @@ public sealed class TFEngineerNestTests
     public void AnUpgradeWithNoMetalAndNoDispenserIsATripForMetal()
         => Assert.Equal(new TFEngineerStep(TFEngineerJob.Metal, TFEngineerPanel.Sentry), TFEngineerNest.Next(Sentry(), None, 0, false));
 
+    /// <summary>A level 3 dispenser is a metal source he stays by (stock's CAmmoFilter takes a friendly dispenser at its top level).</summary>
     [Fact]
-    public void AnUpgradeWithNoMetalByHisDispenserIsWorkHeStaysFor()
-        => Assert.Equal(new TFEngineerStep(TFEngineerJob.Work, TFEngineerPanel.Sentry), TFEngineerNest.Next(Sentry(), Dispenser(), 0, true));
+    public void AnUpgradeWithNoMetalByHisTopLevelDispenserIsWorkHeStaysFor()
+        => Assert.Equal(new TFEngineerStep(TFEngineerJob.Work, TFEngineerPanel.Sentry),
+                        TFEngineerNest.Next(Sentry(), Dispenser(level: 3, max: 216, health: 216), 0, true));
+
+    /// <summary>
+    /// Below its top level his dispenser is no metal source to stock's Engineer: with no metal he goes for ammo boxes
+    /// (tf_bot_get_ammo.cpp:84-96). Live on cp_granary, fed by a level 1 dispenser, he swung at it with none for a third of a game.
+    /// </summary>
+    [Fact]
+    public void AnUpgradeWithNoMetalByALowerDispenserIsATripForMetal()
+        => Assert.Equal(new TFEngineerStep(TFEngineerJob.Metal, TFEngineerPanel.Sentry), TFEngineerNest.Next(Sentry(), Dispenser(), 0, true));
+
+    /// <summary>The dispenser's own upgrade with no metal, by it at level 1: a trip for metal, not swings that spend none.</summary>
+    [Fact]
+    public void TheDispensersUpgradeWithNoMetalIsATripForMetal()
+        => Assert.Equal(new TFEngineerStep(TFEngineerJob.Metal, TFEngineerPanel.Dispenser),
+                        TFEngineerNest.Next(Sentry(level: 3, health: 216, max: 216), Dispenser(level: 1), 0, true));
+
+    /// <summary>
+    /// Everything done and no metal: stock's monitor sends him for ammo whenever the wrench in hand has none (CTFBot::IsAmmoLow; the
+    /// Gunslinger's arm is a wrench too, tf_weapon_wrench.h:37,66). The Gunslinger's whole mini with no dispenser.
+    /// </summary>
+    [Fact]
+    public void AGunslingersStandingMiniWithNoMetalSendsHimForIt()
+        => Assert.Equal(new TFEngineerStep(TFEngineerJob.Metal, TFEngineerPanel.Sentry),
+                        TFEngineerNest.Next(Sentry(max: 100, health: 100, mini: true), None, 0, true, upgrades: false, sentryCost: TFEngineerNest.MiniSentryCost));
+
+    /// <summary>The Nest's twin: his level 3 gun whole, no dispenser while stock's retry runs, no metal: a trip for it.</summary>
+    [Fact]
+    public void ANestsWholeTopGunWithNoDispenserAndNoMetalSendsHimForIt()
+        => Assert.Equal(new TFEngineerStep(TFEngineerJob.Metal, TFEngineerPanel.Sentry),
+                        TFEngineerNest.Next(Sentry(level: 3, health: 216, max: 216), None, 0, false));
+
+    /// <summary>The twin: everything done by a top-level dispenser, no metal: he keeps his wrench on the gun, fed where he stands.</summary>
+    [Fact]
+    public void WithEverythingDoneByATopLevelDispenserHeStays()
+        => Assert.Equal(new TFEngineerStep(TFEngineerJob.Work, TFEngineerPanel.Sentry),
+                        TFEngineerNest.Next(Sentry(level: 3, health: 216, max: 216), Dispenser(level: 3, max: 216, health: 216), 0, true));
 
     [Fact]
     public void WithEverythingDoneHeKeepsHisWrenchOnTheSentry()
@@ -124,6 +161,30 @@ public sealed class TFEngineerNestTests
     public void TheNestsExitComesAfterTheDispenserBeforeTheUpgrade()
         => Assert.Equal(new TFEngineerStep(TFEngineerJob.Build, TFEngineerPanel.Exit),
                         TFEngineerNest.Next(Sentry(), Dispenser(), 200, true, teleporters: new TFTeleporterWant(Entrance: false, Exit: true)));
+
+    /// <summary>
+    /// Stock's exit build goes for metal when short of it (tf_bot_engineer_build_teleport_exit.cpp:67-75): with his gun at level 3
+    /// and the exit due, 20 metal is a trip for metal, not swings at the level 1 dispenser that spend it.
+    /// </summary>
+    [Fact]
+    public void ShortOfTheExitsMetalWithHisGunAtTheTopHeFetchesIt()
+        => Assert.Equal(new TFEngineerStep(TFEngineerJob.Metal, TFEngineerPanel.Exit),
+                        TFEngineerNest.Next(Sentry(level: 3, health: 216, max: 216), Dispenser(level: 1), 20, true,
+                                            teleporters: new TFTeleporterWant(Entrance: false, Exit: true)));
+
+    /// <summary>The second review's A2: by a level 3 dispenser, short of the exit's metal, he works by it (stock's GetAmmo takes it, where he stands).</summary>
+    [Fact]
+    public void ShortOfTheExitsMetalByATopLevelDispenserHeWorksByIt()
+        => Assert.Equal(new TFEngineerStep(TFEngineerJob.Work, TFEngineerPanel.Sentry),
+                        TFEngineerNest.Next(Sentry(level: 3, health: 216, max: 216), Dispenser(level: 3, max: 216, health: 216), 20, true,
+                                            teleporters: new TFTeleporterWant(Entrance: false, Exit: true)));
+
+    /// <summary>The twin: below the gun's top level the 20 metal goes into its upgrade first.</summary>
+    [Fact]
+    public void ShortOfTheExitsMetalBelowTheTopTheUpgradeComesFirst()
+        => Assert.Equal(new TFEngineerStep(TFEngineerJob.Work, TFEngineerPanel.Sentry),
+                        TFEngineerNest.Next(Sentry(level: 2, health: 180, max: 180), Dispenser(level: 1), 20, true,
+                                            teleporters: new TFTeleporterWant(Entrance: false, Exit: true)));
 
     [Fact]
     public void WithNoDispenserYetTheDispenserComesBeforeTheExit()

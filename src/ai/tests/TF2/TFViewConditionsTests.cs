@@ -245,6 +245,28 @@ public sealed class TFViewConditionsTests
         Assert.Equal(ActorConditions.Healed, Assert.Single(Build().Sighted.ToArray()).Conditions & ActorConditions.Healed);
     }
 
+    /// <summary>
+    /// A beam on him from another player than the viewer reads HealedByAnother (stock's another-Medic rule, tf_bot_medic_heal.cpp:110-127);
+    /// the viewer's own beam and a dispenser's (no player) read Healed alone.
+    /// </summary>
+    [Fact]
+    public void AnotherPlayersBeamReadsHealedByAnother()
+    {
+        var healers = (TFViewWiringTests.Healers)(object)_healing;
+        int them = _them.Handle.EntryIndex, viewer = _bot.Player.EntryIndex, medic = 9, dispenser = 90;
+        _facts.By[medic] = Soldier();
+        ActorConditions Read(params int[] who)
+        {
+            healers.Who[them] = who;
+            return Assert.Single(Build().Sighted.ToArray()).Conditions & (ActorConditions.Healed | ActorConditions.HealedByAnother);
+        }
+
+        Assert.Equal(ActorConditions.Healed | ActorConditions.HealedByAnother, Read(medic));
+        Assert.Equal(ActorConditions.Healed, Read(viewer));
+        Assert.Equal(ActorConditions.Healed, Read(dispenser));
+        Assert.Equal(ActorConditions.Healed | ActorConditions.HealedByAnother, Read(viewer, medic));
+    }
+
     /// <summary>The senses' gate: a Jarated, marked enemy in plain sight reads both; behind a wall he is not in the view, and the game is not asked to draw him.</summary>
     [Fact]
     public void ASeenEnemysConditionsReadAndAnUnseenOnesNever()

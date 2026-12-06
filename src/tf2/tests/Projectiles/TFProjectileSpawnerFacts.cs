@@ -6,6 +6,7 @@ using SourceSharp.Tests;
 using TF2.Server.Projectiles;
 using TF2.Server.Weapons;
 using TF2.Shared;
+using TF2.Shared.Econ;
 using TF2.Tests.Weapons;
 
 using Xunit;
@@ -119,6 +120,35 @@ public class TFProjectileSpawnerFacts
         // 37 - 18.5 * 40/121.
         Assert.Equal(30.88f, HitOn(rig, Robot).ArgAs<float>(2), 0.01f);
         Assert.Equal(Robot, HitOn(rig, Robot).ArgAs<EntityHandle>(1)); // its own blast
+    }
+
+    /// <summary>
+    /// A robot's rocket has no launcher item behind it, so a Pyro who sends it back becomes its first launcher, as stock's
+    /// SetLauncher takes the first non-null (baseprojectile.cpp:105-108; review r5-sol4 finding 3): a 0.5 blast_dmg_to_self on
+    /// his flamethrower halves his own pass from the rocket he sent back; without it, the pass is whole.
+    /// </summary>
+    [Fact]
+    public void ARobotsRocketSentBackReadsTheDeflectorsWeapon()
+    {
+        float PyroTaken(bool hooked)
+        {
+            var rig = Rig();
+            IAttributeProvider half = rig.AttributeItem("blast_dmg_to_self", AttributeDescriptionFormat.Percentage, 0.5f);
+            rig.Owners.ItemBy = (index, name) => hooked && index == ProjectileRig.Player.EntryIndex && name == "tf_flamethrower" ? half : null;
+            var rocket = rig.Rocket();
+            rocket.Handle = ProjectileRig.ProjectileHandle;
+            rig.Directory.Instance = rocket;
+            rig.Engine.FillsSphere(ProjectileRig.Victim);
+            rig.Spawner.Spawn(RobotShot(TFProjectileEntityNames.Rocket));
+            rocket.DeflectBy(ProjectileRig.Player, new Vector(-1100f, 0f, 0f), deflectorCritBoosted: false);
+            rocket.OnTouch(World);
+            return rig.Engine.AllOf("Damage.TakeDamageAnswered").Where(c => c.ArgAs<EntityHandle>(0) == ProjectileRig.Player)
+                      .Sum(c => c.ArgAs<float>(2));
+        }
+
+        float whole = PyroTaken(hooked: false), halved = PyroTaken(hooked: true);
+        Assert.True(whole > 0f, "the stimulus: the Pyro takes his own pass");
+        Assert.Equal(whole * 0.5f, halved, 1);
     }
 
     [Fact]

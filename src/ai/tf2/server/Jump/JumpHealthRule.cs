@@ -80,6 +80,12 @@ public static class JumpHealthRule
     public static bool Plain(float health, float cost, float floor) => health - cost >= floor;
 
     /// <summary>
+    /// The plain rule by the health a jump starts with (a Demoman's sticky jump, the class plan's demoman.md:357: "over max − 25"):
+    /// <paramref name="health"/> is over <paramref name="bar"/>, whatever the blast costs.
+    /// </summary>
+    public static bool Above(float health, float bar) => health > bar;
+
+    /// <summary>
     /// The rule by health: what the bot lands with (<paramref name="health"/> less <paramref name="cost"/> and
     /// <paramref name="fall"/>) is at least <see cref="HardFloor"/>, and with what the place <paramref name="pays"/> at least
     /// <paramref name="floor"/>.

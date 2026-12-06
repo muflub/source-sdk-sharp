@@ -69,6 +69,11 @@ MOD        = $(CURDIR)/bin/$(CONFIG)/mods/$(RUN_MOD_ID)
 # `#` starts a make comment, hence the backslash (tools/launcher-name-test).
 LAUNCH     = ./source\#
 LAUNCH_MOD = -mod $(RUN_MOD_ID)
+# Every windowed launch runs with the displays awake (tools/displays.py): KWin
+# 6.6.7 never maps an X11 window shown while they are DPMS-off, and SDL waits
+# for the map forever, so a game started with the screens asleep (the 04:17
+# gate) opens no socket. The dedicated server has no window and is not wrapped.
+AWAKE      = python3 $(CURDIR)/tools/displays.py wrap --
 TESTS     := src/test/managed
 WEBUI     := src/webui
 
@@ -478,7 +483,7 @@ run: $(CONFIG) node run-snapshot
 	    exec $(CURDIR)/tools/debug-api-proxy $(UI_PORT) ) > $(RUN_TMP)/ui.log 2>&1 & \
 	  proxy=$$!; \
 	  trap 'kill $$watcher $$proxy 2> /dev/null' EXIT INT TERM; \
-	  cd $(GAME) && . $(GPU_OFFLOAD) && TMPDIR=$(RUN_TMP) $(LAUNCH) $(LAUNCH_MOD) -game $(RUN_MOD) $(RUN_ARGS) +map $(MAP); \
+	  cd $(GAME) && . $(GPU_OFFLOAD) && TMPDIR=$(RUN_TMP) $(AWAKE) $(LAUNCH) $(LAUNCH_MOD) -game $(RUN_MOD) $(RUN_ARGS) +map $(MAP); \
 	  status=$$?; kill $$watcher $$proxy 2> /dev/null; \
 	  cp -f $(RUN_TMP)/ui.log $(CURDIR)/tools/.ui-proxy.log 2>/dev/null; \
 	  cp -f $(RUN_MOD)/console.log $(CURDIR)/$(GAME)/mods/test/console-last-run.log 2>/dev/null; \
@@ -501,7 +506,7 @@ run-debug: $(CONFIG)
 	$(call require-setup,$(CONFIG))
 	@echo "==> running $(MAP) from $(GAME) for debugging"
 	@echo "==> it will wait for a debugger; attach with F5 in VS Code (\"Debug the game (C#)\")"
-	@cd $(GAME) && . $(GPU_OFFLOAD) && SOURCESHARP_DEBUG=1 $(LAUNCH) $(LAUNCH_MOD) $(RUN_ARGS) +map $(MAP)
+	@cd $(GAME) && . $(GPU_OFFLOAD) && SOURCESHARP_DEBUG=1 $(AWAKE) $(LAUNCH) $(LAUNCH_MOD) $(RUN_ARGS) +map $(MAP)
 
 # NOBUILD=1 (and only 1) launches the tree as it is built, with no build first: for the
 # tools (tools/ai-scenario), which build once before a batch, so games started
@@ -519,7 +524,7 @@ headless: $(LAUNCH_BUILD)
 	$(if $(filter 1,$(NOBUILD)),@echo "==> NOBUILD=1: no build first; launching the $(CONFIG) build as it stands")
 	@mkdir -p $(RUN_TMP)
 	@echo "==> running $(MAP) from $(GAME) headless (temp dir $(RUN_TMP))"
-	@cd $(GAME) && . $(GPU_OFFLOAD) && TMPDIR=$(RUN_TMP) $(LAUNCH) $(LAUNCH_MOD) $(HEADLESS_ARGS) -toolgame +map $(MAP); \
+	@cd $(GAME) && . $(GPU_OFFLOAD) && TMPDIR=$(RUN_TMP) $(AWAKE) $(LAUNCH) $(LAUNCH_MOD) $(HEADLESS_ARGS) -toolgame +map $(MAP); \
 	  status=$$?; rm -rf $(RUN_TMP); exit $$status
 
 # A DEDICATED SERVER (plan_host_sdk §2.5): the mod's engine.dedicated role
@@ -553,7 +558,7 @@ join: $(CONFIG)
 	@test -n "$(ADDR)" || { echo "join: ADDR=<host:port> is required"; exit 2; }
 	@case "$(ADDR)" in 127.*) echo "join: warning: a dedicated server ignores connectionless packets from 127.0.0.1 (plan_host_sdk P6); dial this machine's LAN address";; esac
 	@mkdir -p $(RUN_TMP)
-	@cd $(GAME) && . $(GPU_OFFLOAD) && TMPDIR=$(RUN_TMP) $(LAUNCH) -mod $(JOIN_MOD) $(filter-out -hushsteam,$(RUN_ARGS)) +connect $(ADDR); \
+	@cd $(GAME) && . $(GPU_OFFLOAD) && TMPDIR=$(RUN_TMP) $(AWAKE) $(LAUNCH) -mod $(JOIN_MOD) $(filter-out -hushsteam,$(RUN_ARGS)) +connect $(ADDR); \
 	  status=$$?; rm -rf $(RUN_TMP); exit $$status
 
 run-release: override CONFIG = release
@@ -561,7 +566,7 @@ run-release: release
 	$(call require-setup,$(CONFIG))
 	@mkdir -p $(RUN_TMP)
 	@echo "==> running $(MAP) against the release build ($(GAME))"
-	@cd $(GAME) && . $(GPU_OFFLOAD) && TMPDIR=$(RUN_TMP) $(LAUNCH) $(LAUNCH_MOD) $(RUN_ARGS) +map $(MAP); \
+	@cd $(GAME) && . $(GPU_OFFLOAD) && TMPDIR=$(RUN_TMP) $(AWAKE) $(LAUNCH) $(LAUNCH_MOD) $(RUN_ARGS) +map $(MAP); \
 	  status=$$?; rm -rf $(RUN_TMP); exit $$status
 
 #-----------------------------------------------------------------------------
@@ -732,11 +737,10 @@ ai-nav-tf:
 # movement report walks from; with them the mod reads the spawns from the
 # .nav3d and the report reaches nothing), keeps only its first spawn (the
 # arrival: tools/descent-preview-spawns, so the preview plans one spawn view,
-# not four of one wall), sets every face's side flag in both maps from its node
-# (tools/descent-face-sides: the linker writes it wrong in every turned room,
-# whose walls the game then draws only from behind; the preview does not cull
-# by it; the same step writes the rewritten map's checksum into the .map2d the
-# link wrote beside it, and --check then fails on a wrong flag or a stale
+# not four of one wall), checks every face's side flag in both maps against its
+# node, in both face lumps (tools/descent-face-sides --check: map tools before
+# 1.0.8 wrote it wrong in every turned room, whose walls the game then drew only
+# from behind, and the preview does not cull by it; it also fails a stale
 # .map2d), and previews that with where a Heavy can go and a
 # camera in a corner of each family's first room (MapGen writes them beside
 # the level file, dNN/tf2_descent-n-ss.cameras); then renders every room's own
@@ -790,13 +794,11 @@ descent-level: descent-view
 	@$(SSMAP_DESCENT) link $(DESCENT_D)/$(DESCENT_LEVEL).yaml -rooms $(DESCENT_D)/$(DESCENT_LIB).roompack -mod-entities \
 	    -out $(DESCENT_D)/maps/$(DESCENT_LEVEL).bsp > $(DESCENT_D)/$(DESCENT_LEVEL).link.log 2>&1 || { tail -20 $(DESCENT_D)/$(DESCENT_LEVEL).link.log; exit 1; }
 	@grep 'map entities' $(DESCENT_D)/$(DESCENT_LEVEL).link.log
-	@tools/descent-face-sides $(DESCENT_D)/maps/$(DESCENT_LEVEL).bsp >> $(DESCENT_D)/$(DESCENT_LEVEL).link.log 2>&1 || { tail -5 $(DESCENT_D)/$(DESCENT_LEVEL).link.log; exit 1; }
 	@tools/descent-face-sides --check $(DESCENT_D)/maps/$(DESCENT_LEVEL).bsp >> $(DESCENT_D)/$(DESCENT_LEVEL).link.log 2>&1 || { tail -5 $(DESCENT_D)/$(DESCENT_LEVEL).link.log; exit 1; }
 	@echo "==> ssmap link $(DESCENT_LEVEL) for the preview"
 	@$(SSMAP_DESCENT) link $(DESCENT_D)/$(DESCENT_LEVEL).yaml -rooms $(DESCENT_D)/$(DESCENT_LIB).roompack \
 	    -out $(DESCENT_D)/maps/$(DESCENT_LEVEL)-preview.bsp > $(DESCENT_D)/$(DESCENT_LEVEL)-preview.link.log 2>&1 || { tail -20 $(DESCENT_D)/$(DESCENT_LEVEL)-preview.link.log; exit 1; }
 	@tools/descent-preview-spawns $(DESCENT_D)/maps/$(DESCENT_LEVEL)-preview.bsp >> $(DESCENT_D)/$(DESCENT_LEVEL)-preview.link.log 2>&1 || { tail -5 $(DESCENT_D)/$(DESCENT_LEVEL)-preview.link.log; exit 1; }
-	@tools/descent-face-sides $(DESCENT_D)/maps/$(DESCENT_LEVEL)-preview.bsp >> $(DESCENT_D)/$(DESCENT_LEVEL)-preview.link.log 2>&1 || { tail -5 $(DESCENT_D)/$(DESCENT_LEVEL)-preview.link.log; exit 1; }
 	@tools/descent-face-sides --check $(DESCENT_D)/maps/$(DESCENT_LEVEL)-preview.bsp >> $(DESCENT_D)/$(DESCENT_LEVEL)-preview.link.log 2>&1 || { tail -5 $(DESCENT_D)/$(DESCENT_LEVEL)-preview.link.log; exit 1; }
 	@echo "==> ssmap preview $(DESCENT_LEVEL) -movement heavy"
 	@cams=(); while IFS= read -r c; do cams+=(-camera "$$c"); done < $(DESCENT_D)/$(DESCENT_LEVEL).cameras; \

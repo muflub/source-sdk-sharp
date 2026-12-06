@@ -106,6 +106,13 @@ public sealed partial class TFDecider
         {
             if (Seconds(_bubbleAt) < BubbleSeconds)
                 return false;
+            // The team being wiped (the user's ruling, 2026-12-05): the bubble now, whatever resist is set.
+            if (TeamWiped())
+            {
+                _popWhy = PopTeamSave;
+                return true;
+            }
+
             // Stock counts only the enemy team's injury (tf_bot_medic_heal.cpp:638, :643). The Medic's own: a hit another dealt him (the
             // memory's attack tick, not a fall). The patient's panel falling says nothing of who did it (a Soldier's own rocket jump): it
             // counts only with a threat in sight (the Fable review, C3).
@@ -113,9 +120,10 @@ public sealed partial class TFDecider
             Tick attacked = D._memory.Board.LastAttackTick;
             bool selfHurt = Seconds(_selfHurtAt) < 1f && attacked.Value > 0 && Seconds(attacked) < 1f;
             bool patientHurt = _patient.Known && Seconds(_patientHurtAt) < 1f && want >= 0;
-            if (!selfHurt && !patientHurt)
+            if ((!selfHurt && !patientHurt) || (want >= 0 && want != _resist))
                 return false;
-            return want < 0 || want == _resist;
+            _popWhy = PopSave;
+            return true;
         }
     }
 }

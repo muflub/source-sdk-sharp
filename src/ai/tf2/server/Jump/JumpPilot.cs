@@ -133,6 +133,15 @@ public static class JumpPilot
 
     private const int InAttack = GameMovement.InAttack, InJump = GameMovement.InJump, InDuck = GameMovement.InDuck;
 
+    /// <summary>
+    /// <paramref name="command"/> as a sticky launcher's jump sends it (round 2's S3, the Demoman's sticky jump): the second
+    /// trigger pressed with the jump's own command, so the sticky the trigger laid at the feet (armed by then: a sticky
+    /// recipe's trigger comes <see cref="JumpSearchSettings.ForSticky"/>'s commands before the jump) goes off under the
+    /// body as it leaves the ground. Every other command as it was.
+    /// </summary>
+    public static JumpCommand Detonating(in JumpCommand command)
+        => (command.Buttons & InJump) != 0 ? command with { Buttons = command.Buttons | GameMovement.InAttack2 } : command;
+
     /// <summary>An angle in degrees brought into (-180, 180].</summary>
     public static float WrapDegrees(float degrees)
     {

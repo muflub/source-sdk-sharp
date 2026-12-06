@@ -72,6 +72,9 @@ public sealed class TFMedicTests
 
     internal static bool Pops(TFField f, in IntentCommand i) => RowName(f, i) == TFMedicClass.Pop;
 
+    /// <summary>The Medic's counter <paramref name="key"/> this field's decider reports.</summary>
+    internal static long Counter(TFField f, string key) => f.Decider.ClassCounters().Single(c => c.Key == key).Value;
+
     internal static string RowName(TFField f, in IntentCommand i)
         => i.Action.Kind == ActionKind.Ability && f.Memory.World.Map.Abilities.TryGet(AbilityCall.Row(i.Action.WeaponSlot), out AbilityRow row) ? row.Name : "";
 
@@ -277,24 +280,384 @@ public sealed class TFMedicTests
     [Fact]
     public void AFlagCarrierPatientIsNotUbered() => Assert.Equal((true, false), (PopsIn(80), PopsIn(80, carrier: true)));
 
-    /// <summary>P7's push: the patient whole and firing with two enemies in sight within 900 u of him pops the charge; one enemy does not.</summary>
+    /// <summary>A points level, where the rally calls the team's push (TFDecider.Rally): point A (id 20) blue's and open to red, B (21) locked behind it.</summary>
+    internal static ObjectiveKnowledge Points()
+        => new([new Objective(20, ObjectiveKind.Capture, TFField.Blue, 1 << TFField.Red, ObjectiveState.Open, East(1600f)),
+                new Objective(21, ObjectiveKind.Capture, TFField.Blue, 0, ObjectiveState.Locked, East(2400f))]);
+
+    /// <summary>
+    /// The team's push as the game delivers it (the review's ask: no callout forged into the memory): a teammate, the Sniper of slot 6 at
+    /// <paramref name="speakerAt"/>, is seen on a points level, and his "Push now!" (<see cref="AiEvent.Callout"/>, <see cref="CalloutKind.Push"/>)
+    /// is heard the next decide; with <paramref name="heard"/> false, the same two decides with nothing said (a control's arm runs as many).
+    /// </summary>
+    internal static void PushHeard(TFField f, AiVector speakerAt, bool heard, params ActorFacts[] seen)
+    {
+        var speaker = new ActorId(6, 0x4000_0001);
+        f.StepDrawn(Me(Mid), Points(), [Mate(speaker, speakerAt, TFClass.Sniper), .. seen]);
+        var push = new SayIntent(CalloutKind.Push, speakerAt, 0, 0, 0, TFField.Red, false);
+        AiEvent[] said = heard ? [AiEvent.Callout(f.Bot, new Tick(f.Tick + 1), f.Memory.Board.Actor(speaker.Slot).Id, push)] : [];
+        f.StepHearing(Me(Mid), Points(), said, [Mate(speaker, speakerAt, TFClass.Sniper), .. seen]);
+    }
+
+    /// <summary>The team around a patient at <paramref name="at"/>: two teammates 150 u to his sides, a Sniper and an Engineer (no primary patient, so the pick is the same).</summary>
+    internal static ActorFacts[] TeamBy(AiVector at)
+        => [Mate(new ActorId(6, 0x4000_0001), at + new AiVector(0f, 150f, 0f), TFClass.Sniper), Mate(new ActorId(7, 0x4000_0001), at + new AiVector(0f, -150f, 0f), TFClass.Engineer)];
+
+    /// <summary>P7's push, the fight: the patient whole, standing and firing with two enemies in sight within 900 u of him and the team around him pops the charge, counted as a fight; one enemy does not.</summary>
     [Fact]
     public void ThePatientFightingTwoEnemiesIsUbered()
     {
+        var fights = new List<long>();
         bool Pushes(int enemies)
         {
             TFField f = Field(Hud(charge: 1f, beam: Soldier.Slot, mates: [Panel(Soldier, 200, 200, East(200f))]));
             ActorFacts[] seen = [Mate(Soldier, East(200f), TFClass.Soldier, activity: ActorActivity.Firing), Foe(Enemy, East(900f)), Foe(Enemy2, East(950f))];
             for (int k = 0; k < 8; k++)
             {
-                if (Pops(f, f.StepDrawn(Me(Mid), TFField.Ctf(), seen[..(1 + enemies)])))
+                if (Pops(f, f.StepDrawn(Me(Mid), TFField.Ctf(), [.. seen[..(1 + enemies)], .. TeamBy(East(200f))])))
+                {
+                    fights.Add(Counter(f, "medic.pop_fight_pushes"));
                     return true;
+                }
+
             }
 
             return false;
         }
 
         Assert.Equal((true, false), (Pushes(2), Pushes(1)));
+        Assert.Equal([1L], fights);
+    }
+
+    /// <summary>
+    /// The push pop needs the team around the patient (the user's ruling, 2026-12-05, "with the team around him"; the coordinator's, 2026-12-06:
+    /// the Medic counts as one, "a pair plus one"): the same fight pops the charge with one teammate besides the Medic within 750 u of the
+    /// patient, not with him 900 u off, nor with none even when the team's push was called.
+    /// </summary>
+    [Fact]
+    public void AFightWithoutTheTeamAroundDoesNotPopTheUber()
+    {
+        bool PopsWith(float? teamAt, bool called)
+        {
+            TFField f = Field(Hud(charge: 1f, beam: Soldier.Slot, mates: [Panel(Soldier, 200, 200, East(200f))]));
+            // The call heard from a teammate 1,400 u off (no team around the patient) on a points level, where it is real; every arm runs
+            // the same two decides, and the call is seen to have arrived, or not.
+            PushHeard(f, East(200f) + new AiVector(0f, 1400f, 0f), called, Mate(Soldier, East(200f), TFClass.Soldier));
+            Assert.Equal(called, f.Memory.LastPush.Kind == CalloutKind.Push);
+            ActorFacts[] team = teamAt is { } y ? [Mate(new ActorId(6, 0x4000_0001), East(200f) + new AiVector(0f, y, 0f), TFClass.Sniper)] : [];
+            ActorFacts[] seen = [Mate(Soldier, East(200f), TFClass.Soldier, activity: ActorActivity.Firing), Foe(Enemy, East(900f)), Foe(Enemy2, East(950f)), .. team];
+            for (int k = 0; k < 8; k++)
+            {
+                if (Pops(f, f.StepDrawn(Me(Mid), Points(), seen)))
+                    return true;
+            }
+
+            return false;
+        }
+
+        Assert.Equal((true, false, false), (PopsWith(150f, called: false), PopsWith(900f, called: false), PopsWith(null, called: true)));
+    }
+
+    /// <summary>
+    /// The team's called push, heard from a teammate on a points level (<see cref="PushHeard"/>), pops the charge with an enemy known within
+    /// 1,500 u of the patient (one seen 1,200 u off, the patient standing and not firing), the team around him, counted as a rally's; with no
+    /// enemy known, or with no call heard, it does not.
+    /// </summary>
+    [Fact]
+    public void ACalledPushPopsWithAnEnemyKnownNear()
+    {
+        var rally = new List<long>();
+        bool PopsWith(bool enemy, bool heard = true)
+        {
+            TFField f = Field(Hud(charge: 1f, beam: Soldier.Slot, mates: [Panel(Soldier, 200, 200, East(200f))]));
+            ActorFacts[] seen = [Mate(Soldier, East(200f), TFClass.Soldier), Mate(new ActorId(7, 0x4000_0001), East(200f) + new AiVector(0f, -150f, 0f), TFClass.Engineer),
+                                 .. (enemy ? new[] { Foe(Enemy, East(1400f)) } : [])];
+            PushHeard(f, East(200f) + new AiVector(0f, 150f, 0f), heard, seen);
+            for (int k = 0; k < 8; k++)
+            {
+                if (Pops(f, f.StepDrawn(Me(Mid), Points(), [.. seen, Mate(new ActorId(6, 0x4000_0001), East(200f) + new AiVector(0f, 150f, 0f), TFClass.Sniper)])))
+                {
+                    rally.Add(Counter(f, "medic.pop_rally_pushes"));
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        Assert.Equal((true, false, false), (PopsWith(enemy: true), PopsWith(enemy: false), PopsWith(enemy: true, heard: false)));
+        Assert.Equal([1L], rally);
+    }
+
+    /// <summary>
+    /// The push pop needs his Über to lead the enemy's: an enemy Medic in sight, alive and his charge unknown, holds it; the same Medic
+    /// with an enemy Über seen 2,000 u off (beyond the trade's reach) a moment before does not, his bar not back.
+    /// </summary>
+    [Fact]
+    public void AnEnemyMedicWithHisChargeUnknownHoldsThePushPop()
+    {
+        var enemyMedic = new ActorId(11, 0x4000_0001);
+        bool PopsWith(bool enemyUberSeen)
+        {
+            TFField f = Field(Hud(charge: 1f, beam: Soldier.Slot, mates: [Panel(Soldier, 200, 200, East(200f))]));
+            var medicFoe = new ActorFacts(enemyMedic, East(1200f), AiVector.Zero, TFField.Launcher, ActorActivity.None, 1f, TFField.Blue, (int)TFClass.Medic);
+            if (enemyUberSeen)
+                f.StepDrawn(Me(Mid), TFField.Ctf(), Mate(Soldier, East(200f), TFClass.Soldier), Foe(Enemy, East(-2000f), ActorConditions.Invulnerable));
+            ActorFacts[] seen = [Mate(Soldier, East(200f), TFClass.Soldier, activity: ActorActivity.Firing), Foe(Enemy, East(900f)), Foe(Enemy2, East(950f)), medicFoe, .. TeamBy(East(200f))];
+            for (int k = 0; k < 8; k++)
+            {
+                if (Pops(f, f.StepDrawn(Me(Mid), TFField.Ctf(), seen)))
+                    return true;
+            }
+
+            return false;
+        }
+
+        Assert.Equal((false, true), (PopsWith(enemyUberSeen: false), PopsWith(enemyUberSeen: true)));
+    }
+
+    /// <summary>
+    /// The lead clock remembers an enemy Medic's death (medic.md: his charge is 0 at his death; the Fable review of r5med, finding 5): the
+    /// enemy Medic seen, killed in the feed and seen again a moment later, the push pops the charge; the control, the same Medic seen with
+    /// no death between, holds it.
+    /// </summary>
+    [Fact]
+    public void AnEnemyMedicsDeathGivesTheLead()
+    {
+        var enemyMedic = new ActorId(11, 0x4000_0001);
+        bool PopsWith(bool killed)
+        {
+            TFField f = Field(Hud(charge: 1f, beam: Soldier.Slot, mates: [Panel(Soldier, 200, 200, East(200f))]));
+            var medicFoe = new ActorFacts(enemyMedic, East(1200f), AiVector.Zero, TFField.Launcher, ActorActivity.None, 1f, TFField.Blue, (int)TFClass.Medic);
+            f.StepDrawn(Me(Mid), TFField.Ctf(), Mate(Soldier, East(200f), TFClass.Soldier), medicFoe);
+            if (killed)
+            {
+                f.StepHearing(Me(Mid), TFField.Ctf(), [AiEvent.KillFeed(f.Bot, new Tick(f.Tick + 1), f.Memory.Board.Actor(enemyMedic.Slot).Id, Soldier)],
+                              Mate(Soldier, East(200f), TFClass.Soldier));
+                f.StepDrawn(Me(Mid), TFField.Ctf(), Mate(Soldier, East(200f), TFClass.Soldier));
+            }
+
+            ActorFacts[] seen = [Mate(Soldier, East(200f), TFClass.Soldier, activity: ActorActivity.Firing), Foe(Enemy, East(900f)), Foe(Enemy2, East(950f)), medicFoe, .. TeamBy(East(200f))];
+            for (int k = 0; k < 8; k++)
+            {
+                if (Pops(f, f.StepDrawn(Me(Mid), TFField.Ctf(), seen)))
+                    return true;
+            }
+
+            return false;
+        }
+
+        Assert.Equal((true, false), (PopsWith(killed: true), PopsWith(killed: false)));
+    }
+
+    /// <summary>
+    /// An enemy Medic dead and not seen since is not taken as gone for ever (the Fable review of r5med, second round, a row; medic.md's
+    /// enemy Über estimate, 0 at his death and +2.5 %/s on, and comp's "assume Über after about 40 s" [W1]): killed 20 s before the fight,
+    /// within the 36 s his bar takes to come back, the push pops; killed 40 s before, he is taken as back with his bar, and it holds.
+    /// </summary>
+    [Fact]
+    public void AnEnemyMedicDeadLongAgoIsTakenAsBack()
+    {
+        var enemyMedic = new ActorId(11, 0x4000_0001);
+        bool PopsKilledBefore(float seconds)
+        {
+            TFField f = Field(Hud(charge: 1f, beam: Soldier.Slot, mates: [Panel(Soldier, 200, 200, East(200f))]));
+            var medicFoe = new ActorFacts(enemyMedic, East(1200f), AiVector.Zero, TFField.Launcher, ActorActivity.None, 1f, TFField.Blue, (int)TFClass.Medic);
+            f.StepDrawn(Me(Mid), TFField.Ctf(), Mate(Soldier, East(200f), TFClass.Soldier), medicFoe);
+            f.StepHearing(Me(Mid), TFField.Ctf(), [AiEvent.KillFeed(f.Bot, new Tick(f.Tick + 1), f.Memory.Board.Actor(enemyMedic.Slot).Id, Soldier)],
+                          Mate(Soldier, East(200f), TFClass.Soldier));
+            for (int k = 0; k < (int)(seconds / (DecideSchedule.Period * 0.015f)); k++)
+                f.StepDrawn(Me(Mid), TFField.Ctf(), Mate(Soldier, East(200f), TFClass.Soldier));
+            ActorFacts[] seen = [Mate(Soldier, East(200f), TFClass.Soldier, activity: ActorActivity.Firing), Foe(Enemy, East(900f)), Foe(Enemy2, East(950f)), .. TeamBy(East(200f))];
+            for (int k = 0; k < 8; k++)
+            {
+                if (Pops(f, f.StepDrawn(Me(Mid), TFField.Ctf(), seen)))
+                    return true;
+            }
+
+            return false;
+        }
+
+        Assert.Equal((true, false), (PopsKilledBefore(20f), PopsKilledBefore(40f)));
+    }
+
+    /// <summary>
+    /// Each enemy Medic by his own death (the Fable review of r5med, third round, finding 1): one enemy Medic killed a moment ago and another
+    /// seen alive, the push holds; the control, the killed one alone, pops.
+    /// </summary>
+    [Fact]
+    public void AnotherEnemyMedicAliveHoldsTheLead()
+    {
+        var killedMedic = new ActorId(11, 0x4000_0001);
+        var liveMedic = new ActorId(12, 0x4000_0001);
+        bool PopsWith(bool another)
+        {
+            TFField f = Field(Hud(charge: 1f, beam: Soldier.Slot, mates: [Panel(Soldier, 200, 200, East(200f))]));
+            ActorFacts MedicFoe(ActorId id, float east) => new(id, East(east), AiVector.Zero, TFField.Launcher, ActorActivity.None, 1f, TFField.Blue, (int)TFClass.Medic);
+            ActorFacts[] medics = another ? [MedicFoe(killedMedic, 1200f), MedicFoe(liveMedic, 1300f)] : [MedicFoe(killedMedic, 1200f)];
+            f.StepDrawn(Me(Mid), TFField.Ctf(), [Mate(Soldier, East(200f), TFClass.Soldier), .. medics]);
+            f.StepHearing(Me(Mid), TFField.Ctf(), [AiEvent.KillFeed(f.Bot, new Tick(f.Tick + 1), f.Memory.Board.Actor(killedMedic.Slot).Id, Soldier)],
+                          Mate(Soldier, East(200f), TFClass.Soldier));
+            ActorFacts[] seen = [Mate(Soldier, East(200f), TFClass.Soldier, activity: ActorActivity.Firing), Foe(Enemy, East(900f)), Foe(Enemy2, East(950f)), .. TeamBy(East(200f))];
+            for (int k = 0; k < 8; k++)
+            {
+                if (Pops(f, f.StepDrawn(Me(Mid), TFField.Ctf(), seen)))
+                    return true;
+            }
+
+            return false;
+        }
+
+        Assert.Equal((false, true), (PopsWith(another: true), PopsWith(another: false)));
+    }
+
+    /// <summary>
+    /// A second death of the same enemy Medic gives the lead again (the Fable review of r5med, third round, finding 1): seen, killed, 40 s
+    /// unseen, then killed again in the feed without a sighting between, the push pops; the control, no second death, holds it.
+    /// </summary>
+    [Fact]
+    public void AnEnemyMedicsSecondDeathGivesTheLeadAgain()
+    {
+        var enemyMedic = new ActorId(11, 0x4000_0001);
+        bool PopsWith(bool killedAgain)
+        {
+            TFField f = Field(Hud(charge: 1f, beam: Soldier.Slot, mates: [Panel(Soldier, 200, 200, East(200f))]));
+            var medicFoe = new ActorFacts(enemyMedic, East(1200f), AiVector.Zero, TFField.Launcher, ActorActivity.None, 1f, TFField.Blue, (int)TFClass.Medic);
+            f.StepDrawn(Me(Mid), TFField.Ctf(), Mate(Soldier, East(200f), TFClass.Soldier), medicFoe);
+            AiEvent Killed() => AiEvent.KillFeed(f.Bot, new Tick(f.Tick + 1), f.Memory.Board.Actor(enemyMedic.Slot).Id, Soldier);
+            f.StepHearing(Me(Mid), TFField.Ctf(), [Killed()], Mate(Soldier, East(200f), TFClass.Soldier));
+            for (int k = 0; k < (int)(40f / (DecideSchedule.Period * 0.015f)); k++)
+                f.StepDrawn(Me(Mid), TFField.Ctf(), Mate(Soldier, East(200f), TFClass.Soldier));
+            f.StepHearing(Me(Mid), TFField.Ctf(), killedAgain ? [Killed()] : [], Mate(Soldier, East(200f), TFClass.Soldier));
+            ActorFacts[] seen = [Mate(Soldier, East(200f), TFClass.Soldier, activity: ActorActivity.Firing), Foe(Enemy, East(900f)), Foe(Enemy2, East(950f)), .. TeamBy(East(200f))];
+            for (int k = 0; k < 8; k++)
+            {
+                if (Pops(f, f.StepDrawn(Me(Mid), TFField.Ctf(), seen)))
+                    return true;
+            }
+
+            return false;
+        }
+
+        Assert.Equal((true, false), (PopsWith(killedAgain: true), PopsWith(killedAgain: false)));
+    }
+
+    /// <summary>
+    /// The user's ruling (2026-12-05), the push: with no push called and the patient not firing, a patient running east at enemies seen east
+    /// a moment ago (out of sight now, 700 and 750 u from him), the team around him, pops the charge, counted as an advance and not a
+    /// rally's. The controls: the same patient running west (the enemies behind him), standing, and running east with no team around him,
+    /// and running east with the enemies last seen 6 s before (past <see cref="TFDecider.EnemyAheadSeconds"/>), do not; nor the Medic 900 u
+    /// behind him with the beam on nobody (the Fable review's second round, finding 1), nor a Scout patient (finding 2).
+    /// </summary>
+    [Fact]
+    public void AnAdvanceOnEnemiesAheadWithTheTeamPopsTheUber()
+    {
+        var why = new List<(long Advance, long Rally)>();
+        bool PopsWith(float speed, bool team, float seenSecondsAgo = 0.5f, bool far = false, TFClass patientClass = TFClass.Soldier)
+        {
+            AiVector me = far ? East(-700f) : Mid;
+            int beam = far ? 0 : Soldier.Slot;
+            TFField f = Field(Hud(charge: 0.5f, beam: beam, mates: [Panel(Soldier, 200, 200, East(200f))]));
+            ActorFacts Patient() => new(Soldier, East(200f), new AiVector(speed, 0f, 0f), TFField.Launcher, ActorActivity.None, 1f, TFField.Red, (int)patientClass);
+            ActorFacts[] around = team ? TeamBy(East(200f)) : [];
+            f.StepDrawn(Me(me), TFField.Ctf(), [Patient(), Foe(Enemy, East(900f)), Foe(Enemy2, East(950f)), .. around]);
+            for (int k = 0; k < (int)(seenSecondsAgo / 0.09f); k++)
+                f.StepDrawn(Me(me), TFField.Ctf(), [Patient(), .. around]);
+            f.Hud = Hud(charge: 1f, beam: beam, mates: [Panel(Soldier, 200, 200, East(200f))]);
+            for (int k = 0; k < 4; k++)
+            {
+                if (Pops(f, f.StepDrawn(Me(me), TFField.Ctf(), [Patient(), .. around])))
+                {
+                    why.Add((Counter(f, "medic.pop_advance_pushes"), Counter(f, "medic.pop_rally_pushes")));
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        Assert.True(PopsWith(240f, team: true), "running at the enemies");
+        Assert.False(PopsWith(-240f, team: true), "running away from them");
+        Assert.False(PopsWith(0f, team: true), "standing");
+        Assert.False(PopsWith(240f, team: false), "no team around");
+        Assert.False(PopsWith(240f, team: true, seenSecondsAgo: 6f), "the enemies seen 6 s before");
+        Assert.False(PopsWith(240f, team: true, far: true), "the Medic 900 u behind, the beam on nobody");
+        Assert.False(PopsWith(240f, team: true, patientClass: TFClass.Scout), "a Scout patient");
+        Assert.Equal([(1L, 0L)], why);
+    }
+
+    /// <summary>
+    /// The user's ruling (2026-12-05), the save: the patient under half health pops the charge (stock's :650-658); two teammates killed
+    /// near him in the last 3 s with an enemy in sight pops it, the patient whole and no push on, and so does one killed with two
+    /// teammates calling on his HUD, the team's two counted as team saves. With no push on and the patient whole and not firing, nothing
+    /// pops for two killed with no enemy in sight, one killed alone, or nothing lost.
+    /// </summary>
+    [Fact]
+    public void TheUberSavesThePatientAndTheTeamButNotForNothing()
+    {
+        var mate6 = new ActorId(6, 0x4000_0001);
+        var mate7 = new ActorId(7, 0x4000_0001);
+        var teamSaves = new List<long>();
+        bool PopsWith(int patientHealth, int killed, int calling = 0, bool foe = true)
+        {
+            TFMateHealth[] callers = [.. new[] { mate6, mate7 }.Take(calling).Select(m => new TFMateHealth(m.Slot, -1, -1, TFMateSeen.Calling, East(400f)))];
+            TFField f = Field(Hud(charge: 1f, beam: Soldier.Slot, mates: [Panel(Soldier, patientHealth, 200, East(200f)), .. callers]));
+            f.StepDrawn(Me(Mid), TFField.Ctf(), Mate(Soldier, East(200f), TFClass.Soldier), Mate(mate6, East(300f), TFClass.Pyro), Mate(mate7, East(-300f), TFClass.Demoman));
+            AiEvent[] kills = [.. new[] { mate7, mate6 }.Take(killed).Select(m => AiEvent.KillFeed(f.Bot, new Tick(f.Tick + 1), f.Memory.Board.Actor(m.Slot).Id, Enemy))];
+            if (killed > 0)
+                f.StepHearing(Me(Mid), TFField.Ctf(), kills, Mate(Soldier, East(200f), TFClass.Soldier));
+            for (int k = 0; k < 8; k++)
+            {
+                IntentCommand i = foe ? f.StepDrawn(Me(Mid), TFField.Ctf(), Mate(Soldier, East(200f), TFClass.Soldier), Foe(Enemy, East(1200f)))
+                                      : f.StepDrawn(Me(Mid), TFField.Ctf(), Mate(Soldier, East(200f), TFClass.Soldier));
+                if (Pops(f, i))
+                {
+                    teamSaves.Add(Counter(f, "medic.pop_team_saves"));
+                    return true;
+                }
+
+            }
+
+            return false;
+        }
+
+        Assert.True(PopsWith(80, killed: 0), "the patient's save");
+        Assert.True(PopsWith(200, killed: 2), "the team's save");
+        Assert.True(PopsWith(200, killed: 1, calling: 2), "one killed, two calling");
+        Assert.False(PopsWith(200, killed: 1), "one killed alone");
+        Assert.False(PopsWith(200, killed: 2, foe: false), "two killed, no enemy in sight");
+        Assert.False(PopsWith(200, killed: 0), "nothing lost, no push");
+        Assert.Equal([0L, 1L, 1L], teamSaves);
+    }
+
+    /// <summary>
+    /// The pop trace (<c>ai_tf_medic_trace</c>): with a sink set, a Medic whose bar is at 90 % or more writes a medic-pop line each decide naming
+    /// each gate's answer (the patient at 80 of 200: the patient's save says yes) and, after the pop, its reason; under 90 %, or with no
+    /// sink, none; with every decide
+    /// asked (<c>ai_tf_medic_trace 2</c>), a line each decide at 80 % too.
+    /// </summary>
+    [Fact]
+    public void TheTraceNamesEachPopGateFromNinetyPercent()
+    {
+        List<string> Lines(float charge, bool sink, bool every = false)
+        {
+            var lines = new List<string>();
+            TFField f = Field(Hud(charge: charge, beam: Soldier.Slot, mates: [Panel(Soldier, 80, 200, East(200f))]));
+            if (sink)
+                f.Decider.MedicTrace = lines.Add;
+            f.Decider.MedicTraceEvery = every;
+            for (int k = 0; k < 3; k++)
+                f.StepDrawn(Me(Mid), TFField.Ctf(), Mate(Soldier, East(200f), TFClass.Soldier));
+            return lines;
+        }
+
+        List<string> full = Lines(1f, sink: true);
+        Assert.NotEmpty(full);
+        Assert.All(full, l => Assert.Contains(" g_patient_low=1 ", l));
+        Assert.Contains(" ready=1 ", full[0]);
+        Assert.Contains(" why=4 ", full[^1]);
+        Assert.Equal((0, 0), (Lines(0.8f, sink: true).Count, Lines(1f, sink: false).Count));
+        Assert.Equal(3, Lines(0.8f, sink: true, every: true).Count);
     }
 
     /// <summary>The trade: an enemy seen invulnerable 1,200 u off pops the charge; the same enemy not invulnerable does not.</summary>
@@ -515,6 +878,105 @@ public sealed class TFMedicTests
         }
 
         Assert.All(goals, g => Assert.True(g.DistanceTo(East(600f)) < 1f, $"goal {g}"));
+    }
+
+    /// <summary>
+    /// Stock's retreat (<c>ai_tf_medic_seek 0</c>, CTFBotMedicRetreat): a Medic with no patient, a fellow Medic last seen 600 u east and
+    /// the Medic himself 1,000 u west of where his life began, goes back there; seeking the team (the default), he goes to where the fellow
+    /// Medic was seen.
+    /// </summary>
+    [Fact]
+    public void ARetreatingMedicGoesBackToWhereHisLifeBegan()
+    {
+        AiVector GoalWith(bool seeks)
+        {
+            TFField f = Field(Hud());
+            f.Decider.MedicSeeksTeam = seeks;
+            f.StepDrawn(Me(Mid), TFField.Ctf());
+            f.StepDrawn(Me(East(-1000f)), TFField.Ctf(), Mate(Sniper, East(600f), TFClass.Medic));
+            for (int k = 0; k < 3; k++)
+                f.StepDrawn(Me(East(-1000f)), TFField.Ctf());
+            return f.Decider.Doing.Goal;
+        }
+
+        AiVector back = GoalWith(seeks: false), seek = GoalWith(seeks: true);
+        Assert.True(back.DistanceTo(Mid) < 1f, $"retreat goal {back}");
+        Assert.True(seek.DistanceTo(East(600f)) < 1f, $"seek goal {seek}");
+    }
+
+    /// <summary>
+    /// The retreat's place is where he last stood in his own respawn room (the Fable review's second round, a row: a round's restart
+    /// respawns him there without a death): a Medic whose life began at the middle, who then stands in his team's room 1,500 u west and
+    /// walks 1,000 u east of it, goes back to the room; the control, no room there, goes back to the middle.
+    /// </summary>
+    [Fact]
+    public void TheRetreatGoesBackToHisOwnRoomAfterARestart()
+    {
+        AiVector GoalWith(bool room)
+        {
+            TeamZone[] zones = room ? [new TeamZone(TFField.Red, ZoneKind.RespawnRoom, East(-1600f) + new AiVector(0f, -100f, -50f), East(-1400f) + new AiVector(0f, 100f, 200f))] : [];
+            var f = new TFField(weapons: Weapons, mates: [4, 5, 6, 7], zones: zones) { Hud = Hud() };
+            f.Decider.MedicSeeksTeam = false;
+            f.StepDrawn(Me(Mid), TFField.Ctf());
+            f.StepDrawn(Me(East(-1500f)), TFField.Ctf());
+            for (int k = 0; k < 3; k++)
+                f.StepDrawn(Me(East(-500f)), TFField.Ctf());
+            return f.Decider.Doing.Goal;
+        }
+
+        AiVector inRoom = GoalWith(room: true), noRoom = GoalWith(room: false);
+        Assert.True(inRoom.DistanceTo(East(-1500f)) < 1f, $"goal {inRoom}");
+        Assert.True(noRoom.DistanceTo(Mid) < 1f, $"goal {noRoom}");
+    }
+
+    /// <summary>
+    /// The convars' wiring (<c>TFBotGame.Decider</c>; the Fable review's second round, a row): <c>ai_tf_medic_trace 2</c> with a log gives the
+    /// decider a sink and every decide, <c>ai_tf_medic_seek 0</c> the retreat; the shipped values give no sink and the search, and the
+    /// trace with no log gives no sink.
+    /// </summary>
+    [Fact]
+    public void TheMedicConVarsReachTheDecider()
+    {
+        var classes = new global::TF2.Shared.TFClassTable(new TracedLog(), System.Reflection.DispatchProxy.Create<SourceSharp.Abi.IEngineFiles, ServerNav.AiNavBuildTests.Files>());
+        var field = new TFField();
+        var setup = new BrainSetup(field.Bot, 7, field.Memory, field.Params, 0.015f);
+        TFDecider Of(string trace, string seek, bool log)
+        {
+            var t = DeclaredConVars.Fresh<TFMedicTraceConVar>();
+            var s = DeclaredConVars.Fresh<TFMedicSeekConVar>();
+            t.Hold(trace);
+            s.Hold(seek);
+            return Assert.IsType<TFDecider>(new SourceSharp.Ai.TF2.TFBotGame(SourceSharp.Shared.WeaponCatalog.Stock(), null!, classes, null!, null!, TFFeelSwitchTests.Switches(),
+                                                                          new NoGameFiles(), medicTrace: t, log: log ? new TracedLog() : null, medicSeek: s).Decider(setup));
+        }
+
+        TFDecider on = Of("2", "0", log: true), shipped = Of("0", "1", log: true), noLog = Of("1", "1", log: false);
+        Assert.Equal((true, true, false), (on.MedicTrace is not null, on.MedicTraceEvery, on.MedicSeeksTeam));
+        Assert.Equal((false, false, true), (shipped.MedicTrace is not null, shipped.MedicTraceEvery, shipped.MedicSeeksTeam));
+        Assert.Null(noLog.MedicTrace);
+    }
+
+    private sealed class TracedLog : SourceSharp.Abi.ILog
+    {
+        public void Msg(string message)
+        {
+        }
+
+        public void Warning(string message)
+        {
+        }
+    }
+
+    /// <summary>The decides with no patient and the patients found after them are counted: four decides alone, then a Soldier seen, is 4 and 1.</summary>
+    [Fact]
+    public void TheDecidesWithNoPatientAndTheFindsAreCounted()
+    {
+        TFField f = Field(Hud());
+        for (int k = 0; k < 4; k++)
+            f.StepDrawn(Me(Mid), TFField.Ctf());
+        f.StepDrawn(Me(Mid), TFField.Ctf(), Mate(Soldier, East(200f), TFClass.Soldier));
+        f.StepDrawn(Me(Mid), TFField.Ctf(), Mate(Soldier, East(200f), TFClass.Soldier));
+        Assert.Equal((4L, 1L), (Counter(f, "medic.unpatient_decides"), Counter(f, "medic.patient_finds")));
     }
 
     /// <summary>With no teammate known and its look round done, a teammate carrying the enemy's flag is where the Medic goes.</summary>

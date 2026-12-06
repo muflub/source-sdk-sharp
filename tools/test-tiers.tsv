@@ -327,6 +327,7 @@ fact	ai	SourceSharp.Ai.Tests.Jump.RocketJumpProgramTests.AHandsLikelyTurnIsAbout
 fact	ai	SourceSharp.Ai.Tests.Jump.RocketJumpProgramTests.APresetsHandWhoseLikelyTurnTheFreshPlanIsWorthGetsItsJumpAwayAndBeatsTheWalk	2.7	4
 fact	ai	SourceSharp.Ai.Tests.Jump.RocketJumpProgramTests.NoHandsTurnTakesLongerThanTheProgramSaysItCan	2.6	6
 fact	ai	SourceSharp.Ai.Tests.Jump.ShownJumpFitTests.AShownJumpUpALedgePastOneRocketWithAWallBesideIsFittedAsAWallJump	3.5	1
+fact	ai	SourceSharp.Ai.Tests.Jump.TFJumpsTests.TheLevelsStickyLinksAreFoundAndPublishedApart	2.9	1
 fact	ai	SourceSharp.Ai.Tests.Predict.PositionPredictorTests.TheBeliefStaysOnABoundedSetOfCellsAndStopsSpreading	3.5	1
 fact	ai	SourceSharp.Ai.Tests.ServerBinding.BotDriveLaneTests.ARunsCommandsAreTheSameInlineAndAtOneTwoAndFourThreads	6.5	1
 fact	ai	SourceSharp.Ai.Tests.ServerNav.AiNavBuildTests.ABuildIsDerivedByTheGamesProfile	2.3	1

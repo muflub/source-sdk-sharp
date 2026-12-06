@@ -275,12 +275,69 @@ def cores_for(kind):
     return float(override) if override else NEED_CORES[kind]
 
 
+def _displays():
+    """tools/displays.py, by path: the displays kept awake for a run of windowed games (KWin 6.6.7 maps no X11 window
+    while they are DPMS-off, and the game then never opens its socket)."""
+    import importlib.util as _iu
+    path = os.path.join(os.path.dirname(os.path.realpath(__file__)), "displays.py")
+    spec = _iu.spec_from_file_location("displays", path)
+    mod = _iu.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+# The kind that starts a windowed game, whose window KWin 6.6.7 maps only while the displays are on. `check` is
+# make check's readiness (no game), `dedicated` has no window.
+WINDOWED = ("gate",)
+
+
+def name_displays(kind, runner=None, say=print):
+    """For a windowed kind, displays asleep (DPMS off) are NAMED, never woken: every launch path wakes them itself and
+    puts them back after (tools/displays.py), and a wake here would leave them on with nothing put back. True when
+    they were asleep."""
+    if kind not in WINDOWED:
+        return False
+    state = _displays().status(runner)
+    if state and state.startswith("displays asleep"):
+        say("box-ready %s: %s: %s; the launch wakes them (tools/displays.py)" % (time.strftime("%H:%M:%S"), kind, state))
+        return True
+    return False
+
+
 def self_test():
     checks = []
 
     def ok(cond, name):
         checks.append((bool(cond), name))
 
+    class _Screens:
+        """kscreen-doctor's seam (tools/displays.py Runner), the outputs off."""
+        def __init__(self, text):
+            self.text, self.calls = text, []
+
+        def available(self):
+            return True
+
+        def show(self):
+            self.calls.append("show")
+            return self.text
+
+        def set(self, state):
+            self.calls.append(state)
+
+        def inhibit(self):
+            return None
+    off = "dpms mode for screen DP-1: off\ndpms mode for screen DP-3: off\n"
+    said, screens = [], _Screens(off)
+    ok(name_displays("gate", screens, said.append) and screens.calls == ["show"]
+       and any("displays asleep (DPMS off): DP-1, DP-3" in s for s in said),
+       "gate names sleeping displays and does not wake them (the launch does): %r %r" % (screens.calls, said))
+    for kind in ("check", "dedicated"):
+        screens = _Screens(off)
+        ok(not name_displays(kind, screens, said.append) and screens.calls == [],
+           "%s starts no window and leaves the displays alone" % kind)
+    screens = _Screens(off.replace("off", "on"))
+    ok(not name_displays("gate", screens, said.append) and screens.calls == ["show"], "awake displays are only read")
     mi = "MemTotal:       65429716 kB\nMemAvailable:   27715376 kB\n"
     ok(abs(mem_available_gib(mi) - 26.43) < 0.01, "MemAvailable is read in GiB")
     ok(mem_available_gib("MemTotal: 1 kB\n") is None, "no MemAvailable line reads as None")
@@ -373,6 +430,7 @@ def main(argv):
             return 2
         count = int(argv[at + 1])
     need, cores, need_gpu = need_for(kind), cores_for(kind), gpu_need_for(kind, count)
+    name_displays(kind)
     streak = 0
     while True:
         avail, games, idle = measure()

@@ -17,27 +17,54 @@ namespace SourceSharp.Ai.TF2.Trees;
 [SideService(Side.Server)]
 public sealed class TFHitsRoute(AiBots bots, ServerAiSession ai, HitSense hits) : IDebugRouteProvider, IOrderedHook
 {
-    public const string Route = "/ai/hits";
+    public const string Route = "/ai/hits", LinesRoute = "/ai/hits/lines";
 
     /// <summary>Among the dev API's route providers: after the classes'.</summary>
     public int HookOrder => ModStages.First + 941;
 
     public IReadOnlyList<DebugRoute> Routes =>
     [
-        new("GET", Route, "What the bots' own hits showed them (lane r3hit): told, numbers, bled_only, anonymous, buildings, unexpected, follow_damage, follow_kills, spy_unmasks, spy_kills; and per bot and summed TF2's hit shots (chances, aims, rockets), sentries found by a hit, the hits placed (bodies_placed, blind_placed), the searches of a hit's place (hit_searches, hit_searches_reached), the sentries a hit found that the feed then named destroyed (sentries_found_destroyed), and per bot the enemy sentries it remembers (sentries_known); a Soldier's hit shots after which a hit came (hit_shot_hits), and his close rockets refused for their cost (close_rocket_refusals: in sight and at a place; prefire_costly: at a place) (lane r5sol)"),
+        new("GET", Route, "What the bots' own hits showed them (lane r3hit): told, numbers, bled_only, anonymous, buildings, unexpected, follow_damage, follow_kills, spy_unmasks, spy_kills; and per bot and summed TF2's hit shots (chances, aims, rockets), sentries found by a hit, the hits placed (bodies_placed, blind_placed), the searches of a hit's place (hit_searches, hit_searches_reached), the sentries a hit found that the feed then named destroyed (sentries_found_destroyed), and per bot the enemy sentries it remembers (sentries_known); a Soldier's hit shots after which a hit came (hit_shot_hits), and his close rockets refused for their cost (close_rocket_refusals: in sight and at a place; prefire_costly: at a place) (lane r5sol), and the building hits its tree read (thing_hits) and of those the sentries it already knew (thing_hits_known)"),
+        new("GET", LinesRoute, "?bot=<slot>&handle=<building's raw handle>[&fov=90]: that bot's two lines to the building now (wave 5's hidden-sentry stage): sight (its sight line, the world and props, to the building's centre), number (its hit number's brush-only line from the building's world-space centre) and in_cone; 404 when either is not read"),
     ];
 
-    private readonly record struct Use(int Chances, int Aims, int Rockets, int Sentries, int Bodies, int Blind, int Searches, int Reached, int SentriesDestroyed, int SentriesKnown,
-                                       int ShotHits, int CloseRefused, int Costly);
+    /// <summary><see cref="LinesRoute"/>'s answer: <see cref="HitSense.LinesTo"/> for the asked bot and building.</summary>
+    public static DebugRouteReply Lines(HitSense sense, IReadOnlyDictionary<string, string> query)
+    {
+        ArgumentNullException.ThrowIfNull(sense);
+        ArgumentNullException.ThrowIfNull(query);
+        if (!query.TryGetValue("bot", out string? b) || !int.TryParse(b, System.Globalization.CultureInfo.InvariantCulture, out int slot)
+            || !query.TryGetValue("handle", out string? h) || !uint.TryParse(h, System.Globalization.CultureInfo.InvariantCulture, out uint raw))
+            return new DebugRouteReply(400, "{\"error\":\"?bot=<slot>&handle=<raw handle>\"}");
+        float fov = query.TryGetValue("fov", out string? f) && float.TryParse(f, System.Globalization.CultureInfo.InvariantCulture, out float v) ? v : 90f;
+        if (sense.LinesTo(slot, new EntityHandle(raw), fov) is not { } lines)
+            return new DebugRouteReply(404, "{\"error\":\"that bot or building is not read\"}");
+        return new DebugRouteReply(200, AiJson.Write(new { sight = lines.Sight, number = lines.Number, in_cone = lines.InCone }));
+    }
 
-    private static Use Of(Brain br)
+    internal readonly record struct Use(int Chances, int Aims, int Rockets, int Sentries, int Bodies, int Blind, int Searches, int Reached, int SentriesDestroyed, int SentriesKnown,
+                                       int ShotHits, int CloseRefused, int Costly, int ThingHits = 0, int ThingHitsKnown = 0);
+
+    internal static Use Of(Brain br)
         => br.Decider is TFDecider d && br.Memory is { } m
             ? new Use(d.HitShotChances, d.HitShotAims, d.HitShotRockets, d.SentriesFoundByHit, m.BodiesPlacedByHit, m.BlindHitsPlaced, d.HitSearches, d.HitSearchesReached,
-                      d.HitFoundSentriesDestroyed, d.Sentries.Length, d.HitShotHits, d.CloseRocketRefusals, d.PrefireCostly)
+                      d.HitFoundSentriesDestroyed, d.Sentries.Length, d.HitShotHits, d.CloseRocketRefusals, d.PrefireCostly, d.ThingHitsRead, d.ThingHitsKnown)
             : default;
+
+    /// <summary>One bot's row of the route: its slot, name, whether its brain was read, and <paramref name="u"/>'s counters by name.</summary>
+    internal static object Row(int slot, string name, bool read, Use u)
+        => new
+        {
+            slot, name, read, hit_shot_chances = u.Chances, hit_shot_aims = u.Aims, hit_shot_rockets = u.Rockets, sentries_found = u.Sentries,
+            bodies_placed = u.Bodies, blind_placed = u.Blind, hit_searches = u.Searches, hit_searches_reached = u.Reached,
+            sentries_found_destroyed = u.SentriesDestroyed, sentries_known = u.SentriesKnown, hit_shot_hits = u.ShotHits, close_rocket_refusals = u.CloseRefused,
+            prefire_costly = u.Costly, thing_hits = u.ThingHits, thing_hits_known = u.ThingHitsKnown,
+        };
 
     public DebugRouteReply Handle(string path, IReadOnlyDictionary<string, string> query)
     {
+        if (path == LinesRoute)
+            return Lines(hits, query);
         var rows = new List<object>();
         Use sum = default;
         foreach (AiBot b in bots.Bots)
@@ -46,13 +73,7 @@ public sealed class TFHitsRoute(AiBots bots, ServerAiSession ai, HitSense hits) 
             sum = new Use(sum.Chances + u.Chances, sum.Aims + u.Aims, sum.Rockets + u.Rockets, sum.Sentries + u.Sentries, sum.Bodies + u.Bodies, sum.Blind + u.Blind,
                           sum.Searches + u.Searches, sum.Reached + u.Reached, sum.SentriesDestroyed + u.SentriesDestroyed, sum.SentriesKnown + u.SentriesKnown,
                           sum.ShotHits + u.ShotHits, sum.CloseRefused + u.CloseRefused, sum.Costly + u.Costly);
-            rows.Add(new
-            {
-                slot = b.Id.Slot, name = b.Name, read, hit_shot_chances = u.Chances, hit_shot_aims = u.Aims, hit_shot_rockets = u.Rockets, sentries_found = u.Sentries,
-                bodies_placed = u.Bodies, blind_placed = u.Blind, hit_searches = u.Searches, hit_searches_reached = u.Reached,
-                sentries_found_destroyed = u.SentriesDestroyed, sentries_known = u.SentriesKnown, hit_shot_hits = u.ShotHits, close_rocket_refusals = u.CloseRefused,
-                prefire_costly = u.Costly,
-            });
+            rows.Add(Row(b.Id.Slot, b.Name, read, u));
         }
 
         return new DebugRouteReply(200, AiJson.Write(new

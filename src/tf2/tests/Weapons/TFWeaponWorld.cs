@@ -134,9 +134,22 @@ internal sealed class RecordingEffects : ITFWeaponEffects
     /// </summary>
     public ITFLunchboxEffects? LunchboxEffects;
 
-    public void Projectile(in WeaponAttackContext attack, TFWeaponScript script, ShotDamage shot, float charge) => Projectiles.Add((script.Name, shot, charge));
+    /// <summary>When each of <see cref="Projectiles"/> was asked: the command whose eye the server's launch reads.</summary>
+    public readonly List<float> ProjectileTimes = new();
+
+    public void Projectile(in WeaponAttackContext attack, TFWeaponScript script, ShotDamage shot, float charge)
+    {
+        Projectiles.Add((script.Name, shot, charge));
+        ProjectileTimes.Add(attack.Now);
+    }
     public void Detonate(in WeaponAttackContext attack, TFWeaponScript script) => Detonations++;
     public void Shove(in WeaponAttackContext attack, TFWeaponScript script) => Shoves.Add((script.Name, attack.Command.OwnerIndex));
+
+    /// <summary>Tosses handed to the server's clock: the weapon, its time, its owner and its shot.</summary>
+    public readonly List<(string Weapon, float At, int Owner, ShotDamage Shot)> LateTosses = new();
+
+    public void TossLater(in WeaponAttackContext attack, TFWeaponScript script, ShotDamage shot, float at) =>
+        LateTosses.Add((script.Name, at, attack.Command.OwnerIndex, shot));
 
     public void ShockAttack(in WeaponAttackContext attack, TFWeaponScript script) => ShockAttacks.Add(script.Name);
     public void Flames(in WeaponAttackContext attack, TFWeaponScript script, ShotDamage shot) => FlameTicks.Add((script.Name, shot));

@@ -1,5 +1,9 @@
 # plan_host_sdk.md: the Descent mod, hosted through Host.Sdk
 
+> **Reviewed 2026-12-06:** Done: merged, with P7 and P9 finished later on
+> local k3s. Descent's hosted work continues under
+> `docs/plans/tf2_descent/`. The text below is as it was written.
+
 Written 2026-09-30 against this repo's `c2315b3` (main after server-novalve's
 fast-forward; engineapi-vtables' last 6 commits, up to 43d89be, are not in it
 yet) and source-sdk-sharp-host's `057b7a3` (packaging fixed at `a0e0810`), which commits the spec this

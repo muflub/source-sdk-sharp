@@ -1,5 +1,10 @@
 # plan_descent_mine_levels.md: the fifteen levels of the Descent mine shaft
 
+> **Reviewed 2026-12-06:** Phases 0 to 6 have been worked through, and the
+> status table dated 2026-11-10 is stale. Phase 7 and tasks B3, B4, B5, A2
+> and A14 are listed open and were not re-checked against code: step 39 of
+> `docs/plans/plan_finish_all.md`. The text below is as it was written.
+
 Status: reviewed and committed 2026-11-10. Brief p18 (2026-11-20): level 5 a square maze of 512 cells round a narrowed arena (section 1.3l, M35, M36). Brief p14 (2026-11-16): Act III, levels 11 to 14, themed, lit and checked in game (section 1.3h). Brief p9 (2026-11-14): the brightness gate on the game's scale, Act II's second look pass, and the logic session's asks (section 1.3e). Phases 0 to 2 done; Phase 3 (Act I) built and reviewed from its preview sheets on 2026-11-10 (section 1.3a, section 11's status table), a third review pass the same day (brief p3c: the great halls' interiors, a door frame per theme, the boss arenas on the 1024 kit), waiting on the user's checkpoint; Phase 4 (Act II, levels 6 to 9) built and reviewed from its sheets in three rounds and two more on levels 8 and 9 (brief p4, section 1.3c), with the three Act I leftovers of that brief.
 
 This plan designs the fifteen dungeon levels of TF2 Descent as one mine shaft
@@ -1964,7 +1969,7 @@ facts and the three gates. "Not done" is what is left.
 
 | # | Task | Today |
 |---|---|---|
-| D1 | Place an arriving party at the level's arrival and spawn points from the `.nav3d` | Not done. A `.nav3d` reader exists for the bots (`src/ai/server/Nav/Nav3dNavSource.cs`) |
+| D1 | Place an arriving party at the level's arrival and spawn points from the `.nav3d` | Not done. A `.nav3d` reader exists for the bots (`src/ai/nav/Nav/Nav3dNavSource.cs`) |
 | D2 | Returning to the town arrives at the `tf2_descent_arrival` spawns | Name unused |
 | D3 | Travel from the town takes the picked depth, not always 1 | `HostLink.Travel.cs` asks for depth 1 |
 | D4 | Camps: record the boss kills, offer the camps, enable the camp hoists | New |
@@ -2022,7 +2027,7 @@ Requests to that session; this plan changes nothing there.
 | H4 | A door that stands on the floor at any height, as an option of the kit | Done: `door_sill floor`, map tools 7cdfe4d (section 1.3) |
 | H5 | The Scout's air dash at stock's speed in the simulator | 15 % too high |
 | H6 | Faces for a joined doorway's sides, sill and head, or socket furniture kept on both sides | Each joined door costs two `func_brush` entities today |
-| H7 | `ssmap link` writes a turned room's face side flags inverted against their nodes; the engine culls by them | Found in game (brief p5, section 1.3d) at 7cdfe4d and 3551fa8; `tools/descent-face-sides` rewrites them after each link |
+| H7 | `ssmap link` writes a turned room's face side flags inverted against their nodes; the engine culls by them | Found in game (brief p5, section 1.3d) at 7cdfe4d and 3551fa8; `tools/descent-face-sides` rewrote them after each link. **Fixed 2026-12-06 (lane d12-facesides):** map tools 1.0.8 (35984c3) writes the flag in the link; `tools/descent-face-sides --check` stays as the gate, in both face lumps |
 | H8 | `ssmap link` keeps a joined socket's plug faces (nodraw-flagged); the engine draws any world face | Found in game (brief p5); the plug material is `$no_draw` |
 | H9 | A joined doorway's let-down floor under the plug keeps the black lightmap of the room's own compile | Found in game (brief p5): a black strip across every doorway; relight or drop the dip. Worked round in the rooms (brief p9): a lit slab over the dip; the farm frame model's head (level 1) still draws dark, a prop lit from inside the plug |
 | H10 | A room's navigation leaves out its static props: `RoomLibraryCompiler` builds it from the world and entity obstacles only (`NavGeometry.FromBsp`, `NavModelBounds.PropModels`); `LevelNavFromBsp` takes the static prop lump | Measured (brief p9, section 1.3e): the nav is open inside every solid crate and drum of levels 1 and 3; without the game content the pack refuses every room |

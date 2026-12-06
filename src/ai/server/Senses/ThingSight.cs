@@ -93,10 +93,20 @@ public sealed class ThingSight(IEnginePlayers players, IEngineEntities entities,
             return false;   // not yet looked at: seen on a later tick
         _tracedThisTick++;
         Traces++;
-        AiVector at = Centre(in t);
-        TraceAnswer line = traces.Line(new Vector(eye.X, eye.Y, eye.Z), new Vector(at.X, at.Y, at.Z), VisionPass.LineMask, bot.Player);
-        bool clear = line.Fraction >= 0.98f || line.Entity == t.Entity;
+        bool clear = SightLineClear(traces, eye, in t, bot.Player);
         _lines[key] = (clear, _tick);
         return clear;
+    }
+
+    /// <summary>
+    /// The sight line to a thing: from <paramref name="eye"/> to its <see cref="Centre"/> under <see cref="VisionPass.LineMask"/>
+    /// (the world and the props, not bodies), past <paramref name="viewer"/>; clear when it gets 98 % of the way or stops on the thing.
+    /// </summary>
+    public static bool SightLineClear(ITraceQueries traces, AiVector eye, in ThingRead t, EntityHandle viewer)
+    {
+        ArgumentNullException.ThrowIfNull(traces);
+        AiVector at = Centre(in t);
+        TraceAnswer line = traces.Line(new Vector(eye.X, eye.Y, eye.Z), new Vector(at.X, at.Y, at.Z), VisionPass.LineMask, viewer);
+        return line.Fraction >= 0.98f || line.Entity == t.Entity;
     }
 }

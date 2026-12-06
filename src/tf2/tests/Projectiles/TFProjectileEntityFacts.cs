@@ -694,6 +694,83 @@ public sealed class TFProjectileEntityFacts
     }
 
     [Fact]
+    public void A_stickys_own_pass_takes_the_launcher_scripts_damage_not_the_shots()
+    {
+        // tf_gamerules.cpp:5669-5671: the thrower's own pass is worth the
+        // launcher's m_nDamage, not the shot's. The Sticky Jumper's mult_dmg 0
+        // (a 0 shot over the script's 120) and the Quickiebomb's 0.85 (102)
+        // push their Demoman as the stock launcher's 120 does; the control,
+        // a 102 own pass, is worth less (review r5-dem, finding A).
+        float SelfTaken(float shot, float? script)
+        {
+            var rig = VictimAtSixty();
+            var sticky = rig.Sticky();
+            sticky.OnSpawn();
+            sticky.ThrownBy(ProjectileRig.Player, new Vector(2400f, 0f, 0f), shot, 146f,
+                            TFWeaponId.Pipebomblauncher, "tf_weapon_pipebomblauncher", critical: false, scriptDamage: script);
+            sticky.OnThink(); // arms
+            sticky.Detonate();
+            return DamageTo(rig, ProjectileRig.Player);
+        }
+
+        float stock = SelfTaken(120f, null), quickieShot = SelfTaken(102f, null);
+        Assert.True(quickieShot < stock, $"the control: a 102 own pass is worth less than 120 ({quickieShot} against {stock})");
+        Assert.Equal(stock, SelfTaken(102f, 120f), 2);
+        Assert.Equal(stock, SelfTaken(0f, 120f), 2);
+    }
+
+    [Fact]
+    public void A_pipes_own_pass_takes_the_launcher_scripts_damage_not_the_shots()
+    {
+        // The same pass for the grenade launcher's pipe (tf_gamerules.cpp:5669-5671):
+        // the Loch-n-Load's mult_dmg shot pushes as the script's 100.
+        float SelfTaken(float shot, float? script)
+        {
+            var rig = VictimAtSixty();
+            var pipe = rig.Pipebomb();
+            pipe.OnSpawn();
+            pipe.ThrownBy(ProjectileRig.Player, new Vector(1200f, 0f, 0f), shot, 146f,
+                          TFWeaponId.Grenadelauncher, "tf_weapon_grenadelauncher", critical: false, scriptDamage: script);
+            rig.Engine.Returns("Clock.Now", pipe.DetonateAt + 0.05f); // past the fuse
+            pipe.OnThink(); // the fuse
+            return DamageTo(rig, ProjectileRig.Player);
+        }
+
+        float stock = SelfTaken(100f, null), shot = SelfTaken(120f, null);
+        Assert.True(shot > stock, $"the control: a 120 own pass is worth more than 100 ({shot} against {stock})");
+        Assert.Equal(stock, SelfTaken(120f, 100f), 2);
+    }
+
+    [Fact]
+    public void A_deflected_pipes_own_pass_takes_the_deflectors_weapons_script_damage()
+    {
+        // tf_weapon_grenade_pipebomb.cpp:1249: a deflected pipe's launcher is the
+        // deflector's weapon, and its blast's own pass takes that weapon's
+        // m_nDamage (tf_weaponbase_grenadeproj.cpp:387, tf_gamerules.cpp:5669-5671):
+        // a Pyro's flame thrower's 170, not the grenade launcher's 100 (review
+        // r5-dem round 2, finding 5). The control: deflected with no damage
+        // given, the pipe's own 100.
+        float SelfTaken(bool deflected, float? script)
+        {
+            var rig = VictimAtSixty();
+            var pipe = rig.Pipebomb();
+            pipe.OnSpawn();
+            pipe.ThrownBy(deflected ? ProjectileRig.Victim : ProjectileRig.Player, new Vector(1200f, 0f, 0f), 100f, 146f,
+                          TFWeaponId.Grenadelauncher, "tf_weapon_grenadelauncher", critical: false, scriptDamage: deflected ? 100f : script);
+            if (deflected)
+                pipe.DeflectedBy(ProjectileRig.Player, deflectorCritBoosted: false, "tf_weapon_flamethrower", script);
+            rig.Engine.Returns("Clock.Now", pipe.DetonateAt + 0.05f);
+            pipe.OnThink();
+            return DamageTo(rig, ProjectileRig.Player);
+        }
+
+        float deflected = SelfTaken(true, 170f), own = SelfTaken(true, null);
+        Assert.True(deflected > own, $"the control: 170's pass is worth more than 100's ({deflected} against {own})");
+        Assert.Equal(SelfTaken(false, 170f), deflected, 2);
+        Assert.Equal(SelfTaken(false, 100f), own, 2);
+    }
+
+    [Fact]
     public void The_stickybomb_jumpers_practice_bomb_detonates_on_the_bare_row()
     {
         // GetDamageType's gate (tf_weapon_grenade_pipebomb.cpp:153): only the
@@ -815,7 +892,11 @@ public sealed class TFProjectileEntityFacts
         {
             var rig = VictimAtSixty();
             IAttributeProvider falloff = rig.AttributeItem("mult_dmg_falloff", AttributeDescriptionFormat.Percentage, 0.5f);
-            rig.Owners.ItemBy = (index, name) => index == owner && name == weapon ? falloff : null;
+            // The Soldier's launcher is an item either way (a plain one when the hook is on the Pyro's): a launcher with
+            // no item is no launcher, and the deflector's would become the first (review r5-sol4 finding 3).
+            IAttributeProvider plain = rig.AttributeItem("mult_explosion_radius", AttributeDescriptionFormat.Percentage, 1f);
+            rig.Owners.ItemBy = (index, name) => index == owner && name == weapon ? falloff
+                : index == 3 && name == "tf_weapon_rocketlauncher" ? plain : null;
             var rocket = rig.Rocket();
             rocket.OnSpawn();
             rocket.ArmedBy(90f, TFWeaponId.Rocketlauncher, "tf_weapon_rocketlauncher", critical: false, ownerIndex: 3);
@@ -856,6 +937,37 @@ public sealed class TFProjectileEntityFacts
         var hits = rig.Engine.AllOf("Damage.TakeDamageAnswered").ToArray();
         Assert.Contains(hits, c => c.ArgAs<EntityHandle>(0) == ProjectileRig.Player);
         Assert.DoesNotContain(hits, c => c.ArgAs<EntityHandle>(0) == ProjectileRig.Victim);
+    }
+
+    [Fact]
+    public void A_deflected_rockets_radius_reads_the_deflectors_weapon()
+    {
+        // The radius is the one m_hLauncher read in the blast
+        // (tf_weaponbase_rocket.cpp:582), and Deflected moves m_hLauncher to
+        // the Pyro's weapon (tf_projectile_rocket.cpp:154): a Direct Hit's 0.3
+        // on the Soldier's launcher spares the victim whose box starts 76 out
+        // while the Soldier's rocket flies (the control), and once the Pyro
+        // sends it back the stock 146 reaches him (review r5-sol4 finding 2).
+        bool VictimHit(bool deflected)
+        {
+            var rig = VictimAtHundred();
+            rig.Engine.Returns("Entities.GetBounds", (new Vector(-24f, -24f, 0f), new Vector(24f, 24f, 82f)));
+            Place(rig, ProjectileRig.Victim, new Vector(100f, 0f, 1f),
+                  ProjectileRig.Victim, new Vector(100f, 0f, 1f));
+            IAttributeProvider directHit = rig.AttributeItem("mult_explosion_radius", AttributeDescriptionFormat.Percentage, 0.3f);
+            rig.Owners.ItemBy = (index, name) => index == 3 && name == "tf_weapon_rocketlauncher" ? directHit : null;
+            var rocket = rig.Rocket();
+            rocket.OnSpawn();
+            rocket.ArmedBy(90f, TFWeaponId.Rocketlauncher, "tf_weapon_rocketlauncher", critical: false, ownerIndex: 3);
+            rocket.FiredBy(ProjectileRig.Player, new Vector(1100f, 0f, 0f));
+            if (deflected)
+                rocket.DeflectBy(ProjectileRig.Player, new Vector(-1100f, 0f, 0f), deflectorCritBoosted: false);
+            rocket.OnTouch(EntityHandle.None);
+            return rig.Engine.AllOf("Damage.TakeDamageAnswered").Any(c => c.ArgAs<EntityHandle>(0) == ProjectileRig.Victim);
+        }
+
+        Assert.False(VictimHit(deflected: false), "the control: the Soldier's 0.3 spares him");
+        Assert.True(VictimHit(deflected: true));
     }
 
     [Fact]

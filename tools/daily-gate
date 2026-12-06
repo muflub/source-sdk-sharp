@@ -714,6 +714,10 @@ def run(args):
         report.say("main has not moved since the last green run: nothing to gate")
         return report.finish("SKIP", 0, latest)
 
+    # The night run (04:17) is when the screens sleep: a run that gates (not one that skips) holds them awake for its
+    # length, for the listen games it starts (tools/displays.py).
+    hold = _displays().Awake(say=report.say)
+    hold.__enter__()
     log = os.path.join(state, stamp + ".out")
     env, tmp, sock = gate_env(state, stamp)
     rc, verdict = 1, "FAIL"
@@ -760,6 +764,7 @@ def run(args):
         report.say("daily-gate raised: %r" % exc)
         rc, verdict = 1, "ERROR"
     finally:
+        hold.__exit__(None, None, None)
         try:
             git(wt, "bisect", "reset", check=False)
             restore_generated(wt)
@@ -973,6 +978,53 @@ def self_test():
                % (codes, said[-1:]))
         finally:
             globals()["run_step"] = saved
+    class _FakeDisplays:
+        """displays.py's seam: Awake records when it is entered and left."""
+        def __init__(self, order):
+            self.order = order
+
+        def Awake(self, say=None):
+            order = self.order
+
+            class _A:
+                def __enter__(self):
+                    order.append("awake")
+
+                def __exit__(self, *exc):
+                    order.append("restored")
+                    return False
+            return _A()
+    order = []
+    saved = globals()["_displays"], globals()["bisect_only"], globals()["decide_skip"]
+    try:
+        globals()["_displays"] = lambda: _FakeDisplays(order)
+        globals()["bisect_only"] = lambda a: order.append("bisect") or 0
+        rc_main = main(["--bisect", "a", "b", "--steps", "join"])
+        bisected = list(order)
+        order.clear()
+        globals()["decide_skip"] = lambda sha, last: True
+        with tempfile.TemporaryDirectory() as st:
+            skipped = globals()["run"](argparse.Namespace(state=st, worktree=st, fork=None, ref="HEAD"))
+    finally:
+        globals()["_displays"], globals()["bisect_only"], globals()["decide_skip"] = saved
+    ok(bisected == ["awake", "bisect", "restored"] and rc_main == 0,
+       "a bisect holds the displays awake for its length, put back afterwards: %r" % bisected)
+    ok(order == [] and skipped == 0, "a night that skips never wakes the displays: %r" % order)
+    order = []
+    saved = globals()["_displays"], globals()["decide_skip"], globals()["ensure_worktree"]
+    try:
+        globals()["_displays"] = lambda: _FakeDisplays(order)
+        globals()["decide_skip"] = lambda sha, last: False
+
+        def stop_here(wt, sha):
+            order.append("gate")
+            raise RuntimeError("the self-test stops the night run here")
+        globals()["ensure_worktree"] = stop_here
+        with tempfile.TemporaryDirectory() as st:
+            globals()["run"](argparse.Namespace(state=st, worktree=st, fork=None, ref="HEAD"))
+    finally:
+        globals()["_displays"], globals()["decide_skip"], globals()["ensure_worktree"] = saved
+    ok(order == ["awake", "gate", "restored"], "a night that gates holds the displays for its length, released however it ends: %r" % order)
     # skip
     ok(decide_skip("abc", "abc"), "main at the last green sha is a skip")
     ok(not decide_skip("abd", "abc"), "main moved: run")
@@ -1246,6 +1298,17 @@ def scrub_git_env(environ):
         del environ[k]
 
 
+def _displays():
+    """tools/displays.py, by path: the displays kept awake for a run of windowed games (KWin 6.6.7 maps no X11 window
+    while they are DPMS-off, and the game then never opens its socket)."""
+    import importlib.util as _iu
+    path = os.path.join(os.path.dirname(os.path.realpath(__file__)), "displays.py")
+    spec = _iu.spec_from_file_location("displays", path)
+    mod = _iu.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
 def main(argv):
     scrub_git_env(os.environ)
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
@@ -1267,12 +1330,12 @@ def main(argv):
         return self_test()
     if a.status:
         return status(a)
-    if a.bisect_step:
-        return bisect_step(a)
-    if a.bisect:
-        if not a.steps:
-            ap.error("--bisect needs --steps")
-        return bisect_only(a)
+    if a.bisect and not a.steps:
+        ap.error("--bisect needs --steps")
+    if a.bisect_step or a.bisect:
+        # A bisect starts listen games at every commit: the displays held awake for its length.
+        with _displays().Awake(say=lambda text: print("daily-gate: " + text, flush=True)):
+            return bisect_step(a) if a.bisect_step else bisect_only(a)
     return run(a)
 
 

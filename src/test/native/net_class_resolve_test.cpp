@@ -107,3 +107,45 @@ TEST_F(NetClassResolve, EveryFieldIsAskedAfterOneFails)
 	EXPECT_FALSE(resolve.m_bAll);
 	EXPECT_EQ((std::vector<std::string>{"Health", "MaxSpeed"}), g_AskedFields);
 }
+
+// The spawn's eye (r5spy2): native reads the view offset managed published at the field's place,
+// and only from a current, published set. The fake area answers 16 for every field, so the view
+// offset is moved to its own place (40) with another vector at 16 (review b22 Y3).
+TEST_F(NetClassResolve, ThePublishedViewOffsetIsReadAtItsPlace)
+{
+	ASSERT_TRUE(SourceSharpPlayerFields_Resolve(&m_Player, 3, &m_Area));
+	m_Player.nViewOffset = 40;
+	unsigned char blob[64] = {};
+	const float elsewhere[3] = {9.0f, 9.0f, 9.0f};
+	const float published[3] = {0.0f, 0.0f, 65.0f};
+	memcpy(blob + 16, elsewhere, sizeof(elsewhere));
+	memcpy(blob + m_Player.nViewOffset, published, sizeof(published));
+
+	Vector view(1.0f, 2.0f, 72.0f);
+	ASSERT_TRUE(SourceSharpPlayerSync_ReadViewOffset(blob, m_Player, 3, &view));
+	EXPECT_EQ(Vector(0.0f, 0.0f, 65.0f), view);
+}
+
+TEST_F(NetClassResolve, NoViewOffsetIsReadFromAStaleSet)
+{
+	unsigned char blob[64] = {};
+	Vector view(0.0f, 0.0f, 72.0f);
+
+	ASSERT_TRUE(SourceSharpPlayerFields_Resolve(&m_Player, 3, &m_Area));
+	EXPECT_FALSE(SourceSharpPlayerSync_ReadViewOffset(blob, m_Player, 4, &view));
+	EXPECT_EQ(72.0f, view.z);
+}
+
+// A current set whose view offset is not published (review b22 Y2: built by hand, as no Resolve
+// leaves one current with a field missing).
+TEST_F(NetClassResolve, NoViewOffsetIsReadFromACurrentSetWithoutIt)
+{
+	unsigned char blob[64] = {};
+	Vector view(0.0f, 0.0f, 72.0f);
+
+	SourceSharpPlayerFields_t partial;
+	partial.nGeneration = 3;
+	partial.nViewOffset = -1;
+	EXPECT_FALSE(SourceSharpPlayerSync_ReadViewOffset(blob, partial, 3, &view));
+	EXPECT_EQ(72.0f, view.z);
+}

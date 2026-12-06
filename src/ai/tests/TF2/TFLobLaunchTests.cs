@@ -136,6 +136,20 @@ public sealed class TFLobLaunchTests
         Assert.NotNull(AimLead.LobLaunch(Eye, target, TFProjectileDefs.StickyMinChargeSpeed, gravity, up));
     }
 
+    /// <summary>
+    /// A floor 100 u over the eye: a throw 20 degrees down falls away under it and never lands there (it once read as landing,
+    /// the crossing put far behind the eye), while one 30 degrees up comes down onto it past where it was thrown.
+    /// </summary>
+    [Fact]
+    public void AFlightThatFallsAwayUnderARaisedFloorNeverLandsOnIt()
+    {
+        float floor = Eye.Z + 100f, down = MathF.Tan(-20f * MathF.PI / 180f) * 600f, up = MathF.Tan(30f * MathF.PI / 180f) * 600f;
+        AiVector? under = AimLead.LandsAt(Eye, new AiVector(600f, 0f, Eye.Z + down), 1990f, 800f, 199f, TFKnowledge.CleaverDrag, floor);
+        AiVector? over = AimLead.LandsAt(Eye, new AiVector(600f, 0f, Eye.Z + up), 1990f, 800f, 199f, TFKnowledge.CleaverDrag, floor);
+        Assert.Null(under);
+        Assert.True(over is { X: > 0f } o && MathF.Abs(o.Z - floor) < 1f, $"the throw up landed at {over}");
+    }
+
     /// <summary>With no up-kick the launch's lob is the plain lob.</summary>
     [Fact]
     public void WithNoKickTheLaunchsLobIsThePlainLob()

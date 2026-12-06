@@ -10,7 +10,7 @@ and `shell_savegame.h` (now `src/server/native`) holds only §5's load-game
 player gate. The sections below are kept as the record of why each field type
 and each refusal is what it is; the managed codec's facts cite them.
 
-The reasoning that used to live in `src/sourcesharp/game/shared/shell_savegame.h`
+The reasoning that used to live in `src/server/native/shell_savegame.h`
 and `save_field_codec.h`. The two headers are one now — `shell_savegame.h` — and
 every run of prose longer than a few lines is here instead, with a pointer left
 at the place it came from.

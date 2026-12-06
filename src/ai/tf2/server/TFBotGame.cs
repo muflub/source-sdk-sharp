@@ -21,7 +21,8 @@ namespace SourceSharp.Ai.TF2;
 public sealed class TFBotGame(WeaponCatalog catalog, TFWeaponScripts scripts, TFClassTable classes, TFPlacedEntities placed, TFBotGameView view,
                               TFFeelSwitchConVars feel, IEngineFiles files, Jump.TFJumps? jumps = null, TFBotPins? pins = null, Nav.TFRouteDashes? dashes = null,
                               Nav.TFWalkCosts? walks = null, Trees.TFScoutCleaverAimConVar? cleaverAim = null,
-                              Trees.TFSoldierRocketSelfDamageMaxConVar? rocketSelfDamageMax = null) : IBotGame
+                              Trees.TFSoldierRocketSelfDamageMaxConVar? rocketSelfDamageMax = null,
+                              Trees.TFMedicTraceConVar? medicTrace = null, ILog? log = null, Trees.TFMedicSeekConVar? medicSeek = null) : IBotGame
 {
     private readonly AbilityTable _abilities = TFAbilities.Table();
 
@@ -36,8 +37,10 @@ public sealed class TFBotGame(WeaponCatalog catalog, TFWeaponScripts scripts, TF
     /// <see cref="Nav.TFWalkCosts"/>.
     /// </summary>
     public IDecider Decider(BrainSetup setup)
-        => new Trees.TFDecider(setup, Classes()) { Feel = feel.Read(), Jumps = jumps?.Book, CourseEnds = _ends, Pin = pins?.Of(setup.Bot), RouteDashes = dashes, Walks = walks,
-                                     ScoutCleaverAim = cleaverAim?.Value ?? 1, RocketSelfDamageMax = rocketSelfDamageMax?.Value ?? 0f, HurtBrushes = _hurt };
+        => new Trees.TFDecider(setup, Classes()) { Feel = feel.Read(), Jumps = jumps?.Book, StickyJumps = jumps?.StickyBook, CourseEnds = _ends, Pin = pins?.Of(setup.Bot), RouteDashes = dashes, Walks = walks,
+                                     ScoutCleaverAim = cleaverAim?.Value ?? 1, RocketSelfDamageMax = rocketSelfDamageMax?.Value ?? 0f, HurtBrushes = _hurt,
+                                     MedicTrace = medicTrace?.Value is 1 or 2 && log is not null ? log.Msg : null, MedicTraceEvery = medicTrace?.Value == 2,
+                                     MedicSeeksTeam = medicSeek?.Value != 0 };
 
     public AbilityTable Abilities => _abilities;
 

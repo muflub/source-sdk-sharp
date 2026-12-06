@@ -47,7 +47,7 @@ public sealed partial class TFDecider
         private Tick _enemyUberAt = new(-100000);
         private long _bolts, _swings;
 
-        /// <summary>The kit's crossbow and Ubersaw, and an enemy Über in sight (the Kritz rule's memory), once a decide.</summary>
+        /// <summary>The kit's crossbow and Ubersaw, an enemy Über in sight (the Kritz rule's memory) and the teammates' deaths (the team save), once a decide.</summary>
         private void ReadKit(TFHud hud)
         {
             _crossbow = hud.TryWielded(TFLoadoutSlot.Primary, out TFKitItem primary) && primary.ItemClass == "tf_weapon_crossbow" ? primary.WeaponKind : -1;
@@ -57,6 +57,8 @@ public sealed partial class TFDecider
                 if (TeamRule.IsGameTeam(f.Team) && !TeamRule.Friends(D._self.Team, f.Team) && (f.Conditions & ActorConditions.Invulnerable) != 0)
                     _enemyUberAt = D._now;
             }
+
+            NoteMateDeaths();
         }
 
         /// <summary>The class rank of a primary patient by the medigun: the Kritzkrieg's Soldier, Demoman, Heavy; the Quick-Fix's Soldier, Demoman, Scout; else stock's.</summary>
@@ -145,9 +147,21 @@ public sealed partial class TFDecider
             return true;
         }
 
-        /// <summary>The Kritzkrieg's pop: on the push only, on a good patient, no enemy sentry in sight, no enemy Über seen lately.</summary>
+        /// <summary>
+        /// The Kritzkrieg's pop: stock's saves (the Medic about to die, the patient under half: stock's CTFBotMedicHeal treats every medigun
+        /// but the Vaccinator alike, tf_bot_medic_heal.cpp:648-672); else on the fight or the patient's advance on an enemy ahead (the user's
+        /// push), on a good patient, no enemy sentry in sight, no enemy
+        /// Über seen lately. Live at 4f2eeb4125 (cp_granary, ai_tf_medic_trace) a Kritz Medic held a full bar through his Scout patient's fall
+        /// to 36 of 125 under three enemies: the push rule alone never let it go.
+        /// </summary>
         private bool KritzPopWanted()
         {
+            if (StockSave())
+            {
+                _popWhy = PopSave;
+                return true;
+            }
+
             if (!_patient.Known || Carries(_patient) || !GoodTarget(_patient.Class) || Seconds(_enemyUberAt) < KritzAfterUberSeconds)
                 return false;
             foreach (ref readonly ThingFacts t in D._view.Things)
@@ -156,15 +170,23 @@ public sealed partial class TFDecider
                     return false;
             }
 
-            return Push();
+            // In the beam (the Fable review of r5med, second round, finding 1), on the fight or the advance on an enemy in sight.
+            return InBeam() && (Push() || Advance(inSight: true));
         }
 
-        /// <summary>The Quick-Fix's megaheal: to save the patient under half or the Medic about to die; never the push nor the trade.</summary>
+        /// <summary>The Quick-Fix's megaheal: to save the patient under half, the Medic about to die or the team being wiped (<see cref="TeamWiped"/>); never the push nor the trade.</summary>
         private bool QuickFixPopWanted()
         {
-            if ((D._self.Health < SelfSaveHealth && Seconds(_selfHurtAt) < 1f) || D._self.Health < LastHealth)
+            if (StockSave())
+            {
+                _popWhy = PopSave;
                 return true;
-            return _patient.Known && !Carries(_patient) && _patientMost > 0 && _patientHealth < PatientLowShare * _patientMost;
+            }
+
+            if (!_patient.Known || Carries(_patient) || !TeamWiped())
+                return false;
+            _popWhy = PopTeamSave;
+            return true;
         }
 
         /// <summary>A swing of the Ubersaw counted, for the harness.</summary>

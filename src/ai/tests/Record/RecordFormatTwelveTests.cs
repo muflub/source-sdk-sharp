@@ -48,6 +48,21 @@ public sealed class RecordFormatTwelveTests
         Assert.Equal((SelfHas, SeenHas, OtherHas), (back.Self.Conditions, back.Sighted[0].Conditions, back.Sighted[1].Conditions));
     }
 
+    /// <summary>
+    /// Another player's beam (<see cref="ActorConditions.HealedByAnother"/>, bit 7, lane r5med) rides format 10's byte: it comes back as
+    /// written, and it writes no format 12 tail (the same length as the snapshot without it).
+    /// </summary>
+    [Fact]
+    public void AnotherHealersBeamRoundTripsInFormatTensByte()
+    {
+        const ActorConditions beams = ActorConditions.Healed | ActorConditions.HealedByAnother;
+        AiSnapshot with = Snapshot(ActorConditions.None, beams, ActorConditions.Healed);
+        PerceivedView back = Decode(Encode(with));
+        Assert.Equal((beams, ActorConditions.Healed), (back.Sighted[0].Conditions, back.Sighted[1].Conditions));
+        Assert.False(AiRecordFormat.HasHighConditions(with));
+        Assert.Equal(Encode(Snapshot(ActorConditions.None, ActorConditions.Healed, ActorConditions.Healed)).Length, Encode(with).Length);
+    }
+
     /// <summary>The tail is appended: one byte for the self and one per sighted actor, after format 11's bytes, which stay the same.</summary>
     [Fact]
     public void TheTailFollowsFormatElevensBytesUnchanged()

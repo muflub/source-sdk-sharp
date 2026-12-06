@@ -1,5 +1,9 @@
 # Plan: the client's vtables (EngineApi and ManagedApi become interfaces)
 
+> **Reviewed 2026-12-06:** Done, then superseded:
+> `plan_forwarders_everywhere.md` removed every vtable crossing. The text
+> below is as it was written.
+
 Status: written and committed without review, on the user's instruction ("can
 write it but dont wait for me to confirm, just queue it after server is done",
 2026-10-01). Executed by the engineapi-vtables session after

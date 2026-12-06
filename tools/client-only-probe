@@ -161,8 +161,9 @@ def launch(log_path, tmpdir, extra_env, until, wait=240):
     os.makedirs(tmpdir, exist_ok=True)
 
     quoted = " ".join("'%s'" % a.replace("'", "'\\''") for a in BASE_ARGS)
-    line = (". '%s/tools/gpu-offload'; cd '%s' && exec %s %s"
-            % (ROOT, GAME_DIR, launch_command(MOD_DIR), quoted))
+    # With the displays awake (tools/displays.py): KWin maps no X11 window while they are DPMS-off.
+    line = (". '%s/tools/gpu-offload'; cd '%s' && exec python3 '%s/tools/displays.py' wrap -- %s %s"
+            % (ROOT, GAME_DIR, ROOT, launch_command(MOD_DIR), quoted))
 
     env = dict(os.environ, TMPDIR=tmpdir)
     env.update(extra_env)
@@ -188,10 +189,16 @@ def launch(log_path, tmpdir, extra_env, until, wait=240):
 
 
 def reap(popen):
+    # SIGTERM first: the displays wrap passes it on (source# kills the engine on SIGTERM) and puts the displays back;
+    # SIGKILL only when the group has not gone in 20 s.
     try:
-        os.killpg(os.getpgid(popen.pid), signal.SIGKILL)
-    except OSError:
-        pass
+        os.killpg(os.getpgid(popen.pid), signal.SIGTERM)
+        popen.wait(timeout=20)
+    except (OSError, subprocess.TimeoutExpired):
+        try:
+            os.killpg(os.getpgid(popen.pid), signal.SIGKILL)
+        except OSError:
+            pass
     try:
         popen.kill()
     except OSError:

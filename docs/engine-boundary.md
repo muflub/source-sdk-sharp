@@ -566,7 +566,7 @@ reason it is larger: it adds `IMovementPlayer` to the four above.
 `sourcesharp_gamesystem.cpp` used to open with the shim's entry-point
 prototypes and a paragraph over each group saying which file implements them
 and why they are there. The prototypes are generated now
-(`tools/entrypoint-decls` -> `src/sourcesharp/game/shared/sourcesharp_entrypoints.h`,
+(`tools/entrypoint-decls` -> `src/shared/native/sourcesharp_entrypoints.h`,
 `plan_shim.md` §5 3e), because every one of them was a second spelling of a
 signature `SourceSharpEngineApi` already declares and nothing checked the two
 against each other.
@@ -592,7 +592,7 @@ floor -- which is exactly what the movemath gate reported.
 `plan_shim.md` §5 3e's.** It said the four are "defined in
 game/shared/gamemovement.cpp rather than in this tree". They are not: that file
 left both vpcs at `plan_entity.md` step 8f-remove, and all four bodies are in
-`src/sourcesharp/game/shared/shell_movement.cpp`, serviced against the
+`src/shared/native/shell_movement.cpp`, serviced against the
 `CShellGameMovement` that is running the command. What is still true is the
 reason the shape is what it is -- every one of them needs the player whose
 command is being run, so they refuse outside a crossing.

@@ -29,8 +29,8 @@ are). It is built against the map tools' assemblies: MAPTOOLS_DIR, else the
 checkout maptools.lock.local names, else ../source-sdk-map-tools (the
 Makefile's default). A map without its .nav3d is refused. The props are
 in the map's checksum, which the .map2d beside it records (the map tools'
-Map2dReader refuses a stale one), so the .map2d is rebound to the new map as
-tools/descent-face-sides rebinds it, and one made for another map is refused.
+Map2dReader refuses a stale one), so the .map2d is rebound to the new map with
+tools/descent-face-sides' checksum, and one made for another map is refused.
 """
 import importlib.machinery
 import importlib.util

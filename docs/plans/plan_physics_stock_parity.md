@@ -1,5 +1,9 @@
 # Plan: every stock physics case works for managed entities
 
+> **Reviewed 2026-12-06:** Steps 1 to 10 are done; the user paused the rest
+> 2026-10-03. What is open is in `physics_parity_resume.md` and step 24 of
+> `plan_finish_all.md`. The text below is as it was written.
+
 Status: DRAFT for review (2026-10-01). Not committed until the user has read it.
 Base: server-novalve at d179270 + 56c4e5e. The case-by-case audit is in
 `docs/plans/physics_stock_audit.md` (stock blob 22288b9; case ids A1..O used below).

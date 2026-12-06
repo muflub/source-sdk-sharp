@@ -175,9 +175,10 @@ public sealed class TFRocket : FlyingProjectile, ITFOwnedProjectile
     /// <summary>
     /// The first launcher, whose item the blast's hooks read after a deflection too: stock's blast carries
     /// <c>GetOriginalLauncher()</c> (tf_weaponbase_rocket.cpp:509), which <c>SetLauncher</c> sets only once
-    /// (baseprojectile.cpp:105-107); the radius reads the deflector's (<c>m_hLauncher</c>, :582).
+    /// (baseprojectile.cpp:105-107); the radius reads the deflector's (<c>m_hLauncher</c>, :582). -1 until armed: the
+    /// blast's "the attacker's" arm.
     /// </summary>
-    private int _launcherOwnerIndex;
+    private int _launcherOwnerIndex = -1;
 
     private string _launcherName = "";
 
@@ -249,6 +250,10 @@ public sealed class TFRocket : FlyingProjectile, ITFOwnedProjectile
         // GetOriginalLauncher() (tf_weaponbase_rocket.cpp:509), which
         // SetLauncher sets only once (baseprojectile.cpp:105-107).
         WeaponName = Players.GetActiveWeapon(deflector);
+        // SetLauncher's first-non-null rule (baseprojectile.cpp:105-108): a rocket with no launcher item behind it (a
+        // spawner's, or one whose launcher is gone) takes the deflector's weapon as its first (review r5-sol4 finding 3).
+        if (Owners.ItemOf(_launcherOwnerIndex, _launcherName) is null)
+            (_launcherOwnerIndex, _launcherName) = (_ownerIndex, WeaponName);
         State.TeamNumber = Team();
         State.Critical = Critical;
         State.OwnerIndex = _ownerIndex;
@@ -548,18 +553,30 @@ public sealed class TFPipebomb : ScriptedEntity, ITFOwnedProjectile
         TFGrenadeRay.TouchOnTheBox(Entities, Handle);
     }
 
+    /// <summary>What the thrower's own pass is worth (<see cref="ThrownBy"/>'s script damage; after a deflection, the deflector's weapon's).</summary>
+    private float _selfBaseDamage;
+
+    /// <summary>What the thrower's own pass in the blast is worth now, as the deflection's log line tells it.</summary>
+    public float SelfBaseDamage => _selfBaseDamage;
+
     /// <summary>
     /// The thrower's deal: full damage, radius, fuse — and the grenade mode
     /// (<see cref="Mode"/>), whose cannonball re-shells the pipe stock's
     /// <c>Spawn</c> arms (<c>tf_weapon_grenade_pipebomb.cpp:513-516</c>).
+    /// <paramref name="scriptDamage"/> is the weapon script's own damage, which
+    /// the thrower's own pass takes in place of the shot's (stock
+    /// tf_gamerules.cpp:5669-5671: the launcher's <c>m_nDamage</c>, so a
+    /// <c>mult_dmg</c> launcher pushes its Demoman as the stock one does);
+    /// null, a pipe with no launcher behind it, keeps the shot's.
     /// </summary>
     public void ThrownBy(EntityHandle thrower, Vector velocity, float fullDamage, float radius,
                          TFWeaponId weapon, string weaponName, bool critical,
-                         int grenadeMode = TFProjectileDefs.GrenadeModeRegular, int? team = null)
+                         int grenadeMode = TFProjectileDefs.GrenadeModeRegular, int? team = null, float? scriptDamage = null)
     {
         _thrower = thrower;
         _team = team;
         FullDamage = fullDamage;
+        _selfBaseDamage = scriptDamage ?? fullDamage;
         Radius = radius;
         Weapon = weapon;
         WeaponName = weaponName;
@@ -690,12 +707,15 @@ public sealed class TFPipebomb : ScriptedEntity, ITFOwnedProjectile
     /// deliberate keep (<c>:1919-1926</c>: grenades are owned through the
     /// thrower, so the deflection leaves it).
     /// </summary>
-    public void DeflectedBy(EntityHandle deflector, bool deflectorCritBoosted, string launcherName)
+    public void DeflectedBy(EntityHandle deflector, bool deflectorCritBoosted, string launcherName, float? scriptDamage = null)
     {
         _thrower = deflector;
         _team = null; // the deflector's now (:1094-1097)
         _ownerIndex = Entities.GetIndex(deflector);
         WeaponName = launcherName;
+        // The launcher is the deflector's weapon now (:1249), whose script damage the thrower's own pass takes
+        // (tf_weaponbase_grenadeproj.cpp:387, tf_gamerules.cpp:5669-5671); none given, the pipe's own.
+        _selfBaseDamage = scriptDamage ?? FullDamage;
         if (deflectorCritBoosted)
             Critical = true;
         DeflectedCount++;
@@ -929,7 +949,7 @@ public sealed class TFPipebomb : ScriptedEntity, ITFOwnedProjectile
         Blast.Apply(Origin, TFBlast.Of(damage, BlastRadius, bits),
                     Attribution(), Handle,
                     ignored: Handle, Weapon, WeaponName, Critical, directVictim,
-                    selfRadius: TFProjectileDefs.GrenadeJumpRadius, selfBaseDamage: FullDamage);
+                    selfRadius: TFProjectileDefs.GrenadeJumpRadius, selfBaseDamage: _selfBaseDamage);
         Log.Msg($"[TF2/Projectiles] {TFProjectileEntityNames.Pipebomb} exploded at {Origin}\n");
         Remove();
     }
@@ -1359,13 +1379,25 @@ public sealed class TFStickybomb : ScriptedEntity, ITFOwnedProjectile
             ConVars.AirDetRadius.Value, 1f);
     }
 
+    /// <summary>What the thrower's own pass is worth (<see cref="ThrownBy"/>'s script damage).</summary>
+    private float _selfBaseDamage;
+
+    /// <summary>
+    /// The thrower's deal. <paramref name="scriptDamage"/> is the weapon
+    /// script's own damage, which the thrower's own pass takes in place of the
+    /// shot's (stock tf_gamerules.cpp:5669-5671: the launcher's
+    /// <c>m_nDamage</c>, so the Sticky Jumper's <c>mult_dmg</c> 0 and the
+    /// Quickiebomb's 0.85 push their Demoman as the stock launcher does);
+    /// null, a sticky with no launcher behind it, keeps the shot's.
+    /// </summary>
     public void ThrownBy(EntityHandle thrower, Vector velocity, float fullDamage, float radius,
                          TFWeaponId weapon, string weaponName, bool critical,
-                         int pipebombMode = TFProjectileDefs.GrenadeModeRemoteDetonate)
+                         int pipebombMode = TFProjectileDefs.GrenadeModeRemoteDetonate, float? scriptDamage = null)
     {
         _thrower = thrower;
         _createdAt = Clock.Now; // m_flCreationTime, for the young-pipe damage type
         FullDamage = fullDamage;
+        _selfBaseDamage = scriptDamage ?? fullDamage;
         Radius = radius;
         Weapon = weapon;
         WeaponName = weaponName;
@@ -1601,7 +1633,7 @@ public sealed class TFStickybomb : ScriptedEntity, ITFOwnedProjectile
         Blast.Apply(Origin, TFBlast.Of(FullDamage, GetDamageRadius(), bits),
                     Entities.IsValid(_thrower) ? _thrower : Handle, Handle, ignored: Handle,
                     Weapon, WeaponName, Critical, directVictim: EntityHandle.None,
-                    selfRadius: TFProjectileDefs.GrenadeJumpRadius, selfBaseDamage: FullDamage);
+                    selfRadius: TFProjectileDefs.GrenadeJumpRadius, selfBaseDamage: _selfBaseDamage);
         Log.Msg($"[TF2/Projectiles] {TFProjectileEntityNames.Stickybomb} detonated at {Origin}\n");
         Remove();
     }

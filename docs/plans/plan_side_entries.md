@@ -1,5 +1,8 @@
 # plan_side_entries: one entry per side, no `int side` across the boundary
 
+> **Reviewed 2026-12-06:** Done: each side has its own entry
+> (`ServerEntry.cs`, `ClientEntry.cs`). The text below is as it was written.
+
 The user (2026-10-01): "split [LoadSideV2(int side, ...)] into a method for client and a method
 for server and then home them in the right server & client modules ... basically i dont want to see
 `int side` being passed around". Shaped by source-sdk-sharp-48's P5 (plan_side_isolation.md §2.3,

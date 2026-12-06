@@ -77,7 +77,7 @@ public sealed class TFEngineerRosterTests
         }));
         var sent = new Commands();
         return (new TFBotClassPick(null!, null!, null!, sent, null!, new TFBotPins(), convars.Declare<AiBotClassCooldownConVar>(),
-                                   convars.Declare<AiBotClassStayConVar>(), convars.Declare<AiBotClassesReadyConVar>(), null!, null!, null!, null!), sent);
+                                   convars.Declare<AiBotClassStayConVar>(), convars.Declare<AiBotClassesReadyConVar>(), null!, null!, null!, null!, null!, null!), sent);
     }
 
     /// <summary>A red team of five Soldiers and the dead Engineer: it wants a Medic, so the Engineer would change.</summary>
@@ -95,7 +95,7 @@ public sealed class TFEngineerRosterTests
     {
         (TFBotClassPick pick, Commands sent) = Pick();
         pick.Step(10f, false, [new TFClassSeat(3, Engineer, (int)TFTeam.Red, TFClass.Engineer, false, null, holds)], Team(),
-                  new int[(int)TFClass.CountAll], 30f, 120f);
+                  new int[(int)TFClass.CountAll], 30f, 120f, reevaluate: false);
         return [.. sent.Sent.Select(s => s.Command)];
     }
 

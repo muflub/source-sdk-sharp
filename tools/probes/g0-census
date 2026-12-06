@@ -75,7 +75,7 @@ case "$MODE" in
 esac
 
 mod_args=(); [[ -n "$MOD" ]] && mod_args=(-mod "$MOD")
-( cd "$GAME" && . "$ROOT/tools/gpu-offload" && exec env "${env_args[@]}" ./source\# "${engine_args[@]}" "${mod_args[@]}" \
+( cd "$GAME" && . "$ROOT/tools/gpu-offload" && exec python3 "$ROOT/tools/displays.py" wrap -- env "${env_args[@]}" ./source\# "${engine_args[@]}" "${mod_args[@]}" \
     -debugapi -debugapisocket -debuguiserve -debugui -condebug -nomessagebox -nocrashdialog -novid -windowed -w 1280 -h 720 -nohltv \
     +tv_enable 0 +sv_lan 1 -hushsteam +fps_max 60 -background -instance -port $((27400 + $$ % 300)) \
     > "$OUT/launcher.log" 2>&1 ) &

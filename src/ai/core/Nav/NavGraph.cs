@@ -255,11 +255,42 @@ public sealed class NavGraph
             }
 
             if (next < 0)
+                next = AcrossCorner(at, x, y, cls, obstacles);
+            if (next < 0)
                 return false;
             at = next;
         }
 
         return MathF.Abs(_cells[at].FloorZ - b.Z) <= CornerFloorReach;
+    }
+
+    /// <summary>
+    /// The cell holding (<paramref name="x"/>, <paramref name="y"/>) a line reaches from <paramref name="at"/> across a cell's
+    /// corner between two of <see cref="WalkableLine"/>'s samples, or -1: a cell that two of <paramref name="at"/>'s neighbours
+    /// both lead to, each step passable, as a body crossing the corner overlaps both cells beside it (the corner of a wall
+    /// beside the line leaves one of them out, and the line is no walk). Sampled every 4 u, one line in five across open
+    /// 16 u cells stepped over such a corner and was refused (lane r5nav).
+    /// </summary>
+    private int AcrossCorner(int at, float x, float y, ClearanceClass cls, NavObstacleState obstacles)
+    {
+        int target = -1, side = -1;
+        foreach (NavEdge e in EdgesFrom(at))
+        {
+            if (e.Type is not (NavEdgeType.Walk or NavEdgeType.Door) || e.To == side || !Passable(e, cls, obstacles))
+                continue;
+            foreach (NavEdge f in EdgesFrom(e.To))
+            {
+                if (f.Type is not (NavEdgeType.Walk or NavEdgeType.Door) || (target >= 0 && f.To != target)
+                    || !Holds(_cells[f.To], x, y) || !Passable(f, cls, obstacles))
+                    continue;
+                if (side >= 0)
+                    return f.To;
+                (target, side) = (f.To, e.To);
+                break;
+            }
+        }
+
+        return -1;
     }
 
     /// <summary>

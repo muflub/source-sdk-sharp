@@ -1,5 +1,8 @@
 # plan_shim_areas_split.md: logic sees seams, never the native wrapper
 
+> **Reviewed 2026-12-06:** Done: phases 1 to 11 are on main (phase 11 is
+> `821817733d`). The text below is as it was written.
+
 Status: approved 2026-10-19 ("commit plan and start"); in progress.
 Measured at 9fb726b (main, #11).
 Main has since moved to 4cb8137 (15 commits, three retiring shim slots): the

@@ -324,11 +324,13 @@ public sealed partial class TFDecider
             _drawWas = drawn;
         }
 
-        /// <summary>A death with the bow drawn ends the draw (<see cref="Died"/>).</summary>
-        private void BowDied()
+        /// <summary>A death with the bow drawn ends the draw (<see cref="LifeEnded"/>); a class changed alive ends it for no counted cause.</summary>
+        private void BowDied(bool died)
         {
-            if (_drawWas)
+            if (_drawWas && died)
                 _drawEndDeath++;
+            else if (_drawWas)
+                _drawEndOther++;
             else if (_endPending)
                 _drawEndOther++;
             (_drawnBefore, _letGo, _bowAmmoSeen, _drawWas, _endPending) = (0f, false, -1, false, false);

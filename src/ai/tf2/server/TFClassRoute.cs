@@ -76,7 +76,7 @@ public sealed class TFClassRoute(AiBots bots, ServerAiSession ai, ITFPlayerStats
 
         return new DebugRouteReply(200, AiJson.Write(new
         {
-            clock = new { changes = pick.Clock.Changes, held = pick.Clock.Held, kept_medic = pick.Clock.Kept(TFClass.Medic), kept_engineer = pick.Clock.Kept(TFClass.Engineer), last_at = float.IsFinite(pick.Clock.LastAt) ? Math.Round(pick.Clock.LastAt, 1) : -1 },
+            clock = new { changes = pick.Clock.Changes, reevaluated = pick.Clock.Reevaluated, held = pick.Clock.Held, kept_medic = pick.Clock.Kept(TFClass.Medic), kept_engineer = pick.Clock.Kept(TFClass.Engineer), last_at = float.IsFinite(pick.Clock.LastAt) ? Math.Round(pick.Clock.LastAt, 1) : -1 },
             bots = rows,
         }));
     }

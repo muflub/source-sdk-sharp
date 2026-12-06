@@ -163,10 +163,82 @@ public class TFProjectileBehaviour(TFWeaponParts parts) : TFWeaponBehaviour(part
     /// the plain jars' purse is the effect bar, the gas's the COMBO meter —
     /// for both the count the press spends is the bar's refill, the
     /// <c>OnResourceMeterFilled</c>' grenade back (:102-109) standing in the
-    /// same place the plain jar's regen grants its round.
+    /// same place the plain jar's regen grants its round. The Flying
+    /// Guillotine is the family's too (<c>CTFCleaver : CTFJar</c>,
+    /// tf_weapon_jar.h:107, its bar 5.1 s :120): the same count gate and
+    /// FireJar's spend at the press.
     /// </summary>
     private static bool IsJar(TFWeaponScript script) =>
-        script.Id is TFWeaponId.Jar or TFWeaponId.JarMilk or TFWeaponId.JarGas;
+        script.Id is TFWeaponId.Jar or TFWeaponId.JarMilk or TFWeaponId.JarGas or TFWeaponId.Cleaver;
+
+    /// <summary>
+    /// The <c>CTFJar</c> family's late toss: <c>FireJar</c> starts the bar's
+    /// regen at the press and sets <c>TossJarThink</c> 0.1 s on
+    /// (<c>tf_weapon_jar.cpp:133-137</c>), which plays the shot's sound and
+    /// launches from the eye as it is then (:163-196): every jar
+    /// (<see cref="IsJar"/>).
+    /// </summary>
+    private static bool TossesLate(TFWeaponScript script) => IsJar(script);
+
+    /// <summary>The toss's delay behind the press (<c>tf_weapon_jar.cpp:136</c>).</summary>
+    public const float JarTossDelay = 0.1f;
+
+    /// <summary>A late toss waiting for <see cref="JarTossDelay"/>; its time is <see cref="WeaponNetState.BehaviourTimeA"/>.</summary>
+    private const int ModeTossPending = 1 << ModeKindShift;
+
+    /// <summary>The waiting toss's shot rolled a crit at the press (stock's <c>IsCurrentAttackACrit</c> read at the toss).</summary>
+    private const int ModeTossCrit = 1 << (ModeKindShift + 1);
+
+    /// <summary>
+    /// The waiting toss: its sound, and the projectile from the eye of this
+    /// command, the shot's damage through the chain again with the press's
+    /// crit (no second roll).
+    /// </summary>
+    private void Toss(in WeaponAttackContext attack, TFWeaponScript script)
+    {
+        var shot = TakeToss(in attack, script);
+        PlaySound(in attack, script, shot.Critical ? WeaponScriptSound.Burst : WeaponScriptSound.Single);
+        if (attack.EffectsLive)
+            Parts.Effects.Projectile(in attack, script, shot, charge: 0f);
+    }
+
+    /// <summary>
+    /// The waiting toss's shot, the latch cleared: the damage through the
+    /// chain again with the press's crit.
+    /// </summary>
+    private ShotDamage TakeToss(in WeaponAttackContext attack, TFWeaponScript script)
+    {
+        var weapon = attack.Weapon;
+        bool crit = (weapon.BehaviourMode & ModeTossCrit) != 0;
+        weapon.BehaviourMode &= ~(ModeTossPending | ModeTossCrit);
+
+        // The gas face's meter falls with the toss (RemoveJarGas in
+        // CreateJarProjectile, tf_weapon_jar_gas.cpp:84-89); at a hand-off,
+        // as the weapon's state leaves the hands for its slot.
+        if (script.Id == TFWeaponId.JarGas)
+            TFItemMeter.Use(weapon);
+        var context = Context(in attack, script);
+        float damage = Parts.Hooks.ModifyDamage(in context, ShotBaseDamage(in attack, script));
+        return crit ? Critical(damage) : new ShotDamage(damage);
+    }
+
+    /// <summary>
+    /// A waiting toss whose jar leaves the hands (a switch, or the death's
+    /// strip): stock's think outlives the holster and tosses at its own time
+    /// from the thrower's eye then (<c>tf_weapon_jar.cpp:136</c>, :163-196),
+    /// so the toss goes to the server's clock
+    /// (<see cref="ITFWeaponEffects.TossLater"/>) for the press's 0.1 s,
+    /// owned by the weapon's carrier (a holster runs on no command); the
+    /// clock plays the shot's sound at the launch through the carrier's arms.
+    /// </summary>
+    private void HandOffToss(in WeaponAttackContext attack, TFWeaponScript script)
+    {
+        var weapon = attack.Weapon;
+        float at = weapon.BehaviourTimeA;
+        var shot = TakeToss(in attack, script);
+        if (attack.EffectsLive)
+            Parts.Effects.TossLater(attack with { Command = attack.Command with { OwnerIndex = weapon.OwnerIndex } }, script, shot, at);
+    }
 
     /// <summary>
     /// The stickybomb launcher's own secondary is the detonation, not the
@@ -218,6 +290,12 @@ public class TFProjectileBehaviour(TFWeaponParts parts) : TFWeaponBehaviour(part
     /// </summary>
     public override void Holster(in WeaponAttackContext attack)
     {
+        // Stock's toss think outlives a holster (an entity think neither the
+        // switch nor the death cancels): a toss still waiting is handed to the
+        // server's clock for its own time.
+        if (ScriptOf(attack.Type) is { } late && TossesLate(late) && (attack.Weapon.BehaviourMode & ModeTossPending) != 0)
+            HandOffToss(in attack, late);
+
         if (ScriptOf(attack.Type) is { Id: TFWeaponId.Crossbow } script && attack.Weapon.Clip == 0)
         {
             var weapon = attack.Weapon;
@@ -265,7 +343,9 @@ public class TFProjectileBehaviour(TFWeaponParts parts) : TFWeaponBehaviour(part
             return;
 
         var weapon = attack.Weapon;
-        (weapon.Clip, weapon.Reserve) = TFItemMeter.RegenFinished(weapon) ? (1, 1) : (0, 0);
+        // A toss still waiting has spent its round (the gas face's meter
+        // stands full until the toss): no count back before it.
+        (weapon.Clip, weapon.Reserve) = TFItemMeter.RegenFinished(weapon) && (weapon.BehaviourMode & ModeTossPending) == 0 ? (1, 1) : (0, 0);
     }
 
     public override bool BeforePrimaryAttack(in WeaponAttackContext attack)
@@ -306,6 +386,9 @@ public class TFProjectileBehaviour(TFWeaponParts parts) : TFWeaponBehaviour(part
         if (ScriptOf(attack.Type) is { } script)
         {
             var weapon = attack.Weapon;
+            if (TossesLate(script) && (weapon.BehaviourMode & ModeTossPending) != 0 && attack.Now >= weapon.BehaviourTimeA)
+                Toss(in attack, script);
+
             if (Charges(script))
             {
                 bool held = (weapon.LastButtons & (int)InputButtons.Attack) != 0;
@@ -410,11 +493,13 @@ public class TFProjectileBehaviour(TFWeaponParts parts) : TFWeaponBehaviour(part
 
         // The jar's second purse empties with the round: the bar restart
         // stock's FireJar opens (StartEffectBarRegen, tf_weapon_jar.cpp:135),
-        // the meter back at zero for the regen the frame tail runs; the gas
-        // face's spend is the same zero under RemoveJarGas
-        // (tf_weapon_jar_gas.cpp:255-265), the grenade behind it the purse
-        // arm above spends.
-        if (IsJar(script))
+        // the meter back at zero for the regen the frame tail runs. Not the
+        // gas face's: its meter falls at the toss, RemoveJarGas inside
+        // CreateJarProjectile (tf_weapon_jar_gas.cpp:84-89, 255-265; see
+        // TakeToss), its grenade here at the press with every jar's
+        // (RemoveProjectileAmmo, tf_weaponbase_gun.cpp:352), the purse arm
+        // above.
+        if (IsJar(script) && script.Id != TFWeaponId.JarGas)
             TFItemMeter.Use(weapon);
 
         var shot = ModifyShot(in attack, default);
@@ -431,9 +516,19 @@ public class TFProjectileBehaviour(TFWeaponParts parts) : TFWeaponBehaviour(part
         }
 
         SendAnim(in attack, WeaponAnim.Primary);
-        PlaySound(in attack, script, shot.Critical ? WeaponScriptSound.Burst : WeaponScriptSound.Single);
-        if (attack.EffectsLive)
-            Parts.Effects.Projectile(in attack, script, shot, charge);
+        if (TossesLate(script))
+        {
+            // FireJar's toss think (tf_weapon_jar.cpp:136): the sound and the
+            // projectile wait 0.1 s, the frame tail's arm above throws them.
+            weapon.BehaviourMode = (weapon.BehaviourMode & ~ModeTossCrit) | ModeTossPending | (shot.Critical ? ModeTossCrit : 0);
+            weapon.BehaviourTimeA = attack.Now + JarTossDelay;
+        }
+        else
+        {
+            PlaySound(in attack, script, shot.Critical ? WeaponScriptSound.Burst : WeaponScriptSound.Single);
+            if (attack.EffectsLive)
+                Parts.Effects.Projectile(in attack, script, shot, charge);
+        }
 
         weapon.NextPrimaryAttack = attack.Now + FireDelay(in attack, script);
         weapon.TimeWeaponIdle = weapon.NextPrimaryAttack;

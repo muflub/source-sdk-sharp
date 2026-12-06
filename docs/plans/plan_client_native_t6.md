@@ -1,5 +1,9 @@
 # client.so T6: injection, not lookup
 
+> **Reviewed 2026-12-06:** Done: landed 2026-11-02. One slot retirement
+> waits for the ABI pass (step 41 of `plan_finish_all.md`). The text below
+> is as it was written.
+
 **Status:** in progress (user 2026-11-01: "do the same for client.so"), lane
 `../ss-t6` branch `t6-client`. C0 and the first C1 steps landed on main
 `ad7e68a59` (2026-11-01): client locator_calls 264 -> 183, engine_global_reads

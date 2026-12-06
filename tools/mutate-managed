@@ -68,6 +68,8 @@ if __name__ == '__main__':
     if find not in original:
         sys.exit('anchor not present in %s' % rel)
 
+    # The mark first (tools/mutation-lock mark): killed before the restore, it leaves the mutant named and every later build refused.
+    subprocess.run([os.path.join(HERE, 'mutation-lock'), 'mark', rel], check=True)
     try:
         io.open(path, 'w', encoding='utf-8').write(original.replace(find, repl, 1))
         os.utime(path, (time.time() + 1, time.time() + 1))
@@ -79,6 +81,7 @@ if __name__ == '__main__':
     finally:
         io.open(path, 'w', encoding='utf-8').write(original)
         os.utime(path, (time.time() + 2, time.time() + 2))
+        subprocess.run([os.path.join(HERE, 'mutation-lock'), 'unmark', rel], check=True)
 
     rc, out = run(flt)
     print('RESTORED -> %s (exit %d)' % ('RED' if rc else 'GREEN', rc))

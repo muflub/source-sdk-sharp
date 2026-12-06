@@ -8,6 +8,7 @@
 using SourceSharp.Abi;
 using TF2.Server.Projectiles;
 using TF2.Shared;
+using TF2.Shared.Movement;
 
 namespace SourceSharp.Ai.TF2.Jump;
 
@@ -104,6 +105,9 @@ public sealed class BlastJumpSim
     /// <summary>The movement under the flight, for a caller that walks without firing.</summary>
     public SoldierMover Mover => _mover;
 
+    /// <summary>What it fires: a sticky launcher's shot waits for the second trigger (<see cref="JumpPilot.Detonating"/>).</summary>
+    public JumpLauncher Launcher => _launcher;
+
     /// <summary>The free space it flies through, for a caller that asks whether a body fits somewhere before flying from it.</summary>
     public VoxelMoveWorld World => _world;
 
@@ -149,7 +153,17 @@ public sealed class BlastJumpSim
         _readyAt = 0f;
         _wasOnGround = start.OnGround;
         _blastDamage = 0f;
+        _waterSurface = start.WaterSurface;
     }
+
+    private float _waterSurface;
+
+    /// <summary>
+    /// Whether the body is in water now (<c>FL_INWATER</c>, a water level above none: the point a unit over its feet is under the
+    /// surface, baseplayer_shared.cpp:2012-2035): the start's surface (<see cref="JumpStart.WaterSurface"/>) over the origin and one
+    /// unit. None (NaN): never.
+    /// </summary>
+    public bool InWater => _mover.Origin.Z + 1f < _waterSurface;
 
     /// <summary>Runs one command of the run <see cref="Begin"/> started, and answers where it left the body.</summary>
     public JumpPoint Step(in JumpCommand command)
@@ -382,7 +396,7 @@ public sealed class BlastJumpSim
         float distance = TFRadiusDamage.VictimDistance(source, directHit: false, isPlayer: true, center, origin, line.EndPos);
         TFBlast own = TFBlast.Of(_launcher.Damage, _launcher.Radius, _launcher.Bits).SelfPass(_launcher.SelfRadius, _launcher.Damage);
         float forceDamage = TFRadiusDamage.VictimDamage(own, distance, self: true, _launcher.Weapon)
-                            * TFRadiusDamage.SelfDamageScale(soldier, blast, onGround, inWater: false);
+                            * TFRadiusDamage.SelfDamageScale(soldier, blast, onGround, InWater);
         if (forceDamage <= 0f)
             return 0f;
 

@@ -33,7 +33,7 @@ public sealed class TFClassPickServiceTests
             ["ai_bot_classes_ready"] = "scout,sniper,demoman,medic,heavy,pyro,spy,engineer", ["ai_bot_class_cooldown"] = "30", ["ai_bot_class_stay"] = "120",
         }));
         _pick = new TFBotClassPick(null!, null!, null!, _commands, null!, new TFBotPins(), convars.Declare<AiBotClassCooldownConVar>(),
-                                   convars.Declare<AiBotClassStayConVar>(), convars.Declare<AiBotClassesReadyConVar>(), null!, null!, null!, null!);
+                                   convars.Declare<AiBotClassStayConVar>(), convars.Declare<AiBotClassesReadyConVar>(), null!, null!, null!, null!, null!, null!);
     }
 
     private static EntityHandle Player(int slot) => new(0x0001_0000u | (uint)slot);
@@ -48,7 +48,7 @@ public sealed class TFClassPickServiceTests
         return counts;
     }
 
-    private void Step(float now, params TFClassSeat[] seats) => _pick.Step(now, false, seats, Red(5), new int[(int)TFClass.CountAll], Cooldown, Stay);
+    private void Step(float now, params TFClassSeat[] seats) => _pick.Step(now, false, seats, Red(5), new int[(int)TFClass.CountAll], Cooldown, Stay, reevaluate: false);
 
     private int Changes => _commands.Sent.Count(c => c.Command != TFBotClassPick.Word(TFClass.Soldier));
 
@@ -120,7 +120,7 @@ public sealed class TFClassPickServiceTests
     [Fact]
     public void AFirstPickAsksAndStartsNoClock()
     {
-        _pick.Step(5f, false, [new TFClassSeat(3, Player(3), (int)TFTeam.Red, TFClass.Undefined, true, null)], Red(5), new int[(int)TFClass.CountAll], Cooldown, Stay);
+        _pick.Step(5f, false, [new TFClassSeat(3, Player(3), (int)TFTeam.Red, TFClass.Undefined, true, null)], Red(5), new int[(int)TFClass.CountAll], Cooldown, Stay, reevaluate: false);
         Assert.Equal("joinclass medic", _commands.Sent.Single().Command);
         Assert.True(_pick.Clock.Open(6f, Cooldown, setup: false));
     }

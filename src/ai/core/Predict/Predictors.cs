@@ -140,7 +140,8 @@ public static class AimLead
     /// <summary>
     /// Where a body launched from <paramref name="from"/> looking at <paramref name="look"/> (forward at <paramref name="speed"/>
     /// plus <paramref name="launchUp"/> along the look's up) comes down through <paramref name="floorZ"/>, falling at
-    /// <paramref name="gravity"/> with quadratic <paramref name="drag"/>: a 100 Hz flight of at most 5 s. Null when it never does.
+    /// <paramref name="gravity"/> with quadratic <paramref name="drag"/>: a 100 Hz flight of at most 5 s. Null when it never does,
+    /// as when the floor is above the launch and the flight falls away under it without rising to it.
     /// </summary>
     public static AiVector? LandsAt(AiVector from, AiVector look, float speed, float gravity, float launchUp, float drag, float floorZ)
     {
@@ -154,6 +155,9 @@ public static class AimLead
             AiVector next = p + v * dt;
             if (v.Z < 0f && next.Z <= floorZ)
             {
+                // Falling while under the floor never comes down through it.
+                if (p.Z <= floorZ)
+                    return null;
                 float t = (p.Z - floorZ) / MathF.Max(1e-4f, p.Z - next.Z);
                 return p + (next - p) * t;
             }

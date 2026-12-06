@@ -9,6 +9,13 @@ so `make debug`) while it builds. Whichever comes second waits, and says what it
 
   tools/mutation-lock run [--say WHAT] [--timeout S] [--build-apart] -- CMD ARGS...   run CMD holding the lock
   tools/mutation-lock --self-test
+  tools/mutation-lock --wiring                 each caller (three harnesses, the build) re-execs through the lock
+  tools/mutation-lock mark|unmark REL          a harness's mutant in REL, before writing it / after restoring it
+
+A harness marks a file before it writes a mutant there and unmarks it after the restore (bin/mutation.pending): a
+harness killed in between leaves the mark, and every later run (the build included) is refused, naming the file, until
+the file is restored and the mark deleted. A waiter prints the holder's pid and what it is. The variable a holder sets
+is its lock's path, so a holder of another tree's lock, or an exported 1, takes no lock off.
 
 A harness runs with --build-apart (tools/mutate-managed, tools/mutate-native and tools/ai-mutations do; a lane's own
 harness must too): its CMD gets SourceSharpConfig=mutants, which MSBuild reads as the property Directory.Build.props
@@ -19,8 +26,8 @@ bin/<config>/bin/linux64, every config but mutants) before and after CMD: any th
 (exit 76) whatever CMD returned, so a harness that still writes there is caught, not trusted.
 
 The lock is flock(2) on bin/mutation.lock in the tree this script is in (from its own location, never a worktree path),
-so it dies with its holder. CMD runs with SS_MUTATION_LOCK_HELD=1 in its environment, and a run under a holder does not
-take the lock again: a harness's own build (or `make debug` inside a held run) goes on at once. --timeout S gives up
+so it dies with its holder. CMD runs with SS_MUTATION_LOCK_HELD set to the lock's path, and a run under this tree's holder
+does not take the lock again: a harness's own build (or `make debug` inside a held run) goes on at once. --timeout S gives up
 after S seconds (exit 75) where the default waits as long as it takes.
 
 Wired: tools/mutate-managed, tools/mutate-native, tools/ai-mutations and tools/build/buildsourcesharp. NOT covered:
@@ -28,8 +35,7 @@ Wired: tools/mutate-managed, tools/mutate-native, tools/ai-mutations and tools/b
 - a native mutant's build: CMake does not read SourceSharpConfig, so it builds in the farm's tree as ever; the
   deployed-hash check fails such a run if it relinked a deployed library;
 - a test leg (`make ai-test`, `make managed-test`) started from another session, which builds outside the lock;
-- another tree: the variable names no tree, so a holder of this tree's lock that builds another tree skips that
-  tree's lock, and an exported SS_MUTATION_LOCK_HELD=1 turns the lock off.
+- a harness that marks nothing (a lane's own): killed mid-mutant, its mutant is not refused by the next build.
 A frozen batch still means no build, test or mutant in its tree until it ends.
 """
 import fcntl
@@ -46,6 +52,10 @@ ROOT = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
 HELD = "SS_MUTATION_LOCK_HELD"
 GAVE_UP = 75
 DEPLOYED_CHANGED = 76
+PENDING = 77
+PROBED = 78
+# Set to 1, a run prints that it is wired and runs nothing (the wiring check: each caller re-execs through the lock).
+PROBE = "SS_MUTATION_LOCK_PROBE"
 MUTANT_CONFIG = "mutants"
 
 
@@ -56,23 +66,67 @@ def lock_path(root=ROOT):
 def acquire(path, say="", timeout=None, out=sys.stderr):
     """An open file holding the exclusive lock on `path`, or None when `timeout` seconds passed first."""
     os.makedirs(os.path.dirname(path), exist_ok=True)
-    f = open(path, "a")
+    f = open(path, "a+")
     try:
         fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        return f
+        return named(f, say)
     except BlockingIOError:
         pass
-    print("mutation-lock: %s waits for %s (a mutant in the tree, or a build)" % (say or "this run", path), file=out, flush=True)
+    f.seek(0)
+    holder = f.read().strip() or "an unnamed holder"
+    print("mutation-lock: %s waits for %s, held by %s (a mutant in the tree, or a build)" % (say or "this run", path, holder),
+          file=out, flush=True)
     end = None if timeout is None else time.monotonic() + timeout
     while True:
         try:
             fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            return f
+            return named(f, say)
         except BlockingIOError:
             if end is not None and time.monotonic() >= end:
                 f.close()
                 return None
             time.sleep(0.2)
+
+
+def named(f, say):
+    """The held lock file, its content the holder's pid and what it is, for a waiter to print."""
+    f.seek(0)
+    f.truncate()
+    f.write("pid %d (%s)\n" % (os.getpid(), say or "a run"))
+    f.flush()
+    return f
+
+
+def pending_path(root=ROOT):
+    return os.path.join(root, "bin", "mutation.pending")
+
+
+def pending(root=ROOT):
+    """The files a harness wrote a mutant into and has not restored (bin/mutation.pending, one per line)."""
+    try:
+        with open(pending_path(root)) as f:
+            return [line.rstrip("\n") for line in f if line.strip()]
+    except FileNotFoundError:
+        return []
+
+
+def mark(rel, root=ROOT):
+    """A harness about to write a mutant into <rel> says so: a harness killed before its restore leaves the mark."""
+    os.makedirs(os.path.dirname(pending_path(root)), exist_ok=True)
+    with open(pending_path(root), "a") as f:
+        f.write(rel + "\n")
+
+
+def unmark(rel, root=ROOT):
+    """<rel> restored: its mark goes, and the file with the last."""
+    left = pending(root)
+    if rel in left:
+        left.remove(rel)  # one mark per mutant: two edits to one file keep the other's
+    if left:
+        with open(pending_path(root), "w") as f:
+            f.write("".join(p + "\n" for p in left))
+    elif os.path.exists(pending_path(root)):
+        os.remove(pending_path(root))
 
 
 def call(cmd, env):
@@ -128,17 +182,28 @@ def apart_call(cmd, env, apart, root):
 
 
 def run(cmd, say="", timeout=None, path=None, env=None, apart=False, root=ROOT):
-    """CMD's exit status, run holding the lock (or at once under a holder); GAVE_UP when the wait timed out; with
-    <apart>, DEPLOYED_CHANGED when it changed a deployed library."""
+    """CMD's exit status, run holding the lock (or at once under this tree's holder); GAVE_UP when the wait timed out;
+    PENDING when a harness left a mutant unrestored; with <apart>, DEPLOYED_CHANGED when it changed a deployed library."""
     env = dict(os.environ if env is None else env)
-    if env.get(HELD) == "1":
+    lock = path or lock_path(root)
+    if env.get(PROBE) == "1":
+        print("mutation-lock: wired: %s%s" % (say or "a run", " (built apart)" if apart else ""))
+        # Its own status, never 0: a probe variable leaked into a shell fails every build instead of passing it unbuilt.
+        return PROBED
+    if env.get(HELD) == lock:
         return apart_call(cmd, env, apart, root)
-    held = acquire(path or lock_path(root), say, timeout)
+    held = acquire(lock, say, timeout)
     if held is None:
         print("mutation-lock: gave up after %gs" % timeout, file=sys.stderr)
         return GAVE_UP
     try:
-        env[HELD] = "1"
+        tree = os.path.dirname(os.path.dirname(lock))
+        left = pending(tree)
+        if left:
+            print("mutation-lock: refused: a harness was stopped before it restored %s; restore each (git status, git diff), then delete %s"
+                  % (", ".join(left), pending_path(tree)), file=sys.stderr)
+            return PENDING
+        env[HELD] = lock
         return apart_call(cmd, env, apart, root)
     finally:
         held.close()
@@ -163,7 +228,7 @@ def self_test():
             waited = time.monotonic() - t0
             if p.returncode != GAVE_UP or waited < 0.5 or "waits for" not in p.stderr:
                 fails.append("a run on a held lock exited %d after %.2fs (want %d after >= 0.5s): %s" % (p.returncode, waited, GAVE_UP, p.stderr.strip()))
-            nested = run(["true"], "nested", timeout=0.3, path=path, env=dict(os.environ, **{HELD: "1"}))
+            nested = run(["true"], "nested", timeout=0.3, path=path, env=dict(os.environ, **{HELD: path}))
             if nested != 0:
                 fails.append("a run under the holder exited %d" % nested)
             holder.close()
@@ -172,7 +237,7 @@ def self_test():
             if p.returncode != 0:
                 fails.append("a run after the holder let go exited %d: %s" % (p.returncode, p.stderr.strip()))
         # CMD runs told the lock is held (so a build under it does not wait for its own holder).
-        told = run([sys.executable, "-c", "import os, sys; sys.exit(0 if os.environ.get(%r) == '1' else 3)" % HELD], "told", timeout=1,
+        told = run([sys.executable, "-c", "import os, sys; sys.exit(0 if os.environ.get(%r) == %r else 3)" % (HELD, path)], "told", timeout=1,
                    path=path, env={k: v for k, v in os.environ.items() if k != HELD})
         if told != 0:
             fails.append("CMD under a free lock did not see %s=1 (exit %d)" % (HELD, told))
@@ -211,7 +276,86 @@ def self_test():
     for f in fails:
         print("mutation-lock self-test: " + f, file=sys.stderr)
     fails += self_test_apart()
-    print("mutation-lock self-test: %s" % ("FAIL" if fails else "ok (11 cases)"))
+    fails += self_test_lows()
+    print("mutation-lock self-test: %s" % ("FAIL" if fails else "ok (18 cases)"))
+    return 1 if fails else 0
+
+
+def self_test_lows():
+    """The lock names its holder to a waiter; a variable naming another tree, or 1, takes no lock off; a mutant left marked
+    refuses the next run until its mark goes; the default lock is this tree's bin/mutation.lock."""
+    fails = []
+    me = os.path.realpath(__file__)
+    if lock_path() != os.path.join(os.path.dirname(os.path.dirname(me)), "bin", "mutation.lock"):
+        fails.append("the default lock %s is not this tree's bin/mutation.lock" % lock_path())
+    with tempfile.TemporaryDirectory() as root:
+        path = os.path.join(root, "bin", "mutation.lock")
+        clean = {k: v for k, v in os.environ.items() if k != HELD}
+        holder = subprocess.Popen([sys.executable, me, "_hold", path], env=clean, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+        try:
+            holder.stdout.readline()
+            p = subprocess.run([sys.executable, me, "_probe", path, "0.3"], capture_output=True, text=True, env=clean)
+            if "held by pid %d (holder)" % holder.pid not in p.stderr:
+                fails.append("the wait did not name its holder (pid %d): %s" % (holder.pid, p.stderr.strip()))
+            for other in ("1", os.path.join(root, "elsewhere", "bin", "mutation.lock")):
+                q = subprocess.run([sys.executable, me, "_probe", path, "0.3"], capture_output=True, text=True, env=dict(clean, **{HELD: other}))
+                if q.returncode != GAVE_UP:
+                    fails.append("%s=%s took the lock off (exit %d)" % (HELD, other, q.returncode))
+        finally:
+            holder.stdin.close()
+            holder.wait(timeout=5)
+        mark("src/x/Mutated.cs", root)
+        mark("src/x/Mutated.cs", root)
+        unmark("src/x/Mutated.cs", root)
+        if pending(root) != ["src/x/Mutated.cs"]:
+            fails.append("two marks of one file and one unmark left %s (want one mark)" % pending(root))
+        refused = subprocess.run([sys.executable, me, "_probe", path, "1"], capture_output=True, text=True, env=clean)
+        unmark("src/x/Mutated.cs", root)
+        after = subprocess.run([sys.executable, me, "_probe", path, "1"], capture_output=True, text=True, env=clean)
+        if refused.returncode != PENDING or "src/x/Mutated.cs" not in refused.stderr or after.returncode != 0 or os.path.exists(pending_path(root)):
+            fails.append("a marked mutant: exit %d (%s), after its unmark %d" % (refused.returncode, refused.stderr.strip(), after.returncode))
+        # The probe answers its own status and runs nothing, so a leaked probe variable fails a build rather than skipping it.
+        made = os.path.join(root, "made")
+        said, sys.stdout = sys.stdout, io.StringIO()
+        try:
+            probed = run([sys.executable, "-c", "open(%r, 'w').close()" % made], "probed", path=path, env=dict(clean, **{PROBE: "1"}), root=root)
+        finally:
+            sys.stdout = said
+        if probed != PROBED or os.path.exists(made):
+            fails.append("a probed run exited %d (want %d) and %s its command" % (probed, PROBED, "ran" if os.path.exists(made) else "skipped"))
+    return fails
+
+
+def wiring():
+    """Each of the four callers re-execs through the lock: run with the probe set, each prints its wired line and runs nothing."""
+    me = os.path.realpath(__file__)
+    tools = os.path.dirname(me)
+    config = os.environ.get("SOURCESHARP_CONFIG", "debug")
+    callers = [("tools/mutate-managed", [os.path.join(tools, "mutate-managed")], "(built apart)"),
+               ("tools/mutate-native", [os.path.join(tools, "mutate-native")], "(built apart)"),
+               # An arm name, not a flag (main drops dashed arguments from the names): unwired, it is refused at once
+               # ("no arm wiring-probe") instead of running every arm.
+               ("tools/ai-mutations", [os.path.join(tools, "ai-mutations"), "wiring-probe"], "(built apart)"),
+               # An argument the build refuses at once: unwired, it fails in its argument check rather than building.
+               ("the build", [os.path.join(ROOT, "farm", config, "src", "buildsourcesharp"), "--wiring-probe"], "")]
+    env = {k: v for k, v in os.environ.items() if k not in (HELD, "SourceSharpConfig")}
+    env[PROBE] = "1"
+    fails = []
+    for say, cmd, apart in callers:
+        if not os.path.exists(cmd[0]):
+            fails.append("%s: %s is missing" % (say, cmd[0]))
+            continue
+        try:
+            p = subprocess.run(cmd, capture_output=True, text=True, env=env, cwd=ROOT, timeout=120)
+        except subprocess.TimeoutExpired:
+            fails.append("%s ran for 120 s instead of answering the probe" % say)
+            continue
+        want = ("mutation-lock: wired: %s %s" % (say, apart)).strip()
+        if p.returncode != PROBED or want not in p.stdout:
+            fails.append("%s is not wired through the lock (exit %d): %s" % (say, p.returncode, (p.stdout + p.stderr).strip()[-300:]))
+    for f in fails:
+        print("mutation-lock wiring: " + f, file=sys.stderr)
+    print("mutation-lock wiring: %s" % ("FAIL" if fails else "ok (%d callers)" % len(callers)))
     return 1 if fails else 0
 
 
@@ -249,6 +393,11 @@ def self_test_apart():
 def main(argv):
     if argv == ["--self-test"]:
         return self_test()
+    if argv == ["--wiring"]:
+        return wiring()
+    if argv[:1] in (["mark"], ["unmark"]) and len(argv) == 2:
+        (mark if argv[0] == "mark" else unmark)(argv[1])
+        return 0
     if argv[:1] == ["_probe"] and len(argv) == 3:
         return run(["true"], "probe", timeout=float(argv[2]), path=argv[1])
     if argv[:1] == ["_hold"] and len(argv) == 2:

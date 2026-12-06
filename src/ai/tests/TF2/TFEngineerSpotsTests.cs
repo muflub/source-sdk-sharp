@@ -209,7 +209,7 @@ public sealed class TFEngineerSpotsTests
     /// <summary>
     /// A room (x 0-192) behind a wall (x 192-256) with two doors, south (y 0-64) and north (y 960-1024), onto open floor to x 1536.
     /// </summary>
-    private static NavGraph TwoDoors()
+    internal static NavGraph TwoDoors()
     {
         const int Rows = 16;
         var b = new NavGraphBuilder();
@@ -278,6 +278,59 @@ public sealed class TFEngineerSpotsTests
         Assert.True(BoxGap(exit.Value.At, gun) >= 16f && BoxGap(exit.Value.At, dispenser) >= 16f, $"{exit.Value.At}");
     }
 
+    /// <summary>A corridor one cell (64 u) wide along x, <paramref name="length"/> cells long, at y 0-64: no room to a pad's sides anywhere.</summary>
+    internal static NavGraph Corridor(int length = 32)
+    {
+        var b = new NavGraphBuilder();
+        CellId last = default;
+        for (int x = 0; x < length; x++)
+        {
+            CellId c = b.AddCell(new NavCell(x * 64f, 0f, (x + 1) * 64f, 64f, 0f, ClearanceClasses.Stand, NavCellFlags.None, 1f));
+            if (x > 0)
+                b.AddBoth(last, c, NavEdgeType.Walk);
+            last = c;
+        }
+
+        return b.Build();
+    }
+
+    /// <summary>
+    /// r5eng's open item: 3 of 10 cp_granary runs built no exit, the finder answering none by guns on narrow floor. In a corridor no
+    /// pad has room to its sides, so the finder answers none; stock builds where he stands near his gun: the pad 78 u ahead of him,
+    /// facing the point.
+    /// </summary>
+    [Fact]
+    public void WithNoPlaceByTheGunTheExitGoesWhereHeStands()
+    {
+        NavGraph g = Corridor();
+        AiVector gun = new(1000f, 32f, 0f), self = new(800f, 32f, 0f);
+        Assert.Null(TFEngineerSpots.NestExitSpot(g, gun, 0f, [gun], TFField.Red, []));
+        TFSentrySpot? exit = TFEngineerSpots.ExitWhereHeStands(g, self, gun, 0f, 78f, [gun], TFField.Red, []);
+        Assert.NotNull(exit);
+        Assert.Equal(78f, exit.Value.At.DistanceTo(self), 1);
+        Assert.Equal(0f, exit.Value.Yaw);
+    }
+
+    /// <summary>The twin: farther than stock's 300 u from his gun, no exit where he stands.</summary>
+    [Fact]
+    public void FarFromHisGunNoExitWhereHeStands()
+    {
+        NavGraph g = Corridor();
+        AiVector gun = new(1600f, 32f, 0f), self = new(800f, 32f, 0f);
+        Assert.Null(TFEngineerSpots.ExitWhereHeStands(g, self, gun, 0f, 78f, [gun], TFField.Red, []));
+    }
+
+    /// <summary>A given-up place there is not taken again: the next heading's, or none.</summary>
+    [Fact]
+    public void AGivenUpExitWhereHeStandsIsNotTakenAgain()
+    {
+        NavGraph g = Corridor();
+        AiVector gun = new(1000f, 32f, 0f), self = new(800f, 32f, 0f);
+        TFSentrySpot first = TFEngineerSpots.ExitWhereHeStands(g, self, gun, 0f, 78f, [gun], TFField.Red, [])!.Value;
+        TFSentrySpot? next = TFEngineerSpots.ExitWhereHeStands(g, self, gun, 0f, 78f, [gun], TFField.Red, [], [first.At]);
+        Assert.True(next is null || next.Value.At.DistanceTo(first.At) >= TFEngineerSpots.GivenUpUnits, $"{next?.At}");
+    }
+
     /// <summary>The strip, and a spur one cell wide north of it at x 1536-1600 (y 512-1024), joined to it, at the floor's height.</summary>
     private static NavGraph StripWithSpur(float spurZ = 0f)
     {
@@ -318,12 +371,26 @@ public sealed class TFEngineerSpotsTests
         Assert.True(at.Value.Y > gun.Y, $"{at}");
     }
 
-    /// <summary>Live on cp_granary's mid ledge the dispenser's stand lay over the drop, and he walked the floor below it for 66 s.</summary>
+    /// <summary>
+    /// Live on cp_granary's mid ledge the dispenser's stand lay over the drop, and he walked the floor below it for 66 s. On a ledge
+    /// that runs toward the point (no floor beside the gun) the stand is stock's, behind the gun on the ledge, not over the drop.
+    /// </summary>
     [Fact]
-    public void OnALedgeWithNoFloorBesideTheGunThereIsNoDispenserStand()
+    public void OnALedgeRunningTowardThePointTheDispenserStandIsBehindTheGun()
     {
         NavGraph g = StripWithSpur(spurZ: 256f);
-        Assert.Null(TFEngineerSpots.DispenserStand(g, new AiVector(1568f, 800f, 256f), 90f, 1f, 64f, 72f));
+        AiVector gun = new(1568f, 800f, 256f);
+        AiVector? at = TFEngineerSpots.DispenserStand(g, gun, 90f, 1f, 64f, 72f);
+        Assert.NotNull(at);
+        Assert.True(MathF.Abs(at.Value.X - gun.X) < 1f && at.Value.Y <= gun.Y - TFEngineerSpots.StockDispenserBehindUnits + 1f && at.Value.Z == 256f, $"{at}");
+    }
+
+    /// <summary>At the ledge's end, no floor beside the gun nor behind it at its height: no dispenser stand.</summary>
+    [Fact]
+    public void AtALedgesEndWithNoFloorBesideOrBehindThereIsNoDispenserStand()
+    {
+        NavGraph g = StripWithSpur(spurZ: 256f);
+        Assert.Null(TFEngineerSpots.DispenserStand(g, new AiVector(1568f, 560f, 256f), 90f, 1f, 64f, 72f));
     }
 
     /// <summary>Live on ctf_2fort an exit's stand lay off its floor and he walked at it for 56 s: a pad he cannot stand behind is no spot.</summary>
@@ -485,4 +552,61 @@ public sealed class TFEngineerSpotsTests
     }
 
     private static float Flat(AiVector a, AiVector b) => MathF.Sqrt((a.X - b.X) * (a.X - b.X) + (a.Y - b.Y) * (a.Y - b.Y));
+
+    /// <summary>The review's item 7: a nest exit place he gave up is not found again; the next place is another.</summary>
+    [Fact]
+    public void AGivenUpNestExitPlaceIsNotFoundAgain()
+    {
+        AiVector gun = new(1600f, 256f, 0f);
+        TFSentrySpot first = TFEngineerSpots.NestExitSpot(TFField.Floor(), gun, 0f, [gun], TFField.Red, [])!.Value;
+        TFSentrySpot? next = TFEngineerSpots.NestExitSpot(TFField.Floor(), gun, 0f, [gun], TFField.Red, [], [first.At]);
+        Assert.NotNull(next);
+        Assert.True(Flat(next.Value.At, first.At) >= TFEngineerSpots.GivenUpUnits, $"{next.Value.At} against {first.At}");
+    }
+
+    /// <summary>The forward exit's twin: a given-up cell is not found again.</summary>
+    [Fact]
+    public void AGivenUpFrontExitIsNotFoundAgain()
+    {
+        NavGraph g = TFField.Floor(160);
+        TFSentrySpot first = TFEngineerSpots.FrontExitSpot(g, null, FarPoint, TFField.Red, [], OwnSpawn, FarEnemy, NearEntrance)!.Value;
+        TFSentrySpot? next = TFEngineerSpots.FrontExitSpot(g, null, FarPoint, TFField.Red, [], OwnSpawn, FarEnemy, NearEntrance, [first.At]);
+        Assert.NotNull(next);
+        Assert.True(Flat(next.Value.At, first.At) >= TFEngineerSpots.GivenUpUnits, $"{next.Value.At} against {first.At}");
+    }
+
+    /// <summary>The entrance's twin: a given-up place on the way out is not found again.</summary>
+    [Fact]
+    public void AGivenUpEntrancePlaceIsNotFoundAgain()
+    {
+        AiVector home = new(96f, 256f, 0f);
+        TFSentrySpot first = TFEngineerSpots.EntranceSpot(TFField.Floor(), home, Point, TFField.Red, [Room])!.Value;
+        TFSentrySpot? next = TFEngineerSpots.EntranceSpot(TFField.Floor(), [home], Point, TFField.Red, [Room], [first.At]);
+        Assert.NotNull(next);
+        Assert.True(Flat(next.Value.At, first.At) >= TFEngineerSpots.GivenUpUnits, $"{next.Value.At} against {first.At}");
+    }
+
+    /// <summary>A place given up one floor below is not this one: the ban is by height too (a pad over a pad is another place).</summary>
+    [Fact]
+    public void APlaceGivenUpAFloorBelowIsNotThisOne()
+    {
+        AiVector gun = new(1600f, 256f, 0f);
+        TFSentrySpot first = TFEngineerSpots.NestExitSpot(TFField.Floor(), gun, 0f, [gun], TFField.Red, [])!.Value;
+        TFSentrySpot? again = TFEngineerSpots.NestExitSpot(TFField.Floor(), gun, 0f, [gun], TFField.Red, [], [first.At - new AiVector(0f, 0f, 200f)]);
+        Assert.Equal(first.At, again?.At);
+    }
+
+    /// <summary>
+    /// The review: on a ledge with floor on one side of the gun, flipping the side gave the same stand again. The side stand given up,
+    /// the next is stock's, behind the gun.
+    /// </summary>
+    [Fact]
+    public void WithItsOneSideGivenUpTheDispenserStandIsBehindTheGun()
+    {
+        AiVector gun = new(1600f, 32f, 0f);
+        AiVector side = TFEngineerSpots.DispenserStand(TFField.Floor(), gun, 0f, -1f, 64f, 72f)!.Value;
+        AiVector? next = TFEngineerSpots.DispenserStand(TFField.Floor(), gun, 0f, 1f, 64f, 72f, [side]);
+        Assert.NotNull(next);
+        Assert.True(next.Value.X <= gun.X - TFEngineerSpots.StockDispenserBehindUnits + 1f && MathF.Abs(next.Value.Y - gun.Y) < 1f, $"{next} after {side}");
+    }
 }

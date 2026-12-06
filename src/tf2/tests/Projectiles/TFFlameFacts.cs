@@ -105,6 +105,14 @@ internal sealed class FlameRig
     /// <summary>The real hook walk the extinguish arms read through.</summary>
     public TF2.Shared.Econ.AttributeHooks Hooks { get; } = new();
 
+    /// <summary>The stream the airblast's punch draws from: at 0.5, RandomInt(10, 15) answers 12.</summary>
+    public DialRandom Random { get; } = new();
+
+    /// <summary>The punch seam (<see cref="TFPunchImpulse"/>) over a rig's players, engine and directory.</summary>
+    internal static TFPunchImpulse PunchesOf(TF2.Shared.Player.ITFPlayerData players, RecordingEngine engine, IEntityDirectory directory,
+                                             TF2.Shared.Econ.AttributeHooks hooks, ITFWeaponOwners owners, RecordingLog log)
+        => new(players, engine, directory, new TFWeaponScripts(log, TF2.Tests.Weapons.WeaponFixtures.ShippedWithClasses()), hooks, owners, engine);
+
     private int _nextDef = 5000;
 
     /// <summary>A launcher item carrying one attribute, the shape the projectile rig's hook facts build.</summary>
@@ -142,7 +150,8 @@ internal sealed class FlameRig
                                      Convars.Declared<TFPushbackScaleConVar>(),
                                      Convars.Declared<TFPushbackScaleVerticalConVar>(), Carriers,
                                      Hooks, Health, Engine, new TF2.Tests.Player.ComposedComponents.IdleLag(),
-                                     afterburns: Afterburns, records: Records, clock: Engine, stats: Stats);
+                                     afterburns: Afterburns, records: Records, clock: Engine, stats: Stats,
+                                     punches: PunchesOf(Carriers, Engine, Directory, Hooks, Owners, Log), random: Random);
 
         var motionLog = new RecordingLog();
         var motionDirectory = new EntityDirectory(motionLog);

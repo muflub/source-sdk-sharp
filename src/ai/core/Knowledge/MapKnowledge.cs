@@ -117,7 +117,10 @@ public enum ZoneKind : byte
     /// <summary>A cabinet's volume that refills health and ammunition when stood in (TF2's resupply), the team's own.</summary>
     Resupply,
 
-    /// <summary>A volume that kills whoever stands in it (a death pit's <c>trigger_hurt</c>, as hurt as the map set it); every team's.</summary>
+    /// <summary>
+    /// A volume that kills whoever stands in it (a death pit's <c>trigger_hurt</c>, as hurt as the map set it): the zone's team is
+    /// the team it hurts, 0 for every team (a TF2 trigger behind a team filter kills that team only).
+    /// </summary>
     Hurt,
 
     /// <summary>

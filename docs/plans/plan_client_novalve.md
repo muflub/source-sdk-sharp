@@ -1,5 +1,10 @@
 # plan_client_novalve.md: client.so with as little native code as possible
 
+> **Reviewed 2026-12-06:** Done for its goal: client.so compiles no Valve
+> translation unit. C4 became `plan_gameui_managed.md`. Still open: the C7
+> and C9 follow-ups in `docs/todo.md`, and C10's close (step 44 of
+> `plan_finish_all.md`). The text below is as it was written.
+
 Status: DRAFT for review (2026-10-04). Uncommitted until the user has read it.
 Measured at main `db15948c` against the fork pinned by `sdk-root.lock`, debug
 config (`farm/debug/build`). Every number carries the command that produced it
@@ -282,7 +287,7 @@ widens it to every panel the mod has:
   Steam flat API, a web UI needs exactly the native surface the render list
   needs (one Panel, texture upload, input events) and nothing else. The page
   talks to the game over a local WebSocket served by managed (the debug
-  channel's handshake exists, `src/devapi/DebugChannelHandshake.cs`); the repo
+  channel's handshake exists, `src/debug_api/DebugChannelHandshake.cs`); the repo
   already builds and tests a web UI (`src/webui`, vitest). What decides it:
   an extra frame of latency and a BGRA copy per repaint, wrong for the HUD
   (numbers every frame) and fine for menus; a Steam-client dependency for

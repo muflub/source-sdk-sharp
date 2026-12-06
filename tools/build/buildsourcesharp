@@ -34,7 +34,7 @@ set -euo pipefail
 script=$(readlink -f -- "$0")
 # The tree's mutation lock (tools/mutation-lock): no build while a harness has a mutant in the tree, and no mutant is
 # written while this builds. Whichever comes second waits.
-if [[ "${SS_MUTATION_LOCK_HELD:-}" != 1 ]]; then
+if [[ "${SS_MUTATION_LOCK_HELD:-}" != "$(cd -- "$(dirname -- "$script")/../.." && pwd -P)/bin/mutation.lock" ]]; then
     exec "$(dirname -- "$script")/../mutation-lock" run --say "the build" -- "$0" "$@"
 fi
 pushd "$(dirname -- "$0")" > /dev/null

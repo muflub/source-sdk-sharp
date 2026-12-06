@@ -325,6 +325,53 @@ public sealed class TFSapperUse(ITFMapPlayers players, IEnginePlayers enginePlay
         }
     }
 
+    /// <summary>A swing's line passes this many players at most (stock's filter passes any number; a crowd at a gun is a few).</summary>
+    public const int PlayersPassed = 4;
+
+    /// <summary>The most traces one swing's line makes, its steps through overlapping players included.</summary>
+    public const int SwingTraces = 16;
+
+    /// <summary>How far on the line goes when it meets a player it passed already (overlapping players: the second review's A4).</summary>
+    public const float PassStepUnits = 8f;
+
+    /// <summary>
+    /// The swing's line with every player passed (<c>CTraceFilterIgnorePlayers</c>): a line stopped on a player goes on from
+    /// where it stopped, ignoring that one; one stopped again on a player it passed (two players overlap, and the seam ignores one)
+    /// goes on <see cref="PassStepUnits"/> past the farther of where it stopped and where it started, keeping its ignore. Its fraction
+    /// is of the whole line. A miss past <see cref="PlayersPassed"/> players or <see cref="SwingTraces"/> traces.
+    /// </summary>
+    private TraceResult LinePastPlayers(Vector start, Vector end, EntityHandle ignore)
+    {
+        float whole = (end - start).Length;
+        if (whole <= 0f)
+            return world.TraceLine(start, end, TraceMask.Solid, ignore);
+        Vector dir = (end - start) * (1f / whole);
+        Span<EntityHandle> passed = stackalloc EntityHandle[PlayersPassed + 1];
+        int count = 0;
+        passed[count++] = ignore;
+        Vector from = start;
+        for (int i = 0; i < SwingTraces; i++)
+        {
+            TraceResult t = world.TraceLine(from, end, TraceMask.Solid, ignore);
+            if (!t.Hit || t.Entity == EntityHandle.None || !entities.IsPlayer(t.Entity))
+                return t with { Fraction = ((from - start).Length + t.Fraction * (end - from).Length) / whole };
+            float went = (from - start).Dot(dir);
+            if (passed[..count].Contains(t.Entity))
+                from = start + dir * (MathF.Max(went, (t.End - start).Dot(dir)) + PassStepUnits);
+            else if (count == passed.Length)
+                return default;
+            else
+            {
+                passed[count++] = t.Entity;
+                (from, ignore) = (t.End, t.Entity);
+            }
+            if ((from - start).Dot(dir) >= whole)
+                return default;
+        }
+
+        return default;
+    }
+
     /// <summary>
     /// The friendly building the swing stops on, with the sapper riding it
     /// (null when none): the pick both smacks share — stock's <c>Smack</c>
@@ -332,9 +379,16 @@ public sealed class TFSapperUse(ITFMapPlayers players, IEnginePlayers enginePlay
     /// line stops on nothing, sweeps the ±18 hull along the same stretch
     /// (tf_weapon_wrench.cpp:170-186). Buildings are solid, so the trace
     /// names the building itself: the hit entity is the pick, stock's
-    /// <c>trace.m_pEnt</c> read the same way. Players are ignored through
-    /// the seam's ignore handle — stock's <c>CTraceFilterIgnorePlayers</c>
-    /// ignores them all; the seam answers one.
+    /// <c>trace.m_pEnt</c> read the same way. Players are passed as stock's
+    /// <c>CTraceFilterIgnorePlayers</c> passes them (r5pyr: an Engineer
+    /// hugging his gun blocked the Pybro's swing), within three limits: the seam
+    /// ignores one, so the line goes on from a player it stops on
+    /// (<see cref="LinePastPlayers"/>), and more than <see cref="PlayersPassed"/>
+    /// players on it is a miss; a hull stopped by a player names nothing, and the
+    /// reach's pick below takes only a building within the hull's 18 u of the
+    /// line, which the line would have hit, so a player in the hull's way is a
+    /// miss where stock's hull passes him (it matters only when the line misses
+    /// the building: bots aim at its middle).
     /// </summary>
     private (TFBaseObject Building, TFSapper? Sapper)? PickFriendlyBuilding(EntityHandle player, float range)
     {
@@ -345,13 +399,13 @@ public sealed class TFSapperUse(ITFMapPlayers players, IEnginePlayers enginePlay
 
         // Stock's order: the line first, the hull only when it misses
         // (tf_weapon_wrench.cpp:173-177).
-        TraceResult line = world.TraceLine(eye, reach, TraceMask.Solid, player);
+        TraceResult line = LinePastPlayers(eye, reach, player);
         EntityHandle struck = EntityHandle.None;
         if (!line.Hit)
         {
             HullResult hull = world.TraceHull(eye, reach, new Vector(-SwingHull, -SwingHull, -SwingHull),
                                               new Vector(SwingHull, SwingHull, SwingHull), TraceMask.Solid, player);
-            if (hull.Blocked)
+            if (hull.Blocked && !entities.IsPlayer(hull.Entity))
                 struck = hull.Entity;
         }
         else
