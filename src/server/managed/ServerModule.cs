@@ -271,6 +271,10 @@ public sealed class ServerModule : ISideModule, IServerModule, IConVarHost, IHie
         _services.AddInstance<IPlayerCommandRunner>(
             PlayerCommandRunner.For(_playerCommands, _serverCommands, _services.Require<IEngineEnvironment>(), this, this,
                                     _engine, () => _playerShadow.Value));
+        // And stock's null command, for a human silent past sv_player_usercommand_timeout
+        // (PlayerUsercommandTimeout, run by the hierarchy after the frame's queued commands).
+        _services.AddInstance<INullPlayerCommands>(
+            NullPlayerCommands.For(_playerCommands, _serverCommands, _services.Require<IEngineEnvironment>(), this, this));
 
         // This side's declared networked states by name (statics to zero: it
         // was three static maps every side's Discover wrote), for native's
@@ -1455,6 +1459,7 @@ public sealed class ServerModule : ISideModule, IServerModule, IConVarHost, IHie
                 () => worldEntities.FindAllByClassname(EntityNames.Worldspawn).FirstOrDefault(EntityHandle.None),
                 worldEntities.IsValid));
         }
+        _services.AddInstance(_services.Create<PlayerUsercommandTimeout>());
         _standalone = _services.Create<StandaloneHierarchy>();
         _services.AddInstance(_standalone);
 

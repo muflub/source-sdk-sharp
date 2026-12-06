@@ -76,6 +76,11 @@ public sealed class Hud : UiScreen
             ui.Sub("kills", _kills);
         ui.Sub("voice", _voice);
 
+        // A map's text and the server's HUD messages too: stock's CHudMessage has no
+        // hidden bits, so it shows while dead (a death screen's line) and in the menu
+        // only when a message is up, which the source answers.
+        ui.Sub("maptext", _mapText);
+
         // No local player (the menu, between levels): nothing else, rather than
         // a zeroed HUD flashing on every level change.
         if (!_life.Alive)
@@ -130,7 +135,6 @@ public sealed class Hud : UiScreen
             }
         }
 
-        ui.Sub("maptext", _mapText);
         if (!ui.Taken("hud.weaponselection"))
             ui.Sub("weaponselection", _selection);
         ui.Sub("weaponplus", _plus);

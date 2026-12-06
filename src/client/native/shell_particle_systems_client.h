@@ -19,6 +19,7 @@
 
 #include <stdint.h>
 
+#include "mathlib/mathlib.h"
 #include "mathlib/vector.h"
 #include "smartptr.h"
 #include "utlvector.h"
@@ -120,10 +121,11 @@ private:
 
 	// The slots by index: 0 the first, 1 the medigun glow's extra, 2 the urine's drips, 3 the
 	// milk's, 4 and 5 the blast jump's smoke, a foot per slot, 6 the crit boost's weapon
-	// glow. NULL is a slot outside the table: its start refuses, its stop has nothing to free.
+	// glow, 7 to 10 the Unusual effects a wearer carries without a wearable of their own.
+	// NULL is a slot outside the table: its start refuses, its stop has nothing to free.
 	enum
 	{
-		kSlots = 7
+		kSlots = 11
 	};
 
 	Systems_t* Slot(int nSlot) { return (nSlot >= 0 && nSlot < kSlots) ? &m_Slots[nSlot] : NULL; }
@@ -148,6 +150,15 @@ private:
 	// slots 2 and 3, and the blast jump's smoke wears a foot per slot in 4 and 5, as stock
 	// holds one member per effect on the player.
 	Systems_t m_Slots[kSlots];
+
+	// A bone-following point's bones, built here rather than on the sweep's stack; as many
+	// as MAXSTUDIOBONES (the sweep asserts it).
+	enum
+	{
+		kBoneScratch = 128
+	};
+
+	matrix3x4_t m_BoneScratch[kBoneScratch];
 
 	CUtlVector<Watched_t*> m_Watched;
 

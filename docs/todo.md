@@ -80,12 +80,10 @@ was not the cause. Owner: whoever takes bot-game speed next.
   **Next:** find what the benchmark mode changes on ctf_2fort beyond the tick rate (a 2-arm A/B of `--fast` against
   `--lockstep 1` per suspect, six runs each); make `--fast` the default (`tools/ai-tf-class` DEFAULT_TIMESCALE's comment)
   once ctf_2fort's fast arm falls within the real speed's range.
-- PreThink for a player who sends no usercmd: stock runs `CBasePlayer::RunNullCommand` once
-  `sv_player_usercommand_timeout` (3 s, cheat) passes with no command (player.cpp:3385-3390), so PreThink, PostThink and
-  the drown/time-based damage keep running for a stalled client. Since 74a83e782e PreThink runs only from a command, so a
-  human who stops sending them gets none. Change: in `src/server/interop/PlayerCommandQueue.cs`'s per-frame `Run`, give a
-  player whose last command is older than the timeout one null command (stock's: the current view angles, no buttons,
-  no movement, frametime one tick) through the same stages, with the convar declared and injected on the managed side.
+- The benchmark mode across a managed reload: `DedicatedBenchmarkMode.On` (`src/server/managed/DedicatedBenchmarkMode.cs`)
+  is the composition's, so a managed reload in a fast game builds a new one at off while the engine keeps the mode, and
+  the movement's CheckStuck goes back to the wall clock (`MovementClock.Now`). Change: on composition, read the engine's
+  flag back (or have `ss_benchmark_mode` re-sent by the reload), with a fact that a rebuilt mode starts at the engine's.
 
 ## TF2 bots: batch 13's open items (2026-11-27)
 

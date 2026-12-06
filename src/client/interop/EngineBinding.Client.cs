@@ -958,6 +958,28 @@ internal sealed unsafe partial class EngineEntities
     }
 
     /// <summary>
+    /// The client's composed whole: the three held objects and the skeleton
+    /// route its bone reads (<see cref="IEngineEntities.LookupBone"/>, the bone
+    /// positions, the attachments by name) ask through once the client's
+    /// skeletons fill it. EngineServices.Build picks this constructor when the
+    /// container holds all four; without the route those reads answered stock's
+    /// missing-bone -1 on the client for every model.
+    /// </summary>
+    public EngineEntities(EngineSide side, EntityIoRoutes entityIo, EntityRemovalRoutes removal,
+                          IInterpolationBlocks interpolationBlocks,
+                          IRenderPolicyBlocks renderPolicyBlocks,
+                          IClientReplayEngine clientReplay,
+                          StandaloneSkeletonRoute skeletons,
+                          IEntitiesArea entitiesArea,
+                          IModelsArea modelsArea,
+                          IViewClientArea viewClientArea)
+        : this(side, entityIo, removal, interpolationBlocks, renderPolicyBlocks, clientReplay,
+               entitiesArea, modelsArea, viewClientArea)
+    {
+        _skeletons = skeletons ?? throw new ArgumentNullException(nameof(skeletons));
+    }
+
+    /// <summary>
     /// The client's: the three held objects read the client's own slots, and
     /// the client composition builds them and hands them in (P1 run 3: they
     /// are client code, so the shared binding names only their interfaces).

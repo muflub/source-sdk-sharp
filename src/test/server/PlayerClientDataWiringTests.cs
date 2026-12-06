@@ -31,4 +31,20 @@ public class PlayerClientDataWiringTests
     [Fact]
     public void Each_command_drives_the_players_animation()
         => Assert.Contains("PlayerClientData.AfterCommand", CalleesOfTheCommand());
+
+    /// <summary>
+    /// And in stock's order (callees in IL order): the use and the PreThink in phase 0, then phase 1's weapon frame,
+    /// the use's tail and the animation drive (player_command.cpp:415, :450; tf_player.cpp:2689).
+    /// </summary>
+    [Fact]
+    public void The_commands_calls_run_in_stocks_order()
+    {
+        string[] callees = CalleesOfTheCommand();
+        string[] order = ["PlayerUse.BeforeMove", "PlayerClientData.OnCommand", "Arsenal.OnPlayerCommand",
+                          "PlayerUse.AfterMove", "PlayerClientData.AfterCommand"];
+        int[] at = [.. order.Select(name => Array.IndexOf(callees, name))];
+
+        Assert.All(at, i => Assert.True(i >= 0, string.Join(", ", callees)));
+        Assert.Equal(at.OrderBy(i => i), at);
+    }
 }

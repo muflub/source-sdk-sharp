@@ -99,7 +99,8 @@ public class PlayerClientDataTests
         thinks.OnCommand(Self, 10f);
         thinks.OnCommand(Self, 10.015f);
 
-        Assert.Equal(2L, thinks.Thinks);
+        // A think that threw did not finish, so it is not counted: the tool's per-command check sees it.
+        Assert.Equal(0L, thinks.Thinks);
         Assert.Single(log.Lines, l => l.Warning && l.Text.Contains("PlayerClientData.OnCommand threw", StringComparison.Ordinal));
     }
 

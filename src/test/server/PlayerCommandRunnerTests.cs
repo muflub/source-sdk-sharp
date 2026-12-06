@@ -383,14 +383,69 @@ public sealed unsafe class PlayerCommandRunnerTests : IDisposable
     }
 
     /// <summary>
-    /// The charge clamp of the command is what the prepare keeps (stock's
-    /// SetupMove charge clamp, server/tf/tf_playermove.cpp:83-106): a mod's
-    /// answer replaces the command's yaw before anything reads it, so the
-    /// write-back (PlayerCommandView, SnapEyeAngles' answer here) and the move
-    /// state both carry the clamped angles, not the command's own.
+    /// Stock's null command (<c>CBasePlayer::RunNullCommand</c>, player.cpp:3185-3200) looks where the player already
+    /// looks (<c>cmd.viewangles = EyeAngles()</c>) and drops the pending fixangle first (<c>pl.fixangle =
+    /// FIXANGLE_NONE</c>), so its prepare writes the eye angles back with no fixangle, whatever the command carried.
     /// </summary>
     [Fact]
-    public void TheChargeClampOfTheCommandIsWhatThePrepareKeeps()
+    public void ANullCommandLooksWhereThePlayerLooksWithNoFixAngle()
+    {
+        ServerPlayerCommands stages = SnappedStages();
+        var cmd = new UserCmd { CommandNumber = 0, Yaw = 30f };
+
+        Assert.Equal(1, stages.NullCommandStage(Player, 0, 0, in cmd));
+
+        Assert.Equal((1, 90f, ServerCommandRules.FixAngleNone), (s_viewCalls, s_viewYaw, s_viewFix));
+    }
+
+    /// <summary>Stock's <c>SetTimeBase(gpGlobals->curtime)</c> before a null command: curtime in ticks.</summary>
+    [Fact]
+    public void ANullCommandsTimeBaseIsTheFramesCurtime()
+    {
+        (ServerPlayerCommands stages, ServerPlayerMoves moves) = Stack(new ServerModuleEngine(TestSides.Create(Side.Server)));
+        moves.For(Player).TickBase = 5;
+
+        stages.PlaceTimeBase(Player);
+
+        Assert.Equal(667, moves.For(Player).TickBase);
+    }
+
+    /// <summary>
+    /// The null command runs on its own clock and the frame's comes back after it, as RunNullCommand saves and
+    /// restores gpGlobals' curtime and frametime; its time base was placed before its prepare.
+    /// </summary>
+    [Fact]
+    public void ANullCommandPutsTheFramesClockBack()
+    {
+        _root.Live(MovementServer, nameof(ShimMovementServerFwd.PlayerCommandBegin),
+                   (nint)(delegate* unmanaged<void*, uint, void*, int>)&Begin);
+        _root.Live(MovementServer, nameof(ShimMovementServerFwd.PlayerCommandView),
+                   (nint)(delegate* unmanaged<void*, uint, void*, int, void>)&View);
+        var side = TestSides.Create(Side.Server);
+        side.Attachment.Initialize();
+        Assert.True(side.Attachment.AttachShims(_root.Bind(), out string why), why);
+        (ServerPlayerCommands stages, ServerPlayerMoves moves) = Stack(new ServerModuleEngine(side));
+        var queue = new PlayerCommandQueue(new RecordingLog());
+        var nulls = new NullPlayerCommands(queue, stages, _env, null, null);
+        _env.Raw->curtime = 20f;
+
+        Assert.True(nulls.Run(Player));
+
+        Assert.Equal((20f, 0.015f), (_env.Raw->curtime, _env.Raw->frametime));
+        // TIME_TO_TICKS(20) = 1333, and the command's finish counted one tick on.
+        Assert.Equal(1334, moves.For(Player).TickBase);
+        Assert.Equal(1, queue.Counters().Ran);
+    }
+
+    /// <summary>
+    /// The charge clamp of the command is what the setup keeps (stock's
+    /// SetupMove charge clamp, server/tf/tf_playermove.cpp:83-106): a mod's
+    /// answer replaces the command's yaw before the move reads it, and a clamp
+    /// snaps the eyes (SnapEyeAngles: the clamped angles, FIXANGLE_ABSOLUTE),
+    /// so the write-back and the move state both carry the clamped angles.
+    /// </summary>
+    [Fact]
+    public void TheChargeClampOfTheCommandIsWhatTheSetupKeeps()
     {
         _root.Live(MovementServer, nameof(ShimMovementServerFwd.PlayerCommandBegin),
                    (nint)(delegate* unmanaged<void*, uint, void*, int>)&Begin);
@@ -405,9 +460,33 @@ public sealed unsafe class PlayerCommandRunnerTests : IDisposable
         var cmd = new UserCmd { CommandNumber = 1, Yaw = 90f };
 
         Assert.Equal(1, stages.Stage(Player, 0, 0, in cmd));
+        Assert.Equal(1, stages.Stage(Player, 0, PlayerCommandQueue.StageSetup, in cmd));
 
         Assert.Equal(30f, moves.Find(Player)!.Move.ViewAngles.Y, 4);
-        Assert.Equal((1, 30f, ServerCommandRules.FixAngleNone), (s_viewCalls, s_viewYaw, s_viewFix));
+        Assert.Equal(30f, moves.Find(Player)!.Move.Angles.Y, 4);
+        // The prepare wrote the command's own angles, then the setup's clamp snapped them.
+        Assert.Equal((2, 30f, ServerCommandRules.FixAngleAbsolute), (s_viewCalls, s_viewYaw, s_viewFix));
+    }
+
+    /// <summary>
+    /// Stock clamps inside SetupMove, after RunPreThink (player_command.cpp:415, :421): a shield charge that began in
+    /// this command's PreThink clamps this command's yaw.
+    /// </summary>
+    [Fact]
+    public void AChargeBegunInPreThinkIsClampedByThatCommandsSetup()
+    {
+        var (queue, stages, moves) = LiveStages();
+        bool charging = false;
+        stages.Rules = MovementRules.Stock with { ChargeYawCap = (_, yaw, _, _) => charging && yaw > 45 ? 30 : yaw };
+        s_viewCalls = 0;
+        UserCmd cmd = new() { CommandNumber = 1, TickCount = 601, Yaw = 90f };
+        int order;
+        queue.Queue(Player, &cmd, 1, 1, 0, &order, 1);
+
+        queue.Run(Player, 1, new PreThinkSink(() => charging = true), stages.Stage, false, null);
+
+        Assert.Equal(30f, moves.Find(Player)!.Move.ViewAngles.Y, 4);
+        Assert.Equal((30f, ServerCommandRules.FixAngleAbsolute), (s_viewYaw, s_viewFix));
     }
 
     /// <summary>
@@ -430,9 +509,101 @@ public sealed unsafe class PlayerCommandRunnerTests : IDisposable
         var cmd = new UserCmd { CommandNumber = 1, Yaw = 90f };
 
         Assert.Equal(1, stages.Stage(Player, 0, 0, in cmd));
+        Assert.Equal(1, stages.Stage(Player, 0, PlayerCommandQueue.StageSetup, in cmd));
 
         Assert.Equal(90f, moves.Find(Player)!.Move.ViewAngles.Y, 4);
         Assert.Equal((1, 90f, ServerCommandRules.FixAngleNone), (s_viewCalls, s_viewYaw, s_viewFix));
+    }
+
+    // What the live Begin answers: the player's health and origin as the engine holds them when a stage reads them.
+    private static int s_liveHealth = 100;
+    private static Vector s_liveOrigin;
+
+    [UnmanagedCallersOnly]
+    private static int BeginLive(void* self, uint player, void* facts)
+    {
+        var f = (PlayerCommandFacts*)facts;
+        f->Health = s_liveHealth;
+        f->EntIndex = 2;
+        f->ModelScale = 1f;
+        f->Origin = s_liveOrigin;
+        return 1;
+    }
+
+    private sealed class PreThinkSink(Action preThink) : IPlayerCommandSink
+    {
+        public void Command(EntityHandle player, in UserCmd cmd, int phase)
+        {
+            if (phase == 0)
+                preThink();
+        }
+
+        public void Buttons(EntityHandle player, int buttons) { }
+    }
+
+    private (PlayerCommandQueue Queue, ServerPlayerCommands Stages, ServerPlayerMoves Moves) LiveStages()
+    {
+        _root.Live(MovementServer, nameof(ShimMovementServerFwd.PlayerCommandBegin),
+                   (nint)(delegate* unmanaged<void*, uint, void*, int>)&BeginLive);
+        _root.Live(MovementServer, nameof(ShimMovementServerFwd.PlayerCommandView),
+                   (nint)(delegate* unmanaged<void*, uint, void*, int, void>)&View);
+        var side = TestSides.Create(Side.Server);
+        side.Attachment.Initialize();
+        Assert.True(side.Attachment.AttachShims(_root.Bind(), out string why), why);
+        (ServerPlayerCommands stages, ServerPlayerMoves moves) = Stack(new ServerModuleEngine(side));
+        s_liveHealth = 100;
+        s_liveOrigin = new Vector(64f, 32f, 0f);
+        return (new PlayerCommandQueue(new RecordingLog()), stages, moves);
+    }
+
+    private static void QueueOne(PlayerCommandQueue queue, int number)
+    {
+        UserCmd cmd = new() { CommandNumber = number, TickCount = 600 + number };
+        int order;
+        queue.Queue(Player, &cmd, 1, 1, 0, &order, 1);
+    }
+
+    /// <summary>
+    /// Stock's SetupMove follows RunPreThink (player_command.cpp:415, :421): a death in the PreThink (a drowning hit)
+    /// is seen by that command's move, which does not move the player as though alive.
+    /// </summary>
+    [Fact]
+    public void ADeathInPreThinkIsSeenByThatCommandsMove()
+    {
+        var (queue, stages, moves) = LiveStages();
+
+        // The control: a PreThink that hurts no one leaves the move's player alive.
+        QueueOne(queue, 1);
+        queue.Run(Player, 1, new PreThinkSink(() => { }), stages.Stage, false, null);
+        Assert.True(moves.Find(Player)!.Move.IsAlive);
+
+        QueueOne(queue, 2);
+        queue.Run(Player, 1, new PreThinkSink(() => s_liveHealth = 0), stages.Stage, false, null);
+
+        MoveState s = moves.Find(Player)!.Move;
+        Assert.Equal((0, false), (s.Health, s.IsAlive));
+    }
+
+    /// <summary>
+    /// And an origin the PreThink wrote is where the command's move starts, as stock's SetupMove reads the player's
+    /// origin after it.
+    /// </summary>
+    [Fact]
+    public void AnOriginWrittenInPreThinkIsTheMovesStart()
+    {
+        var (queue, stages, moves) = LiveStages();
+        Vector start = Vector.Zero;
+        PlayerCommandStage watched = (EntityHandle p, int i, int stage, in UserCmd c) =>
+        {
+            if (stage == PlayerCommandQueue.StageMove)
+                start = moves.For(p).Move.Origin;
+            return stages.Stage(p, i, stage, in c);
+        };
+
+        QueueOne(queue, 1);
+        queue.Run(Player, 1, new PreThinkSink(() => s_liveOrigin = new Vector(512f, 0f, 0f)), watched, false, null);
+
+        Assert.Equal(new Vector(512f, 0f, 0f), start);
     }
 
     [Fact]

@@ -139,7 +139,8 @@ public class PlayerAnimStateDriveTests
         thinks.AfterCommand(player.Handle, 10f, 0.015f);
         thinks.AfterCommand(player.Handle, 10.015f, 0.015f);
 
-        Assert.Equal(2L, thinks.Drives);
+        // A drive that threw did not finish, so it is not counted.
+        Assert.Equal(0L, thinks.Drives);
         Assert.Single(log.Lines, l => l.Warning && l.Text.Contains("PlayerClientData.AfterCommand threw", StringComparison.Ordinal));
     }
 
@@ -151,8 +152,13 @@ public class PlayerAnimStateDriveTests
               .Returns("Entities.GetOrigin", Vector.Zero);
 
         // Stock's PreThink has no animation drive: its PostThink has (tf_player.cpp:2689).
-        new PlayerClientData(new OnePlayer(player), new RecordingLog()).OnCommand(player.Handle, 10f);
+        var log = new RecordingLog();
+        var thinks = new PlayerClientData(new OnePlayer(player), log);
+        thinks.OnCommand(player.Handle, 10f);
 
+        // The think ran to its end (a throw is contained and would also write nothing), and wrote no skeleton.
+        Assert.DoesNotContain(log.Lines, l => l.Warning);
+        Assert.Equal(1L, thinks.Thinks);
         Assert.Empty(SkeletonWrites(engine));
     }
 

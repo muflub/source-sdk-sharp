@@ -124,4 +124,22 @@ TEST(ParticleFollowMask, TheDefaultIsBitZero)
 	EXPECT_EQ(31, (int)kSourceSharpParticleMaxFollowPoint);
 }
 
+//-----------------------------------------------------------------------------
+// A followed point names an attachment, or, negative, a bone.
+//-----------------------------------------------------------------------------
+
+TEST(ParticleFollowMask, ANegativeFollowNamesBoneZeroFirst)
+{
+	// -1 is the root bone, which the Unusual effects follow (attach_to_rootbone).
+	EXPECT_EQ(0, SourceSharpParticleFollow_BoneOf(-1));
+	EXPECT_EQ(5, SourceSharpParticleFollow_BoneOf(-6));
+}
+
+TEST(ParticleFollowMask, AnAttachmentOrTheOriginNamesNoBone)
+{
+	// 0 is the entity's origin and a positive number an attachment: neither a bone.
+	EXPECT_EQ(-1, SourceSharpParticleFollow_BoneOf(0));
+	EXPECT_EQ(-1, SourceSharpParticleFollow_BoneOf(3));
+}
+
 } // namespace

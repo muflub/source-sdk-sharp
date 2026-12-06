@@ -432,7 +432,7 @@ public unsafe class PlayerShadowTests
             Path.Combine(RepoLayout.SdkTree, "src", "sourcesharp", "managed",
                          "SourceSharp.Server.Interop", "PlayerCommandQueue.cs")));
 
-        int stage2 = loop.IndexOf("runMove(player, i, 2, in cmd);", StringComparison.Ordinal);
+        int stage2 = loop.IndexOf("runMove(player, i, StageFinish, in cmd);", StringComparison.Ordinal);
         int step = loop.IndexOf("Shadow.Step(side, player, i, shadowEnabled);", StringComparison.Ordinal);
 
         Assert.True(stage2 >= 0, "stage 2 is still driven from the managed loop");

@@ -479,7 +479,10 @@ public interface IEngineEffects
     /// instead of its owner: the medigun beam's muzzle end rides its weapon, its
     /// far end the patient. Point 0 may follow too. When the entity has no such
     /// attachment the point falls back to the entity's origin. A zero
-    /// <paramref name="entity"/> hands the point back to the owner feed.
+    /// <paramref name="entity"/> hands the point back to the owner feed. A
+    /// negative <paramref name="attachment"/> names a bone instead (-1 is bone
+    /// 0): the point takes the bone's position and orientation, as stock's
+    /// <c>PATTACH_ROOTBONE_FOLLOW</c> takes the root bone's.
     /// </summary>
     /// <param name="offset">Added to the attachment's origin.</param>
     /// <returns>true if the entity had a running system to configure.</returns>

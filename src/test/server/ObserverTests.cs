@@ -255,6 +255,13 @@ public class ObserverTests
         r.Watch(p, ObserverMode.Roaming, 1f);
         r.Engine.Strict = false;
 
+        // Watch's own settle zeroed both; the standing height is put back in both, so only the command's PreThink can
+        // zero them again, and the publish shows the standing height until it does.
+        moves.For(p.Handle).Move.ViewOffset = new Vector(0f, 0f, 68f);
+        p.State.ViewOffset = new Vector(0f, 0f, 68f);
+        PlayerMovePublisher.Write(p.State, moves.For(p.Handle));
+        Assert.Equal(new Vector(0f, 0f, 68f), p.State.ViewOffset);
+
         new PlayerClientData(r.Directory, new RecordingLog(), r.Observers).OnCommand(p.Handle, 1f);
         PlayerMovePublisher.Write(p.State, moves.For(p.Handle));
 

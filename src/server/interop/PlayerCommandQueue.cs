@@ -84,6 +84,20 @@ public sealed unsafe class PlayerCommandQueue
     /// </summary>
     public const int ReplayLast = -1;
 
+    /// <summary>A command's stages, in the order <see cref="Run"/> drives them: the prepare (the clock, the
+    /// command's angles) before phase 0, the setup (SetupMove's read of the player) after it, then the move and the
+    /// finish. The setup is 3 so the move and finish keep the numbers they had.</summary>
+    public const int StagePrepare = 0;
+
+    /// <inheritdoc cref="StagePrepare"/>
+    public const int StageMove = 1;
+
+    /// <inheritdoc cref="StagePrepare"/>
+    public const int StageFinish = 2;
+
+    /// <inheritdoc cref="StagePrepare"/>
+    public const int StageSetup = 3;
+
     /// <summary>
     /// THE FLATTEN, which is the decision that crosses.
     ///
@@ -437,54 +451,16 @@ public sealed unsafe class PlayerCommandQueue
         {
             UserCmd cmd = q.Commands[i];
 
-            // Stage 0: the command prepared — the current command, the seed
-            // SharedRandom* reads, curtime, the view angles, SetupMove. Phase 0
-            // runs AFTER it because that is where the native loop ran it, and a
-            // phase 0 before it would see no current command and the previous
-            // command's seed.
-            if (runMove(player, i, 0, in cmd) == 0)
+            if (!RunOne(player, i, in cmd, sink, runMove, shadowEnabled, side, stepShadow: true))
             {
-                // The player is not there to run it (PlayerCommandBegin found
-                // no player). Stopping is right: every later command in this
-                // queue is the same player's, and running the module's
-                // per-command decisions for a move that did not happen is worse
-                // than dropping them.
+                // Stopping is right: every later command in this queue is the
+                // same player's.
                 _log.Warning($"[SourceSharp] native refused player command {i} of {count}; "
                             + "the rest of this queue is dropped.\n");
                 break;
             }
 
             ran++;
-
-            // Phase 0 — where RunPreThink's decisions live, between the prepare
-            // and the move.
-            sink.Command(player, in cmd, 0);
-
-            // Stage 1: the move.
-            runMove(player, i, 1, in cmd);
-
-            // Phase 1 — RunPostThink's moment: the command has moved the player
-            // and whatever fires from where they NOW stand aims right.
-            sink.Command(player, in cmd, 1);
-
-            // The buttons, to the side that decides what they mean.
-            sink.Buttons(player, cmd.Buttons);
-
-            // Stage 2: the teardown and the publish, after the decisions, which
-            // is where the native loop had them.
-            runMove(player, i, 2, in cmd);
-
-            // AND THE SHADOW FOLLOWS THE PLAYER, which is where stock puts it
-            // too: CBasePlayer::PhysicsSimulate calls UpdateVPhysicsPosition
-            // after each command has run (player.cpp:3395).
-            //
-            // It used to be the last line of stage 2, in C++, with the whole
-            // state machine behind it. It is here now because this is the loop
-            // that knows WHICH command just ran -- stock's loop counter, which
-            // the shadow's arrival ramp is measured in -- and because both of
-            // its calls are outbound, so the move costs no counted crossing.
-            // See PlayerShadow.
-            Shadow.Step(side, player, i, shadowEnabled);
         }
 
         q.Clear();
@@ -492,6 +468,98 @@ public sealed unsafe class PlayerCommandQueue
 
         return ran;
     }
+
+    /// <summary>
+    /// One command through its three stages with the sink's calls between them, as <see cref="Run"/>'s loop and
+    /// <c>RunNull</c> run it. False when stage 0 refused it.
+    /// </summary>
+    private bool RunOne<TSink>(EntityHandle player, int i, in UserCmd cmd, TSink sink,
+                               PlayerCommandStage runMove, bool shadowEnabled, EngineSide? side, bool stepShadow)
+        where TSink : IPlayerCommandSink
+    {
+        // Stage 0: the command prepared — the current command, the seed
+        // SharedRandom* reads, curtime, the view angles, SetupMove. Phase 0
+        // runs AFTER it because that is where the native loop ran it, and a
+        // phase 0 before it would see no current command and the previous
+        // command's seed.
+        if (runMove(player, i, StagePrepare, in cmd) == 0)
+        {
+            // The player is not there to run it (PlayerCommandBegin found
+            // no player): none of the module's per-command decisions run for
+            // a move that did not happen.
+            return false;
+        }
+
+        // Phase 0 — where RunPreThink's decisions live, between the prepare
+        // and the move.
+        sink.Command(player, in cmd, 0);
+
+        // The setup: SetupMove reads the player after its PreThink, as stock's
+        // follows RunPreThink (player_command.cpp:415, :421). A player gone by
+        // then is not moved.
+        if (runMove(player, i, StageSetup, in cmd) == 0)
+            return false;
+
+        // Stage 1: the move.
+        runMove(player, i, StageMove, in cmd);
+
+        // Phase 1 — RunPostThink's moment: the command has moved the player
+        // and whatever fires from where they NOW stand aims right.
+        sink.Command(player, in cmd, 1);
+
+        // The buttons, to the side that decides what they mean.
+        sink.Buttons(player, cmd.Buttons);
+
+        // Stage 2: the teardown and the publish, after the decisions, which
+        // is where the native loop had them.
+        runMove(player, i, StageFinish, in cmd);
+
+        // AND THE SHADOW FOLLOWS THE PLAYER, which is where stock puts it
+        // too: CBasePlayer::PhysicsSimulate calls UpdateVPhysicsPosition
+        // after each command has run (player.cpp:3395).
+        //
+        // It used to be the last line of stage 2, in C++, with the whole
+        // state machine behind it. It is here now because this is the loop
+        // that knows WHICH command just ran -- stock's loop counter, which
+        // the shadow's arrival ramp is measured in -- and because both of
+        // its calls are outbound, so the move costs no counted crossing.
+        // See PlayerShadow.
+        if (stepShadow)
+            Shadow.Step(side, player, i, shadowEnabled);
+
+        return true;
+    }
+
+    /// <summary>
+    /// Stock's <c>CBasePlayer::RunNullCommand</c> (player.cpp:3185): one command that is in no queue, run through the
+    /// same stages and decisions as a queued one (PreThink, the move, PostThink). Its shadow does not step: stock's
+    /// null command runs no <c>UpdateVPhysicsPosition</c>. Counted with the commands run. False when stage 0 refused it.
+    /// </summary>
+    internal bool RunNull(EntityHandle player, in UserCmd cmd, PlayerCommandStage stage,
+                          ISideModule? module, IServerModule? serverModule)
+        => RunNull(player, in cmd, new ModuleSink(module, serverModule, Observers, _log), stage);
+
+    /// <inheritdoc cref="RunNull(EntityHandle,in UserCmd,PlayerCommandStage,ISideModule,IServerModule)"/>
+    internal bool RunNull<TSink>(EntityHandle player, in UserCmd cmd, TSink sink, PlayerCommandStage runMove)
+        where TSink : IPlayerCommandSink
+    {
+        if (!RunOne(player, 0, in cmd, sink, runMove, shadowEnabled: false, side: null, stepShadow: false))
+            return false;
+
+        _ran++;
+        return true;
+    }
+
+    /// <summary>
+    /// Stock's <c>m_flLastUserCommandTime</c>: the frame's curtime when <paramref name="player"/>'s commands last ran,
+    /// 0 for a player whose never have. Kept apart from the queues, which <see cref="PruneStaleQueues"/> drops after
+    /// other players' batches, so a silent player's time is never lost before its timeout.
+    /// </summary>
+    public float LastCommandTime(EntityHandle player)
+        => _lastCommandTime.TryGetValue(player.Value, out float t) ? t : 0f;
+
+    /// <summary>Records that <paramref name="player"/>'s commands ran at the frame's <paramref name="time"/>.</summary>
+    public void StampCommandTime(EntityHandle player, float time) => _lastCommandTime[player.Value] = time;
 
     /// <summary>
     /// The shipped sink: the side's own module, reached through the two
@@ -554,10 +622,18 @@ public sealed unsafe class PlayerCommandQueue
     /// change. Native clears its own queue on the same events; a managed queue
     /// left behind would be handed to whoever next occupied the slot.
     /// </summary>
-    public void Forget(EntityHandle player) => _queues.Remove(player.Value);
+    public void Forget(EntityHandle player)
+    {
+        _queues.Remove(player.Value);
+        _lastCommandTime.Remove(player.Value);
+    }
 
     /// <summary>Every queue, dropped. Level shutdown.</summary>
-    public void ForgetAll() => _queues.Clear();
+    public void ForgetAll()
+    {
+        _queues.Clear();
+        _lastCommandTime.Clear();
+    }
 
     /// <summary>How deep a player's queue is right now.</summary>
     public int Depth(EntityHandle player)
@@ -615,6 +691,8 @@ public sealed unsafe class PlayerCommandQueue
 
     private readonly Dictionary<uint, PlayerQueue> _queues = new();
 
+    private readonly Dictionary<uint, float> _lastCommandTime = new();
+
     private PlayerQueue QueueFor(EntityHandle player)
     {
         if (!_queues.TryGetValue(player.Value, out var q))
@@ -669,7 +747,7 @@ public sealed unsafe class PlayerCommandQueue
 /// </para>
 /// </summary>
 /// <summary>
-/// One command's stage (0 the prepare, 1 the move, 2 the finish), for the
+/// One command's stage (0 the prepare, 3 the setup, 1 the move, 2 the finish), for the
 /// command <paramref name="cmd"/> at <paramref name="index"/> of the queue.
 /// Answers 0 to refuse, which stage 0 uses to stop the queue.
 /// </summary>

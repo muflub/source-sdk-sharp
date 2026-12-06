@@ -88,6 +88,9 @@ public sealed class StandaloneHierarchy : IFrameLifecycle, IGameLifecycle, ISave
     /// </summary>
     private readonly EntityMotion _motion;
 
+    // Stock's null command for a player silent past sv_player_usercommand_timeout.
+    private readonly PlayerUsercommandTimeout _usercommandTimeout;
+
     /// <summary>
     /// THE FRAME'S OVERLAP REPORT — <c>plan_entity.md</c> step 2b. Here for the
     /// think heap's reason: what the report is FOR is a diff the directory owns,
@@ -120,8 +123,10 @@ public sealed class StandaloneHierarchy : IFrameLifecycle, IGameLifecycle, ISave
                                EntityDirectory directory, EntityMotion motion,
                                IEngineEntities entities, ShellLessRoutes shellLess,
                                IEngineNetworking networking, SolverHeldOverlaps solverHeld,
-                               IEngineOverlaps overlaps, IEngineEntityPhysics physics)
+                               IEngineOverlaps overlaps, IEngineEntityPhysics physics,
+                               PlayerUsercommandTimeout usercommandTimeout)
     {
+        _usercommandTimeout = usercommandTimeout;
         _solverHeld = solverHeld;
 
         _log = log;
@@ -212,6 +217,10 @@ public sealed class StandaloneHierarchy : IFrameLifecycle, IGameLifecycle, ISave
     void IFrameLifecycle.OnThink(float frameTime)
     {
         _frame.StandalonePlayerCommands();
+
+        // A player whose commands did not run gets stock's null command once it is silent past the timeout: the
+        // else arm of the same per-player simulate (CBasePlayer::PhysicsSimulate, player.cpp:3385-3390).
+        _usercommandTimeout.RunFrame();
 
         // THE NATIVE UPDATE STEP IS NOT CALLED ANY MORE -- plan_entity.md step
         // 2g, and this line is the last of three removals rather than a new

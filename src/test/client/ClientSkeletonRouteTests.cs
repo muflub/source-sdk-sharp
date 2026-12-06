@@ -29,7 +29,8 @@ public class ClientSkeletonRouteTests
         }
 
         public int LookupAttachment(EntityHandle entity, string name) { Calls.Add("lookup"); return 7; }
-        public int LookupBone(EntityHandle entity, string name) { Calls.Add("bonelook"); return -1; }
+        public int Bone { get; set; } = -1;
+        public int LookupBone(EntityHandle entity, string name) { Calls.Add("bonelook"); return Bone; }
         public bool GetBonePosition(EntityHandle entity, int bone, out Vector origin) { Calls.Add("bonepos"); origin = default; return false; }
         public int CachedBoneCount(EntityHandle entity) { Calls.Add("count"); return 9; }
         public StandaloneBones? BoneMatrices(EntityHandle entity) { Calls.Add("matrices"); return null; }
@@ -131,5 +132,26 @@ public class ClientSkeletonRouteTests
             "pose 0 45", "pose?", "posecount?", "poselookup?", "posename?", "poserange?",
             "layer 1 2 0.5", "layer?", "merge 4", "procedural?", "speed?",
         }, fake.Calls);
+    }
+
+    [Fact]
+    public void TheClientsComposedEntitiesBindingAsksTheRouteForABone()
+    {
+        // The client composition holds the three entity fetches and the route
+        // together; the binding built over them answered -1 for every bone on
+        // the client (an Unusual effect on a hero then followed his pelvis).
+        var fake = new Fake { Bone = 6 };
+        var route = new StandaloneSkeletonRoute { Skeletons = fake };
+        var side = TestSides.Create(Side.Client);
+        var services = new ServiceContainer();
+        EngineServices.AddBindingServices(services, side);
+        services.AddInstance<IInterpolationBlocks>(NoInterpolationBlocks.Instance);
+        services.AddInstance<IRenderPolicyBlocks>(NoRenderPolicyBlocks.Instance);
+        services.AddInstance<IClientReplayEngine>(NoClientReplayEngine.Instance);
+        services.AddInstance(route);
+
+        var entities = (IEngineEntities)EngineServices.BindingFor(typeof(IEngineEntities), side, services);
+
+        Assert.Equal(6, entities.LookupBone(Standalone, "bip_head"));
     }
 }

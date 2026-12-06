@@ -325,10 +325,12 @@ public sealed unsafe class ServerPlayerCommandsTests : IDisposable
         // own command (the in-air arms, gamemovement.cpp:4549-4560, 4647).
         var duckCmd = new UserCmd { CommandNumber = 1, Buttons = GameMovement.InDuck };
         Assert.Equal(1, commands.Stage(Player, 0, 0, in duckCmd));
+        Assert.Equal(1, commands.Stage(Player, 0, PlayerCommandQueue.StageSetup, in duckCmd));
         Assert.Equal(1, commands.Stage(Player, 0, 1, in duckCmd));
         int afterDuck = bounds.Calls.Count(c => c.Member == "Entities.SetBounds");
         var standCmd = new UserCmd { CommandNumber = 2 };
         Assert.Equal(1, commands.Stage(Player, 0, 0, in standCmd));
+        Assert.Equal(1, commands.Stage(Player, 0, PlayerCommandQueue.StageSetup, in standCmd));
         Assert.Equal(1, commands.Stage(Player, 0, 1, in standCmd));
 
         EngineCall[] sized = bounds.Calls.Where(c => c.Member == "Entities.SetBounds").ToArray();

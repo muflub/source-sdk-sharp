@@ -276,6 +276,20 @@ public class ReloadSubsystemTests
         Assert.True(nowDirectory.Think.IsScheduled(H(4), "ItemRest"));
     }
 
+    private sealed class NoNullCommands : SourceSharp.Server.Interop.INullPlayerCommands
+    {
+        public bool Run(EntityHandle player) => false;
+    }
+
+    private sealed class NoPlayers : IEntityDirectory
+    {
+        public ScriptedEntity? Get(EntityHandle handle) => null;
+        public ScriptedEntity? FindByName(string name) => null;
+        public IEnumerable<ScriptedEntity> OfClass(string className) => [];
+        public bool IsRegistered(string className) => false;
+        public IReadOnlyList<ScriptedClassInfo> DescribeClasses() => [];
+    }
+
     private static (StandaloneHierarchy Hierarchy, EntityDirectory Directory, RecordingEngine Engine) Hierarchy()
     {
         var engine = new RecordingEngine { Strict = false };
@@ -283,7 +297,10 @@ public class ReloadSubsystemTests
         var motion = new EntityMotion(new RecordingLog(), engine, engine, DeclaredConVars.Holding<SvGravityConVar>("600"), DeclaredConVars.Fresh<MoversBlockedConVar>(), DeclaredConVars.Fresh<MoversPushedConVar>(), engine, directory,
             new PhysicsPushedEntities(new EnginePushWorld(engine, engine, engine, directory), new RecordingLog(), CollisionGroups.Shared()));
         return (new StandaloneHierarchy(new RecordingLog(), engine, engine, engine, directory, motion, engine,
-                                        new ShellLessRoutes(), engine, new SolverHeldOverlaps(), engine, engine),
+                                        new ShellLessRoutes(), engine, new SolverHeldOverlaps(), engine, engine,
+                                        new PlayerUsercommandTimeout(new NoPlayers(), new ServerPlayerMoves(),
+                                            new PlayerCommandQueue(new RecordingLog()), new NoNullCommands(), engine,
+                                            DeclaredConVars.Fresh<PlayerUsercommandTimeoutConVar>())),
                 directory, engine);
     }
 

@@ -71,7 +71,6 @@ public sealed class PlayerClientData
         if (_entities.Get(player) is not SsPlayer p)
             return;
 
-        Thinks++;
         try
         {
             p.PreThink(now);
@@ -79,6 +78,9 @@ public sealed class PlayerClientData
             // PreThink: CheckObserverSettings each command past the freeze cam.
             if (_observers is not null && p.State.ObserverMode > (int)ObserverMode.FreezeCam)
                 _observers.CheckSettings(p, now);
+
+            // Counted once it finished, so a PreThink that throws shows in the count.
+            Thinks++;
         }
         catch (Exception e)
         {
@@ -102,10 +104,12 @@ public sealed class PlayerClientData
         if (_entities.Get(player) is not SsPlayer p)
             return;
 
-        Drives++;
         try
         {
             p.UpdateAnimState(now, frameTime);
+
+            // Counted once it finished, as the thinks are.
+            Drives++;
         }
         catch (Exception e)
         {
