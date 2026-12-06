@@ -212,6 +212,11 @@ public sealed partial class TFDecider
         // Fire at a teammate on purpose (a heal beam: FireAtFriend) is not held for one.
         if (!Feel.FriendGate || _action.Kind != ActionKind.Fire || !TeamRule.IsGameTeam(_self.Team) || _friendFire)
             return;
+        // A one-shot press is no held shot (the Heavy's eat: a tapped Fire with the lunchbox in hand, the only one-shot Fire in
+        // the tree): nothing flies at the teammate, and holding it called the eat off and marked the lunchbox empty (review
+        // r3hvy-2 F2: 26 of 27 held decides of one control run were a Standard Heavy's, not the minigun's).
+        if (_action.OneShotSeq != 0)
+            return;
         // A drawn charge (a bow's draw: a Fire held as FireStyle.Hold) is held, not let go: letting go is its shot. Stock keeps the
         // button down while the line is not clear (bot/behavior/tf_bot_behavior.cpp:1382-1386); the play tests the line at its release.
         if (_action.Style == FireStyle.Hold)
@@ -225,7 +230,8 @@ public sealed partial class TFDecider
         if (!FriendLine.Blocked(_view, OwnEye.Z - _self.Origin.Z, aim, FireReach, blast, body.Standing, body.Crouched,
                                 _target is { } t && t.Unmasked(_now, _tick) ? t.Id : default))
             return;
-        _action = ActionIntent.None;
+        // What the hands hold instead (ClassPlay.HeldFire): nothing by default; a minigun's spin, which is no shot.
+        _action = _classPlay.HeldFire();
         _verdict = "held fire (teammate)";
         HeldFireFriend++;
         if (_prefireFiring)

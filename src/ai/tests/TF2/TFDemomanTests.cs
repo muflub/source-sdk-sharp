@@ -60,8 +60,11 @@ public sealed class TFDemomanTests
     internal static ActorFacts Drawn(ActorId id, AiVector at, int team, ActorConditions conditions = ActorConditions.None)
         => new(id, at, AiVector.Zero, Pipes, ActorActivity.None, 1f, team, (int)TFClass.Soldier, conditions);
 
-    internal static ThingFacts Sticky(int id, AiVector at, int team, AiVector velocity = default)
-        => new(id, ThingKind.Projectile, (int)TFThingType.Sticky, at, velocity, team);
+    internal static ThingFacts Sticky(int id, AiVector at, int team, AiVector velocity = default, int owner = 0)
+        => new(id, ThingKind.Projectile, (int)TFThingType.Sticky, at, velocity, team, owner);
+
+    /// <summary>A sticky of the bot's own (red, in slot <paramref name="slot"/>'s view as its owner's: TFBotGameView.KnownTo).</summary>
+    internal static ThingFacts Own(int id, AiVector at, AiVector velocity = default, int slot = 2) => Sticky(id, at, TFField.Red, velocity, slot);
 
     private static bool Detonates(TFField f, in IntentCommand i)
         => i.Action.Kind == ActionKind.Ability && f.Memory.World.Map.Abilities.TryGet(AbilityCall.Row(i.Action.WeaponSlot), out AbilityRow row)
@@ -177,7 +180,7 @@ public sealed class TFDemomanTests
         f.StepDrawn(Self(Mid, Stickies, 8), null, sightedAt(0));
         for (int n = 1; n <= 30; n++)
         {
-            ThingFacts[] seen = things?.Invoke(landing) ?? [Sticky(77, landing, TFField.Red)];
+            ThingFacts[] seen = things?.Invoke(landing) ?? [Own(77, landing)];
             IntentCommand i = f.StepSeeing(Self(Mid, Stickies, clipAfter), null, seen, null, sightedAt(n));
             if (Detonates(f, in i))
                 return n;
@@ -246,7 +249,7 @@ public sealed class TFDemomanTests
     {
         TFField f = Demo();
         int at = DecidesToDetonate(f, _ => [Drawn(Enemy, Mid + new AiVector(300f, 0f, 0f), TFField.Blue)],
-                                   landing => [Sticky(77, landing, TFField.Red), Sticky(79, Mid + new AiVector(40f, 0f, 0f), TFField.Red)], clipAfter: 6);
+                                   landing => [Own(77, landing), Own(79, Mid + new AiVector(40f, 0f, 0f))], clipAfter: 6);
         // Two left (the clip fell by two): the second came to rest at the bot's feet.
         Assert.Equal(-1, at);
     }
@@ -261,7 +264,7 @@ public sealed class TFDemomanTests
     {
         TFField f = Demo();
         int at = DecidesToDetonate(f, _ => [Drawn(Enemy, Mid + new AiVector(300f, 0f, 0f), TFField.Blue)],
-                                   landing => [Sticky(77, landing, TFField.Red), Sticky(79, Mid + new AiVector(25f, 0f, 197f), TFField.Red)], clipAfter: 6);
+                                   landing => [Own(77, landing), Own(79, Mid + new AiVector(25f, 0f, 197f))], clipAfter: 6);
         Assert.Equal(-1, at);
     }
 
@@ -278,7 +281,7 @@ public sealed class TFDemomanTests
         f.StepDrawn(Self(Mid, Stickies, 8), null, Drawn(Enemy, far, TFField.Blue));
         f.StepDrawn(Self(Mid, Stickies, 7), null, Drawn(Enemy, near, TFField.Blue));
         IntentCommand[] decides = [.. Enumerable.Range(0, 30).Select(_ => f.StepSeeing(Self(Mid, Stickies, 6), null,
-            [Sticky(77, near, TFField.Red), Sticky(81, Mid + new AiVector(60f, 0f, 0f), TFField.Red, new AiVector(150f, 0f, 0f))], null, Drawn(Enemy, near, TFField.Blue)))];
+            [Own(77, near), Own(81, Mid + new AiVector(60f, 0f, 0f), new AiVector(150f, 0f, 0f))], null, Drawn(Enemy, near, TFField.Blue)))];
         Assert.DoesNotContain(decides, i => Detonates(f, in i));
     }
 
@@ -411,7 +414,7 @@ public sealed class TFDemomanTests
     /// decide that lets the held trigger go, the clip falling after it) come to rest by it; once <paramref name="level"/>'s count (3, or 4 on a level 3) lie armed and at rest
     /// there, the detonation goes. Returns the stickies laid when it went (0: it never did in 160 decides).
     /// </summary>
-    private static int LaidWhenTheSentryKillDetonates(int level)
+    private static int LaidWhenTheSentryKillDetonates(int level, float restsUp = 0f)
     {
         TFField f = Demo();
         AiVector sentry = Mid + new AiVector(1250f, 0f, 0f);
@@ -432,11 +435,18 @@ public sealed class TFDemomanTests
             clip--;
             laid++;
             // The sticky lands and rests by the sentry, a little apart from the others.
-            resting.Add(Sticky(200 + laid, sentry + new AiVector(-40f, 25f * laid - 50f, 0f), TFField.Red));
+            resting.Add(Own(200 + laid, sentry + new AiVector(-40f, 25f * laid - 50f, restsUp)));
         }
 
         return 0;
     }
+
+    /// <summary>
+    /// Stickies that come to rest on a ledge 240 u over the sentry, beside it across, are not by it: no detonation (live,
+    /// cp_granary: a flat distance counted them, the detonation went and the sentry stood).
+    /// </summary>
+    [Fact]
+    public void StickiesOnALedgeOverTheSentryAreNotByIt() => Assert.Equal(0, LaidWhenTheSentryKillDetonates(level: 1, restsUp: 240f));
 
     /// <summary>A level 1 sentry: the kill detonates once three stickies rest by it (stock's three).</summary>
     [Fact]
@@ -478,6 +488,173 @@ public sealed class TFDemomanTests
     [Fact]
     public void ASentryBehindAWallIsKept() => Assert.Equal(1, SentriesAfterLookingAway(clearSight: false));
 
+    /// <summary>
+    /// The sentry kill run to its detonation (as <see cref="LaidWhenTheSentryKillDetonates"/>), the bot's cell seeing the
+    /// sentry's, then five decides with the sentry <paramref name="gone"/> from the view or still there: the kills it counted.
+    /// </summary>
+    private static long SentryKillsSeen(bool gone)
+    {
+        var f = new TFField(weapons: Weapons, sight: new FlatSight(true)) { Hud = StockKit() };
+        AiVector sentry = Mid + new AiVector(1250f, 0f, 0f);
+        int clip = 8, laid = 0;
+        bool held = false, went = false;
+        var resting = new List<ThingFacts> { Sentry(sentry) };
+        for (int n = 0; n < 160 && !went; n++)
+        {
+            IntentCommand i = f.StepSeeing(Self(Mid, Stickies, clip), null, [.. resting]);
+            went = Detonates(f, in i);
+            bool holding = i.Action.Kind == ActionKind.Fire, thrown = held && !holding;
+            held = holding;
+            if (!thrown)
+                continue;
+            clip--;
+            laid++;
+            resting.Add(Own(200 + laid, sentry + new AiVector(-40f, 25f * laid - 50f, 0f)));
+        }
+
+        Assert.True(went, "no sentry detonation");
+        for (int n = 0; n < 5; n++)
+            f.StepSeeing(Self(Mid, Stickies, clip), null, gone ? [] : [Sentry(sentry)]);
+        return f.Decider.ClassCounters().Single(p => p.Key == TFDemomanClass.SentryKills).Value;
+    }
+
+    /// <summary>After the sentry detonation, the sentry gone from a view that would show it is a kill seen; still standing, none.</summary>
+    [Fact]
+    public void ASentryGoneAfterItsDetonationIsAKillSeen() => Assert.Equal((1L, 0L), (SentryKillsSeen(gone: true), SentryKillsSeen(gone: false)));
+
+    /// <summary>
+    /// At a sentry's stand (1,250 u, the sentry in sight) for six decides, then <paramref name="then"/> decides with an enemy
+    /// Soldier in sight 400 u off the other way, a hit first when <paramref name="hit"/>: the verdicts after.
+    /// </summary>
+    private static string[] AtTheStandThen(int then, bool hit = false) => AtTheStandThenIntents(then, hit).Verdicts;
+
+    /// <summary><see cref="AtTheStandThen"/> with each decide's intent beside its verdict.</summary>
+    private static (string[] Verdicts, IntentCommand[] Intents) AtTheStandThenIntents(int then, bool hit = false)
+    {
+        TFField f = Demo();
+        AiVector sentry = Mid + new AiVector(1250f, 0f, 0f);
+        for (int n = 0; n < 6; n++)
+            f.StepSeeing(Self(Mid, Stickies, 8), null, [Sentry(sentry)]);
+        Assert.True(AtTheSentry(f.Decider.Doing.Verdict), f.Decider.Doing.Verdict);
+        if (hit)
+            f.Memory.Apply(AiEvent.Damaged(f.Bot, new Tick(f.Tick), Enemy, 30f, new AiVector(-1f, 0f, 0f), 0));
+        var verdicts = new string[then];
+        var intents = new IntentCommand[then];
+        for (int n = 0; n < then; n++)
+        {
+            intents[n] = f.StepSeeing(Self(Mid, Stickies, 8), null, [Sentry(sentry)], null, Drawn(Enemy, Mid - new AiVector(400f, 0f, 0f), TFField.Blue));
+            verdicts[n] = f.Decider.Doing.Verdict;
+        }
+
+        return (verdicts, intents);
+    }
+
+    private static bool AtTheSentry(string verdict) => verdict is "stickies at a sentry" or "charging a sticky at a sentry";
+
+    /// <summary>
+    /// At the stand an enemy in sight does not take him off the sentry (stock's sentry kill attacks nobody else and does not
+    /// retreat, tf_bot_stickybomb_sentrygun.cpp:323-341): every decide after is still the sentry's.
+    /// </summary>
+    [Fact]
+    public void AtTheStandAnEnemyInSightDoesNotTakeHimOffTheSentry()
+    {
+        (string[] verdicts, IntentCommand[] intents) = AtTheStandThenIntents(12);
+        Assert.All(verdicts, v => Assert.True(AtTheSentry(v), v));
+        Assert.Contains(intents, i => i.Action.Kind == ActionKind.Fire && i.Look.Kind == LookKind.Point);
+        Assert.DoesNotContain(intents, i => i.Action.Kind == ActionKind.Fire && i.Look.Kind == LookKind.Actor);
+        Assert.DoesNotContain(intents, i => i.Action.Kind == ActionKind.SelectWeapon);
+    }
+
+    /// <summary>A hit at the stand ends the sentry kill (stock's OnInjured, :316-319): no decide after is the sentry's.</summary>
+    [Fact]
+    public void AHitAtTheStandEndsTheSentryKill() => Assert.DoesNotContain(AtTheStandThen(6, hit: true), AtTheSentry);
+
+    /// <summary>
+    /// A sentry in sight 2,000 u off, past the stand's band but within a charged throw, with the stickies in hand: the
+    /// bot holds where it stands and charges a throw at it (stock's opportunistic sticky shot), not a walk to the stand.
+    /// Live, the stand on the line from the sentry was often in a wall: four Hybrids walked 1,509 decides and stood at none.
+    /// </summary>
+    [Fact]
+    public void ASentryWithinAThrowIsKilledFromWhereHeStands()
+    {
+        TFField f = Demo();
+        AiVector sentry = Mid + new AiVector(2000f, 0f, 0f);
+        string[] verdicts = [.. Enumerable.Range(0, 10).Select(_ =>
+        {
+            f.StepSeeing(Self(Mid, Stickies, 8), null, [Sentry(sentry)]);
+            return f.Decider.Doing.Verdict;
+        })];
+        Assert.DoesNotContain("to a sentry's stand", verdicts);
+        Assert.Contains("charging a sticky at a sentry", verdicts);
+    }
+
+    /// <summary>
+    /// Stands for sentry A (2,400 u off along +x) for six decides, then: <paramref name="switchTo"/>, sees sentry B 1,150 u
+    /// the other way once (nearer than half A's distance, so B is picked); else looks away from A for six decides (off the
+    /// stand). Then a hit, and three decides seeing nothing: where the last decide's goal lies along x.
+    /// </summary>
+    private static float GoalAfterAHitOffTheStand(bool switchTo)
+    {
+        TFField f = Demo();
+        AiVector a = Mid + new AiVector(2400f, 0f, 0f), b = Mid - new AiVector(1150f, 0f, 0f);
+        for (int n = 0; n < 6; n++)
+            f.StepSeeing(Self(Mid, Stickies, 8), null, [Sentry(a)]);
+        Assert.True(AtTheSentry(f.Decider.Doing.Verdict), f.Decider.Doing.Verdict);
+        if (switchTo)
+            f.StepSeeing(Self(Mid, Stickies, 8), null, [new ThingFacts(901, ThingKind.Building, (int)TFThingType.Sentry, b, default, TFField.Blue, 0, 1, -1)]);
+        else
+        {
+            for (int n = 0; n < 6; n++)
+                f.StepSeeing(Self(Mid, Stickies, 8), null, []);
+        }
+
+        f.Memory.Apply(AiEvent.Damaged(f.Bot, new Tick(f.Tick), Enemy, 30f, new AiVector(-1f, 0f, 0f), 0));
+        for (int n = 0; n < 3; n++)
+            f.StepSeeing(Self(Mid, Stickies, 8), null, []);
+        return f.Decider.Doing.Goal.X - Mid.X;
+    }
+
+    /// <summary>
+    /// A hit after the pick moved on from a sentry he stood for to another does not end the new one: the stand's stamp is the
+    /// old sentry's (review r3dem: B was given up at once). He still goes for B: B's stand, 1,250 u past B toward him, is
+    /// about 100 u along +x; A's would be about 1,150 u.
+    /// </summary>
+    [Fact]
+    public void AHitAfterThePickMovesOnDoesNotEndTheNewSentry()
+    {
+        float goal = GoalAfterAHitOffTheStand(switchTo: true);
+        Assert.True(goal < 600f, $"goal {goal} u along x");
+    }
+
+    /// <summary>A hit after he has left the stand (walking, the sentry out of sight) does not end the kill: stock's OnInjured is the stand's.</summary>
+    [Fact]
+    public void AHitOffTheStandDoesNotEndTheSentryKill()
+    {
+        TFField f = Demo();
+        AiVector a = Mid + new AiVector(2400f, 0f, 0f);
+        for (int n = 0; n < 6; n++)
+            f.StepSeeing(Self(Mid, Stickies, 8), null, [Sentry(a)]);
+        for (int n = 0; n < 6; n++)
+            f.StepSeeing(Self(Mid, Stickies, 8), null, []);
+        f.Memory.Apply(AiEvent.Damaged(f.Bot, new Tick(f.Tick), Enemy, 30f, new AiVector(-1f, 0f, 0f), 0));
+        for (int n = 0; n < 3; n++)
+            f.StepSeeing(Self(Mid, Stickies, 8), null, []);
+        Assert.Equal("to a sentry's stand", f.Decider.Doing.Verdict);
+    }
+
+    /// <summary>The sentry kill's stages reach the counters: decides picking it, at the stand, and the throws let go.</summary>
+    [Fact]
+    public void TheSentryKillsStagesAreCounted()
+    {
+        TFField f = Demo();
+        AiVector sentry = Mid + new AiVector(1250f, 0f, 0f);
+        for (int i = 0; i < 40; i++)
+            f.StepSeeing(Self(Mid, Stickies, 8), null, [Sentry(sentry)]);
+        Dictionary<string, long> c = f.Decider.ClassCounters().ToDictionary(p => p.Key, p => p.Value);
+        Assert.True(c["demoman.sentry_pick_decides"] > 0 && c["demoman.sentry_stand_decides"] > 0 && c["demoman.sentry_throws"] > 0,
+                    string.Join(",", c.Where(p => p.Key.StartsWith("demoman.sentry", StringComparison.Ordinal)).Select(p => $"{p.Key}={p.Value}")));
+    }
+
     // ------------------------------------------------------------------ the counters
 
     /// <summary>The Demoman's counters reach the harness: a sticky laid is counted.</summary>
@@ -488,6 +665,29 @@ public sealed class TFDemomanTests
         DecidesToDetonate(f, _ => [Drawn(Enemy, Mid + new AiVector(300f, 0f, 0f), TFField.Blue)]);
         Dictionary<string, long> counts = f.Decider.ClassCounters().ToDictionary(p => p.Key, p => p.Value);
         Assert.Equal((1L, 1L), (counts[TFDemomanClass.StickiesLaid], counts[TFDemomanClass.Detonations]));
+    }
+}
+
+/// <summary>
+/// The game's half of a fact's stickies: each the bot launches lands where the game's flight puts it (the look's lob at a
+/// tap's 900 u/s and the pipes' 200 up, no drag, on the floor at z 0) and is in his view from then on as his own; past the
+/// launcher's most, the oldest goes, as the game's tray does.
+/// </summary>
+internal sealed class OwnLaunches(int slot)
+{
+    private readonly List<ThingFacts> _out = new();
+    private int _next = 500;
+
+    public ThingFacts[] Out => [.. _out];
+
+    public void Launched(AiVector feet, AiVector look, int most)
+    {
+        AiVector eye = feet + new AiVector(0f, 0f, TFKnowledge.AimHeight(AimPoint.Head, TFClass.Demoman).At(false));
+        AiVector landing = AimLead.LandsAt(eye, look, global::TF2.Server.Projectiles.TFProjectileDefs.StickyMinChargeSpeed, TFKnowledge.ProjectileGravity(TFProjectile.PipebombRemote),
+                                           TFKnowledge.LaunchUp(TFProjectile.PipebombRemote), 0f, 0f) ?? look;
+        _out.Add(TFDemomanTests.Own(_next++, landing, slot: slot));
+        while (_out.Count > most)
+            _out.RemoveAt(0);
     }
 }
 

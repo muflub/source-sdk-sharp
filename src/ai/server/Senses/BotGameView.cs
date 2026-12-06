@@ -5,9 +5,11 @@ namespace SourceSharp.Ai.Server.Senses;
 /// <summary>
 /// A thing that is not a player, as the game draws it this tick (plan_bots_teams_tf2 C.3): its
 /// entity, the facts every client is drawn of it, and how far its body reaches round its origin
-/// (the box a client is sent it by, and a sight line ends in).
+/// (the box a client is sent it by, and a sight line ends in). <see cref="KnownTo"/> is the player
+/// slot that knows where it is wherever it is, sight or no sight (TF2: a Demoman his own stickies,
+/// the user's ruling of 2026-11-26); 0 for none, so every viewer sees it only by sight.
 /// </summary>
-public readonly record struct ThingRead(EntityHandle Entity, ThingFacts Facts, float Reach);
+public readonly record struct ThingRead(EntityHandle Entity, ThingFacts Facts, float Reach, int KnownTo = 0);
 
 /// <summary>
 /// What a game's client draws past what every Source game draws (plan_bots_teams_tf2 C.2, C.3),

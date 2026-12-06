@@ -94,7 +94,7 @@ public sealed class TFDemomanLochComboTests
             AiVector landing = Mid + new AiVector(300f, 0f, 0f);
             int at = DecidesToDetonate(f, _ => [Drawn(Enemy, landing, TFField.Blue)],
                                        // Seen moving through the air 60 u over the enemy's middle, never at rest.
-                                       l => [Sticky(77, l + new AiVector(0f, 0f, 60f), TFField.Red, new AiVector(300f, 0f, -50f))]);
+                                       l => [Own(77, l + new AiVector(0f, 0f, 60f), new AiVector(300f, 0f, -50f))]);
             return at < 0 ? float.PositiveInfinity : at * DecideSchedule.Period * 0.015f;
         }
 

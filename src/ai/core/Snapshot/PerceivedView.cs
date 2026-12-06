@@ -86,6 +86,16 @@ public enum ActorConditions : ushort
 
     /// <summary>Looking down a scope: a Sniper zoomed in, slowed, his rifle's dot on what he aims at.</summary>
     Zoomed = 1 << 13,
+
+    /// <summary>
+    /// Aiming, slowed: TF2's <c>TF_COND_AIMING</c>, which every client draws: a minigun spun up (its barrel turning, its
+    /// whine), a bow drawn, a sniper rifle scoped or charging (the Classic's too), an energy weapon charging. The Demoman's
+    /// knights never charge into a Heavy who has it (round 2 §5).
+    /// </summary>
+    Aiming = 1 << 14,
+
+    /// <summary>In a shield charge: TF2's <c>TF_COND_SHIELD_CHARGE</c>, the charge's trail and roar every client draws (round 2 §6: step out of its line).</summary>
+    Charging = 1 << 15,
 }
 
 /// <summary>What a client renders of another actor's animation.</summary>
@@ -109,7 +119,8 @@ public enum ActorActivity : byte
 /// shows: its own slot, or a disguise's borrowed one (plan_bots_teams_tf2 C.3), so the field reads alike for everyone;
 /// 0 only in a view no builder drew (a recording before format 10). <see cref="Facing"/>
 /// is where it looks, as every client sees a player's head and aim (plan_bots_teams_tf2 P7: a backstab, a dodge across a
-/// line of fire); not recorded, so a replay reads it as default (pitch and yaw 0).
+/// line of fire); recorded from format 10 (each sighted actor's pitch and yaw, AiRecordFormat's view tail), so a replay reads it
+/// as it was drawn.
 /// </summary>
 public readonly record struct ActorFacts(
     ActorId Id,

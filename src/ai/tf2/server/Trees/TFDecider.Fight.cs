@@ -242,8 +242,14 @@ public sealed partial class TFDecider
             _jaratedSeen |= (f.Conditions & ActorConditions.Jarated) != 0;
         }
 
-        if ((f.Conditions & ActorConditions.BlastAirborne) != 0 && HandMiniCritsAirborne)
-            bonus += AirborneBonus;
+        if ((f.Conditions & ActorConditions.BlastAirborne) != 0)
+        {
+            if (HandMiniCritsAirborne)
+                bonus += AirborneBonus;
+            // The class's own (round2.md §6: "hitscan classes raise an airborne Soldier's priority"), counted as the shared one is.
+            bonus += _classPlay?.AirborneBonus(a, in f) ?? 0f;
+        }
+
         return bonus;
     }
 
@@ -291,7 +297,7 @@ public sealed partial class TFDecider
         {
             _condTarget = cond > 0f ? a : null;
             _airborneOn = cond > 0f && sighted && _view.TryActor(a.Id, out ActorFacts f) && (f.Conditions & ActorConditions.BlastAirborne) != 0
-                          && HandMiniCritsAirborne;
+                          && (HandMiniCritsAirborne || (_classPlay?.AirborneBonus(a, in f) ?? 0f) > 0f);
         }
 
         return took;

@@ -389,6 +389,52 @@ public sealed class TFRouteVariationTests
     private static int Alone(IReadOnlyList<RouteCorridor> corridors, int seedIndex)
         => TFRouteVariation.Choose(corridors, AiRandom.SeedFor(TFRouteVariation.SeedOf(seedIndex, 1), 1), NormalTeamwork());
 
+    /// <summary>
+    /// Through <see cref="TFRouteVariation.For"/>: a slot whose class play said it flanks (the Demoman's knights, told by
+    /// <see cref="TFRouteVariation.Flanks"/> in this life) never draws the shortest of the loop's two ways, over 12 seeds,
+    /// where the same lives unflagged take it in some.
+    /// </summary>
+    [Fact]
+    public async Task AFlaggedSlotNeverDrawsTheShortestWay()
+    {
+        int shortestUnflagged = 0;
+        for (int pair = 0; pair < 12; pair++)
+        {
+            var (v, g, at, corridors) = Pair(1 + pair, 31 + pair);
+            int shortest = corridors.Select((c, i) => (c.Ratio, i)).Min().i;
+            v.ReadFlanks();
+            v.Flanks(Bot.Slot, true);
+            await Asked(v, g, at);
+            Assert.NotEqual(shortest, ChoiceOf(v, Bot));
+            shortestUnflagged += Alone(corridors, 1 + pair) == shortest ? 1 : 0;
+        }
+
+        Assert.True(shortestUnflagged > 0, "unflagged, no life took the shortest: the fact shows nothing");
+    }
+
+    /// <summary>
+    /// A life is drawn only on its own flank answer: a knight's life 1 said it flanks; he comes back (life 2, a Soldier now)
+    /// and no answer has come for it yet, so nothing is drawn; told it does not flank, it draws as a lone unflagged bot.
+    /// </summary>
+    [Fact]
+    public async Task ALifeIsDrawnOnlyOnItsOwnFlankAnswer()
+    {
+        for (int pair = 0; pair < 12; pair++)
+        {
+            var (v, g, at, corridors) = Pair(1 + pair, 31 + pair);
+            v.ReadFlanks();
+            v.Flanks(Bot.Slot, true);
+            await Asked(v, g, at);
+            v.Note(Bot.Slot, false);
+            v.Note(Bot.Slot, true);
+            v.For(Bot.Slot, g, Blue, default, Plain(g), at);
+            Assert.Equal(-1, ChoiceOf(v, Bot));
+            v.Flanks(Bot.Slot, false);
+            v.For(Bot.Slot, g, Blue, default, Plain(g), at);
+            Assert.Equal(TFRouteVariation.Choose(corridors, AiRandom.SeedFor(TFRouteVariation.SeedOf(1 + pair, 2), 1), NormalTeamwork()), ChoiceOf(v, Bot));
+        }
+    }
+
     /// <summary>The user, 2026-11-20: "Bots should take different ways to the same objective if arriving at the same time."</summary>
     [Fact]
     public async Task TwoTeammatesLeavingTogetherTakeDifferentCorridors()

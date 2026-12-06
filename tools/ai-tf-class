@@ -8,7 +8,8 @@
 Runs the map once per arm, each a headless tf2 game of its own (tools/ai-scenario's Game: its instance, temp dir,
 dev-API directory and port, from AI_SCENARIO_API_DIR, AI_SCENARIO_TMPDIR and AI_SCENARIO_PORT). In each arm
 --bots bots are added: the first --pinned of them pinned (`ai_bot_add <name> hard team=2|3 class=<c> archetype=<a>`),
-split between the teams, the rest picked by the composition. The arm pins --class (and --archetype, and --items:
+split between the teams, the rest picked by the composition. The arm pins --class (and --archetype, each a comma list taken
+in turn for a mixed team, and --items:
 `items=<defindex,...>` over the archetype's, round 2's live proofs); the control
 pins --control (the Soldier by default) with the same names, so the same seeds. Both arms run --seconds from the
 adds.
@@ -162,12 +163,7 @@ def run_arm(a, arm, cls, archetype, out, items=""):
             team = RED if i % 2 == 0 else BLUE
             words = ["ai_bot_add", name, a.skill, "team=%d" % team]
             if i < a.pinned:
-                # A comma list pins the classes in turn: --class scout,medic,heavy is a mixed team.
-                words.append("class=%s" % cls.split(",")[i % len(cls.split(","))])
-                if archetype:
-                    words.append("archetype=%s" % archetype)
-                if items:
-                    words.append("items=%s" % items)
+                words += pin_words(cls, archetype, items, i)
             game.cmd(" ".join(words))
             names.append(name)
         pinned = set(names[:a.pinned])
@@ -210,6 +206,21 @@ def run_arm(a, arm, cls, archetype, out, items=""):
     finally:
         game.stop(a.keep)
     return result
+
+
+def pin_words(cls, archetype, items, i):
+    """The pin of the i-th pinned bot: a comma list pins the classes in turn (--class scout,medic,heavy is a mixed team), and
+    the archetypes in turn the same way (--archetype Standard,Stock with --class heavy,soldier; an empty one is the seed's
+    draw), so a mixed team's classes each have their own."""
+    def turn(words):
+        parts = words.split(",")
+        return parts[i % len(parts)]
+    words = ["class=%s" % turn(cls)]
+    if archetype and turn(archetype):
+        words.append("archetype=%s" % turn(archetype))
+    if items:
+        words.append("items=%s" % items)
+    return words
 
 
 def cls_raw(cls):
@@ -280,6 +291,11 @@ def self_test():
     got, why = read_classes(lambda: {"bots": [{"read": False}]}, tries=3, sleep=lambda _: None)
     check(why is not None, "a brain never read fails the read")
     check(control_archetype("soldier", "") == "Stock", "a Soldier control plays the stock archetype unless one is named")
+    check(pin_words("heavy", "Siege", "", 3) == ["class=heavy", "archetype=Siege"], "one class and archetype pin every bot")
+    check([pin_words("heavy,soldier", "Standard,Stock", "", i) for i in (0, 1, 2)]
+          == [["class=heavy", "archetype=Standard"], ["class=soldier", "archetype=Stock"], ["class=heavy", "archetype=Standard"]],
+          "a comma list of archetypes goes in turn with the classes")
+    check(pin_words("heavy,soldier", "Standard,", "", 1) == ["class=soldier"], "an empty archetype in the list is the seed's draw")
     check(control_archetype("soldier", "Roamer") == "Roamer" and control_archetype("scout", "") == "", "a named archetype or another class is left alone")
     for f in fails:
         print("FAIL: " + f)

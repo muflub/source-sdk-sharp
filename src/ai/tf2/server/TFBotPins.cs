@@ -14,10 +14,21 @@ public sealed record TFBotPin(ActorId Bot, ulong Seed, TFClass Class, string Arc
     /// <summary>The defindexes <c>items=</c> pinned (round 2's live proofs: an Atomizer Scout), each the bot's in its slot when it is a works row there; none by default.</summary>
     public IReadOnlyList<int> Items { get; init; } = [];
 
+    /// <summary>The archetypes the bot's draw never takes (<c>ai_bot_archetypes_off</c> as it joined; <see cref="TFArchetypeTable.OffKey"/>s).</summary>
+    public IReadOnlySet<string> Off { get; init; } = new HashSet<string>();
+
     /// <summary>The archetype the bot plays <paramref name="playerClass"/> as: its pin when that is its pinned class, else its seed's draw.</summary>
     public TFArchetype? ArchetypeFor(TFClass playerClass)
-        => TFClassSpecs.Of(playerClass)?.Ways.For(Seed, playerClass == Class ? Archetype : null);
+        => TFClassSpecs.Of(playerClass)?.Ways.For(Seed, playerClass == Class ? Archetype : null, Off);
 }
+
+/// <summary>
+/// <c>ai_bot_archetypes_off</c> (round 2 wave 3, the Heavy's Siege A/B): archetypes no bot's draw takes, a comma list of
+/// <c>class:archetype</c> (<c>heavy:Siege</c>), as if their weight were 0, for an A/B of a weight against none on one build;
+/// read as each bot joins. A pinned archetype is the pin's whatever it lists. Empty by default.
+/// </summary>
+[ConVar("ai_bot_archetypes_off", "", Help = "archetypes the bots' draw never takes (comma list of class:archetype, e.g. heavy:Siege); for an A/B of a weight against 0, bots added afterwards", Flags = ConVarFlags.Cheat)]
+public sealed class AiBotArchetypesOffConVar : StringConVar { }
 
 /// <summary>
 /// TF2's options on <c>ai_bot_add</c> (plan_bots_teams_tf2 P7 step 4): <c>class=&lt;class&gt;</c> and
@@ -27,7 +38,7 @@ public sealed record TFBotPin(ActorId Bot, ulong Seed, TFClass Class, string Arc
 /// joins the game (every level), with the seed its brain and its archetype draw read.
 /// </summary>
 [SideService(Side.Server, As = [typeof(IBotOptions)])]
-public sealed class TFBotPins : IBotOptions
+public sealed class TFBotPins(AiBotArchetypesOffConVar? archetypesOff = null) : IBotOptions
 {
     public const string ClassKey = "class", ArchetypeKey = "archetype", ItemsKey = "items";
 
@@ -47,6 +58,20 @@ public sealed class TFBotPins : IBotOptions
         }
 
         return [.. items];
+    }
+
+    /// <summary>The <see cref="TFArchetypeTable.OffKey"/>s an <c>ai_bot_archetypes_off</c> list names (<c>heavy:Siege,scout:Bonk</c>); a part that names no class is passed over.</summary>
+    public static IReadOnlySet<string> OffNamed(string list)
+    {
+        var off = new HashSet<string>(StringComparer.Ordinal);
+        foreach (string part in list.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            int colon = part.IndexOf(':');
+            if (colon > 0 && ClassNamed(part[..colon]) is var cls && cls != TFClass.Undefined)
+                off.Add(TFArchetypeTable.OffKey(cls, part[(colon + 1)..].Trim()));
+        }
+
+        return off;
     }
 
     /// <summary>The playable class <paramref name="word"/> names (<c>soldier</c>, <c>heavy</c>, <c>heavyweapons</c>), or Undefined.</summary>
@@ -86,6 +111,7 @@ public sealed class TFBotPins : IBotOptions
         _bySlot[bot.Actor.Slot] = new TFBotPin(bot.Actor, AiRandom.SeedFor(AiBots.MatchSeed ^ SourceSharp.Ai.Server.Senses.ServerAiSession.BrainSalt, bot.SeedIndex), cls, archetype)
         {
             Items = items,
+            Off = OffNamed(archetypesOff?.Value ?? ""),
         };
     }
 

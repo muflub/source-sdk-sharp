@@ -164,6 +164,9 @@ public sealed partial class TFDecider
         }
 
         ForgetShots();
+        // Round 2 §6: out of a charging knight's line (TFDecider.ChargeLine.cs), under a blast's dodge.
+        if (_reflexWhy.Length == 0 && OutOfAChargesLine(out AiVector aside))
+            (_reflex, _reflexWhy) = (Step(aside), ChargeLineVerdict);
         // Where the bot last stood out of every watched sentry's range: the way back when one has it in range.
         if (!InAWatchedSentrysRange())
             (_safeSpot, _safeSpotKnown) = (_self.Origin, true);
@@ -204,6 +207,7 @@ public sealed partial class TFDecider
             Dodges += _reflexWhy == DodgeVerdict ? 1 : 0;
             SentryRetreats += _reflexWhy == SentryVerdict ? 1 : 0;
             InvulnerableBackOffs += _reflexWhy == InvulnerableVerdict ? 1 : 0;
+            CountChargeSidestep(_reflexWhy);
         }
         else if (!Busy && WalksIntoASentry())
         {

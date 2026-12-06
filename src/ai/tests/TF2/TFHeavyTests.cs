@@ -453,6 +453,22 @@ public sealed class TFHeavyTests
         Assert.Contains(eat, c => (c.Action.Kind, c.Action.Style) == (ActionKind.Fire, FireStyle.Tap));
     }
 
+    /// <summary>
+    /// A teammate standing on the line he faces does not stop the eat: the press with the Sandvich in hand goes (a tapped Fire),
+    /// and the friend gate holds nothing (review r3hvy-2 F2; it used to call the eat off and mark the lunchbox empty).
+    /// </summary>
+    [Fact]
+    public void ATeammateInTheViewDoesNotStopTheEat()
+    {
+        TFField f = Field(Kit(sandvich: true));
+        var mate = new ActorFacts(new ActorId(4, 1), Mid + new AiVector(150f, 0f, 0f), AiVector.Zero, TFField.Launcher, ActorActivity.None, 1f, TFField.Red);
+        IntentCommand select = f.StepDrawn(Heavy(Mid, health: 60), TFField.Ctf(), mate);
+        Assert.Equal((ActionKind.SelectWeapon, EngineBotSelf.ByKind + Lunchbox), (select.Action.Kind, select.Action.WeaponSlot));
+        List<IntentCommand> eat = [.. Enumerable.Range(0, 3).Select(_ => f.StepDrawn(Heavy(Mid, health: 60, weapon: Lunchbox, reserve: 1), TFField.Ctf(), mate))];
+        Assert.Contains(eat, c => (c.Action.Kind, c.Action.Style) == (ActionKind.Fire, FireStyle.Tap));
+        Assert.Equal(0, f.Decider.HeldFireFriend);
+    }
+
     /// <summary>At full health the Heavy never takes the Sandvich out (stock eats whenever it can, tf_bot.cpp:4587-4598).</summary>
     [Fact]
     public void AHeavyAtFullHealthDoesNotEat()

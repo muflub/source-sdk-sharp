@@ -45,20 +45,21 @@ public sealed class TFDemomanTrapTests
     /// Decides in a lull by the flag, the clip falling by one after each tap (and full after a reload), the stickies
     /// where aimed; how many stickies were laid in <paramref name="decides"/>.
     /// </summary>
-    private static (int Laid, IntentCommand Last) LayFor(TFField f, int decides, AiVector at) => LayForAt(f, decides, at, TFField.Ctf());
+    private static (int Laid, IntentCommand Last) LayFor(TFField f, int decides, AiVector at, int slot = 3) => LayForAt(f, decides, at, TFField.Ctf(), new OwnLaunches(slot));
 
-    /// <summary><see cref="LayFor"/> under <paramref name="objectives"/>.</summary>
-    private static (int Laid, IntentCommand Last) LayForAt(TFField f, int decides, AiVector at, ObjectiveKnowledge objectives)
+    /// <summary><see cref="LayFor"/> under <paramref name="objectives"/>, the bot's stickies out as <paramref name="game"/> holds them.</summary>
+    private static (int Laid, IntentCommand Last) LayForAt(TFField f, int decides, AiVector at, ObjectiveKnowledge objectives, OwnLaunches game)
     {
         int clip = 8, laid = 0;
         IntentCommand last = default;
         for (int n = 0; n < decides; n++)
         {
-            last = f.Step(Self(at, Stickies, clip), objectives);
+            last = f.StepSeeing(Self(at, Stickies, clip), objectives, game.Out);
             if (last.Action.Kind == ActionKind.Fire && f.Decider.Doing.Verdict == "laying a trap")
             {
                 laid++;
                 clip--;
+                game.Launched(at, last.Look.Point, TFDemomanKit.Of(f.Hud).MaxStickies);
             }
             else if (last.Action.Kind == ActionKind.Reload)
             {
@@ -156,6 +157,7 @@ public sealed class TFDemomanTrapTests
     {
         TFField f = Defender();
         f.Step(Self(Lay, Stickies, 8, health: 175), TFField.Ctf());
+        f.Memory.Apply(AiEvent.Damaged(f.Bot, new Tick(f.Tick), Enemy, 25f, new AiVector(1f, 0f, 0f), 0));
         IntentCommand hit = f.Step(Self(Lay, Stickies, 8, health: 150), TFField.Ctf());
         Assert.NotEqual("laying a trap", f.Decider.Doing.Verdict);
         int laidAt = -1;
@@ -167,6 +169,18 @@ public sealed class TFDemomanTrapTests
         }
 
         Assert.True(laidAt * DecideSchedule.Period * 0.015f >= TFDemomanClass.TrapHurtSeconds, $"laid {laidAt} decides after the hit");
+    }
+
+    /// <summary>
+    /// An overheal running down (health falling 260 to 200 a decide at a time, no damage event) is no hit: the trap is laid
+    /// at once (review: any fall in health counted, and a Medic's overheal decaying blocked the trap).
+    /// </summary>
+    [Fact]
+    public void AnOverhealRunningDownIsNoHit()
+    {
+        TFField f = Defender();
+        IntentCommand[] decides = [.. Enumerable.Range(0, 8).Select(n => f.Step(Self(Lay, Stickies, 8, health: 260 - (8 * n)), TFField.Ctf()))];
+        Assert.Contains(decides, i => i.Action.Kind == ActionKind.Fire);
     }
 
     /// <summary>The trap's first spots stand at least its spread apart, so one blast cannot clear them.</summary>
@@ -186,7 +200,7 @@ public sealed class TFDemomanTrapTests
     public void TheTrapperDefendsWhateverRoleIsDealt()
     {
         var f = new TFField(seed: SeedDrawing(TFDemomanClass.Trapper), weapons: Weapons) { Hud = TrapperKit() };
-        Assert.True(LayFor(f, 20, Lay).Laid > 0);
+        Assert.True(LayFor(f, 20, Lay, slot: 2).Laid > 0);
         Assert.Equal(TFDemomanClass.Trapper, f.Decider.Archetype);
     }
 
@@ -212,9 +226,10 @@ public sealed class TFDemomanTrapTests
     public void ATrapperLaysAgainWhenTheObjectiveMoves()
     {
         var f = new TFField(slot: 3, mates: [1, 2], seed: SeedDrawing(TFDemomanClass.Trapper), weapons: Weapons) { Hud = TrapperKit() };
-        Assert.Equal(12, LayForAt(f, 120, Lay, OwnPoint()).Laid);
+        var game = new OwnLaunches(3);
+        Assert.Equal(12, LayForAt(f, 120, Lay, OwnPoint(), game).Laid);
         AiVector there = Lay + new AiVector(1500f, 0f, 0f);
-        Assert.True(LayForAt(f, 120, there, MovedPoint()).Laid >= 6, "laid too few at the moved point");
+        Assert.True(LayForAt(f, 120, there, MovedPoint(), game).Laid >= 6, "laid too few at the moved point");
     }
 
     /// <summary>With stickies of his trap out and an enemy in sight 700 u off, beyond it, the Trapper takes out his pipes.</summary>
@@ -222,7 +237,7 @@ public sealed class TFDemomanTrapTests
     public void ATrapperWithStickiesOutFightsWithPipes()
     {
         var f = new TFField(slot: 3, mates: [1, 2], seed: SeedDrawing(TFDemomanClass.Trapper), weapons: Weapons) { Hud = TrapperKit() };
-        Assert.True(LayForAt(f, 20, Lay, OwnPoint()).Laid > 0);
+        Assert.True(LayForAt(f, 20, Lay, OwnPoint(), new OwnLaunches(3)).Laid > 0);
         // Within the hands' second of spacing after the last lay.
         IntentCommand[] decides = [.. Enumerable.Range(0, 15).Select(_ => f.StepDrawn(Self(Lay, Stickies, 6), OwnPoint(),
                                                                                          Drawn(Enemy, Lay + new AiVector(700f, 0f, 0f), TFField.Blue)))];
@@ -244,7 +259,7 @@ public sealed class TFDemomanTrapTests
             f.StepDrawn(Self(Mid, Stickies, 8), null, enemy);
             last = default;
             for (int n = 0; n < 25; n++)
-                last = f.StepSeeing(Self(Mid, Stickies, 7) with { Eye = new AiAngles(0f, yaw, 0f) }, null, [Sticky(77, landing, TFField.Red)], null, enemy);
+                last = f.StepSeeing(Self(Mid, Stickies, 7) with { Eye = new AiAngles(0f, yaw, 0f) }, null, [Own(77, landing)], null, enemy);
             return f;
         }
 

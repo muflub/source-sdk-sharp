@@ -14,7 +14,7 @@ public sealed partial class TFDecider
 
     private AiRandom _holdRng;
     private ExperienceHolds? _holds;
-    private bool _defendLearned;
+    private bool _defendLearned, _defendOwn;
     private float _defendYaw;
 
     /// <summary>Learned holds picked, and decides spent holding one, for the facts and the counters.</summary>
@@ -47,10 +47,16 @@ public sealed partial class TFDecider
     /// <summary>At a learned hold: the look along the yaw its side faced there, at eye height.</summary>
     private void FaceHeldYaw()
     {
-        float r = _defendYaw * (MathF.PI / 180f);
+        FaceYaw(_defendYaw);
+        LearnedHoldDecides++;
+    }
+
+    /// <summary>The look along <paramref name="yaw"/> (degrees), at eye height: a hold's facing.</summary>
+    private void FaceYaw(float yaw)
+    {
+        float r = yaw * (MathF.PI / 180f);
         AiVector eye = OwnEye;
         _look = new LookIntent(LookKind.Point, eye + new AiVector(MathF.Cos(r) * LearnedLook.Reach, MathF.Sin(r) * LearnedLook.Reach, 0f),
                                ActorId.None, AimPoint.Body, 0f, 0);
-        LearnedHoldDecides++;
     }
 }

@@ -229,6 +229,22 @@ public sealed class GameViewTests
         Assert.Equal(0, Build().ThingCount);
     }
 
+    /// <summary>
+    /// A thing the game says the bot knows wherever it is (TF2: his own sticky, the user's ruling of 2026-11-26) is in his
+    /// view behind a wall, behind him and outside his PVS; the same thing known to another player is not.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AThingKnownToTheBotIsInItsViewWhereverItIs(bool his)
+    {
+        ThingRead sticky = Rocket(1, new AiVector(-300, 0, 40)) with { KnownTo = his ? _bot.Player.EntryIndex : _bot.Player.EntryIndex + 1 };
+        _view.All.Add(sticky);
+        _w.Occluder(new AiVector(-166, -100, -10), new AiVector(-150, 100, 300), SenseWorld.Solid);
+        _w.Pvs = (_, _, _) => false;
+        Assert.Equal(his ? 1 : 0, Build().ThingCount);
+    }
+
     [Fact]
     public void AThingBehindTheBotIsNotInTheView()
     {

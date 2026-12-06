@@ -163,6 +163,7 @@ public sealed partial class TFDecider : IDecider
 
         if (!_self.Alive)
         {
+            AliveDecided = false;
             _tree.Reset();
             _prefire.End();
             DiedOnTry();
@@ -193,6 +194,8 @@ public sealed partial class TFDecider : IDecider
             for (int i = 0; i < branches.Length; i++)
                 _branchNames[i] = $"{_subtree}: {branches[i].Name}";
         }
+
+        AliveDecided = true;
 
         ReadObjectives();
         ReadCourse();

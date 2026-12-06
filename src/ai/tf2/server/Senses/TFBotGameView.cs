@@ -247,6 +247,8 @@ public sealed class TFBotGameView(ITFActorFacts actors, ITFPlayerData players, I
     /// ground and out of the water with the blast-jump condition on, or on a Thermal Thruster;</item>
     /// <item>scoped: a zoomed Sniper, slowed, with the dot his rifle puts on what he aims at (stock's <c>ZoomIn</c> makes
     /// it, tf_weapon_sniperrifle.cpp:534-541, and every client draws it).</item>
+    /// <item>aiming: a spun minigun or a drawn bow (<c>TF_COND_AIMING</c>), the barrel turning and the slowed walk every client
+    /// sees; and a shield charge (<c>TF_COND_SHIELD_CHARGE</c>), its trail and roar (round 2's knights and their counter).</item>
     /// </list>
     /// </summary>
     public static ActorConditions Conditions(in TFActorFacts f, bool disguiseShown, TFBody body, bool own = false)
@@ -256,7 +258,8 @@ public sealed class TFBotGameView(ITFActorFacts actors, ITFPlayerData players, I
            | (f.Jarated ? ActorConditions.Jarated : 0) | (f.Milked ? ActorConditions.Milked : 0)
            | (f.Jarated || f.Milked || f.Gassed || body.WaterLevel > 0 ? ActorConditions.Wet : 0)
            | (f.MarkedForDeath && (own || !(f.Cloaked || f.Disguised)) ? ActorConditions.MarkedForDeath : 0)
-           | (BlastAirborne(in f, body) ? ActorConditions.BlastAirborne : 0) | (f.Zoomed ? ActorConditions.Zoomed : 0);
+           | (BlastAirborne(in f, body) ? ActorConditions.BlastAirborne : 0) | (f.Zoomed ? ActorConditions.Zoomed : 0)
+           | (f.Aiming ? ActorConditions.Aiming : 0) | (f.ShieldCharging ? ActorConditions.Charging : 0);
 
     /// <summary>Stock's <c>InAirDueToExplosion</c> (tf_player.h:599): thrown by a blast, off the ground and out of the water; or on a thruster.</summary>
     public static bool BlastAirborne(in TFActorFacts f, TFBody body)
@@ -323,9 +326,16 @@ public sealed class TFBotGameView(ITFActorFacts actors, ITFPlayerData players, I
             (int team, int owner) = TeamOf(e);
             Vector o = entities.GetOrigin(e.Handle), v = entities.GetVelocity(e.Handle);
             into.Add(new ThingRead(e.Handle, new ThingFacts((int)e.Handle.Value, ThingKind.Projectile, (int)type, new AiVector(o.X, o.Y, o.Z),
-                                                            new AiVector(v.X, v.Y, v.Z), team, owner), ProjectileReach));
+                                                            new AiVector(v.X, v.Y, v.Z), team, owner), ProjectileReach, KnownTo(type, owner)));
         }
     }
+
+    /// <summary>
+    /// The player who knows where a projectile of <paramref name="type"/> is wherever it is (<see cref="ThingRead.KnownTo"/>):
+    /// a sticky's owner, who launched it and saw it leave (the user, 2026-11-26: "a Demoman bot should know where all his own
+    /// stickies are from when he launched them"); nobody for any other, nor for anyone else's sticky, seen only by sight.
+    /// </summary>
+    public static int KnownTo(TFThingType type, int owner) => type == TFThingType.Sticky ? owner : 0;
 
     /// <summary>A building as it stands: a blueprint being placed is its builder's alone, and one carried is in nobody's sight.</summary>
     private void Buildings(List<ThingRead> into, string className)
