@@ -4122,6 +4122,16 @@ public sealed class TFCleaver : ScriptedEntity, ITFOwnedProjectile
 [ScriptedEntity(TFProjectileEntityNames.BallOrnament, ScriptedEntityKind.Projectile)]
 public sealed class TFBallOrnament : FlyingProjectile, ITFOwnedProjectile
 {
+    /// <summary>
+    /// Its base's <c>CTFStunBall::Spawn</c> (<c>CTFBall_Ornament</c> has none of its own): <c>COLLISION_GROUP_PROJECTILE</c> (<c>tf_weapon_bat.cpp:669</c>, over the grenade base's
+    /// <c>TF_COLLISIONGROUP_GRENADES</c>, <c>tf_weaponbase_grenadeproj.cpp:278</c>): a player's movement passes it, his body
+    /// stops it (<c>tf_gamerules.cpp:18015-18020</c>), as the syringe's.
+    /// </summary>
+    protected override int FlightCollisionGroup => (int)EngineCollisionGroup.Projectile;
+
+    /// <summary>The same group named for the entity: the engine's 13 is SourceSharp's <see cref="CollisionGroup.Projectile"/>.</summary>
+    protected override CollisionGroup? SpawnCollisionGroup => CollisionGroup.Projectile;
+
     private readonly TFDamageScopes Scopes;
     private readonly DamageHitGroups HitGroups;
     private readonly IEngineDamage Damage;

@@ -27,8 +27,8 @@ public sealed class TFMarkOnAttackHook(AttributeHooks attributes) : ITFWeaponHoo
     /// <summary>The attribute class the drink carries.</summary>
     public const string Attribute = "mod_mark_attacker_for_death";
 
-    /// <summary>A place of its own in the chain: after the Frontier Justice's (217), the shot's own tails, before the knife's (984).</summary>
-    public const int Order = 1_000_000 - 1_000 + 220;
+    /// <summary>A place of its own among TF2's orders: after the Frontier Justice's (217) and the honourbound blade's (218), the shot's own tails, before the knife's (984).</summary>
+    public const int Order = 1_000_000 - 1_000 + 219;
 
     public int HookOrder => Order;
 

@@ -97,6 +97,18 @@ public sealed class TFSandmanFacts
         Assert.Equal(1, hook.Calls);
     }
 
+    /// <summary>No room for the ball (the server's trace strikes a wall or a door): no ball, and the bar stays full (CreateBall's NULL, :497-498).</summary>
+    [Fact]
+    public void NoBallWithNoRoomForIt()
+    {
+        var (world, w, vm) = Armed(1f);
+        world.Effects.BallRoomAnswer = false;
+        world.Run(w, vm, Attack2, now: 10f, seed: NoCrit);
+
+        Assert.Empty(world.Effects.Projectiles);
+        Assert.Equal(1f, w.ItemMeter, 4);
+    }
+
     /// <summary>The bar's recharge is the bat's 10 s, which the Wrap Assassin's inherits.</summary>
     [Fact]
     public void TheSandmansBarChargesInTenSeconds()

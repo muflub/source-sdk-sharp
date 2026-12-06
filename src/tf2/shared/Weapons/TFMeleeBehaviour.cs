@@ -229,7 +229,8 @@ public class TFMeleeBehaviour(TFWeaponParts parts) : TFWeaponBehaviour(parts)
     /// anim's. <c>CanCreateBall</c>'s gates (:422-454): no ball with the eyes
     /// under water, and none from a Sandman's class whose item names no weapon
     /// mode (the Wrap Assassin's items all name one; its facts' bare row
-    /// throws); its 32 u hull trace against a wall or a door is not here.
+    /// throws), and none where the 16 u box out to 32 along the aim strikes a
+    /// wall or a door (the server's trace, <see cref="ITFWeaponEffects.BallRoom"/>).
     /// <c>OnAttack</c> (:285) is the chain's <see cref="ITFWeaponHook.AfterFire"/>,
     /// as every attack's: Crit-a-Cola's mark lands on a ball thrown under its buff.
     /// The spy's unstealth (:278-283) has no player here: the bat is the scout's.
@@ -252,6 +253,8 @@ public class TFMeleeBehaviour(TFWeaponParts parts) : TFWeaponBehaviour(parts)
         if (owner > 0 && Parts.Owners.EyesUnderwater(owner))
             return;
         if (script.Id == TFWeaponId.BatWood && (int)_attributes.Float(0f, BallModeAttribute, context.Item) == 0)
+            return;
+        if (attack.EffectsLive && !Parts.Effects.BallRoom(in attack))
             return;
 
         bool crit = RollCrit(in attack, script, in context);

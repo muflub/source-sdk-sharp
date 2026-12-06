@@ -69,6 +69,17 @@ public sealed class TFOrnamentFacts
         }
     }
 
+    /// <summary>The ornament spawns in its base's COLLISION_GROUP_PROJECTILE (CTFStunBall::Spawn, tf_weapon_bat.cpp:669), not the grenade base's group.</summary>
+    [Fact]
+    public void TheOrnamentSpawnsInTheProjectileGroup()
+    {
+        var rig = new Rig();
+        rig.Ball.OnSpawn();
+        EngineCall? set = rig.Base.Engine.Last("EntityPhysics.SetCollisionGroup");
+        Assert.True(set is not null, "the ornament set no collision group");
+        Assert.Equal(CollisionGroup.Projectile, set!.Value.ArgAs<CollisionGroup>(1));
+    }
+
     [Fact]
     public void The_throw_births_the_ornament_at_the_lob()
     {

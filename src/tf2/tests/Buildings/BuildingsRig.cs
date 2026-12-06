@@ -29,6 +29,8 @@ internal sealed class FakeAnnouncer : ITFObjectAnnouncer
 
     public void Built(EntityHandle builder, TFObjectType type, int mode) => Said.Add($"built {type} {mode}");
     public void Destroyed(EntityHandle builder, TFObjectType type, int mode) => Said.Add($"destroyed {type} {mode}");
+
+    public void KilledBy(in TFObjectKill kill) => Said.Add($"killed by {kill.Scorer.Value} assist {kill.SapperAssist.Value}");
 }
 
 /// <summary>

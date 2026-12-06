@@ -32,6 +32,7 @@ public sealed class TFStunBallFacts
         public readonly TFMovementFixtures.Players PlayerData = new();
         public readonly RigConditions Conditions;
         public readonly FakeOwners Owners = new();
+        public readonly MeterGiver Giver = new();
         public readonly TFStunStack VictimStun;
         public readonly TFStunBall Ball;
 
@@ -43,7 +44,7 @@ public sealed class TFStunBallFacts
             PlayerData.Add(ProjectileRig.Victim.EntryIndex, TFClass.Soldier);
             VictimStun = Base.AttachStun(ProjectileRig.Victim);
             Ball = new TFStunBall(Base.Engine, Base.Motion, Base.Engine, Base.Scopes, Base.HitGroups, Base.Engine, Conditions,
-                                  Base.Carriers, Owners, Base.Engine);
+                                  Base.Carriers, Owners, Base.Engine, Giver, new TFWeaponWorld(extras: true).Catalog);
             Ball.BindAreas(TestServices.Areas(Base.Engine));
         }
 
@@ -66,9 +67,49 @@ public sealed class TFStunBallFacts
         }
 
         public EngineCall? Tap => Base.Engine.Last("Damage.TakeDamage");
+
+        /// <summary>A player of <paramref name="cls"/> in slot 7 standing at <paramref name="feet"/>, the only one the server holds.</summary>
+        public EntityHandle Standing(TFClass cls, Vector feet)
+        {
+            var who = new EntityHandle(0x0001_0000u | 7);
+            Owners.Classes[7] = cls;
+            Base.Engine.ReturnsEachCall("Players.GetHandle", () => Base.Engine.Calls[^1].Args[0] is 7 ? who : EntityHandle.None);
+            Base.Engine.ReturnsEachCall("Entities.GetOrigin", () => Base.Engine.Calls[^1].Args[0] is EntityHandle h && h == who ? feet : Vector.Zero);
+            return who;
+        }
     }
 
-    /// <summary>The bat's alt-fire births the ball at the ornament's lob: 32 along the sight, 3,000 u/s, ten forward parts to one up.</summary>
+    /// <summary>The bat's carried bar as the giver answers it, and every advance asked of it.</summary>
+    private sealed class MeterGiver : SourceSharp.Server.IWeaponGiver
+    {
+        public float Meter { get; set; }
+        public readonly List<(EntityHandle Player, string Weapon, float Seconds)> Advanced = [];
+
+        public bool GiveWeapon(EntityHandle player, string className) => true;
+
+        public int GiveAmmo(EntityHandle player, int count, string ammoName) => count;
+
+        public bool CarriedMeterOf(EntityHandle player, int typeIndex, out float meter, out float stamp)
+        {
+            (meter, stamp) = (Meter, Now);
+            return typeIndex >= 0;
+        }
+
+        public void AdvanceCarriedMeter(EntityHandle player, string className, float seconds) => Advanced.Add((player, className, seconds));
+    }
+
+    /// <summary>The ball spawns in stock's COLLISION_GROUP_PROJECTILE (CTFStunBall::Spawn, tf_weapon_bat.cpp:669), not the grenade base's group.</summary>
+    [Fact]
+    public void TheBallSpawnsInTheProjectileGroup()
+    {
+        var rig = new Rig();
+        rig.Ball.OnSpawn();
+        EngineCall? set = rig.Base.Engine.Last("EntityPhysics.SetCollisionGroup");
+        Assert.True(set is not null, "the ball set no collision group");
+        Assert.Equal(CollisionGroup.Projectile, set!.Value.ArgAs<CollisionGroup>(1));
+    }
+
+    /// <summary>The bat's alt-fire births the ball at the ornament's lob: ten forward parts to one up, at the physics cap's 2,000 u/s.</summary>
     [Fact]
     public void TheThrowBirthsTheStunBallAtTheLob()
     {
@@ -79,7 +120,7 @@ public sealed class TFStunBallFacts
 
         Assert.Equal(TFStunBallDefs.EntityName, rig.Base.Engine.Last("Entities.Create")!.Value.ArgAs<string>(0));
         Vector velocity = rig.Base.Engine.Last("Entities.SetVelocity")!.Value.ArgAs<Vector>(1);
-        Assert.Equal(3000f, velocity.Length, 1);
+        Assert.Equal(2000f, velocity.Length, 1);
         Assert.Equal(10f, velocity.X / velocity.Z, 3);
         Assert.Equal(TFWeaponId.BatWood, rig.Ball.Weapon);
     }
@@ -149,6 +190,8 @@ public sealed class TFStunBallFacts
 
         Assert.Null(rig.VictimStun.ActiveStun);
         Assert.Null(rig.Tap);
+        // Stock returns before the ball is touched (:725-726): it flies on, live.
+        Assert.False(rig.Ball.Touched);
     }
 
     /// <summary>A teammate in the way is flown past (:883): no stun, no tap, the ball still in flight.</summary>
@@ -176,5 +219,140 @@ public sealed class TFStunBallFacts
         Assert.Null(rig.Tap);
         Assert.True(rig.Ball.Touched);
         Assert.Null(rig.Base.Engine.Last("Entities.Remove"));
+    }
+
+    /// <summary>The struck ball is drawn where it rests (stock removes it later; it never hides it).</summary>
+    [Fact]
+    public void TheRestingBallIsDrawn()
+    {
+        var rig = new Rig();
+        rig.Enemy();
+        rig.HitAfter(0.4f, EntityHandle.None);
+
+        Assert.True(rig.Base.Engine.Last("EntityRender.SetVisible")!.Value.ArgAs<bool>(1));
+    }
+
+    /// <summary>The ball's launch is stock's flight: 3,000 into a body the physics holds to 2,000 u/s (performance.h:14).</summary>
+    [Fact]
+    public void TheBallFliesAtThePhysicsCap()
+    {
+        var rig = new Rig();
+        rig.Base.Directory.Instance = rig.Ball;
+        rig.Base.Effects.Projectile(Attack(ProjectileRig.Player.EntryIndex), WeaponFixtures.ParseExtra("tf_weapon_bat_wood"),
+                                    new ShotDamage(35f), 0f);
+
+        Assert.Equal(2000f, rig.Base.Engine.Last("Entities.SetVelocity")!.Value.ArgAs<Vector>(1).Length, 1);
+    }
+
+    /// <summary>A Scout standing on the resting ball with his Sandman's bar at 0.3 takes it back: a whole ball (10 s) on the bar, the ball gone.</summary>
+    [Fact]
+    public void AScoutPicksUpTheRestingBall()
+    {
+        var rig = new Rig();
+        rig.Enemy();
+        rig.HitAfter(0.4f, EntityHandle.None);
+        rig.Giver.Meter = 0.3f;
+        EntityHandle scout = rig.Standing(TFClass.Scout, Vector.Zero + new Vector(10f, 0f, -20f));
+        rig.Ball.OnThink(TFStunBall.PickupContext);
+
+        Assert.Equal((scout, TFStunBallDefs.BatName, 10f), Assert.Single(rig.Giver.Advanced));
+        Assert.Equal(rig.Ball.Handle, rig.Base.Engine.Last("Entities.Remove")!.Value.ArgAs<EntityHandle>(0));
+    }
+
+    /// <summary>A full bar takes no ball, and the ball lies on (stock: ammo at its maximum, :850-851).</summary>
+    [Fact]
+    public void AFullBarTakesNoBall()
+    {
+        var rig = new Rig();
+        rig.Enemy();
+        rig.HitAfter(0.4f, EntityHandle.None);
+        rig.Giver.Meter = 1f;
+        rig.Standing(TFClass.Scout, Vector.Zero);
+        rig.Ball.OnThink(TFStunBall.PickupContext);
+
+        Assert.Empty(rig.Giver.Advanced);
+        Assert.Null(rig.Base.Engine.Last("Entities.Remove"));
+    }
+
+    /// <summary>Only a Scout picks it up (:851): a Soldier on the ball takes nothing.</summary>
+    [Fact]
+    public void ASoldierTakesNoBall()
+    {
+        var rig = new Rig();
+        rig.Enemy();
+        rig.HitAfter(0.4f, EntityHandle.None);
+        rig.Giver.Meter = 0.3f;
+        rig.Standing(TFClass.Soldier, Vector.Zero);
+        rig.Ball.OnThink(TFStunBall.PickupContext);
+
+        Assert.Empty(rig.Giver.Advanced);
+    }
+
+    /// <summary>A Scout beside the ball, out of its touch (60 u off), takes nothing.</summary>
+    [Fact]
+    public void AScoutBesideTheBallTakesNothing()
+    {
+        var rig = new Rig();
+        rig.Enemy();
+        rig.HitAfter(0.4f, EntityHandle.None);
+        rig.Giver.Meter = 0.3f;
+        rig.Standing(TFClass.Scout, Vector.Zero + new Vector(60f, 0f, 0f));
+        rig.Ball.OnThink(TFStunBall.PickupContext);
+
+        Assert.Empty(rig.Giver.Advanced);
+    }
+
+    /// <summary>A ball still in flight (never touched) is no pickup (:849: only a touched ball).</summary>
+    [Fact]
+    public void ABallInFlightIsNoPickup()
+    {
+        var rig = new Rig();
+        rig.Ball.ArmedBy(TFWeaponId.BatWood, "tf_weapon_bat_wood", false);
+        rig.Ball.FiredBy(ProjectileRig.Player, new Vector(0f, 0f, 1f));
+        rig.Giver.Meter = 0.3f;
+        rig.Standing(TFClass.Scout, Vector.Zero);
+        rig.Ball.OnThink(TFStunBall.PickupContext);
+
+        Assert.Empty(rig.Giver.Advanced);
+    }
+
+    /// <summary>The ball's room (CanCreateBall's trace, :434-449): the box asked from 50 over the feet to 32 along the aim, brushes only.</summary>
+    [Fact]
+    public void TheRoomIsTracedFromFiftyUpToThirtyTwoOut()
+    {
+        var rig = new Rig();
+        rig.Base.Engine.Returns("WorldQuery.TraceHull", new HullResult(false, false, EntityHandle.None));
+        Assert.True(rig.Base.Effects.BallRoom(Attack(ProjectileRig.Player.EntryIndex)));
+        EngineCall trace = rig.Base.Engine.Last("WorldQuery.TraceHull")!.Value;
+        Assert.Equal((new Vector(0f, 0f, 50f), new Vector(32f, 0f, 50f), new Vector(8f, 8f, 8f), TraceMask.Brushes),
+                     (trace.ArgAs<Vector>(0), trace.ArgAs<Vector>(1), trace.ArgAs<Vector>(3), trace.ArgAs<TraceMask>(4)));
+    }
+
+    /// <summary>The box struck the world (the entity at index 0) or started in solid: no room.</summary>
+    [Fact]
+    public void AWallLeavesNoRoom()
+    {
+        var rig = new Rig();
+        rig.Base.Engine.Returns("WorldQuery.TraceHull", new HullResult(true, false, new EntityHandle(0u)));
+        bool wall = rig.Base.Effects.BallRoom(Attack(ProjectileRig.Player.EntryIndex));
+        rig.Base.Engine.Returns("WorldQuery.TraceHull", new HullResult(false, true, EntityHandle.None));
+        bool inside = rig.Base.Effects.BallRoom(Attack(ProjectileRig.Player.EntryIndex));
+        Assert.Equal((false, false), (wall, inside));
+    }
+
+    /// <summary>A door in the box leaves no room ("Don't let the player bat through doors"); another brush entity (a func_brush) does.</summary>
+    [Fact]
+    public void ADoorLeavesNoRoomAnotherBrushDoes()
+    {
+        var door = new EntityHandle(0x0002_0000u | 40);
+        bool Room(string className)
+        {
+            var rig = new Rig();
+            rig.Base.Engine.Returns("WorldQuery.TraceHull", new HullResult(true, false, door));
+            rig.Base.Engine.Returns("Entities.GetClassName", className);
+            return rig.Base.Effects.BallRoom(Attack(ProjectileRig.Player.EntryIndex));
+        }
+
+        Assert.Equal((false, false, true), (Room("func_door"), Room("func_door_rotating"), Room("func_brush")));
     }
 }

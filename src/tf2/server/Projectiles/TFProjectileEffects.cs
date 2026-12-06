@@ -160,7 +160,7 @@ public sealed class TFProjectileEffects(IEngineEntities entities, ITFProjectileS
             stun.ArmedBy(script.Id, script.Name, shot.Critical);
             stun.FiredBy(owner, (forward * TFProjectileDefs.OrnamentAimForward
                                  + up * TFProjectileDefs.OrnamentAimUp).Normalized
-                               * TFProjectileDefs.OrnamentSpeed);
+                               * TFStunBallDefs.FlightSpeed);
             log.Msg($"[TF2/Projectiles] {TFStunBallDefs.EntityName} created by {owner}\n");
             return;
         }
@@ -777,6 +777,29 @@ public sealed class TFProjectileEffects(IEngineEntities entities, ITFProjectileS
         orb.FiredBy(owner, forward * TFProjectileDefs.MechanicalArmOrbSpeed);
         log.Msg($"[TF2/Projectiles] {TFProjectileEntityNames.MechanicalArmOrb} created by {owner}\n");
     }
+
+    /// <summary>
+    /// <c>CTFBat_Wood::CanCreateBall</c>'s trace (tf_weapon_bat.cpp:434-449): a 16 u box swept from 50 over the owner's feet
+    /// to 32 along his aim, brushes only, the owner left out. No ball when it starts in solid, strikes the world, or strikes
+    /// a door ("Don't let the player bat through doors": CBaseDoor, the func_door family).
+    /// </summary>
+    public bool BallRoom(in WeaponAttackContext attack)
+    {
+        EntityHandle owner = players.GetHandle(attack.Command.OwnerIndex);
+        Vector start = entities.GetOrigin(owner) + new Vector(0f, 0f, BallRoomUp);
+        Vector end = start + Angles.Forward(entities.GetEyeAngles(owner)) * BallRoomForward;
+        var half = new Vector(BallRoomHalf, BallRoomHalf, BallRoomHalf);
+        HullResult hit = world.TraceHull(start, end, Vector.Zero - half, half, TraceMask.Brushes, owner);
+        if (hit.StartSolid)
+            return false;
+        if (!hit.Blocked)
+            return true;
+        return hit.Entity != EntityHandle.None && hit.Entity.EntryIndex != 0
+               && !entities.GetClassName(hit.Entity).StartsWith("func_door", StringComparison.Ordinal);
+    }
+
+    /// <summary>CanCreateBall's box (:442-445): 50 over the feet, 32 along the aim, 8 a side.</summary>
+    public const float BallRoomUp = 50f, BallRoomForward = 32f, BallRoomHalf = 8f;
 
     public void Detonate(in WeaponAttackContext attack, TFWeaponScript script)
     {
