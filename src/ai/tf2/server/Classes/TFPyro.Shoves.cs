@@ -20,8 +20,8 @@ public sealed partial class TFDecider
     /// so a shove that must send him a given way waits until the Pyro stands on the far side of him from it ("aligned").
     /// In order:
     /// <list type="number">
-    /// <item>Charge: a Demoman charging with his shield (a Demoman drawn running past <see cref="ChargeSeenSpeed"/>, which only
-    /// the charge reaches); the push ends the charge where it is (stock's <c>InterruptCharge</c> on the push), so his crit
+    /// <item>Charge: a Demoman charging with his shield (drawn <see cref="ActorConditions.Charging"/>, the charge's trail and
+    /// roar every client sees), running at the bot; the push ends the charge where it is (stock's <c>InterruptCharge</c> on the push), so his crit
     /// swing never lands (round 2 §6's counter). Watched from <see cref="ChargeTurnReach"/>, the press within the push's reach.</item>
     /// <item>Split: an Übered pair, a Medic and the one he heals both invulnerable within the beam's stick range; the
     /// one whose push takes him away from the other.</item>
@@ -75,12 +75,6 @@ public sealed partial class TFDecider
 
         /// <summary>A step from one cell to the next along the walk rises or falls at most this (a stair's step, the step-up height).</summary>
         public const float StepRise = 18f;
-
-        /// <summary>
-        /// A Demoman drawn running this fast on the flat is charging: his walk is 280 u/s (280 x 1.3 with every speed
-        /// boost) and the charge's 750 (TFMaxSpeed.MaxChargeSpeed), which every client sees.
-        /// </summary>
-        public const float ChargeSeenSpeed = 500f;
 
         /// <summary>A charging Demoman is watched from this far (0.33 s of his charge past the push's reach): the view turns to him.</summary>
         public const float ChargeTurnReach = ShoveRange + 250f;
@@ -164,13 +158,8 @@ public sealed partial class TFDecider
             return Consistent(3f, 0x50555348) < 0.5f ? ShoveWhy.Pushy : ShoveWhy.None;
         }
 
-        /// <summary>
-        /// Whether <paramref name="f"/> is a Demoman charging with his shield (<see cref="ChargeSeenSpeed"/>). The one place the
-        /// charge is read: at the merge with r3dem this becomes <c>(f.Conditions &amp; ActorConditions.Charging) != 0</c>, the
-        /// drawn condition, and the speed test goes.
-        /// </summary>
-        private static bool Charging(in ActorFacts f)
-            => (TFClass)f.Class == TFClass.Demoman && new AiVector(f.Velocity.X, f.Velocity.Y, 0f).Length >= ChargeSeenSpeed;
+        /// <summary>Whether <paramref name="f"/> is drawn charging with his shield (<see cref="ActorConditions.Charging"/>, as his client draws it). The one place the charge is read.</summary>
+        private static bool Charging(in ActorFacts f) => (f.Conditions & ActorConditions.Charging) != 0;
 
         /// <summary>A charge is at the bot when its flat run points within this of the way to the bot (a cosine, about 37 degrees).</summary>
         public const float ChargeHeadingCos = 0.8f;

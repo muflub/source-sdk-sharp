@@ -1,5 +1,6 @@
 using SourceSharp.Abi;
 using SourceSharp.Ai.Server;
+using SourceSharp.Ai.TF2.Senses;
 using SourceSharp.Ai.TF2.Trees;
 using SourceSharp.Server;
 using TF2.Server.Player;
@@ -73,6 +74,17 @@ public sealed class TFClassChanges
 
     public void Refused() => Held++;
 
+    private readonly int[] _kept = new int[(int)TFClass.CountAll];
+
+    /// <summary>Deaths of a <paramref name="playerClass"/> bot whose change was not weighed because he holds his class (<see cref="TFBotClassPick.HoldsClass"/>, <see cref="TFMedicClassKeep"/>).</summary>
+    public int Kept(TFClass playerClass) => (uint)playerClass < (uint)_kept.Length ? _kept[(int)playerClass] : 0;
+
+    public void Keep(TFClass playerClass)
+    {
+        if ((uint)playerClass < (uint)_kept.Length)
+            _kept[(int)playerClass]++;
+    }
+
     /// <summary>A new level: the game clock starts again, so every stamp of the last level's is forgotten (the window open, every stay over).</summary>
     public void Reset()
     {
@@ -84,7 +96,7 @@ public sealed class TFClassChanges
 /// <summary>
 /// One bot as the class pick reads it each frame (<see cref="TFBotClassPick.Step"/>): its slot, player, team, asked-for class,
 /// life and pin, and whether it holds its class (<see cref="TFBotClassPick.HoldsClass"/>: an Engineer with a sentry or a
-/// teleporter exit standing).
+/// teleporter exit standing; <see cref="TFMedicClassKeep"/>: a living Medic over a quarter charge).
 /// </summary>
 public readonly record struct TFClassSeat(int Slot, EntityHandle Player, int Team, TFClass Desired, bool Alive, TFBotPin? Pin, bool HoldsClass = false);
 
@@ -107,7 +119,8 @@ public readonly record struct TFClassSeat(int Slot, EntityHandle Player, int Tea
 [SideService(Side.Server)]
 public sealed class TFBotClassPick(AiBots bots, IEnginePlayers players, TFPlayerCarriers carriers, IBotClientCommand commands, IGameClock clock,
                                    TFBotPins pins, AiBotClassCooldownConVar cooldown, AiBotClassStayConVar stay, AiBotClassesReadyConVar extraReady,
-                                   ITFRoundFacts round, IEngineEnvironment environment, global::TF2.Server.Buildings.ITFBuildings buildings)
+                                   ITFRoundFacts round, IEngineEnvironment environment, global::TF2.Server.Buildings.ITFBuildings buildings,
+                                   TFMedigunMeters medigunMeters)
     : IFrameLifecycle, IGameLifecycle
 {
     /// <summary>A refused pick is asked again after this long.</summary>
@@ -127,6 +140,7 @@ public sealed class TFBotClassPick(AiBots bots, IEnginePlayers players, TFPlayer
     {
         Clock.Reset();
         _weighed.Clear();
+        _kept.Clear();
         _askedAt.Clear();
     }
 
@@ -134,6 +148,8 @@ public sealed class TFBotClassPick(AiBots bots, IEnginePlayers players, TFPlayer
 
     private readonly Dictionary<int, float> _askedAt = new();
     private readonly Dictionary<int, bool> _weighed = new();
+    private readonly HashSet<int> _kept = new();
+    private readonly List<TFMeter> _meters = new();
     private readonly int[] _red = new int[(int)TFClass.CountAll], _blue = new int[(int)TFClass.CountAll];
     private readonly List<(int Slot, TFClass To, float Gain)> _wants = new();
     private readonly Dictionary<int, EntityHandle> _wantsPlayer = new();
@@ -173,8 +189,9 @@ public sealed class TFBotClassPick(AiBots bots, IEnginePlayers players, TFPlayer
             if (player == EntityHandle.None)
                 continue;
             TFClass desired = carriers.Part<TFPlayerClass>(player.EntryIndex)?.Desired ?? TFClass.Undefined;
-            _seats.Add(new TFClassSeat(bot.Id.Slot, player, players.GetTeam(player), desired, players.IsAlive(player), pins.Of(bot.Id),
-                                       HoldsClass(buildings, player, desired)));
+            bool alive = players.IsAlive(player);
+            _seats.Add(new TFClassSeat(bot.Id.Slot, player, players.GetTeam(player), desired, alive, pins.Of(bot.Id),
+                                       HoldsClass(buildings, player, desired) || TFMedicClassKeep.Keeps(medigunMeters, player, desired, alive, _meters)));
         }
 
         CountTeams();
@@ -215,11 +232,17 @@ public sealed class TFBotClassPick(AiBots bots, IEnginePlayers players, TFPlayer
             if (seat.Alive)
             {
                 _weighed[slot] = false;
+                _kept.Remove(slot);
                 continue;
             }
 
             if (_weighed.GetValueOrDefault(slot) || seat.HoldsClass)
+            {
+                // A death whose change the class keep stopped, counted once (the keep re-read each frame: it may let go).
+                if (seat.HoldsClass && !_weighed.GetValueOrDefault(slot) && _kept.Add(slot))
+                    Clock.Keep(desired);
                 continue;
+            }
             _weighed[slot] = true;
             counts[(int)desired]--;
             (TFClass to, float gain) = TFClassComposition.Change(desired, counts, StanceOf(team), Ready);

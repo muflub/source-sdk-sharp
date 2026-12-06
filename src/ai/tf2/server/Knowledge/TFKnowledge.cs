@@ -77,9 +77,14 @@ public static class TFKnowledge
     /// </summary>
     public static BodyKnowledge Bodies(ImmutableArray<TFClassFacts> classes)
     {
-        (int Class, BodyFacts Facts)[] rows = [.. classes.Where(c => c.MaxSpeed > 0f).Select(c => ((int)c.Class, new BodyFacts(c.MaxSpeed)))];
+        (int Class, BodyFacts Facts)[] rows = [.. classes.Where(c => c.MaxSpeed > 0f)
+                                                       .Select(c => ((int)c.Class, new BodyFacts(c.MaxSpeed, c.MaxHealth > 0 ? c.MaxHealth : 100,
+                                                                                                c.Class == TFClass.Medic ? MedicRegen : 0f)))];
         return rows.Length == 0 ? BodyKnowledge.Default() : new BodyKnowledge(new BodyFacts(rows.Average(r => r.Facts.RunSpeed)), rows);
     }
+
+    /// <summary>A Medic's base regeneration (CTFPlayer::RegenThink, tf_player.cpp:1797-1812: TF_REGEN_AMOUNT 3 each second, doubled after 10 s unhurt).</summary>
+    public const float MedicRegen = 3f;
 
     /// <summary>The engine's pull on a projectile whose gravity scale is 1: the mod's movement gravity.</summary>
     public static float Gravity => TFViewVectors.Params.Gravity;
@@ -96,7 +101,7 @@ public static class TFKnowledge
             => TFProjectileDefs.GrenadeFallScale,
         // A jar is a grenade projectile (CTFProjectile_Jar over CTFWeaponBaseGrenadeProj), a physics body as the pipe is: the
         // game's own constant, never a copied number, so the aim follows the game's arc if it changes.
-        TFProjectile.Jar or TFProjectile.JarMilk or TFProjectile.FestiveJar => TFProjectileDefs.GrenadeFallScale,
+        TFProjectile.Jar or TFProjectile.JarMilk or TFProjectile.FestiveJar or TFProjectile.Cleaver => TFProjectileDefs.GrenadeFallScale,
         TFProjectile.Arrow or TFProjectile.FestiveArrow => TFProjectileDefs.ArrowGravity(TFProjectileDefs.ArrowChargeTime),
         TFProjectile.HealingBolt or TFProjectile.FestiveHealingBolt or TFProjectile.BuildingRepairBolt => TFProjectileDefs.CrossbowGravity,
         TFProjectile.Syringe => TFProjectileDefs.SyringeGravity,
@@ -124,6 +129,19 @@ public static class TFKnowledge
     public const float GrenadeDrag = 1.48e-4f;
 
     /// <summary>
+    /// How fast a thrown cleaver flies: its 3,000 u/s launch (<c>CTFCleaver::GetVelocityVector</c>) goes into a VPhysics body,
+    /// which the physics environment holds to <c>k_flMaxVelocity</c>'s 2,000 (vphysics/performance.h, in stock and here).
+    /// Live (lane r3sct, 2026-11-27, cp_granary, 20 cleavers of four bots): 1,830-1,932 u/s at the first read after the launch.
+    /// </summary>
+    public const float CleaverFlightSpeed = 2000f;
+
+    /// <summary>
+    /// The cleaver's air drag, per unit (<c>a = -drag |v| v</c>): fitted to the same 20 live flights, 1/speed over the first
+    /// 0.35 s (median of 18 fits 4.45e-4; most 4.0-4.6e-4): about three times a pipe's (<see cref="GrenadeDrag"/>).
+    /// </summary>
+    public const float CleaverDrag = 4.45e-4f;
+
+    /// <summary>
     /// The launch speed stock's launchers keep as C++ constants, which the mod's launch uses when the
     /// script names none (TFProjectileEffects: 1100 the rocket, 1200 the pipe, 1000 the syringe, ...):
     /// live, the shipped rocket launcher's script has no speed, so a bot's table said its rockets
@@ -142,7 +160,7 @@ public static class TFKnowledge
         TFProjectile.EnergyBall => TFProjectileDefs.EnergyBallSpeed,
         TFProjectile.EnergyRing => TFProjectileDefs.EnergyRingSpeed,
         TFProjectile.Jar or TFProjectile.JarMilk or TFProjectile.FestiveJar => TFProjectileDefs.JarSpeed,
-        TFProjectile.Cleaver => TFProjectileDefs.CleaverSpeed,
+        TFProjectile.Cleaver => CleaverFlightSpeed,
         _ => 0f,
     };
 

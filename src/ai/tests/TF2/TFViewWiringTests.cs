@@ -3,6 +3,7 @@ using SourceSharp.Abi;
 using SourceSharp.Ai.TF2.Senses;
 using SourceSharp.Server;
 using SourceSharp.Shared;
+using TF2.Server.Medigun;
 using TF2.Server.Player;
 using TF2.Shared;
 using TF2.Shared.Player;
@@ -39,6 +40,17 @@ public sealed class TFViewWiringTests
         protected override object? Invoke(MethodInfo? method, object?[]? args) => throw new InvalidOperationException($"asked {method?.Name}");
     }
 
+    /// <summary>The healing service as far as the view asks it: how many heal each patient (a fact sets <see cref="By"/>).</summary>
+    public class Healers : DispatchProxy
+    {
+        public Dictionary<int, int> By { get; } = new();
+
+        public static ITFPlayerHealing None() => DispatchProxy.Create<ITFPlayerHealing, Healers>();
+
+        protected override object? Invoke(MethodInfo? method, object?[]? args)
+            => method?.Name == nameof(ITFPlayerHealing.NumHealers) ? By.GetValueOrDefault((int)args![0]!) : throw new InvalidOperationException($"asked {method?.Name}");
+    }
+
     /// <summary>The players' bodies a fact sets (round 2's S4); anyone else dry and on the ground.</summary>
     internal sealed class Bodies : ITFBodies
     {
@@ -60,6 +72,7 @@ public sealed class TFViewWiringTests
     private readonly Players _players = new();
     private readonly Rounds _rounds = new();
     private readonly Bodies _bodies = new();
+    private readonly ITFPlayerHealing _healing = Healers.None();
     private readonly TFBotGameView _view;
 
     public TFViewWiringTests() => _view = View(freeze: "1");
@@ -68,7 +81,7 @@ public sealed class TFViewWiringTests
         => new(_facts, _players, DispatchProxy.Create<IEngineEntities, Unasked>(), DispatchProxy.Create<IEntityDirectory, Unasked>(),
                new TFDisguiseWeapons(null!, null!, null!, null!, null!, null!), WeaponCatalog.Stock(), null!, _rounds,
                new ConVarRegistry(new NamedConVars(new Dictionary<string, string> { ["tf_player_movement_restart_freeze"] = freeze }))
-                   .Declare<TFPlayerMovementRestartFreezeConVar>(), null!, new TFPlayerLives(), DeclaredConVars.Fresh<TFAvoidTeammatesConVar>(), _bodies);
+                   .Declare<TFPlayerMovementRestartFreezeConVar>(), null!, new TFPlayerLives(), DeclaredConVars.Fresh<TFAvoidTeammatesConVar>(), _bodies, _healing);
 
     /// <summary>
     /// The pre-round freeze reaches the bot's HUD as its client knows it: the round restarting, with the

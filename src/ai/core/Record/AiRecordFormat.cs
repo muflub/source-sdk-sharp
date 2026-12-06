@@ -118,9 +118,13 @@ public static class AiRecordFormat
     /// format 10's byte (<see cref="PerceivedView.LowConditions"/>: Jarated, milked, wet, marked for death, blast-airborne, scoped):
     /// each view's own high byte, then each sighted actor's, in format 10's order. A snapshot with none encodes as
     /// format 11's did, byte for byte (every HL2MP snapshot: its binding draws no conditions); the number makes a
-    /// format-11 build refuse a file with the tail rather than read its conditions short.
+    /// format-11 build refuse a file with the tail rather than read its conditions short; format 13 (round 2 wave 3) three
+    /// event kinds: lane r3spy's 63 (a disguise seen put on) and 64 (a building destroyed), and lane r3hit's 65,
+    /// <see cref="AiEventKind.HitSeen"/>, what the bot's client showed of its own hit, in the place of
+    /// <see cref="AiEventKind.DealtDamage"/>'s health left: every record encodes as format 12's did, and a format-12 file's
+    /// DealtDamage replays as it was made; the number makes a format-12 build refuse a file whose hits it would not read.
     /// </summary>
-    public const ushort Version = 12;
+    public const ushort Version = 13;
 
     /// <summary>The largest payload a reader accepts; anything bigger is a corrupt length.</summary>
     public const int MaxPayload = 1 << 24;

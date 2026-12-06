@@ -260,7 +260,9 @@ public sealed partial class TFDecider
             _beamPlain += beamedLast && !oneShot && beamedBefore != 0 ? 1 : 0;
             _beamLostPlain += beamedLast && !oneShot && lost ? 1 : 0;
             CountResist();
+            PocketRespawned();
             ChoosePatient(hud);
+            CountPocket();
             ReadPatient(hud);
             ChooseHealTarget(hud);
             return true;
@@ -299,12 +301,13 @@ public sealed partial class TFDecider
                     continue;
                 }
 
-                float keep = _patient.Known && a.Id == _patient.Id ? PatientMemorySeconds : RememberSeconds;
+                bool followed = (_patient.Known && a.Id == _patient.Id) || a.Id == _pocket;
+                float keep = followed ? PatientMemorySeconds : RememberSeconds;
                 if (a.Dead || !a.EverSeen || Seconds(a.LastSeenTick) > keep)
                     continue;
                 // Out of sight: where he was last seen or heard (a teammate has no predictor, so BelievedAt answers that place, a fixed
                 // point). Reached without seeing him, the place is spent: he is no candidate until he is seen again (the Fable review, C1).
-                AiVector place = a.Id == _patient.Id ? WentOn(a) : a.BelievedAt(D._graph);
+                AiVector place = followed ? WentOn(a) : a.BelievedAt(D._graph);
                 if (Spent(a.Id, a.LastPerceivedTick) || D._self.Origin.DistanceTo(place) < LastPlaceReach)
                 {
                     Spend(a.Id, a.LastPerceivedTick);
@@ -487,15 +490,22 @@ public sealed partial class TFDecider
                 }
             }
 
-            Mate chosen = held && MayBePrimary(current.Class) ? current : default;
-            for (int i = 0; i < _mateCount; i++)
+            // The pocket (TFMedicPocket.cs): kept over the same rank while he lives; with none in the mates, stock's pick.
+            bool fromPocket = PocketPick(out Mate chosen);
+            if (!fromPocket)
             {
-                ref readonly Mate m = ref _mates[i];
-                if (!MayBePrimary(m.Class))
-                    continue;
-                if (!chosen.Known || Prefer(chosen, m))
-                    chosen = m;
+                chosen = held && MayBePrimary(current.Class) ? current : default;
+                for (int i = 0; i < _mateCount; i++)
+                {
+                    ref readonly Mate m = ref _mates[i];
+                    if (!MayBePrimary(m.Class))
+                        continue;
+                    if (!chosen.Known || Prefer(chosen, m))
+                        chosen = m;
+                }
             }
+
+            NotePocket(chosen, fromPocket);
 
             // None of the preferred classes known: the nearest teammate in sight who is no Medic, rather than nobody (stock retreats to spawn).
             if (!chosen.Known)
@@ -517,8 +527,9 @@ public sealed partial class TFDecider
             if (m.Known && (!_patient.Known || _patient.Id != m.Id))
             {
                 _patientChanges++;
-                // A new patient's anchor is where he stands: he is not "on the move" for having been taken.
-                _anchor = m.At;
+                // A new patient's anchor is where he stands: he is not "on the move" for having been taken; his follow place is worked
+                // out now, not at the old patient's timer (a Medic back from a respawn kept the place by his pocket of a life ago).
+                (_anchor, _coverAt) = (m.At, D._now);
             }
 
             _patient = m;
@@ -1160,6 +1171,7 @@ public sealed partial class TFDecider
         /// <summary>What a life's end forgets; a charge of 0.9 or more lost is a dropped Über.</summary>
         private void MedicDied()
         {
+            PocketDied();
             _seekHeld = false;
             if (_charge >= 0.9f)
                 _dropped++;

@@ -62,7 +62,7 @@ public sealed partial class TFDecider
     private PrefireRun _prefire;
     private PrefireOpening _opening;
     private string _prefireState = "";
-    private bool _prefireFiring, _prefireDanger, _outcomeDanger;
+    private bool _prefireFiring, _prefireDanger, _outcomeDanger, _prefireHit;
     private int _prefireClip;
     private float _rocketSpeed;
     private Tick _beliefAt;
@@ -103,6 +103,27 @@ public sealed partial class TFDecider
 
     public int DangerHits { get; private set; }
 
+    /// <summary>
+    /// The hit shot's part (lane r3hit): chances drawn at the place the bot's own shot hurt someone it did not see
+    /// (<see cref="BotMemory.LastBlindHit"/>), aims, and rockets that went.
+    /// </summary>
+    public int HitShotChances { get; private set; }
+
+    public int HitShotAims { get; private set; }
+
+    public int HitShotRockets { get; private set; }
+
+    /// <summary>A rocket at the place a hit nobody was seen to take showed is worth this long after it (a heard sound's while).</summary>
+    public const float HitShotSeconds = PrefireBelief.HitSeconds;
+
+    /// <summary>
+    /// Whether the bot's own shot hurt someone it did not see lately enough to fire there again (<see cref="HitShotSeconds"/>):
+    /// spam round the corner while the hits keep coming. One hit is one chance: a chance waits the prefire's
+    /// <see cref="PrefireRun.CheckSeconds"/>, longer than a hit's while, so the next is the next hit's.
+    /// </summary>
+    private bool BlindHitFresh()
+        => _memory.LastBlindHit.Tick.Value > 0 && (_now - _memory.LastBlindHit.Tick) * _tick <= HitShotSeconds;
+
     /// <summary>Decides on which a prefire did not go on, by <see cref="TFPrefireRefusal"/>.</summary>
     public ReadOnlySpan<int> PrefireRefused => _prefireRefused;
 
@@ -125,6 +146,7 @@ public sealed partial class TFDecider
             // The rocket went: the clip shows one fewer.
             PrefireRockets++;
             DangerRockets += _prefireDanger ? 1 : 0;
+            HitShotRockets += _prefireHit ? 1 : 0;
             OpenOutcome();
             _prefire.EndAndWait(_now, _tick);
             return;
@@ -132,10 +154,11 @@ public sealed partial class TFDecider
 
         bool clipShort = false;
         bool belief = PrefireAllowed(danger: false, ref clipShort),
-             danger = (_dangerPending || (_prefire.Aiming && _prefireDanger)) && PrefireAllowed(danger: true, ref clipShort);
-        // One decide is one refusal, though both shots asked.
+             danger = (_dangerPending || (_prefire.Aiming && _prefireDanger)) && PrefireAllowed(danger: true, ref clipShort),
+             hit = (BlindHitFresh() || (_prefire.Aiming && _prefireHit)) && PrefireAllowed(danger: true, ref clipShort);
+        // One decide is one refusal, though the shots all asked.
         _prefireRefused[(int)TFPrefireRefusal.Clip] += clipShort ? 1 : 0;
-        bool allowed = _prefire.Aiming ? (_prefireDanger ? danger : belief) : belief || danger;
+        bool allowed = _prefire.Aiming ? (_prefireDanger ? danger : _prefireHit ? hit : belief) : belief || danger || hit;
         bool spent = _prefire.Firing && _now >= _prefire.Until;
         if (!_prefire.Gate(allowed, _now, _tick))
         {
@@ -148,6 +171,8 @@ public sealed partial class TFDecider
             if (_now < _prefire.Next)
                 return;
             AiVector spot, fallback;
+            float chance = _p.PrefireChance * _p.PrefireThrift;
+            _prefireHit = false;
             if (belief && PrefireBelief.Of(_target!, _now, _tick, _graph, null, out AiVector believed, out AiVector last, out float age, out float window))
             {
                 (_prefireDanger, _beliefAt, _beliefAge, _beliefWindow) = (false, _now, age, window);
@@ -159,6 +184,13 @@ public sealed partial class TFDecider
                 // The killer place is where they stand: the rocket goes at its floor, and there is nowhere behind it to try.
                 (_prefireDanger, _beliefAt, _beliefAge, _beliefWindow) = (true, _dangerDeathAt, 0f, DangerShotSeconds);
                 spot = fallback = OnFloor(FloorUnder(_dangerAt));
+            }
+            else if (hit)
+            {
+                // Its own shot hurt someone it did not see (lane r3hit): another at the floor there, sure of it as a hit is.
+                (_prefireDanger, _prefireHit, _beliefAt, _beliefAge, _beliefWindow) = (false, true, _memory.LastBlindHit.Tick, 0f, HitShotSeconds);
+                spot = fallback = OnFloor(FloorUnder(_memory.LastBlindHit.At));
+                chance = 1f;
             }
             else
             {
@@ -175,10 +207,13 @@ public sealed partial class TFDecider
                 DangerChances++;
             }
 
-            if (!_prefire.Draw(_now, _tick, _p.PrefireChance * _p.PrefireThrift, spot, fallback))
+            HitShotChances += _prefireHit ? 1 : 0;
+
+            if (!_prefire.Draw(_now, _tick, chance, spot, fallback))
                 return;
             PrefireAims++;
             DangerAims += _prefireDanger ? 1 : 0;
+            HitShotAims += _prefireHit ? 1 : 0;
         }
 
         if (!PrefireInReach(_prefire.Spot, count: true))
@@ -188,7 +223,7 @@ public sealed partial class TFDecider
         }
 
         // The view goes there at once; the hands follow when the line is known, and the applier fires when the view is there.
-        _look = new LookIntent(LookKind.CornerCheck, _prefire.Spot, _prefireDanger ? ActorId.None : _target!.Id, AimPoint.Body, 0f, 0);
+        _look = new LookIntent(LookKind.CornerCheck, _prefire.Spot, _prefireDanger || _prefireHit ? ActorId.None : _target!.Id, AimPoint.Body, 0f, 0);
         _prefireState = "aiming";
         bool wasFiring = _prefire.Firing;
         PrefireStep step = _prefire.Line(_memory.LastLine, _now, _self.Origin, PrefireInReach(_prefire.Fallback, count: false), (int)(PrefireGiveUpSeconds / _tick));

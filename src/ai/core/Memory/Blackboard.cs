@@ -49,11 +49,32 @@ public sealed class KnownActor
 
     public bool EverHeard { get; internal set; }
 
+    /// <summary>
+    /// Where and when the bot's own hit last showed it out of sight (lane r3hit: its number or its blood over a body the bot
+    /// did not hold in sight); tick 0 for never. Fresh evidence, as a heard sound is, and nearer: the number floats over him.
+    /// </summary>
+    public AiVector LastHitPos { get; internal set; }
+
+    public Tick LastHitTick { get; internal set; }
+
     /// <summary>How sure the bot is of where it is, 0..1: 1 at a perception, halving every memory half-life.</summary>
     public float Confidence { get; internal set; }
 
-    /// <summary>Health as far as the bot knows: full at its spawn, less the hits the bot dealt it (its hit marker said the health left).</summary>
+    /// <summary>
+    /// Health as far as the bot knows (lane r3hit): its class's spawn health less the numbers its own hits showed, rising on
+    /// what the bot sees heal it and back to full after a while unhurt and unseen (<see cref="BotMemory.HealthRecoverSeconds"/>);
+    /// a format-12 recording's, the health its hit left.
+    /// </summary>
     public int HealthEstimate { get; internal set; } = 100;
+
+    /// <summary>When the bot's own hit last took the believed health down (<see cref="HealthEstimate"/>); tick 0 while it believes it full.</summary>
+    public Tick HurtByBotTick { get; internal set; }
+
+    /// <summary>When the bot last saw a heal beam on him (<see cref="ActorConditions.Healed"/>); tick 0 for never.</summary>
+    public Tick HealedSeenTick { get; internal set; }
+
+    /// <summary>The part of a point of health his recovery has made and not yet added (a step's regeneration is a fraction of one).</summary>
+    internal float HealthCarry { get; set; }
 
     public int WeaponSeen { get; internal set; } = -1;
 
@@ -159,11 +180,20 @@ public sealed class KnownActor
     {
         if (Where is { Active: true } w && graph is not null && w.ArgMax.IsValid)
             return graph.Cell(w.ArgMax).Centre;
+        if (LastHitTick > LastSeenTick && LastHitTick >= LastHeardTick)
+            return LastHitPos;
         return LastHeardTick > LastSeenTick ? LastHeardPos : LastSeenPos;
     }
 
     /// <summary>The last perception of any kind.</summary>
-    public Tick LastPerceivedTick => LastSeenTick > LastHeardTick ? LastSeenTick : LastHeardTick;
+    public Tick LastPerceivedTick
+    {
+        get
+        {
+            Tick last = LastSeenTick > LastHeardTick ? LastSeenTick : LastHeardTick;
+            return LastHitTick > last ? LastHitTick : last;
+        }
+    }
 
     /// <summary>It went to watch: everything goes as for a stranger, but who it is and any grudge.</summary>
     internal void GoneToWatch()
@@ -181,8 +211,9 @@ public sealed class KnownActor
     {
         Id = ActorId.None;
         Spectating = false;
-        LastSeenPos = LastSeenVel = LastHeardPos = default;
-        LastSeenTick = LastHeardTick = default;
+        LastSeenPos = LastSeenVel = LastHeardPos = LastHitPos = default;
+        LastSeenTick = LastHeardTick = LastHitTick = HurtByBotTick = HealedSeenTick = default;
+        HealthCarry = 0f;
         EverSeen = EverHeard = InSight = Dead = Nemesis = Downed = false;
         UnmaskedAt = default;
         _grudge = 0f;
@@ -232,10 +263,12 @@ public sealed class Blackboard
 
     private readonly KnownActor[] _actors;
 
-    // An alias's rows (ActorId.Alias: a disguised Spy as his enemies see him), one per slot beside the real players':
-    // what a bot learns of a disguise never lands on the real player's row (his scoreboard team, frags, grudge), nor the
-    // real player's on the disguise's (the Spy's honesty fix, plan_bots_teams_tf2 C.3).
+    // An alias's rows (ActorId.Alias: a disguised Spy as his enemies see him), apart from the real players': what a bot
+    // learns of a disguise never lands on the real player's row, nor the real player's on the disguise's (the Spy's honesty
+    // fix, plan_bots_teams_tf2 C.3). A pool, one row an alias, used from the front: two Spies who borrow one name are two
+    // bodies in sight and get a row each (round 1's review 2, G7: one row a slot was made again each time the other was named).
     private readonly KnownActor[] _aliases;
+    private int _aliasesUsed;
     private readonly Investigation[] _investigations = new Investigation[InvestigationCapacity];
     private ItemBelief[] _items = [];
 
@@ -253,20 +286,68 @@ public sealed class Blackboard
 
     public int Slots => _actors.Length;
 
-    public KnownActor Actor(int slot) => _actors[slot];
+    /// <summary>The slot of the bot whose board this is (-1 for none): a body drawn under its own name is never that name's row.</summary>
+    internal int OwnSlot { get; init; } = -1;
 
     /// <summary>
-    /// The row of the body last drawn under another's name in <paramref name="slot"/> (an alias: a disguise), apart from
-    /// <see cref="Actor"/>'s; its <see cref="KnownActor.Known"/> is false when there is none.
+    /// The row of the name in <paramref name="slot"/> as the bot knows it: the body last perceived under that name. That is
+    /// the real player's row, unless a body drawn under his name (a disguise, an alias) was seen or heard after him; then it
+    /// is that body's, so a sighted disguise's actor is the row of the name it shows, as a real teammate's is (the round 1
+    /// hand-back's open leak: <c>f.Id != Actor(f.Id.Slot).Id</c> told an alias apart). Both in sight at once, the real one:
+    /// two bodies under one name is a thing a player sees too. A game that draws everyone as themselves has only real rows.
     /// </summary>
-    public KnownActor Drawn(int slot) => _aliases[slot];
+    public KnownActor Actor(int slot)
+    {
+        KnownActor real = _actors[slot];
+        // The bot's own name on another body is no teammate of its own (review r3-spy finding 1: the loops that skip the bot
+        // by its id counted it twice); BotMemory marks that body unmasked on sight.
+        if (_aliasesUsed == 0 || slot == OwnSlot)
+            return real;
+        // A real player in sight is perceived every tick, so a body under his name in sight with him is never perceived
+        // after him: both in sight, the real one.
+        KnownActor shown = real;
+        for (int i = 0; i < _aliasesUsed; i++)
+        {
+            KnownActor a = _aliases[i];
+            if (a.Id.Slot == slot && a.Known && a.LastPerceivedTick > shown.LastPerceivedTick)
+                shown = a;
+        }
+
+        return shown;
+    }
+
+    /// <summary>The real player's row in <paramref name="slot"/>, whatever was drawn under his name since: the memory's own bookkeeping.</summary>
+    internal KnownActor Real(int slot) => _actors[slot];
+
+    /// <summary>
+    /// The <paramref name="i"/>th (0 to <see cref="Slots"/> - 1) row of a body drawn under another's name, when a cue unmasked
+    /// it and the bot still knows it for one (<see cref="KnownActor.Unmasked"/>); null otherwise. Only an unmasked one: whether
+    /// a disguise is in a slot is nothing a brain may ask (round 1's review 2, G8), nor how many it has met (review r3-spy
+    /// point 8: no count is public).
+    /// </summary>
+    public KnownActor? UnmaskedDrawn(int i, Tick now, float tickSeconds)
+        => (uint)i < (uint)_aliasesUsed && _aliases[i] is { Known: true } a && a.Unmasked(now, tickSeconds) ? a : null;
+
+    /// <summary>The pool index of alias <paramref name="id"/>'s row, -1 for none: the memory's tracking beside it.</summary>
+    internal int DrawnIndexOf(ActorId id)
+    {
+        for (int i = 0; i < _aliasesUsed; i++)
+        {
+            if (_aliases[i].Id == id)
+                return i;
+        }
+
+        return -1;
+    }
 
     /// <summary>The actor held for <paramref name="id"/>, made (or replaced, for another life) when <paramref name="make"/>.</summary>
     public KnownActor? Of(ActorId id, bool make)
     {
         if (!id.IsValid || (uint)id.Slot >= (uint)_actors.Length)
             return null;
-        KnownActor a = id.IsAlias ? _aliases[id.Slot] : _actors[id.Slot];
+        if (id.IsAlias)
+            return DrawnOf(id, make);
+        KnownActor a = _actors[id.Slot];
         if (a.Id == id)
             return a;
         if (!make)
@@ -274,6 +355,73 @@ public sealed class Blackboard
         a.Clear();
         a.Id = id;
         return a;
+    }
+
+    private KnownActor? DrawnOf(ActorId id, bool make)
+    {
+        int at = DrawnIndexOf(id);
+        if (at >= 0)
+            return _aliases[at];
+        if (!make)
+            return null;
+        // A free row, else the one perceived longest ago and out of sight, else the one perceived longest ago.
+        if (_aliasesUsed < _aliases.Length)
+            at = _aliasesUsed++;
+        else
+        {
+            at = 0;
+            for (int i = 1; i < _aliases.Length; i++)
+            {
+                KnownActor b = _aliases[i], best = _aliases[at];
+                if ((best.InSight && !b.InSight) || (best.InSight == b.InSight && b.LastPerceivedTick < best.LastPerceivedTick))
+                    at = i;
+            }
+        }
+
+        KnownActor a = _aliases[at];
+        a.Clear();
+        a.Id = id;
+        Scored(a, _actors[id.Slot]);
+        return a;
+    }
+
+    /// <summary>
+    /// What the scoreboard and the HUD show of the name in <paramref name="slot"/> (its row's team, class, frags, deaths, rank
+    /// and the nemesis mark), copied from the real player's row to every body drawn under that name: the name's, which a
+    /// disguise shows as a real teammate's row does.
+    /// </summary>
+    internal void ScoredName(int slot)
+    {
+        for (int i = 0; i < _aliasesUsed; i++)
+        {
+            if (_aliases[i].Id.Slot == slot)
+                Scored(_aliases[i], _actors[slot]);
+        }
+    }
+
+    /// <summary>Drops the row of alias <paramref name="id"/>: a disguise known for a Spy's body, which no name's row should answer for.</summary>
+    internal void ForgetDrawn(ActorId id)
+    {
+        int at = DrawnIndexOf(id);
+        if (at >= 0)
+            _aliases[at].Clear();
+    }
+
+    /// <summary>Each body drawn under the name in <paramref name="slot"/> that the bot does not hold in sight now.</summary>
+    internal void EachDrawnOutOfSight(int slot, Action<KnownActor> act)
+    {
+        for (int i = 0; i < _aliasesUsed; i++)
+        {
+            if (_aliases[i].Id.Slot == slot && _aliases[i].Known && !_aliases[i].InSight)
+                act(_aliases[i]);
+        }
+    }
+
+    private static void Scored(KnownActor to, KnownActor from)
+    {
+        if (!from.Id.IsValid)
+            return;
+        (to.Frags, to.Deaths, to.Rank, to.BoardTeam, to.BoardClass, to.Nemesis) = (from.Frags, from.Deaths, from.Rank, from.BoardTeam, from.BoardClass, from.Nemesis);
     }
 
     public int InvestigationCount { get; private set; }
@@ -437,8 +585,8 @@ public sealed class Blackboard
         {
             if (!a.Known || a.InSight)
                 continue;
-            // Known only from the scoreboard or the kill feed: no place to be sure of.
-            a.Confidence = a.EverSeen || a.EverHeard ? Decayed(1f, (now - a.LastPerceivedTick) * tickSeconds, p.MemoryHalfLifeSeconds) : 0f;
+            // Known only from the scoreboard or the kill feed: no place to be sure of. A hit's place is one (lane r3hit).
+            a.Confidence = a.EverSeen || a.EverHeard || a.LastHitTick.Value > 0 ? Decayed(1f, (now - a.LastPerceivedTick) * tickSeconds, p.MemoryHalfLifeSeconds) : 0f;
         }
     }
 
@@ -455,6 +603,7 @@ public sealed class Blackboard
         // A disguise seen in a life past is nobody the bot can point to again.
         foreach (KnownActor a in _aliases)
             a.Clear();
+        _aliasesUsed = 0;
     }
 
     /// <summary>A new map (§5.2, the round tier): everything but the habits.</summary>

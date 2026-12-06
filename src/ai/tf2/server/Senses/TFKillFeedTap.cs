@@ -1,6 +1,7 @@
 using SourceSharp.Abi;
 using SourceSharp.Ai.Server.Senses;
 using SourceSharp.Server;
+using TF2.Server.Buildings;
 using TF2.Server.Combat;
 
 namespace SourceSharp.Ai.TF2.Senses;
@@ -14,7 +15,7 @@ namespace SourceSharp.Ai.TF2.Senses;
 /// (<see cref="TFBotGameView.OwnKillFeed"/>), so the engine's deaths tell the victim only that it died.
 /// </summary>
 [SideService(Side.Server)]
-public sealed class TFKillFeedTap(IBotKillFeed feed, TFDeathNotice notice) : IDeathNoticeHook, IOrderedHook
+public sealed class TFKillFeedTap(IBotKillFeed feed, TFDeathNotice notice) : IDeathNoticeHook, ITFObjectDestroyedHook, IOrderedHook
 {
     /// <summary>After the game's own keys (TFDeathNotice's band, below the mods' first stage), in the AI's range beside CombatTap's.</summary>
     public int HookOrder => ModStages.First + 906;
@@ -27,4 +28,17 @@ public sealed class TFKillFeedTap(IBotKillFeed feed, TFDeathNotice notice) : IDe
         feed.Feed(death.Victim, death.Scorer, notice.SilentKill(in death));
         Told++;
     }
+
+    /// <summary>
+    /// A building's line (<c>object_destroyed</c>, which every client's feed shows with the killer and the object's kind):
+    /// told to every bot under the thing id its view names the building by (TFBotGameView's things: the handle's value).
+    /// </summary>
+    public void ObjectDestroyed(in TFObjectKill kill)
+    {
+        feed.FeedBuilding((int)kill.Building.Value, kill.Scorer);
+        BuildingsTold++;
+    }
+
+    /// <summary>Building lines told to the bots, for the facts.</summary>
+    public int BuildingsTold { get; private set; }
 }

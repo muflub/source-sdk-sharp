@@ -28,6 +28,9 @@ public static class TFSoldierClass
     public static TFArchetypeTable Archetypes() => new(TFClass.Soldier,
     [
         new TFArchetype(Stock, 0.6f, [new(TFLoadoutSlot.Primary, [18]), new(TFLoadoutSlot.Secondary, [10]), new(TFLoadoutSlot.Melee, [6])]),
+        // The Pocket (TFMedicPocket.cs, the Medic lane's), stock's kit: pin-only (weight 0) until a controlled measure on one build
+        // (coordinator, 2026-11-27); soldier.md §4.2 would give it half of the stock Soldier's share.
+        new TFArchetype(TFMedicPocket.Archetype, 0f, [new(TFLoadoutSlot.Primary, [18]), new(TFLoadoutSlot.Secondary, [10]), new(TFLoadoutSlot.Melee, [6])]),
         new TFArchetype(Roamer, 0.05f, [new(TFLoadoutSlot.Primary, [228, 18]), new(TFLoadoutSlot.Secondary, [133]), new(TFLoadoutSlot.Melee, [6])]),
         new TFArchetype(Bannerman, 0.15f, [new(TFLoadoutSlot.Primary, [18]), new(TFLoadoutSlot.Secondary, [129]), new(TFLoadoutSlot.Melee, [6])]),
         new TFArchetype(DirectHitter, 0.2f, [new(TFLoadoutSlot.Primary, [127]), new(TFLoadoutSlot.Secondary, [415, 10]), new(TFLoadoutSlot.Melee, [6])]),

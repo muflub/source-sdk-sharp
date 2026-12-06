@@ -34,7 +34,7 @@ public sealed class TFSoldierArchetypeTests
 
     // ------------------------------------------------------------------ the table
 
-    /// <summary>The table holds the four archetypes the review's ship order puts first and the Soldierai, each drawn by some seed; the Paratrooper is pin-only (weight 0) and never drawn.</summary>
+    /// <summary>The table holds the four archetypes the review's ship order puts first and the Soldierai, each drawn by some seed; the Paratrooper and the Pocket are pin-only (weight 0) and never drawn.</summary>
     [Fact]
     public void EveryArchetypeIsDrawnBySomeSeed()
     {
@@ -43,6 +43,7 @@ public sealed class TFSoldierArchetypeTests
         Assert.Equal(new[] { TFSoldierClass.Bannerman, TFSoldierClass.DirectHitter, TFSoldierClass.Roamer, TFSoldierClass.Stock,
                              TFSoldierClass.Soldierai }.Order(), drawn.Order());
         Assert.NotNull(table.Named(TFSoldierClass.Paratrooper));
+        Assert.NotNull(table.Named(TFMedicPocket.Archetype));
     }
 
     /// <summary>The stock Soldier is the heaviest row, so it is what most bots are (the A/B's fastest and most damaging).</summary>

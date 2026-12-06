@@ -54,6 +54,10 @@ public sealed class PerceptionCensusTests
         typeof(AiBotRoutes).FullName!,
         // The recording's hit: the weapon in the attacker's hands, written to the file, never to a brain (§3.4.4).
         typeof(ShotTap).FullName!,
+        // The bot's own hit as its client showed it (lane r3hit): the place its number or blood is drawn over a body, only
+        // when a brush-only line from that body's middle to the bot's eye is clear and the place is in its field of view
+        // (stock's tf_hud_account.cpp:622-625, :1122); a building's middle, for the same line.
+        typeof(HitSense).FullName!,
         // The 3D view's route (§7.1): the bot's own view too, for the web UI only; held below.
         typeof(AiWorldRoutes).FullName!,
         // The experience feed (plan_bots_teams_tf2 Part G, G.3; Q-G1 as ruled 2026-11-10: the store learns from every

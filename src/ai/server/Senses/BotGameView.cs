@@ -44,6 +44,12 @@ public interface IBotGameView
     /// </summary>
     bool Solid(EntityHandle viewer, EntityHandle them);
 
+    /// <summary>
+    /// Whether <paramref name="viewer"/>'s client draws <paramref name="them"/> putting a disguise on (TF2's smoke, stock's
+    /// <c>TF_COND_DISGUISING</c>): a thing every client sees on a body in view. False for a game without disguises.
+    /// </summary>
+    bool Disguising(EntityHandle viewer, EntityHandle them);
+
     /// <summary>The things that are not players the game draws this tick, for every client alike, into <paramref name="into"/> (cleared first).</summary>
     void Things(List<ThingRead> into);
 
@@ -67,6 +73,40 @@ public interface IBotGameView
     /// the keys (TF2's pre-round freeze): its follower then counts no stall and hops at nothing.
     /// </summary>
     bool Frozen(EntityHandle bot);
+
+    /// <summary>
+    /// What <paramref name="attacker"/>'s client shows of its own hit on the player <paramref name="victim"/>, before where it
+    /// shows and whether the attacker could see it there (lane r3hit): TF2's damage number and hit sound skip an enemy Spy
+    /// cloaked or dressed in the attacker's team unless his Dead Ringer is out and ready (stock's DisplayDamageFeedback,
+    /// tf_hud_account.cpp:549-563), the crit's sound skips a disguised one (c_tf_player.cpp:10895), and no blood shows on a
+    /// Spy dressed in the attacker's team or an invulnerable body (tf_player.cpp:8395-8398, :10805-10806).
+    /// </summary>
+    HitFeedback HitShown(EntityHandle attacker, EntityHandle victim, bool critical);
+}
+
+/// <summary>What a client shows of a hit its player dealt (<see cref="IBotGameView.HitShown"/>).</summary>
+[Flags]
+public enum HitFeedback : byte
+{
+    None = 0,
+
+    /// <summary>The damage feedback runs: the number (where the attacker can see the body) and the hit sound.</summary>
+    Shown = 1,
+
+    /// <summary>The crit's sound plays in the attacker's ears.</summary>
+    Crit = 2,
+
+    /// <summary>A bullet's, a blade's or a club's blood shows on the body (TF2: not on a Spy dressed in the attacker's team nor an invulnerable body, unless he bleeds).</summary>
+    Blood = 4,
+
+    /// <summary>Fire sets the body alight where it struck (TF2: not an invulnerable body).</summary>
+    Flames = 8,
+
+    /// <summary>Any damaging hit marks a body in view: HL2MP's blood on a bullet's, a blast throwing the body.</summary>
+    Body = 16,
+
+    /// <summary>The player knows what his hit took without a number: HL2MP's weapons deal one damage each, which he knows.</summary>
+    KnownDamage = 32,
 }
 
 /// <summary>
@@ -83,6 +123,8 @@ public sealed class PlainBotGameView : IBotGameView
 
     public bool Solid(EntityHandle viewer, EntityHandle them) => false;
 
+    public bool Disguising(EntityHandle viewer, EntityHandle them) => false;
+
     public void Things(List<ThingRead> into) => into.Clear();
 
     public bool RenderThing(EntityHandle viewer, ref ThingFacts facts) => true;
@@ -94,4 +136,11 @@ public sealed class PlainBotGameView : IBotGameView
     public GameHud? HudOf(EntityHandle bot) => null;
 
     public bool Frozen(EntityHandle bot) => false;
+
+    /// <summary>
+    /// HL2MP's client shows no damage number and plays no hit sound (lane r3hit, coordinator 2026-11-27): a hit marks the body
+    /// in view (blood, or the body thrown by the bot's own blast), and its damage is the weapon's, which the player knows.
+    /// </summary>
+    public HitFeedback HitShown(EntityHandle attacker, EntityHandle victim, bool critical)
+        => HitFeedback.Blood | HitFeedback.Body | HitFeedback.KnownDamage;
 }

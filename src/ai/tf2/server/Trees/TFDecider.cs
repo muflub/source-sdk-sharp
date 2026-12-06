@@ -174,6 +174,7 @@ public sealed partial class TFDecider : IDecider
             (_courseNeed, _courseNoWaySince) = (0f, -1);
             HealthJumpDied();
             AmmoDied();
+            PrimaryAmmoDied();
             TeleporterDied();
             _classPlay?.Died();
             if (_endsLastTick.Value > 0)
@@ -212,6 +213,7 @@ public sealed partial class TFDecider : IDecider
         Errand();
         _classPlay.OneShots();
         Prefire();
+        NotePrimaryAmmo();
         _classPlay.Hands();
         ReactAndSpeak();
         LookAtDanger();
@@ -348,10 +350,9 @@ public sealed partial class TFDecider : IDecider
 
         // A disguise a cue unmasked (a bump, a hit by a friend-drawn actor with friendly fire off: stock's RealizeSpy): its
         // drawn row, in sight, is a target though its client draws it a teammate. Never a drawn row no cue marked.
-        for (int s = 0; s < board.Slots; s++)
+        for (int i = 0; i < board.Slots; i++)
         {
-            KnownActor a = board.Drawn(s);
-            if (!a.Known || a.Dead || !a.Unmasked(_now, _tick) || !_view.TryActor(a.Id, out ActorFacts f))
+            if (board.UnmaskedDrawn(i, _now, _tick) is not { Dead: false } a || !_view.TryActor(a.Id, out ActorFacts f))
                 continue;
             float dist = _self.Origin.DistanceTo(f.Origin);
             if (!TakesTarget(a, true, dist))

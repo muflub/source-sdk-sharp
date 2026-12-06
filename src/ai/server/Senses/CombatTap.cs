@@ -19,6 +19,12 @@ public interface IBotKillFeed
     /// <paramref name="silent"/> kill, the victim's teammates (stock's <c>tf_hud_deathnotice.cpp:695-702</c>).
     /// </summary>
     void Feed(EntityHandle victim, EntityHandle killer, bool silent);
+
+    /// <summary>
+    /// A line of the feed for a building (TF2's <c>object_destroyed</c>): building <paramref name="building"/> (the view's
+    /// thing id) destroyed by <paramref name="killer"/>, shown to every bot as to every client.
+    /// </summary>
+    void FeedBuilding(int building, EntityHandle killer);
 }
 
 /// <summary>When a bot last gave or took a hit, as its own HUD showed it (§3.6's "in a fight"); -1 for never.</summary>
@@ -35,10 +41,11 @@ public interface IBotFightClock
 /// with their ranks, pushed when they change (Headhunter reads the leader,
 /// §5.4).
 /// </summary>
-[SideService(Side.Server, As = [typeof(IPlayerHurtHook), typeof(IPlayerDeathHook), typeof(IBotFightClock), typeof(IBotKillFeed)])]
+[SideService(Side.Server, As = [typeof(IPlayerHurtHook), typeof(IEntityHurtHook), typeof(IPlayerDeathHook), typeof(IBotFightClock), typeof(IBotKillFeed)])]
 public sealed class CombatTap(AiSenses senses, VisionPass vision, AiBots bots, IEnginePlayers players, IEngineEntities entities,
-                              IPlayerDirectory directory, IEngineFrame frame, ShotTap shots, AimMeter aim, IRenderedTeams teams, IBotGame game)
-    : IPlayerHurtHook, IPlayerDeathHook, IGameLifecycle, IFrameLifecycle, IBotFightClock, IOrderedHook, IBotKillFeed
+                              IPlayerDirectory directory, IEngineFrame frame, ShotTap shots, AimMeter aim, IRenderedTeams teams, IBotGame game,
+                              HitSense hits)
+    : IPlayerHurtHook, IEntityHurtHook, IPlayerDeathHook, IGameLifecycle, IFrameLifecycle, IBotFightClock, IOrderedHook, IBotKillFeed
 {
     /// <summary>
     /// After the game's own death and hurt hooks, in the mods' range: unordered (0) it collided
@@ -80,6 +87,7 @@ public sealed class CombatTap(AiSenses senses, VisionPass vision, AiBots bots, I
         _toldScores.Clear();
         _toldFriendlyFire.Clear();
         Array.Clear(_watching);
+        hits.Clear();
     }
 
     private ActorId ActorOf(EntityHandle p, out int slot)
@@ -92,6 +100,18 @@ public sealed class CombatTap(AiSenses senses, VisionPass vision, AiBots bots, I
             return ActorId.None;
         ActorId bot = BotIn(slot);
         return bot.IsValid ? bot : ActorDirectory.HumanActor(slot, p);
+    }
+
+    /// <summary>A bot's field of view, its skills' (<see cref="VisionCurves.For(SkillProfile)"/>): what its screen shows.</summary>
+    private float FovOf(ActorId bot)
+    {
+        foreach (AiBot b in bots.Bots)
+        {
+            if (b.Id == bot)
+                return VisionCurves.For(b.Skills).FovDeg;
+        }
+
+        return VisionParams.MaxFovDeg;
     }
 
     private ActorId BotIn(int slot)
@@ -115,7 +135,29 @@ public sealed class CombatTap(AiSenses senses, VisionPass vision, AiBots bots, I
         ActorId attacker = ActorOf(hurt.Attacker, out int attackerSlot);
         _lastHit[victimSlot] = _lastHit[attackerSlot] = frame.TickCount();
         _events.Clear();
-        Hurt(victim, attacker, hurt.Taken, hurt.HealthLeft, vision.DirectionFrom(victimSlot, attackerSlot), BotIds(), Tick, _events);
+        AiEvent? seen = null;
+        if (attacker.IsValid && BotIn(attackerSlot) == attacker && victim.IsValid)
+        {
+            hits.Hurt(attackerSlot, victimSlot, hurt.Taken, Tick);
+            seen = hits.OfPlayer(attacker, hurt.Attacker, victim, victimSlot, hurt.Player, hurt.Taken, hurt.Kind, FovOf(attacker), Tick);
+        }
+
+        Hurt(victim, attacker, hurt.Taken, vision.DirectionFrom(victimSlot, attackerSlot), BotIds(), Tick, seen, _events);
+        Push();
+    }
+
+    /// <summary>A bot's hit on something that is no player (a building): what its client showed of it (<see cref="HitSense.OfThing"/>).</summary>
+    public void OnEntityHurt(in EntityHurt hurt)
+    {
+        if (bots.Bots.Count == 0)
+            return;
+        ActorId attacker = ActorOf(hurt.Attacker, out int attackerSlot);
+        if (!attacker.IsValid || BotIn(attackerSlot) != attacker)
+            return;
+        if (hits.OfThing(attacker, hurt.Attacker, hurt.Victim, hurt.Taken, hurt.Kind, hurt.Critical, FovOf(attacker), Tick) is not { } seen)
+            return;
+        _events.Clear();
+        _events.Add(seen);
         Push();
     }
 
@@ -123,8 +165,11 @@ public sealed class CombatTap(AiSenses senses, VisionPass vision, AiBots bots, I
     {
         if (bots.Bots.Count == 0)
             return;
-        ActorId victim = ActorOf(death.Player, out _);
-        ActorId killer = death.Attacker != death.Player ? ActorOf(death.Attacker, out _) : ActorId.None;
+        ActorId victim = ActorOf(death.Player, out int victimSlot);
+        int killerSlot = 0;
+        ActorId killer = death.Attacker != death.Player ? ActorOf(death.Attacker, out killerSlot) : ActorId.None;
+        if (killer.IsValid)
+            hits.Died(victimSlot, killerSlot, Tick);
         _events.Clear();
         Died(victim, killer, BotIds(), Tick, _events, feed: !game.View.OwnKillFeed);
         Push();
@@ -150,6 +195,23 @@ public sealed class CombatTap(AiSenses senses, VisionPass vision, AiBots bots, I
     }
 
     private readonly List<(ActorId Bot, int Team)> _feedBots = new();
+
+    public void FeedBuilding(int building, EntityHandle killer)
+    {
+        if (bots.Bots.Count == 0)
+            return;
+        ActorId by = ActorOf(killer, out _);
+        _events.Clear();
+        FedBuilding(building, by, BotIds(), Tick, _events);
+        Push();
+    }
+
+    /// <summary>A building's line of a game's own feed: every bot's feed shows it (<see cref="AiEventKind.BuildingDestroyed"/>).</summary>
+    public static void FedBuilding(int building, ActorId killer, ReadOnlySpan<ActorId> bots, Tick tick, List<AiEvent> into)
+    {
+        foreach (ActorId b in bots)
+            into.Add(AiEvent.BuildingDestroyed(b, tick, building, killer));
+    }
 
     /// <summary>
     /// A line of a game's own feed (<see cref="IBotKillFeed"/>): every bot's feed shows it, but a bot on
@@ -179,18 +241,19 @@ public sealed class CombatTap(AiSenses senses, VisionPass vision, AiBots bots, I
 
     /// <summary>
     /// A hit: the victim, if a bot, takes <c>Damaged</c> (from the attacker,
-    /// with the indicator's direction); the attacker, if a bot, its hit
-    /// marker. Nobody else is told.
+    /// with the indicator's direction); the attacker, if a bot, what its
+    /// client showed of the hit (<paramref name="seen"/>: <see cref="HitSense"/>),
+    /// when it showed anything. Nobody else is told.
     /// </summary>
-    public static void Hurt(ActorId victim, ActorId attacker, int amount, int healthLeft, AiVector dirFromVictim, ReadOnlySpan<ActorId> bots,
-                            Tick tick, List<AiEvent> into)
+    public static void Hurt(ActorId victim, ActorId attacker, int amount, AiVector dirFromVictim, ReadOnlySpan<ActorId> bots,
+                            Tick tick, AiEvent? seen, List<AiEvent> into)
     {
         foreach (ActorId b in bots)
         {
             if (b == victim)
                 into.Add(AiEvent.Damaged(b, tick, attacker, amount, dirFromVictim, 0));
-            else if (b == attacker && victim.IsValid)
-                into.Add(AiEvent.DealtDamage(b, tick, victim, amount, healthLeft));
+            else if (b == attacker && victim.IsValid && seen is { } e && e.Bot == b)
+                into.Add(e);
         }
     }
 

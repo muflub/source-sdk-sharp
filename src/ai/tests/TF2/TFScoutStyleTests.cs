@@ -1,4 +1,5 @@
 using SourceSharp.Ai.Server;
+using SourceSharp.Ai.TF2.Knowledge;
 using SourceSharp.Ai.TF2.Senses;
 using SourceSharp.Ai.TF2.Trees;
 using TF2.Server.Econ;
@@ -96,8 +97,8 @@ public sealed class TFScoutStyleTests
         => Assert.False(Selects(Scout(Harasser(0.9f), TFScoutClass.Harasser).StepDrawn(Self(Scattergun), TFField.Ctf(), Foe(Enemy, new(600f, 0f, 0f))), Cleaver));
 
     /// <summary>
-    /// The throw: taken out, then in the hands the aim settles, then one press of the trigger, counted; the look takes the
-    /// launch's lift off its arc, under the target's body at 1,000 u.
+    /// The throw: taken out, then in the hands the aim settles, then one press of the trigger, counted; the look is up its
+    /// dragged arc, over the target's body at 1,000 u.
     /// </summary>
     [Fact]
     public void TheCleaverIsThrownOnceUpItsArc()
@@ -110,10 +111,10 @@ public sealed class TFScoutStyleTests
             fired = f.StepDrawn(Self(Cleaver), TFField.Ctf(), foe);
         Assert.Equal(ActionKind.Fire, fired.Action.Kind);
         Assert.Equal(1, Counter(f, "scout.cleaver_throws"));
-        // The throw leaves 5.7 degrees over the look (ten forward parts to one up), more than its fall over 1,000 u: the look is
-        // under the body, as a player's (the TSV's evidence: "aimed level it flies over a heavy at 300 u, 10 degrees down it hits").
+        // At the physics cap's 2,000 u/s and under its drag the cleaver falls more over 1,000 u than its 5.7 degrees of lift
+        // carry it: the look is over the body (at 300 u it would be under it: the TSV's "aimed level it flies over a heavy").
         Assert.Equal(LookKind.Point, fired.Look.Kind);
-        Assert.True(fired.Look.Point.Z < foe.Origin.Z, $"aimed at z {fired.Look.Point.Z} for a body standing at {foe.Origin.Z}");
+        Assert.True(fired.Look.Point.Z > foe.Origin.Z + 40f, $"aimed at z {fired.Look.Point.Z} for a body standing at {foe.Origin.Z}");
     }
 
     /// <summary>The Harasser with its cleaver just taken out at a target 1,000 u off: the first decide, and the field.</summary>
@@ -127,6 +128,51 @@ public sealed class TFScoutStyleTests
 
     /// <summary>Seconds since <paramref name="tick"/> on the field's clock (a step is a decide, several ticks).</summary>
     private static float Since(TFField f, int tick) => (f.Tick - tick) * 0.015f;
+
+    /// <summary>
+    /// The cleaver's flight as the physics flies it (the 2,000 u/s cap, live 1,830-1,932; drag 4.45e-4/u): over 1,000 u it takes
+    /// (e^0.445 - 1) / (4.45e-4 x 1,990) = 0.633 s, not the 0.335 a 2,985 u/s throw would.
+    /// </summary>
+    [Fact]
+    public void ACleaverOverAThousandUnitsTakesTheDraggedFlight()
+        => Assert.Equal(0.633f, TFDecider.ScoutCleaverFlightSeconds(1000f), 3);
+
+    /// <summary>The cleaver falls as a grenade body (the jar's fall) and is led at its flight speed, not its launch's.</summary>
+    [Fact]
+    public void TheKnowledgeFliesTheCleaverAsTheGame()
+        => Assert.Equal((TFKnowledge.ProjectileGravity(TFProjectile.Jar), 2000f),
+                        (TFKnowledge.ProjectileGravity(TFProjectile.Cleaver), TFKnowledge.StockSpeed(TFProjectile.Cleaver)));
+
+    /// <summary>
+    /// The look at a body 1,000 u off is up the dragged arc of a 1,990 u/s throw with 199 of lift (the launch at the cap): its
+    /// pitch within half a degree of that arc's.
+    /// </summary>
+    [Fact]
+    public void TheCleaverIsAimedUpTheDraggedArc()
+    {
+        var (f, foe) = TakenOut();
+        IntentCommand c = f.StepDrawn(Self(Cleaver), TFField.Ctf(), foe);
+        AiVector eye = f.Decider.OwnEye, body = foe.Origin + new AiVector(0f, 0f, 40f);
+        AiVector arc = AimLead.LobLaunchDragged(eye, body, 1990.1f, TFKnowledge.ProjectileGravity(TFProjectile.Cleaver), 199f, TFKnowledge.CleaverDrag)!.Value;
+        static float Pitch(AiVector from, AiVector to) => MathF.Atan2(to.Z - from.Z, new AiVector(to.X - from.X, to.Y - from.Y, 0f).Length) * 180f / MathF.PI;
+        Assert.InRange(Pitch(eye, c.Look.Point) - Pitch(eye, arc), -0.5f, 0.5f);
+    }
+
+    /// <summary>
+    /// The switch's other arm (<c>ai_tf_scout_cleaver_aim 0</c>): the look is up the launch's arc, 2,985 u/s with 299 of lift and no
+    /// drag, within half a degree, and so lower than the physics' arc at 1,000 u.
+    /// </summary>
+    [Fact]
+    public void TheLaunchAimIsUpTheUndraggedArc()
+    {
+        var (f, foe) = TakenOut();
+        f.Decider.ScoutCleaverAim = 0;
+        IntentCommand c = f.StepDrawn(Self(Cleaver), TFField.Ctf(), foe);
+        AiVector eye = f.Decider.OwnEye, body = foe.Origin + new AiVector(0f, 0f, 40f);
+        AiVector arc = AimLead.LobLaunch(eye, body, 2985.1f, TFKnowledge.ProjectileGravity(TFProjectile.Cleaver), 298.5f)!.Value;
+        static float Pitch(AiVector from, AiVector to) => MathF.Atan2(to.Z - from.Z, new AiVector(to.X - from.X, to.Y - from.Y, 0f).Length) * 180f / MathF.PI;
+        Assert.InRange(Pitch(eye, c.Look.Point) - Pitch(eye, arc), -0.5f, 0.5f);
+    }
 
     /// <summary>Until the cleaver is in the hands nothing is pressed: a second (under the 1.5 s give-up) with the Scattergun still out, no fire.</summary>
     [Fact]
@@ -372,21 +418,105 @@ public sealed class TFScoutStyleTests
         Assert.Equal((Second, Enemy), (Picks(ActorConditions.BlastAirborne), Picks(ActorConditions.None)));
     }
 
-    /// <summary>A Demoman charging at the bot (750 u/s, 600 u off, the bot 40 u to one side of his run): the Scout steps across his run, to the side it stands; walking at it (280 u/s), no.</summary>
+    // ------------------------------------------------------------------ an empty primary (review r3-sct finding 1)
+
+    /// <summary>
+    /// The Milkman's Shortstop seen empty (clip 0, reserve 0), then put away by the game for the Bat: in the lull that follows
+    /// the hands do not take it out again for 4 s (the general hands' lull select, the site that swapped them live). The
+    /// control: the same with shells in reserve takes it straight back.
+    /// </summary>
     [Fact]
-    public void AChargingKnightIsSteppedAside()
+    public void AnEmptyPrimaryIsNotTakenBackOut()
     {
-        string Verdict(float speed, out IntentCommand c)
+        int Retakes(int reserve)
         {
-            TFField f = Scout(Flanker(), TFScoutClass.Flanker);
-            c = f.StepDrawn(Self(Scattergun), TFField.Ctf(), Foe(Enemy, new(600f, -40f, 0f), TFClass.Demoman, velocity: new AiVector(-speed, 0f, 0f)));
-            return f.Decider.Doing.Verdict;
+            TFField f = Scout(Milkman(0f), TFScoutClass.Milkman);
+            f.StepDrawn(Self(Shortstop, clip: 0) with { Reserve = reserve }, TFField.Ctf());
+            int start = f.Tick, took = 0;
+            while (Since(f, start) < 4f)
+                took += Selects(f.StepDrawn(Self(Bat), TFField.Ctf()), Shortstop) ? 1 : 0;
+            return took;
         }
 
-        string charged = Verdict(750f, out IntentCommand step), walked = Verdict(280f, out _);
-        Assert.Equal("out of the charge", charged);
-        Assert.NotEqual("out of the charge", walked);
-        // The bot stands 40 u to +y of his line: the step across it goes on that way, out of it soonest.
-        Assert.True(MathF.Abs(step.Move.Direction.X) < 0.1f && step.Move.Direction.Y > 0.9f, $"stepped {step.Move.Direction}");
+        Assert.Equal((0, true), (Retakes(0), Retakes(32) > 0));
+    }
+
+    /// <summary>After <see cref="TFDecider.PrimaryEmptyRetrySeconds"/> the empty primary is tried once more (an ammo pack may have refilled it), not every decide.</summary>
+    [Fact]
+    public void AnEmptyPrimaryIsTriedAgainAfterAWhile()
+    {
+        TFField f = Scout(Milkman(0f), TFScoutClass.Milkman);
+        f.StepDrawn(Self(Shortstop, clip: 0) with { Reserve = 0 }, TFField.Ctf());
+        int start = f.Tick, took = 0;
+        while (Since(f, start) < TFDecider.PrimaryEmptyRetrySeconds + 1f)
+            took += Selects(f.StepDrawn(Self(Bat), TFField.Ctf()), Shortstop) ? 1 : 0;
+        Assert.True(took > 0, "never tried again");
+    }
+
+    /// <summary>The milk in the hands outside a throw (its bar spent) with a target at 300 u: no press, the general engage never throws it.</summary>
+    [Fact]
+    public void TheMilkOutsideAThrowIsNeverFired()
+    {
+        TFField f = Scout(Milkman(0f), TFScoutClass.Milkman);
+        int fires = Enumerable.Range(0, 20).Count(_ => f.StepDrawn(Self(Milk), TFField.Ctf(), Foe(Enemy, new(300f, 0f, 0f))).Action.Kind == ActionKind.Fire);
+        Assert.Equal(0, fires);
+    }
+
+    /// <summary>The milk in the hands outside a throw, the Shortstop seen empty and the target 300 u off: the Bat comes out.</summary>
+    [Fact]
+    public void TheMilkOutsideAThrowIsPutAwayForTheBat()
+    {
+        TFField f = Scout(Milkman(0f), TFScoutClass.Milkman);
+        ActorFacts foe = Foe(Enemy, new(300f, 0f, 0f));
+        f.StepDrawn(Self(Shortstop, clip: 0) with { Reserve = 0 }, TFField.Ctf(), foe);
+        bool bat = Enumerable.Range(0, 30).Any(_ => Selects(f.StepDrawn(Self(Milk), TFField.Ctf(), foe), Bat));
+        Assert.True(bat, "the milk stayed in the hands");
+    }
+
+    /// <summary>With its primary seen empty a Scout in a lull goes for the ammo pack 450 u off (the shared errand); with shells left it does not.</summary>
+    [Fact]
+    public void AnEmptyPrimarySendsTheScoutForAmmo()
+    {
+        bool Goes(int reserve)
+        {
+            ItemSpawn[] packs = [new ItemSpawn(1, "item_ammopack_medium", ItemKind.AmmoMedium, Mid + new AiVector(-450f, 0f, 0f), 10f)];
+            var f = new TFField(slot: 3, mates: [1, 2], seed: SeedFor(TFScoutClass.Milkman), weapons: Weapons, packs: packs) { Hud = Milkman(0f) };
+            f.StepDrawn(Self(Shortstop, clip: 0) with { Reserve = reserve }, TFField.Ctf());
+            bool going = false;
+            for (int i = 0; i < 60; i++)
+            {
+                f.StepDrawn(Self(Bat), TFField.Ctf());
+                going |= f.Decider.Doing.Verdict == TFDecider.AmmoVerdict;
+            }
+
+            return going;
+        }
+
+        Assert.Equal((true, false), (Goes(0), Goes(32)));
+    }
+
+    /// <summary>
+    /// A Soldier whose launcher was seen with no rockets left, the shotgun out at 2 of 6 in a lull: the hands top the shotgun up
+    /// (the lull reload below the primary's select runs; review r3-sct-2 finding 1). The control: the same with rockets in the
+    /// launcher takes the launcher back out instead.
+    /// </summary>
+    [Fact]
+    public void AnEmptyLauncherLeavesTheShotgunToBeReloaded()
+    {
+        ActionKind First(int launcherReserve)
+        {
+            var f = new TFField(slot: 3, mates: [1, 2]);
+            f.StepDrawn(TFField.Self(Mid, clip: 0, reserve: launcherReserve, weapon: TFField.Launcher), TFField.Ctf());
+            for (int i = 0; i < 40; i++)
+            {
+                IntentCommand c = f.StepDrawn(TFField.Self(Mid, clip: 2, reserve: 32, weapon: TFField.Shotgun), TFField.Ctf());
+                if (c.Action.Kind is ActionKind.Reload or ActionKind.SelectWeapon)
+                    return c.Action.Kind;
+            }
+
+            return ActionKind.None;
+        }
+
+        Assert.Equal((ActionKind.Reload, ActionKind.SelectWeapon), (First(0), First(20)));
     }
 }

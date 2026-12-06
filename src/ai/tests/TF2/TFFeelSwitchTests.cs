@@ -194,11 +194,11 @@ public sealed class TFFeelSwitchTests
         return convar;
     }
 
-    /// <summary>The service over ten convars of its own, each at its default but the one named <paramref name="off"/>, held at 0.</summary>
+    /// <summary>The service over twelve convars of its own, each at its default but the one named <paramref name="off"/>, held at 0.</summary>
     internal static TFFeelSwitchConVars Switches(string? off = null)
         => new(ConVar<TFFeelCarrierConVar>(off), ConVar<TFFeelSearchConVar>(off), ConVar<TFFeelAimConVar>(off), ConVar<TFFeelRetreatConVar>(off),
                ConVar<TFFeelFriendGateConVar>(off), ConVar<TFFeelGlanceConVar>(off), ConVar<TFFeelPrefireConVar>(off), ConVar<TFFeelJumpHealthConVar>(off),
-               ConVar<TFFeelFightConVar>(off), ConVar<TFFeelRoutesConVar>(off), ConVar<TFFeelSplashConVar>(off));
+               ConVar<TFFeelFightConVar>(off), ConVar<TFFeelRoutesConVar>(off), ConVar<TFFeelSpyTouchConVar>(off), ConVar<TFFeelSplashConVar>(off));
 
     /// <summary>Lane r3sol: <c>ai_tf_feel_splash</c> at 0 switches off the Soldier's splash on a sentry's Engineer and nothing else.</summary>
     [Fact]
@@ -219,6 +219,11 @@ public sealed class TFFeelSwitchTests
         Assert.Equal(TFFeelSwitches.All with { Routes = false }, Switches(off: "ai_tf_feel_routes").Read());
         Assert.Equal(TFFeelSwitches.All, Switches().Read());
     }
+
+    /// <summary>Lane r3spy: <c>ai_tf_feel_spytouch</c> at 0 switches off the touched Spy's blown cover and nothing else.</summary>
+    [Fact]
+    public void TheSpyTouchConVarAtZeroSwitchesOffTheTouchRuleAndNoOther()
+        => Assert.Equal(TFFeelSwitches.All with { SpyTouch = false }, Switches(off: "ai_tf_feel_spytouch").Read());
 
     [Theory]
     [InlineData("ai_tf_feel_carrier", false, true, true, true, true, true, true, true, true)]
@@ -248,6 +253,7 @@ public sealed class TFFeelSwitchTests
     [InlineData(typeof(TFFeelJumpHealthConVar))]
     [InlineData(typeof(TFFeelFightConVar))]
     [InlineData(typeof(TFFeelRoutesConVar))]
+    [InlineData(typeof(TFFeelSpyTouchConVar))]
     public void EachSwitchIsACheat(Type convar)
         => Assert.Equal(ConVarFlags.Cheat, convar.GetCustomAttribute<ConVarAttribute>()!.Flags & ConVarFlags.Cheat);
 }

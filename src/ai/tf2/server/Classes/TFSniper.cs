@@ -251,8 +251,12 @@ public sealed partial class TFDecider
         private bool CritSwingWanted(float dist)
             => MeleeKind >= 0 && MeleeCrits && TargetSoaked && (dist < CritSwingReach || (D._self.ActiveWeapon == MeleeKind && dist < CritGiveUp));
 
-        /// <summary>Whether <paramref name="target"/> is drawn thrown into the air by a blast.</summary>
-        private bool Airborne(KnownActor target) => D._view.TryActor(target.Id, out ActorFacts f) && (f.Conditions & ActorConditions.BlastAirborne) != 0;
+        /// <summary>
+        /// A jumper a blast threw, in sight (round2.md §6): the hitscan answer to a Soldier or Demoman coming in on a blast, with
+        /// the rifle or the SMG in hand, in the shared airborne bonus.
+        /// </summary>
+        public override float AirborneBonus(KnownActor target, in ActorFacts drawn)
+            => HoldingRifle || (SmgKind >= 0 && D._self.ActiveWeapon == SmgKind) ? AirborneJumperBonus : 0f;
 
         private float Charge => D.Kit?.Meter(TFSniperMeters.Charge, 0f) ?? 0f;
 
@@ -731,9 +735,6 @@ public sealed partial class TFDecider
                 _ => 0f,
             };
 
-            // A jumper in the air (round2.md §6): the hitscan answer to a Soldier or Demoman coming in on a blast.
-            if (sighted && Airborne(target))
-                bonus += AirborneJumperBonus;
             // Scoped, the target is not swapped for a slightly better one inside its hold, unless the bot was just hit.
             if (_zoomed && sighted && ReferenceEquals(target, _held) && Seconds(_heldSince) < HoldTargetSeconds && Seconds(_hurtAt) > 0.5f)
                 bonus += HoldTargetBonus;

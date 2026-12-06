@@ -75,7 +75,7 @@ public sealed class TFArchetypeTests
         Assert.Equal(-1, TFArchetypeChoice.Choose(null, 1, TFLoadoutSlot.Primary, Primaries));
     }
 
-    /// <summary>The Soldier's shipped table: every row is drawn by some seed, the stock archetype the most, and it carries the stock launcher (a reskin stands for it).</summary>
+    /// <summary>The Soldier's shipped table: every row with a weight is drawn by some seed (a pin-only row, weight 0, by none), the stock archetype the most, and it carries the stock launcher (a reskin stands for it).</summary>
     [Fact]
     public void TheSoldiersStockArchetypeIsTheMostDrawnAndCarriesTheStockLauncher()
     {

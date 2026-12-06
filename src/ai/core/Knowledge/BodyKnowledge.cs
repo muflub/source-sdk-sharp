@@ -4,11 +4,13 @@ namespace SourceSharp.Ai;
 
 /// <summary>
 /// A class of player as someone who knows the game knows it (plan_bots_teams_tf2_part_g G.2.1):
-/// how fast it runs. The binding's data: a game with classes says one row a class, a game
-/// without says one for everybody.
+/// how fast it runs, how much health it spawns with, and what it gives itself back unhurt. The binding's data: a game with
+/// classes says one row a class, a game without says one for everybody.
 /// </summary>
 /// <param name="RunSpeed">Its run, units a second: how fast an actor of the class out of sight is believed to move.</param>
-public readonly record struct BodyFacts(float RunSpeed);
+/// <param name="MaxHealth">Its spawn health (TF2's class table; HL2MP's 100): where the health a bot believes of it starts and returns to.</param>
+/// <param name="RegenPerSecond">Health a second it regenerates unhurt (TF2's Medic, TF_REGEN_AMOUNT 3 a TF_REGEN_TIME, tf_shareddefs.h:916-917); 0 for none.</param>
+public readonly record struct BodyFacts(float RunSpeed, int MaxHealth = 100, float RegenPerSecond = 0f);
 
 /// <summary>
 /// The game's bodies by the class a client draws an actor as (<see cref="ActorFacts.Class"/>).

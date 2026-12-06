@@ -176,7 +176,7 @@ public sealed class TFDangerShotTests
         int fired = -1;
         for (int k = 0; k < 20; k++)
         {
-            AiEvent[] events = [.. Answer(f), .. fired >= 0 && k == fired + 3 ? [AiEvent.DealtDamage(f.Bot, new Tick(f.Tick + 1), Enemy, 50f, 100)] : Array.Empty<AiEvent>()];
+            AiEvent[] events = [.. Answer(f), .. fired >= 0 && k == fired + 3 ? [AiEvent.HitSeen(f.Bot, new Tick(f.Tick + 1), Enemy, default, 50f, HitCues.Number)] : Array.Empty<AiEvent>()];
             IntentCommand i = f.StepHearing(TFField.Self(Self0, clip: fired >= 0 ? 3 : 4), TFField.Ctf(), events);
             if (fired < 0 && AtTheKiller(i))
                 fired = k;

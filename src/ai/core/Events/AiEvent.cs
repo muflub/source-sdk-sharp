@@ -19,8 +19,17 @@ public enum AiEventKind : byte
     Killed = 21,
     AttackerSeenKill = 22,
 
-    /// <summary>The bot's own hit hurt another player (its hit marker, §5.1's health estimate).</summary>
+    /// <summary>
+    /// Format 12 and before: the bot's own hit hurt another player, Code the health it left (the game's own number, which no
+    /// client shows). Nothing makes it now; a recording that holds it replays as it was made (<see cref="HitSeen"/> took its place).
+    /// </summary>
     DealtDamage = 23,
+
+    /// <summary>
+    /// What the bot's own client showed of a hit it dealt (format 13, lane r3hit): the damage number, the hit sound, the crit's
+    /// sound, blood or flames on the body. <see cref="AiEvent.HitSeen"/> says what each field holds.
+    /// </summary>
+    HitSeen = 65,
 
     // self
     Spawned = 30,
@@ -114,6 +123,19 @@ public enum AiEventKind : byte
     /// </summary>
     Bumped = 62,
 
+    /// <summary>
+    /// The bot watched Other, a body its client draws as a teammate, put that drawing on (a Spy's disguise changing in sight:
+    /// stock's <c>RealizeSpy</c> on <c>TF_COND_DISGUISING</c>, tf_bot_vision.cpp:419-423). Sent by the binding when the actor
+    /// a player in sight is taken for turns into a drawn one.
+    /// </summary>
+    SeenDisguising = 63,
+
+    /// <summary>
+    /// A building's line in the bot's kill feed (TF2's <c>object_destroyed</c>, which every client's feed shows): Code the
+    /// building's thing id as the view names it, Other who destroyed it.
+    /// </summary>
+    BuildingDestroyed = 64,
+
     // recorded only, as Observed records (§3.4.4's hit rate): no brain is told
     /// <summary>The actor fired: Code the weapon's kind, Amount the rounds the fire took. A trigger pull, however many pellets it throws.</summary>
     ShotFired = 50,
@@ -123,6 +145,44 @@ public enum AiEventKind : byte
 
     /// <summary>The actor's fire hurt Other: Amount the damage, Code the weapon in the actor's hands (-1 none), Code2 the range in units (-1 unknown).</summary>
     HitDealt = 51,
+}
+
+/// <summary>
+/// What a bot's client showed of a hit it dealt (<see cref="AiEventKind.HitSeen"/>), as stock TF2's does (lane r3hit; the
+/// client's <c>tf_hud_account.cpp</c>, <c>c_tf_player.cpp</c>). The sense: nothing else of the hit reaches a player.
+/// </summary>
+[Flags]
+public enum HitCues
+{
+    None = 0,
+
+    /// <summary>The damage number was drawn over the body (<c>hud_combattext</c>, on by default, :79): Amount holds it.</summary>
+    Number = 1,
+
+    /// <summary>The event's Position is where the hit showed: the body the number or the blood was on, or the bot's own blast.</summary>
+    Placed = 2,
+
+    /// <summary>
+    /// The crit's sound in the attacker's ears (<c>TFPlayer.CritHit</c>, c_tf_player.cpp:276), and the number large. A mini-crit's
+    /// (:277) is not told: this build's <c>player_hurt</c> carries no mini-crit (SsPlayer's Hurt sets only <c>crit</c>).
+    /// </summary>
+    Crit = 4,
+
+    /// <summary>Blood or flames showed on the body (the game's rule: TF2 draws no blood on a Spy dressed in the attacker's team nor on an invulnerable body, tf_player.cpp:8395-8398, :10805-10806).</summary>
+    Bled = 8,
+
+    /// <summary>The hit sound (<c>tf_dingalingaling</c>, :88): someone took it, but the sound says not who nor where.</summary>
+    Ding = 16,
+
+    /// <summary>The body was a building (<c>npc_hurt</c>, tf_obj.cpp:2054): Code2 and Velocity say which.</summary>
+    Building = 32,
+
+    /// <summary>
+    /// The flames were on the body (<see cref="Bled"/> by fire): a body set alight took the hit, and a teammate's cannot
+    /// (stock's CTFPlayerShared::Burn follows the damage, tf_player_shared.cpp:6645-6648). With friendly fire off, flames
+    /// on a body drawn as a teammate are the Spy tell.
+    /// </summary>
+    Burned = 64,
 }
 
 /// <summary>What a heard sound was. The binding classifies by sound name.</summary>
@@ -206,9 +266,22 @@ public readonly record struct AiEvent(
     public static AiEvent Damaged(ActorId bot, Tick tick, ActorId attacker, float amount, AiVector dirFromBot, int damageType)
         => new(AiEventKind.Damaged, bot, tick, attacker, dirFromBot, default, amount, damageType, 0);
 
-    /// <summary>The bot's own hit took <paramref name="amount"/> health from <paramref name="victim"/>.</summary>
+    /// <summary>A format-12 recording's hit: the bot's own hit took <paramref name="amount"/> health from <paramref name="victim"/>, leaving <paramref name="healthLeft"/>.</summary>
     public static AiEvent DealtDamage(ActorId bot, Tick tick, ActorId victim, float amount, int healthLeft)
         => new(AiEventKind.DealtDamage, bot, tick, victim, default, default, amount, healthLeft, 0);
+
+    /// <summary>
+    /// What the bot's client showed of its own hit (<see cref="AiEventKind.HitSeen"/>): <paramref name="victim"/> the body it
+    /// showed it on, none when nothing showed whose (the hit sound and the crit's sound name nobody); <paramref name="at"/>
+    /// where it showed (<see cref="HitCues.Placed"/>): the number's or the blood's body, else the bot's own blast when one did
+    /// it; <paramref name="amount"/> the number, or a game's known damage on a marked body (HL2MP's), else 0; <paramref name="cues"/> in Code; for a building
+    /// (<see cref="HitCues.Building"/>) the binding's id for it in Code2 and its type, team and level in Velocity's X, Y and Z.
+    /// </summary>
+    public static AiEvent HitSeen(ActorId bot, Tick tick, ActorId victim, AiVector at, float amount, HitCues cues, int thingId = 0, AiVector thing = default)
+        => new(AiEventKind.HitSeen, bot, tick, victim, at, thing, amount, (int)cues, thingId);
+
+    /// <summary>A <see cref="AiEventKind.HitSeen"/>'s cues; none for any other kind.</summary>
+    public HitCues Cues => Kind == AiEventKind.HitSeen ? (HitCues)Code : HitCues.None;
 
     /// <summary>The kill feed showed <paramref name="victim"/> killed by <paramref name="killer"/> (none for the world or a suicide); the killer rides in Code and Code2.</summary>
     public static AiEvent KillFeed(ActorId bot, Tick tick, ActorId victim, ActorId killer)
@@ -232,6 +305,14 @@ public readonly record struct AiEvent(
     /// <summary>The bot's body touched <paramref name="other"/>, a player solid to it (<see cref="AiEventKind.Bumped"/>).</summary>
     public static AiEvent Bumped(ActorId bot, Tick tick, ActorId other, AiVector at)
         => new(AiEventKind.Bumped, bot, tick, other, at, default, 0f, 0, 0);
+
+    /// <summary>The bot watched <paramref name="other"/>, drawn as a teammate, put that drawing on (<see cref="AiEventKind.SeenDisguising"/>).</summary>
+    public static AiEvent SeenDisguising(ActorId bot, Tick tick, ActorId other, AiVector at)
+        => new(AiEventKind.SeenDisguising, bot, tick, other, at, default, 0f, 0, 0);
+
+    /// <summary>Building <paramref name="building"/> destroyed by <paramref name="killer"/>, in the bot's feed (<see cref="AiEventKind.BuildingDestroyed"/>).</summary>
+    public static AiEvent BuildingDestroyed(ActorId bot, Tick tick, int building, ActorId killer)
+        => new(AiEventKind.BuildingDestroyed, bot, tick, killer, default, default, 0f, building, 0);
 
     /// <summary><paramref name="hero"/> went down at <paramref name="at"/> (<paramref name="down"/>), or got up again.</summary>
     public static AiEvent HeroDowned(ActorId bot, Tick tick, ActorId hero, AiVector at, bool down)

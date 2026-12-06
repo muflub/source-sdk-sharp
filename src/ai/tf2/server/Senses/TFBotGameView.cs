@@ -4,6 +4,7 @@ using SourceSharp.Ai.TF2.Knowledge;
 using SourceSharp.Server;
 using SourceSharp.Shared;
 using TF2.Server.Buildings;
+using TF2.Server.Medigun;
 using TF2.Server.Player;
 using TF2.Server.Projectiles;
 using TF2.Shared;
@@ -78,7 +79,7 @@ public sealed class TFBodies(IEntityDirectory directory) : ITFBodies
 public sealed class TFBotGameView(ITFActorFacts actors, ITFPlayerData players, IEngineEntities entities, IEntityDirectory directory,
                                   TFDisguiseWeapons disguises, WeaponCatalog weapons, TFObjectiveFeed objectives,
                                   ITFRoundStateView rounds, TFPlayerMovementRestartFreezeConVar restartFreeze, TFHudReader hud,
-                                  TFPlayerLives lives, TFAvoidTeammatesConVar avoidTeammates, ITFBodies bodies) : IBotGameView
+                                  TFPlayerLives lives, TFAvoidTeammatesConVar avoidTeammates, ITFBodies bodies, ITFPlayerHealing healing) : IBotGameView
 {
     /// <summary>How invisible a cloaked Spy is when a client draws nothing of him.</summary>
     public const float CloakHidden = 0.75f;
@@ -114,6 +115,32 @@ public sealed class TFBotGameView(ITFActorFacts actors, ITFPlayerData players, I
     /// </summary>
     public bool Frozen(EntityHandle bot) => rounds.State == RoundState.Preround && restartFreeze.Value;
 
+    public HitFeedback HitShown(EntityHandle attacker, EntityHandle victim, bool critical)
+    {
+        if (players.Networked(victim.EntryIndex) is not { } state || !actors.TryRead(victim.EntryIndex, out TFActorFacts them))
+            return HitFeedback.Shown | (critical ? HitFeedback.Crit : HitFeedback.None);
+        int attackerTeam = actors.TryRead(attacker.EntryIndex, out TFActorFacts own) ? (int)own.Team : 0;
+        return Feedback(attackerTeam, in them, state.IsStealthed(), state.FeignDeathReady, critical);
+    }
+
+    /// <summary>
+    /// What a client on <paramref name="attackerTeam"/> shows of its own hit on <paramref name="victim"/>: the feedback but for an
+    /// enemy Spy <paramref name="stealthed"/> or dressed in the attacker's team (the disguise team read raw, as stock reads
+    /// <c>GetDisguiseTeam</c>), whose Dead Ringer is not <paramref name="feignReady"/> (tf_hud_account.cpp:549-563); the crit's
+    /// sound but on a disguised victim (c_tf_player.cpp:10895: this build sets no <c>showdisguisedcrit</c>); blood but on a Spy
+    /// dressed in the attacker's team or an invulnerable body, unless he bleeds (tf_player.cpp:8395-8398, :10805-10814);
+    /// flames but on an invulnerable body.
+    /// </summary>
+    public static HitFeedback Feedback(int attackerTeam, in TFActorFacts victim, bool stealthed, bool feignReady, bool critical)
+    {
+        bool hidden = victim.Class == TFClass.Spy && (int)victim.Team != attackerTeam && !feignReady
+                      && ((int)victim.DisguiseTeam == attackerTeam || stealthed);
+        bool dressedAsAttacker = victim.Disguised && (int)victim.DisguiseTeam == attackerTeam;
+        bool blood = (!dressedAsAttacker && !victim.Ubered) || victim.Bleeding;
+        return (hidden ? HitFeedback.None : HitFeedback.Shown) | (critical && !victim.Disguised ? HitFeedback.Crit : HitFeedback.None)
+               | (blood ? HitFeedback.Blood : HitFeedback.None) | (victim.Ubered ? HitFeedback.None : HitFeedback.Flames);
+    }
+
     /// <summary>The bot's kit, meters and the teammates' health its HUD shows (<see cref="TFHudReader"/>, plan_bots_teams_tf2 P7).</summary>
     public GameHud? HudOf(EntityHandle bot) => hud.Read(bot);
 
@@ -123,7 +150,12 @@ public sealed class TFBotGameView(ITFActorFacts actors, ITFPlayerData players, I
             return true;
         int viewerTeam = actors.TryRead(viewer.EntryIndex, out TFActorFacts own) ? (int)own.Team : 0;
         int dress = disguises.DressOf(them.EntryIndex) is { } row ? weapons.IndexOf(row) : -1;
-        return Draw(viewerTeam, in drawn, dress, ref facts, bodies.BodyOf(them));
+        if (!Draw(viewerTeam, in drawn, dress, ref facts, bodies.BodyOf(them)))
+            return false;
+        // A Medic's beam on him, which every client draws (lane r3hit).
+        if (healing.NumHealers(them.EntryIndex) > 0)
+            facts = facts with { Conditions = facts.Conditions | ActorConditions.Healed };
+        return true;
     }
 
 
@@ -159,6 +191,13 @@ public sealed class TFBotGameView(ITFActorFacts actors, ITFPlayerData players, I
     public bool Solid(EntityHandle viewer, EntityHandle them)
         => avoidTeammates.Value && actors.TryRead(viewer.EntryIndex, out TFActorFacts own) && actors.TryRead(them.EntryIndex, out TFActorFacts other)
            && own.Team != other.Team && own.Team is TFTeam.Red or TFTeam.Blue && other.Team is TFTeam.Red or TFTeam.Blue;
+
+    /// <summary>
+    /// The disguise's smoke (<see cref="TFActorFacts.Disguising"/>), drawn round the Spy for every client while a disguise goes
+    /// on; a cloak that hides him hides it (he is not drawn at all then).
+    /// </summary>
+    public bool Disguising(EntityHandle viewer, EntityHandle them)
+        => actors.TryRead(them.EntryIndex, out TFActorFacts f) && f.Disguising && f.PercentInvisible < CloakHidden;
 
     /// <summary>Whether a client of <paramref name="viewerTeam"/> draws <paramref name="them"/> as a disguise: anyone not on the Spy's team.</summary>
     public static bool Fools(int viewerTeam, in TFActorFacts them) => them.Disguised && !(viewerTeam != 0 && viewerTeam == (int)them.Team);

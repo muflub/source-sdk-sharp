@@ -219,7 +219,7 @@ public sealed class TFSniperRound2Tests
             {
                 if (n == 4)
                     reserve = 24;
-                AiEvent[] events = n == 4 + lateDecides ? [AiEvent.DealtDamage(f.Bot, new Tick(f.Tick + DecideSchedule.Period), Soldier, 50f, 150)] : [];
+                AiEvent[] events = n == 4 + lateDecides ? [AiEvent.HitSeen(f.Bot, new Tick(f.Tick + DecideSchedule.Period), Soldier, default, 50f, HitCues.Number)] : [];
                 f.Hud = TFSniperPlayTests.Kit(zoomed: true, charge: 150f);
                 f.StepHearing(TFSniperPlayTests.Me(at) with { Reserve = reserve }, TFField.Ctf(), events, soldier);
             }

@@ -18,10 +18,10 @@ namespace SourceSharp.Ai.TF2.Trees;
 /// a blast that reaches both (<see cref="Splash"/>, lane r3sol).
 /// </summary>
 public readonly record struct TFFeelSwitches(bool Carrier, bool Search, bool Aim, bool Retreat, bool FriendGate, bool Glance, bool Prefire = true,
-                                             bool JumpHealth = true, bool Fight = true, bool Routes = true, bool Splash = true)
+                                             bool JumpHealth = true, bool Fight = true, bool Routes = true, bool Splash = true, bool SpyTouch = true)
 {
     /// <summary>Every part on: the layer as it is.</summary>
-    public static TFFeelSwitches All => new(true, true, true, true, true, true, true, true, true, true, true);
+    public static TFFeelSwitches All => new(true, true, true, true, true, true, true, true, true, true, true, true);
 }
 
 /// <summary>

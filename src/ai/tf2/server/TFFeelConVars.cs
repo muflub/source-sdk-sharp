@@ -68,15 +68,22 @@ public sealed class TFFeelRoutesConVar : BoolConVar { }
 public sealed class TFFeelSplashConVar : BoolConVar { }
 
 /// <summary>
-/// The feel layer's switches as the eleven convars stand now. <see cref="TFBotGame"/> reads them when
+/// <c>ai_tf_feel_spytouch</c> (lane r3spy): 0 and a Spy whose unmasked victim stands within touch keeps its cover, as
+/// before the lock fix (<see cref="TFFeelSwitches.SpyTouch"/>, TFSpyPlay's TouchedVictim): for the fix's A/B on one build.
+/// </summary>
+[ConVar("ai_tf_feel_spytouch", "1", Help = "0: a Spy whose unmasked victim is within touch keeps its cover, as before the lock fix; for bots added afterwards", Flags = ConVarFlags.Cheat)]
+public sealed class TFFeelSpyTouchConVar : BoolConVar { }
+
+/// <summary>
+/// The feel layer's switches as the twelve convars stand now. <see cref="TFBotGame"/> reads them when
 /// it makes a bot's decider, which keeps them for its life.
 /// </summary>
 [SideService(Side.Server)]
 public sealed class TFFeelSwitchConVars(TFFeelCarrierConVar carrier, TFFeelSearchConVar search, TFFeelAimConVar aim, TFFeelRetreatConVar retreat,
                                         TFFeelFriendGateConVar friendGate, TFFeelGlanceConVar glance, TFFeelPrefireConVar prefire,
                                         TFFeelJumpHealthConVar jumpHealth, TFFeelFightConVar fight, TFFeelRoutesConVar routes,
-                                        TFFeelSplashConVar? splash = null)
+                                        TFFeelSpyTouchConVar spyTouch, TFFeelSplashConVar? splash = null)
 {
     public TFFeelSwitches Read() => new(carrier.Value, search.Value, aim.Value, retreat.Value, friendGate.Value, glance.Value, prefire.Value, jumpHealth.Value,
-                                        fight.Value, routes.Value, splash?.Value ?? true);
+                                        fight.Value, routes.Value, splash?.Value ?? true, spyTouch.Value);
 }

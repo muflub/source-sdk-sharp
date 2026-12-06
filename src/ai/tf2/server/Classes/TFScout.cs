@@ -152,15 +152,12 @@ public static class TFScoutClass
     /// </summary>
     public const float BonkBoyHopLift = 1.6f, BonkBoyHeavyNear = 1000f, BonkBoyHeavyBonus = -0.6f, HypeNear = 800f;
 
+    /// <summary>The ammo errand's score with the primary empty: over a far fight's 0.6, under a near fight and a heal (TFDecider.Classes.cs).</summary>
+    public const float EmptyAmmoUtility = 0.7f;
+
     /// <summary>A hitscan class's answer to a Soldier in the air off a blast (round2.md §6: the Paratrooper and Trolldier's counter): his priority up.</summary>
     public const float AirborneBonus = 0.3f;
 
-    /// <summary>
-    /// A charging knight (round2.md §6: "any class steps out of a charging knight's line"): an enemy Demoman in sight within
-    /// <see cref="KnightNear"/> running faster than <see cref="KnightSpeed"/> (stock's charge is 750 u/s, a Demoman's run 280)
-    /// at the bot, within <see cref="KnightLineDegrees"/> of the line to it. Every client sees the run.
-    /// </summary>
-    public const float KnightNear = 900f, KnightSpeed = 500f, KnightLineDegrees = 15f;
 }
 
 /// <summary>
@@ -341,8 +338,6 @@ public sealed partial class TFDecider
 
         public override bool FightInSight()
         {
-            if (OutOfTheCharge())
-                return true;
             float far = FarEdge();
             float approach = D._targetDist > far && ClosesAlone() ? 0.8f : 0f;
             int before = D._fightStep.Changes, walls = D.WallTurns;
@@ -473,7 +468,9 @@ public sealed partial class TFDecider
                 return;
             }
 
-            // The Bat, or a drink handed back: a gun with shells when the target is out of a swing's reach.
+            // The Bat, or a drink or a thrown secondary handed back: a gun with shells when the target is out of a swing's
+            // reach; with neither, the Bat (a thrown secondary outside its throw is never left in the hands: the review's
+            // r3-sct finding 1).
             if (dist > TFScoutClass.BatFrom || !D.HoldingMelee)
             {
                 if (primary >= 0 && PrimaryLoaded && dist < TFScoutClass.PistolFrom)
@@ -482,6 +479,8 @@ public sealed partial class TFDecider
                     Take(gun);
                 else if (primary >= 0 && PrimaryHasAmmo)
                     Take(primary);
+                else if (!D.HoldingMelee && MeleeKind >= 0)
+                    D.Select(MeleeKind);
             }
         }
 
@@ -582,6 +581,9 @@ public sealed partial class TFDecider
         /// <summary>Phased, the Bonk runner walks through a sentry's range: the sentry cannot hurt it (scout.md §4.3 B).</summary>
         public override bool AvoidsSentries => !Phased;
 
+        /// <summary>The Bonk Boy flanks (the batch 13 ruling, 2026-11-27): the routes give its life a way other than the shortest.</summary>
+        public override bool Flanks => Archetype == TFScoutClass.BonkBoy;
+
         public override float Weigh(string branch) => branch switch
         {
             PointsBranch => Archetype == TFScoutClass.Milkman ? 1f : TFScoutClass.PointsLean,
@@ -596,11 +598,22 @@ public sealed partial class TFDecider
             (int)TFClass.HeavyWeapons when Archetype == TFScoutClass.BonkBoy && distance < TFScoutClass.BonkBoyHeavyNear => TFScoutClass.BonkBoyHeavyBonus,
             (int)TFClass.HeavyWeapons when distance < TFScoutClass.HeavyNear => TFScoutClass.AvoidBonus,
             (int)TFClass.Pyro when distance < TFScoutClass.PyroNear => TFScoutClass.AvoidBonus,
-            (int)TFClass.Soldier when sighted && BlastAirborne(target) => TFScoutClass.AirborneBonus,
             _ => 0f,
         };
 
+        /// <summary>A Soldier a blast threw, in sight, is taken first (round2.md §6: the Paratrooper and Trolldier's counter), in the shared airborne bonus.</summary>
+        public override float AirborneBonus(KnownActor target, in ActorFacts drawn)
+            => target.ClassBelieved == (int)TFClass.Soldier ? TFScoutClass.AirborneBonus : 0f;
+
         public override float HurtShare => Archetype == TFScoutClass.Milkman ? TFScoutClass.MilkmanHurtShare : TFScoutClass.HurtShare;
+
+        /// <summary>
+        /// The shared ammo errand once the primary is seen with no shell left in clip or reserve, as stock's bot goes for
+        /// ammo when low (CTFBot::IsAmmoLow, tf_bot.cpp:2636); before then its pool is unknown here (no errand).
+        /// </summary>
+        public override TFAmmoErrand Ammo => new(1, TFScoutClass.EmptyAmmoUtility);
+
+        public override int AmmoPool => _scoutPrimaryClip == 0 && _scoutPrimaryReserve == 0 ? 0 : -1;
 
         public override void Count(List<KeyValuePair<string, long>> into)
         {

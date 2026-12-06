@@ -93,6 +93,7 @@ public sealed class SnapshotBuilder(IEnginePlayers players, WeaponCatalog weapon
 
     public void Build(AiSnapshot snapshot, ReadOnlySpan<SensedBot> bots, VisionPass vision, Func<int, ActorActivity> activityOf)
     {
+        Shown.NotePersons(vision);
         if (!bots.IsEmpty)
             things.Begin(snapshot.Tick);
         ObjectiveKnowledge? objectives = game.View.Objectives;
@@ -119,7 +120,7 @@ public sealed class SnapshotBuilder(IEnginePlayers players, WeaponCatalog weapon
                 // Every actor's target ID shows a name, its own unless the game draws a borrowed one (a disguise): the field
                 // means the same for everyone, so its value never sets anyone apart (plan_bots_teams_tf2 C.3, the Spy's fact 2).
                 ActorId told = Shown.HeldFor(b.Id.Slot, t);
-                var facts = new ActorFacts(told.IsValid ? told : game.View.ShownAs(b.Player, them.Player, sight.TargetOf(t)), them.Origin, them.Velocity, weapon, activity, sight.FractionOf(t), teams.TeamOf(them.Player),
+                var facts = new ActorFacts(told.IsValid ? told : Shown.ShownAs(b.Player, them.Player, sight.TargetOf(t)), them.Origin, them.Velocity, weapon, activity, sight.FractionOf(t), teams.TeamOf(them.Player),
                                            NameSlot: t, Facing: them.View);
                 if (game.View.Render(b.Player, them.Player, ref facts))
                     view.AddSighted(in facts);

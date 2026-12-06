@@ -69,6 +69,13 @@ public enum ActorConditions : ushort
     Cloaked = 1 << 4,
     Taunting = 1 << 5,
 
+    /// <summary>
+    /// A heal beam on him: a Medic's beam every client draws to its patient (lane r3hit: the health a bot believes of him
+    /// rises). Bit 6, in format 10's byte: the high byte is full (Aiming and Charging took 14 and 15), and no format before
+    /// 13 wrote bit 6, so an older recording reads no beam.
+    /// </summary>
+    Healed = 1 << 6,
+
     /// <summary>Soaked in Jarate: the drips every client draws on him.</summary>
     Jarated = 1 << 8,
 

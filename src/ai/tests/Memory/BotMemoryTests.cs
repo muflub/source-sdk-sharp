@@ -130,10 +130,50 @@ public sealed class BotMemoryTests
     {
         BotMemory m = Memory();
         m.Step(new Tick(1), View(1, true), [AiEvent.SightGained(Bot, new Tick(1), Them, new AiVector(500, 0, 0), default, 1f)]);
-        m.Apply(AiEvent.DealtDamage(Bot, new Tick(5), Them, 20, 80));
+        m.Apply(AiEvent.HitSeen(Bot, new Tick(5), Them, new AiVector(500, 0, 0), 20f, HitCues.Number | HitCues.Placed));
         m.Apply(AiEvent.SightLost(Bot, new Tick(20), Them, new AiVector(500, 0, 0), default));
         Assert.Equal(1f, m.HabitsOf(Them).RetreatTendency);
-        Assert.Equal(80, m.Board.Actor(2).HealthEstimate);
+    }
+
+    /// <summary>The numbers its hits showed come off the health the bot believes an enemy has: the only way it learns it (lane r3hit).</summary>
+    [Fact]
+    public void AHitsNumbersComeOffTheBelievedHealth()
+    {
+        BotMemory m = Memory();
+        m.Step(new Tick(1), View(1, true), [AiEvent.SightGained(Bot, new Tick(1), Them, new AiVector(500, 0, 0), default, 1f)]);
+        m.Apply(AiEvent.HitSeen(Bot, new Tick(5), Them, new AiVector(500, 0, 0), 20f, HitCues.Number | HitCues.Placed));
+        m.Apply(AiEvent.HitSeen(Bot, new Tick(6), Them, new AiVector(500, 0, 0), 30f, HitCues.Number | HitCues.Placed));
+        Assert.Equal(50, m.Board.Actor(2).HealthEstimate);
+    }
+
+    /// <summary>A hit that drew no number (blood only) leaves the believed health, but is still an engagement.</summary>
+    [Fact]
+    public void AHitWithNoNumberLeavesTheBelievedHealth()
+    {
+        BotMemory m = Memory();
+        m.Step(new Tick(1), View(1, true), [AiEvent.SightGained(Bot, new Tick(1), Them, new AiVector(500, 0, 0), default, 1f)]);
+        m.Apply(AiEvent.HitSeen(Bot, new Tick(5), Them, new AiVector(500, 0, 0), 0f, HitCues.Bled | HitCues.Placed));
+        Assert.Equal((100, 1), (m.Board.Actor(2).HealthEstimate, m.Board.Actor(2).TimesEngaged));
+    }
+
+    /// <summary>A format-12 recording's hit replays as it was made: the health it left (the control for the format's reader).</summary>
+    [Fact]
+    public void AFormatTwelveHitSetsTheHealthItLeft()
+    {
+        BotMemory m = Memory();
+        m.Step(new Tick(1), View(1, true), [AiEvent.SightGained(Bot, new Tick(1), Them, new AiVector(500, 0, 0), default, 1f)]);
+        m.Apply(AiEvent.DealtDamage(Bot, new Tick(5), Them, 20, 37));
+        Assert.Equal((37, 1), (m.Board.Actor(2).HealthEstimate, m.Board.Actor(2).TimesEngaged));
+    }
+
+    /// <summary>A hit sound names nobody: no one the bot knows learns anything of it.</summary>
+    [Fact]
+    public void AHitSoundNamesNobody()
+    {
+        BotMemory m = Memory();
+        m.Step(new Tick(1), View(1, true), [AiEvent.SightGained(Bot, new Tick(1), Them, new AiVector(500, 0, 0), default, 1f)]);
+        m.Apply(AiEvent.HitSeen(Bot, new Tick(5), ActorId.None, default, 0f, HitCues.Ding));
+        Assert.Equal((100, 0), (m.Board.Actor(2).HealthEstimate, m.Board.Actor(2).TimesEngaged));
     }
 
     [Fact]

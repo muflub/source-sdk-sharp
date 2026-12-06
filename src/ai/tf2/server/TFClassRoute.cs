@@ -69,13 +69,14 @@ public sealed class TFClassRoute(AiBots bots, ServerAiSession ai, ITFPlayerStats
                 damage_by_weapon = byWeapon.Of(slot),
                 captures = stats.Accumulated(slot, TFStat.Captures), defenses = stats.Accumulated(slot, TFStat.Defenses),
                 healing = stats.Accumulated(slot, TFStat.Healing), backstabs = stats.Accumulated(slot, TFStat.Backstabs),
-                buildings = stats.Accumulated(slot, TFStat.Buildingsbuilt),
+                buildings = stats.Accumulated(slot, TFStat.Buildingsbuilt), buildings_destroyed = stats.Accumulated(slot, TFStat.Buildingsdestroyed),
+                kill_assists = stats.Accumulated(slot, TFStat.Killassists),
             });
         }
 
         return new DebugRouteReply(200, AiJson.Write(new
         {
-            clock = new { changes = pick.Clock.Changes, held = pick.Clock.Held, last_at = float.IsFinite(pick.Clock.LastAt) ? Math.Round(pick.Clock.LastAt, 1) : -1 },
+            clock = new { changes = pick.Clock.Changes, held = pick.Clock.Held, kept_medic = pick.Clock.Kept(TFClass.Medic), kept_engineer = pick.Clock.Kept(TFClass.Engineer), last_at = float.IsFinite(pick.Clock.LastAt) ? Math.Round(pick.Clock.LastAt, 1) : -1 },
             bots = rows,
         }));
     }

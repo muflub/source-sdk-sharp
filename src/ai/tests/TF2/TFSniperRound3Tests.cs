@@ -170,6 +170,21 @@ public sealed class TFSniperRound3Tests
         Assert.Equal(A, Scoped(Field(TFSniperClass.Marksman), 4, near, far).Look.Actor);
     }
 
+    /// <summary>The same jumper earns nothing with the Kukri in hand: the counter is the rifle's and the SMG's (the shared airborne bonus's override).</summary>
+    [Fact]
+    public void AJumperEarnsNothingWithTheKukriOut()
+    {
+        TFField f = Field(TFSniperClass.Marksman);
+        ActorFacts near = Soldier(1400f), far = Soldier(1700f, id: B) with { Conditions = ActorConditions.BlastAirborne };
+        for (int n = 0; n < 4; n++)
+        {
+            f.Hud = TFSniperPlayTests.Kit(zoomed: false, charge: 0f);
+            f.StepDrawn(TFSniperPlayTests.Me(Mid, weapon: TFSniperPlayTests.Kukri), TFField.Ctf(), near, far);
+        }
+
+        Assert.Equal(A, f.Decider.Doing.Target);
+    }
+
     /// <summary>
     /// Scoped on a Soldier rising at 600 u/s at 1,500 u: thrown by a blast, the look leads his rise (above the same Soldier's
     /// look with no blast, whose lead keeps to the floor's walk).

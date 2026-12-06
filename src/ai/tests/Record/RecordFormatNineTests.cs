@@ -111,14 +111,22 @@ public sealed class RecordFormatNineTests
         Assert.Equal(ms.Length, ms.Position);
     }
 
+    /// <summary>
+    /// A hit's event is kind 65 in format 13's files: the kind is the record's first byte, and lane r3spy's two kinds of
+    /// the same format hold 63 and 64. A number shared with them would replay one kind as another.
+    /// </summary>
+    [Fact]
+    public void AHitSeenIsKindSixtyFive() => Assert.Equal(65, (int)AiEventKind.HitSeen);
+
     [Theory]
     [InlineData((ushort)8, true)]
     [InlineData((ushort)9, true)]
     [InlineData((ushort)10, true)]
     [InlineData((ushort)11, true)]
     [InlineData((ushort)12, true)]
-    [InlineData((ushort)13, false)]
-    public void TheReaderTakesFormatsEightToTwelve(ushort version, bool read)
+    [InlineData((ushort)13, true)]
+    [InlineData((ushort)14, false)]
+    public void TheReaderTakesFormatsEightToThirteen(ushort version, bool read)
     {
         using var ms = new MemoryStream();
         ms.Write(AiRecordFormat.Magic);
@@ -128,6 +136,6 @@ public sealed class RecordFormatNineTests
             AiRecordFormat.ReadFileHeader(ms);
         else
             Assert.Throws<InvalidDataException>(() => AiRecordFormat.ReadFileHeader(ms));
-        Assert.Equal(12, AiRecordFormat.Version);
+        Assert.Equal(13, AiRecordFormat.Version);
     }
 }

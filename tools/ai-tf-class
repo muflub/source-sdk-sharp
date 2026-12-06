@@ -3,7 +3,7 @@
 
   tools/ai-tf-class --class scout[,medic,...] [--archetype NAME] [--items 450[,..]] [--map cp_granary] [--bots 8] [--pinned 4]
                     [--seconds 300] [--control soldier] [--control-archetype NAME (a Soldier control: Stock)] [--arms arm,control]
-                    [--config debug] [--extra "+convar value"] [--tag TAG] [--keep]
+                    [--config debug] [--extra "+convar value"] [--cmds "cmd;cmd"] [--tag TAG] [--keep]
 
 Runs the map once per arm, each a headless tf2 game of its own (tools/ai-scenario's Game: its instance, temp dir,
 dev-API directory and port, from AI_SCENARIO_API_DIR, AI_SCENARIO_TMPDIR and AI_SCENARIO_PORT). In each arm
@@ -167,6 +167,10 @@ def run_arm(a, arm, cls, archetype, out, items=""):
             game.cmd(" ".join(words))
             names.append(name)
         pinned = set(names[:a.pinned])
+        # Console commands after the adds, in both arms (--cmds "ai_tf_errand P7Pin5 -517 2968 -176;..."): a scripted part
+        # of the field, such as a Pyro kept by its team's nest.
+        for c in [x.strip() for x in a.cmds.split(";") if x.strip()]:
+            game.cmd(c)
         t0 = time.time()
         with open(os.path.join(out, arm + ".points.jsonl"), "w") as f:
             while time.time() - t0 < a.seconds:
@@ -190,7 +194,8 @@ def run_arm(a, arm, cls, archetype, out, items=""):
             f.writelines(line + "\n" for line in game.lines() if "[SourceSharp/Ai] bot " in line and " is stuck at (" in line)
         mine = [b for b in classes.get("bots", []) if b["name"] in pinned]
         summed = {}
-        for key in ("kills", "deaths", "damage", "captures", "defenses", "healing", "backstabs", "buildings", "stuck_lines"):
+        for key in ("kills", "deaths", "damage", "captures", "defenses", "healing", "backstabs", "buildings", "buildings_destroyed",
+                    "kill_assists", "stuck_lines"):
             summed[key] = sum(b.get(key, 0) for b in mine)
         abilities, counters = {}, {}
         for b in mine:
@@ -353,6 +358,7 @@ def main():
     ap.add_argument("--seconds", type=float, default=300)
     ap.add_argument("--config", default="debug")
     ap.add_argument("--extra", default="")
+    ap.add_argument("--cmds", default="")
     ap.add_argument("--tag", default="")
     ap.add_argument("--keep", action="store_true")
     a = ap.parse_args()

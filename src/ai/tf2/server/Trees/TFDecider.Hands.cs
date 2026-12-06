@@ -172,6 +172,10 @@ public sealed partial class TFDecider
         if (!_targetSighted || _target is null || Busy)
             return;
         bool known = HeldFacts(out WeaponFacts own);
+        // A thrown weapon (a jar, the milk, the cleaver) goes only by its class's own throw rule, which aims it up its arc
+        // and counts it: never at whatever is in reach while it happens to be in the hands (review r3-sct finding 1).
+        if (known && IsThrown(own.Name))
+            return;
         bool splash = known && own.ProjectileSpeed > 0f && own.ProjectileGravity <= 0f;
         bool feet = splash && MathF.Abs(_targetVel.Z) < GroundedSpeed && _targetDist < FeetReach;
         var aim = new AiVector(_targetPos.X, _targetPos.Y, AimHeight(feet));
@@ -210,6 +214,7 @@ public sealed partial class TFDecider
     {
         if (_action.Kind != ActionKind.None || Busy || _now < _handsAt)
             return;
+
         int primary = PrimaryKind, secondary = SecondaryKind;
         if (_targetSighted && HoldingLauncher && _self.Clip == 0 && secondary >= 0 && _targetDist < SwapNear)
         {
@@ -221,7 +226,11 @@ public sealed partial class TFDecider
         // believed near): the gun comes back for it, as it would with no jump near.
         if (_targetSighted || (_target is null && DashHands()))
             return;
-        if (primary >= 0 && _self.ActiveWeapon != primary)
+        // Not a primary seen with no clip and no reserve: the game would refuse it (stock's Weapon_CanSwitchTo,
+        // basecombatcharacter_shared.cpp:83-84), or put it away again for the next with any (WeaponLogic), which swapped the
+        // two a few times a second (review r3-sct finding 1). Only this select waits: the dash weapon above and the lull
+        // reload below still run (review r3-sct-2 finding 1).
+        if (primary >= 0 && _self.ActiveWeapon != primary && !PrimaryKnownEmpty)
         {
             Select(primary);
             return;
@@ -234,6 +243,35 @@ public sealed partial class TFDecider
             _handsAt = _now + (int)(SwitchSeconds / _tick);
         }
     }
+
+    /// <summary>Whether <paramref name="weaponName"/> is a thrown weapon: a jar (Jarate, Mad Milk, the Gas Passer) or the cleaver.</summary>
+    private static bool IsThrown(string weaponName)
+        => weaponName.StartsWith("tf_weapon_jar", StringComparison.Ordinal) || weaponName == "tf_weapon_cleaver";
+
+    /// <summary>
+    /// How long a primary seen with an empty clip and no reserve is not taken out again: a player tries it once more after a
+    /// while (an ammo pack, a cabinet, a dispenser's refill he did not see land), not every decide.
+    /// </summary>
+    public const float PrimaryEmptyRetrySeconds = 5f;
+
+    private Tick _primaryEmptySeen = new(-1_000_000);
+
+    /// <summary>The primary in hand last seen with no shell in its clip and none in reserve, under <see cref="PrimaryEmptyRetrySeconds"/> ago.</summary>
+    private bool PrimaryKnownEmpty => (_now - _primaryEmptySeen) * _tick < PrimaryEmptyRetrySeconds;
+
+    /// <summary>Notes the primary's ammunition while it is in the hands (the HUD's): every decide, before the hands.</summary>
+    private void NotePrimaryAmmo()
+    {
+        if (PrimaryKind < 0 || _self.ActiveWeapon != PrimaryKind)
+            return;
+        if (_self.Clip <= 0 && _self.Reserve <= 0)
+            _primaryEmptySeen = _now;
+        else
+            _primaryEmptySeen = new Tick(-1_000_000);
+    }
+
+    /// <summary>The bot died: a new life's primary is full.</summary>
+    private void PrimaryAmmoDied() => _primaryEmptySeen = new Tick(-1_000_000);
 
     /// <summary>The least time between two changes of the hands: the class's (<see cref="ClassPlay.SwitchSeconds"/>).</summary>
     private float SwitchSeconds => _classPlay?.SwitchSeconds ?? HandsEverySeconds;

@@ -298,14 +298,14 @@ public sealed class TFPrefireTests
     [Fact]
     public void AnEnemyHurtInTheRocketsWindowIsAHit()
     {
-        TFField f = Fired((f, k) => k == 4 ? [AiEvent.DealtDamage(f.Bot, new Tick(f.Tick + 1), Enemy, 60f, 140)] : []);
+        TFField f = Fired((f, k) => k == 4 ? [AiEvent.HitSeen(f.Bot, new Tick(f.Tick + 1), Enemy, default, 60f, HitCues.Number)] : []);
         Assert.Equal((1, 0, 0), (f.Decider.PrefireHits, f.Decider.PrefireSelfHurt, f.Decider.PrefireKills));
     }
 
     [Fact]
     public void AnEnemyHurtAfterTheWindowIsNot()
     {
-        TFField f = Fired((f, k) => k == 20 ? [AiEvent.DealtDamage(f.Bot, new Tick(f.Tick + 1), Enemy, 60f, 140)] : []);
+        TFField f = Fired((f, k) => k == 20 ? [AiEvent.HitSeen(f.Bot, new Tick(f.Tick + 1), Enemy, default, 60f, HitCues.Number)] : []);
         Assert.Equal(0, f.Decider.PrefireHits);
     }
 

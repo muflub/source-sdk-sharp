@@ -194,11 +194,12 @@ public sealed class TFSpyTests
     {
         var sentry = new ThingFacts(40, ThingKind.Building, (int)TFThingType.Sentry, Mid + new AiVector(100f, 0f, 0f), default, Blue, 9, 1, -1);
         var f = Field(Hud());
-        IntentCommand i = f.StepSeeing(Spy(Mid), TFField.Ctf(), [sentry]);
-        Assert.Equal(TFSpyClass.Sap, AbilityOf(i));
+        // A look over it first (TFSpySap's SapLookSeconds): the sap within ten decides.
+        Assert.Contains(Enumerable.Range(0, 10).Select(_ => AbilityOf(f.StepSeeing(Spy(Mid), TFField.Ctf(), [sentry]))), a => a == TFSpyClass.Sap);
         // The control: the same sentry out of the sapper's reach.
         var far = Field(Hud());
-        Assert.NotEqual(TFSpyClass.Sap, AbilityOf(far.StepSeeing(Spy(Mid), TFField.Ctf(), [sentry with { Origin = Mid + new AiVector(400f, 0f, 0f) }])));
+        Assert.DoesNotContain(Enumerable.Range(0, 10).Select(_ => AbilityOf(far.StepSeeing(Spy(Mid), TFField.Ctf(), [sentry with { Origin = Mid + new AiVector(400f, 0f, 0f) }]))),
+                              a => a == TFSpyClass.Sap);
     }
 
     /// <summary>The research's draw rule: the watch and the knife are always the archetype's, so the draw never hands a Backstabber a Dead Ringer.</summary>

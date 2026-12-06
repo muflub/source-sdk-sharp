@@ -247,6 +247,7 @@ public sealed partial class TFDecider
         Shared(into, "shared.teleporter_skips_far", TeleporterSkipsFar);
         Shared(into, "shared.teleporter_skips_no_exit", TeleporterSkipsNoExit);
         Shared(into, "shared.teleporter_skips_no_walk", TeleporterSkipsNoWalk);
+        Shared(into, "shared.seen_disguising", _memory.SeenDisguisings);
         SharedLong(into, "shared.teleporter_searches", TeleporterSearches);
         SharedLong(into, "shared.teleporter_expanded", TeleporterExpanded);
         SharedLong(into, "shared.teleporter_search_us", TeleporterSearchMicros);

@@ -413,6 +413,37 @@ public sealed class TFRouteVariationTests
     }
 
     /// <summary>
+    /// A Bonk Boy's slot flanks: its class play says so (the Flanker's does not), and that answer told to the routes never
+    /// draws the shortest of the loop's two ways, over 12 seeds where the same lives unflagged take it in some.
+    /// </summary>
+    [Fact]
+    public async Task ABonkBoysSlotNeverDrawsTheShortestWay()
+    {
+        static bool Flanks(string archetype)
+        {
+            var f = new TFField(pin: (TFClass.Scout, archetype));
+            f.Step(TFField.Self(new AiVector(2048f, 256f, 0f), health: 125, playerClass: TFClass.Scout), null);
+            return f.Decider.Flanks;
+        }
+
+        bool boy = Flanks(SourceSharp.Ai.TF2.Trees.TFScoutClass.BonkBoy);
+        Assert.Equal((true, false), (boy, Flanks(SourceSharp.Ai.TF2.Trees.TFScoutClass.Flanker)));
+        int shortestUnflagged = 0;
+        for (int pair = 0; pair < 12; pair++)
+        {
+            var (v, g, at, corridors) = Pair(1 + pair, 31 + pair);
+            int shortest = corridors.Select((c, i) => (c.Ratio, i)).Min().i;
+            v.ReadFlanks();
+            v.Flanks(Bot.Slot, boy);
+            await Asked(v, g, at);
+            Assert.NotEqual(shortest, ChoiceOf(v, Bot));
+            shortestUnflagged += Alone(corridors, 1 + pair) == shortest ? 1 : 0;
+        }
+
+        Assert.True(shortestUnflagged > 0, "unflagged, no life took the shortest: the fact shows nothing");
+    }
+
+    /// <summary>
     /// A life is drawn only on its own flank answer: a knight's life 1 said it flanks; he comes back (life 2, a Soldier now)
     /// and no answer has come for it yet, so nothing is drawn; told it does not flank, it draws as a lone unflagged bot.
     /// </summary>

@@ -41,7 +41,7 @@ public sealed class TFSpyHonestyTests
 
     // Only the actors' facts are asked of the view by ShownAs; the rest is never reached.
     private TFBotGameView View(string avoid = "1") => new(_facts, null!, null!, null!, null!, null!, null!, null!, null!, null!, _lives,
-        new ConVarRegistry(new NamedConVars(new Dictionary<string, string> { ["tf_avoidteammates"] = avoid })).Declare<TFAvoidTeammatesConVar>(), null!);
+        new ConVarRegistry(new NamedConVars(new Dictionary<string, string> { ["tf_avoidteammates"] = avoid })).Declare<TFAvoidTeammatesConVar>(), null!, null!);
 
     private readonly TFPlayerLives _lives = new();
 
@@ -57,7 +57,7 @@ public sealed class TFSpyHonestyTests
         Assert.NotSame(alice, drawn);
         // The control the fix holds: making the alias's row left the real player's as it was.
         Assert.Same(alice, board.Of(real, make: false));
-        Assert.Same(drawn, board.Drawn(6));
+        Assert.Same(drawn, board.Of(ActorId.Alias(6, 1), make: false));
     }
 
     /// <summary>
@@ -80,8 +80,37 @@ public sealed class TFSpyHonestyTests
         }
 
         Assert.Equal(2000, drawn);
-        // The control: an alias goes to the drawn row of its slot.
-        Assert.Same(board.Drawn(6), board.Of(ActorId.Alias(6, 1), make: true));
+        // The control: an alias goes to a drawn row, not the real players' row of its slot.
+        Assert.NotSame(board.Actor(6), board.Of(ActorId.Alias(6, 1), make: true));
+    }
+
+    /// <summary>
+    /// An alias in a person's name carries his mark (review r3-spy finding 2) and is recorded as itself: the recording's
+    /// anonymiser leaves it, so its replay row is still an alias's. The control: the person's own actor is anonymised.
+    /// </summary>
+    [Fact]
+    public void AnAliasInAPersonsNameIsRecordedAsItself()
+    {
+        const int person = 0x4000_0000;
+        ActorAnonymiser anonymiser = SourceSharp.Ai.Server.Senses.AiRecordCommand.Anonymiser(7);
+        ActorId alias = ActorId.Alias(6, 3) with { Serial = ActorId.Alias(6, 3).Serial | person }, bob = new(6, person | 99);
+        Assert.Equal(alias, anonymiser.Map(alias));
+        Assert.NotSame(new Blackboard(8).Actor(6), new Blackboard(8).Of(anonymiser.Map(alias), make: true));
+        Assert.NotEqual(bob, anonymiser.Map(bob));
+    }
+
+    /// <summary>The TF2 view draws the disguise's smoke round a dressing Spy; the controls: not dressing, none; cloaked past hiding him, none.</summary>
+    [Fact]
+    public void TheTF2ViewDrawsTheSmokeUnlessTheCloakHidesHim()
+    {
+        _facts.By[2] = Player(TFClass.Soldier, TFTeam.Red);
+        _facts.By[5] = Spy() with { Disguising = true };
+        TFBotGameView view = View();
+        Assert.True(view.Disguising(Slot(2), Slot(5)));
+        _facts.By[5] = Spy();
+        Assert.False(view.Disguising(Slot(2), Slot(5)));
+        _facts.By[5] = Spy() with { Disguising = true, Cloaked = true, PercentInvisible = 0.9f };
+        Assert.False(view.Disguising(Slot(2), Slot(5)));
     }
 
     /// <summary>The review's shape: one alias per Spy and disguise, shared by every viewer the disguise fools, in the borrowed name's slot.</summary>
@@ -335,7 +364,7 @@ public sealed class TFSpyHonestyTests
         Assert.Equal(unmasked, f.Memory.Board.Of(drawn.Id, make: false)!.Unmasked(new Tick(f.Tick), 0.015f));
     }
 
-    /// <summary>The bot's own hit landing on a body drawn as a teammate, with friendly fire off, unmasks it; with it on (the control) it does not.</summary>
+    /// <summary>The bot's own hit setting a body drawn as a teammate alight, with friendly fire off, unmasks it; with it on (the control) it does not.</summary>
     [Theory]
     [InlineData(false, true)]
     [InlineData(true, false)]
@@ -346,8 +375,21 @@ public sealed class TFSpyHonestyTests
         TFField f = Knowing();
         f.Memory.Apply(AiEvent.FriendlyFireSet(f.Bot, new Tick(1), friendlyFire));
         Seen(f, drawn);
-        f.StepHearing(TFField.Self(Mid), TFField.Ctf(), [AiEvent.DealtDamage(f.Bot, new Tick(f.Tick + 1), drawn.Id, 20, 105)], drawn);
+        f.StepHearing(TFField.Self(Mid), TFField.Ctf(), [AiEvent.HitSeen(f.Bot, new Tick(f.Tick + 1), drawn.Id, drawn.Origin, 0f, HitCues.Bled | HitCues.Burned | HitCues.Placed)], drawn);
         Assert.Equal(unmasked, f.Memory.Board.Of(drawn.Id, make: false)!.Unmasked(new Tick(f.Tick), 0.015f));
+    }
+
+    /// <summary>Blood on a body drawn as a teammate (a bleeding Spy's) is no unmask: only flames are (stock draws no blood on a disguise).</summary>
+    [Fact]
+    public void BloodAloneOnADrawnTeammateUnmasksNothing()
+    {
+        _facts.By[2] = Player(TFClass.Soldier, TFTeam.Red);
+        ActorFacts drawn = Dressed(View().ShownAs(Slot(2), Slot(5), SpyActor), Mid + new AiVector(300f, 0f, 0f));
+        TFField f = Knowing();
+        f.Memory.Apply(AiEvent.FriendlyFireSet(f.Bot, new Tick(1), false));
+        Seen(f, drawn);
+        f.StepHearing(TFField.Self(Mid), TFField.Ctf(), [AiEvent.HitSeen(f.Bot, new Tick(f.Tick + 1), drawn.Id, drawn.Origin, 0f, HitCues.Bled | HitCues.Placed)], drawn);
+        Assert.False(f.Memory.Board.Of(drawn.Id, make: false)!.Unmasked(new Tick(f.Tick), 0.015f));
     }
 
     /// <summary>"Spy!" on an unmasked disguise in sight (review 2, G4); the control: the same disguise unmarked draws no call.</summary>

@@ -165,6 +165,7 @@ public sealed partial class TFDecider
             into.Add(new("medic.bubbles", _bubbles));
             into.Add(new("medic.battle_fights", _battleDecides));
             into.Add(new("medic.hand_offs", _handOffs));
+            CountPocketInto(into);
         }
 
         public override void Died() => MedicDied();

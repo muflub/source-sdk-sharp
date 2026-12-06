@@ -42,7 +42,7 @@ public sealed partial class TFDecider
     {
         Jumps?.Floor(_bot, JumpFloor);
         NoteHealthJump();
-        if (JumpUnderWay() || !JumpPays(out Jump.JumpPlan? plan, out JumpPaid paid))
+        if (JumpUnderWay() || !JumpPays(out Jump.JumpPlan? plan, out JumpPaid paid) || PocketHoldsJump(plan))
             return;
         _action = new ActionIntent(ActionKind.Ability, FireStyle.Tap, AbilityCall.Pack(_rocketJumpRow, plan.Id), ++_oneShot);
         _jumpUntil = _now + (int)(RocketJumpBusySeconds / _tick);

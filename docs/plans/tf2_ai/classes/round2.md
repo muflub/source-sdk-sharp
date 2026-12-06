@@ -377,3 +377,23 @@ as batch 11 (`597fd806a`, 120 commits). Open after it:
   - r3dem's shared charge-line rule is the one sidestep every class takes;
   - a lane may make small, named edits in another lane's files;
   - only r3hit may change the recording format (13).
+- **2026-11-27, coordinator** (batch 13: r3s14, r3snp, r3sol, r3pyr, r3sct):
+  - the Arsenal refuses a switch to a weapon with no clip and no pool, as stock's `Weapon_CanSwitchTo`
+    (`basecombatcharacter_shared.cpp:83-84`), for humans too;
+  - a planned look of the bot's own ability program pays no reaction delay, under the same turn cap (the shared
+    Apply, off by default); with it the Market Gardener swings live: 10 airborne crits in one staged run, from 0 in
+    40;
+  - the Paratrooper and the Pyroshark are pin-only (weight 0);
+  - the Pyro's pit kill is credited as stock's environmental-death credit, shown live on cp_mossrock (16 credited
+    deaths in 80 trials); cp_foundry's four `trigger_hurt` hang over its floor and are no pits;
+  - the Half-Zatoichi's honourbound is ported: the grace after a resupply, and a Dead Ringer's feign counted as the
+    attacker's kill;
+  - the Sniper stays not Ready, with the review's two corrections to its record: build B2 was not frozen (it was
+    built with a mutant in the tree, which none of its arms read), and the bow's pooled hit share is 17.5 % to 22 %;
+    the Soldier, the Scout and the Pyro stay Ready;
+  - the path's wall margin (`PathSmoother.WallMargin`) lands on the objective: ctf_2fort's first capture 154 to 136 s,
+    HL2MP's stuck lines 29 to 16, the drive's cost up 38 %;
+  - at the merge: the Scout's and the Sniper's airborne +0.3 are overrides of the shared `ClassPlay.AirborneBonus`
+    (the Scout's for a Soldier, the Sniper's with the rifle or the SMG in hand); the Pyro reads a charge from the
+    drawn `ActorConditions.Charging`; the Bonk Boy flanks (`ClassPlay.Flanks`); the Sandman's ball and the
+    ornament spawn in stock's `COLLISION_GROUP_PROJECTILE` (`CTFStunBall::Spawn` overrides the grenade base's group).

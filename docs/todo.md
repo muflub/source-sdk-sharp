@@ -51,8 +51,34 @@ Entries by owner (the file keeps its order; this is the index):
   rooms fact's teardown race; forced hops beside a jamb (2fort's up door); the
   margin's side points: their height, a shallow exit from a wall, the 12 u
   boundary.
+- **TF2 AI, round 2** (batch 13: lanes r3sol, r3pyr, r3snp, r3sct): the open
+  items its reviews listed, one row each.
 - **Not open work**: the rulings and divergences kept only here, and the
   closed entries still cited, in the last two sections.
+
+## TF2 bots: batch 13's open items (2026-11-27)
+
+From batch 13's lane reviews (round 2 wave 3), one row each with its change pointer. Owner: the class lane named.
+
+- r3sol: a same-kit A/B of the Direct Hit's sentry focus against a focus-off arm, read by the count of sentries
+  Soldiers destroyed (`b7c2ebbaa2`; the shot `TFSoldierSplash.cs`, `b9c1a0bf99`).
+- r3pyr: the Pybro's sapper swing, its reach and how long it holds (`TFPyro.Pybro.cs`, `6e59017de2`).
+- r3pyr: a one-team Pyroshark A/B with a cap on its wait (`TFPyro.cs`, the Pyroshark pin-only at `62c829c680`).
+- r3pyr: the build stamp in `tools/ai-tf-class`'s report, so a measure names the DLLs it ran.
+- r3snp: with fewer stock-band spots than the team's Snipers, draw the rest from the whole list, with a two-slot
+  fact (`TFSniper.cs`, the spot draw of `f75e75b310`).
+- r3snp: the hit tally counts nothing for a burn or bleed tick (`TFSniperKillTally.cs`, `Kinds`).
+- r3snp: mutants for the four facts never seen red and for the 750 u attack-back clause of the spot band.
+- r3snp: the Bushwacka holds or closes during a crit jar instead of backing off, `CritJarReach` inside what the
+  swing reaches, a fact on the footwork and six runs re-measured (`TFSniper.cs`, `2645aed242`).
+- r3snp: the mutation harness and `make debug` share one lock, or the build refuses a dirty tree (B2 was built with
+  a mutant in it).
+- r3snp: Ready's ctf_2fort half, still to measure (the hand-back's open item; the lane's tip `f75e75b310` here).
+- r3sct: the cleaver's aim when the dragged solve has no answer (a raised or far target): the drag-free arc at the
+  capped speed with the dragged flight's extra fall, or no throw; `CleaverFar` inside the solver's reach; facts for a
+  target 128 u up at 600 u and one at 1,400 u (`TFScoutThrows.cs`, `793baf77f4`).
+- r3sct: the same-build cleaver A/B with the lead apart from the arc (`ai_tf_scout_cleaver_aim`, `f254a6280b`), and
+  the lead kept or scaled on its result.
 
 ## Two derived jump edges on ctf_2fort no body can take (2026-11-24)
 

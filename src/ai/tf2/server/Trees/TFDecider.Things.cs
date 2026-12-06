@@ -127,6 +127,7 @@ public sealed partial class TFDecider
         if (HeldStill)
             return;
         HearSentryCalls();
+        HitSentries();
 
         AiVector body = BodyMiddle;
         float soonest = float.MaxValue, nearestSentry = float.MaxValue;
@@ -350,6 +351,27 @@ public sealed partial class TFDecider
         }
 
         Keep(new SeenSentry(-1 - _sentryCalls++, call.Place, 0, _now, _now));
+    }
+
+    /// <summary>Enemy sentries the bot learnt of from its own hit's number over them (lane r3hit), not known to it before.</summary>
+    public int SentriesFoundByHit { get; private set; }
+
+    /// <summary>
+    /// An enemy sentry the bot's own hit showed its number over (<see cref="BotMemory.ThingHits"/>: the Demoman's pipe on a
+    /// sentry he had not seen) is remembered as a sighting is (<see cref="Remember"/>), and is news as one is.
+    /// </summary>
+    private void HitSentries()
+    {
+        foreach (BotMemory.ThingHit h in _memory.ThingHits)
+        {
+            if ((TFThingType)h.Type != TFThingType.Sentry || !TeamRule.IsGameTeam(h.Team) || h.Team == _self.Team)
+                continue;
+            bool known = false;
+            for (int i = 0; i < _sentryCount; i++)
+                known |= _sentries[i].Id == h.Id;
+            Remember(new ThingFacts(h.Id, ThingKind.Building, h.Type, h.At, AiVector.Zero, h.Team, Level: h.Level));
+            SentriesFoundByHit += known ? 0 : 1;
+        }
     }
 
     /// <summary>

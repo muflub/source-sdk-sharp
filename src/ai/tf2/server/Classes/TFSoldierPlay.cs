@@ -84,6 +84,7 @@ public sealed partial class TFDecider
             CountSplash(into);
             CountPara(into);
             CountSamurai(into);
+            CountPocket(into);
         }
 
         // ------------------------------------------------------------------ the kit
@@ -520,10 +521,12 @@ public sealed partial class TFDecider
         /// <summary>Whether the bot is fit to shell a sentry: a launcher in its kit (read live: with none, a replay, the general play's edge), health over half, nothing carried.</summary>
         private bool MayShell => D.Kit is not null && LauncherKind >= 0 && D.HealthShare > SoldierShellHealth && !D.Carrying;
 
-        public override float PlaceUtility() => MayShell && ShellTarget(out _) ? SoldierShellUtility : 0f;
+        public override float PlaceUtility() => Math.Max(PocketPlaceUtility(), MayShell && ShellTarget(out _) ? SoldierShellUtility : 0f);
 
         public override bool GoPlace()
         {
+            if (GoPocketPlace())
+                return true;
             if (!MayShell || !ShellTarget(out SeenSentry sentry))
                 return false;
             if (sentry.Id != _shellId)
@@ -619,7 +622,7 @@ public sealed partial class TFDecider
             // The Direct Hit's airshot: a target in the air (research §4.3 E).
             if (Is(TFSoldierClass.DirectHitter) && sighted && MathF.Abs(target.LastSeenVel.Z) > AirborneSpeed)
                 bonus += AirshotBonus;
-            return bonus;
+            return bonus + PocketTargetBonus(target);
         }
 
         // ------------------------------------------------------------------ the archetypes (research §4.3 C, D, E)
@@ -636,7 +639,7 @@ public sealed partial class TFDecider
                : D.Kit is { } kit && LauncherHas(kit, BlackBoxHeal) ? RoamerBlackBoxShare : RoamerHurtShare;
 
         /// <summary>The archetype's factor on a root branch (<see cref="TFSoldierClass.BranchFactor"/>), with its kit read live.</summary>
-        public override float Weigh(string branch) => D.Kit is null ? 1f : TFSoldierClass.BranchFactor(Archetype, branch);
+        public override float Weigh(string branch) => D.Kit is null ? 1f : TFSoldierClass.BranchFactor(Archetype, branch) * PocketWeigh(branch);
     }
 
     /// <summary>The kit's item classes and attributes the Soldier's hands read.</summary>

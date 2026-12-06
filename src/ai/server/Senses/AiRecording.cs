@@ -180,9 +180,13 @@ public sealed class AiRecordCommand(ServerAiSession ai, VisionPass vision, IEngi
         log.Warning("[SourceSharp/Ai] usage: ai_record human | start [path] [tag] | stop\n");
     }
 
-    /// <summary>A recording's anonymiser: every person (a human's actor, <see cref="ActorDirectory.HumanSerialBit"/>) by a random serial.</summary>
+    /// <summary>
+    /// A recording's anonymiser: every person (a human's actor, <see cref="ActorDirectory.HumanSerialBit"/>) by a random
+    /// serial. Not an alias in a person's name (it carries his mark, ShownActors.ShownAs): its serial is a disguise's count,
+    /// nothing of the person's, and the anonymiser's draw would drop its alias mark, so a replay would take it for him.
+    /// </summary>
     public static ActorAnonymiser Anonymiser(ulong seed)
-        => new(id => (id.Serial & ActorDirectory.HumanSerialBit) != 0, ActorDirectory.HumanSerialBit, seed);
+        => new(id => id.Serial > 0 && (id.Serial & ActorDirectory.HumanSerialBit) != 0, ActorDirectory.HumanSerialBit, seed);
 }
 
 /// <summary>
