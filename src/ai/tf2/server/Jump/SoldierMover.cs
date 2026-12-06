@@ -4,7 +4,12 @@ using TF2.Shared.Player;
 namespace SourceSharp.Ai.TF2.Jump;
 
 /// <summary>Where a simulated body starts: its place and speed, the view and buttons it held, and whether it stands and crouches.</summary>
-public readonly record struct JumpStart(Vector Origin, Vector Velocity, Vector View, bool Ducked, bool OnGround, int Buttons = 0);
+/// <summary>
+/// Where a simulated body starts: its place, velocity, view, stance and ground, the buttons held, and whether it stands in water
+/// (<see cref="InWater"/>: the bot's <c>FL_INWATER</c>, which the blast's self-damage scale reads; the simulation has no water of its
+/// own, so the body is in water while it is within a body's height of where it started).
+/// </summary>
+public readonly record struct JumpStart(Vector Origin, Vector Velocity, Vector View, bool Ducked, bool OnGround, int Buttons = 0, bool InWater = false);
 
 /// <summary>One usercmd as the movement reads it: the view (pitch, yaw, roll), the three moves and the buttons.</summary>
 public readonly record struct JumpCommand(Vector View, float ForwardMove, float SideMove, float UpMove, int Buttons);

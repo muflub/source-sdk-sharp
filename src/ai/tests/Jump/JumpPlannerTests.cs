@@ -61,6 +61,20 @@ public class JumpPlannerTests
         Assert.Equal(At(HallLength * 16f - 120f), plan.Goal);
     }
 
+    /// <summary>
+    /// A stretch asked about in water is planned in water: its blast costs the whole self damage, not the airborne 0.6 (stock's
+    /// <c>bIsSoldierRocketJumping</c> needs him out of the water), and its recipe flown again from a wet start is the plan.
+    /// </summary>
+    [Fact]
+    public void AStretchAskedAboutInWaterIsPlannedInWater()
+    {
+        JumpPlanner planner = Planner(Hall());
+        JumpPlan wet = planner.Plan(Along() with { InWater = true }).Plan ?? throw new InvalidOperationException("no plan in water");
+        Assert.True(wet.Health > OpenPlan.Health * 1.2f, $"in water {wet.Health} against {OpenPlan.Health} dry");
+        JumpOutcome again = Flier(Hall()).Fly(wet.Recipe, wet.Recipe.Start(inWater: true), new JumpSearchSettings().MaxCommands);
+        Assert.Equal(wet.Health, again.BlastDamage, 3);
+    }
+
     [Fact]
     public void APlansRecipeFlownAgainIsThePlan()
     {

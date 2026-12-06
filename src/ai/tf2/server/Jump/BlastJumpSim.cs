@@ -8,6 +8,7 @@
 using SourceSharp.Abi;
 using TF2.Server.Projectiles;
 using TF2.Shared;
+using TF2.Shared.Movement;
 
 namespace SourceSharp.Ai.TF2.Jump;
 
@@ -152,7 +153,17 @@ public sealed class BlastJumpSim
         _readyAt = 0f;
         _wasOnGround = start.OnGround;
         _blastDamage = 0f;
+        _startInWater = start.InWater;
     }
+
+    private bool _startInWater;
+
+    /// <summary>
+    /// Whether the body is in water now (<c>FL_INWATER</c>): it started there (<see cref="JumpStart.InWater"/>, the bot's own flag) and
+    /// is within a body's height (<see cref="MovementParams.HullMax"/>'s height) above where it started. The simulation has no water of
+    /// its own; that is the water a standing or wading bot is in.
+    /// </summary>
+    public bool InWater => _startInWater && _mover.Origin.Z - _from.Z <= TFViewVectors.Params.HullMax.Z;
 
     /// <summary>Runs one command of the run <see cref="Begin"/> started, and answers where it left the body.</summary>
     public JumpPoint Step(in JumpCommand command)
@@ -385,7 +396,7 @@ public sealed class BlastJumpSim
         float distance = TFRadiusDamage.VictimDistance(source, directHit: false, isPlayer: true, center, origin, line.EndPos);
         TFBlast own = TFBlast.Of(_launcher.Damage, _launcher.Radius, _launcher.Bits).SelfPass(_launcher.SelfRadius, _launcher.Damage);
         float forceDamage = TFRadiusDamage.VictimDamage(own, distance, self: true, _launcher.Weapon)
-                            * TFRadiusDamage.SelfDamageScale(soldier, blast, onGround, inWater: false);
+                            * TFRadiusDamage.SelfDamageScale(soldier, blast, onGround, InWater);
         if (forceDamage <= 0f)
             return 0f;
 

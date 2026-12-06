@@ -195,6 +195,38 @@ public class BlastJumpSimTests
         AssertBlast(ByTheMod(flight, blast, TFRadiusDamage.DamageScaleSelfSoldier, TFRadiusDamage.ForceScaleSelfSoldierJump), blast);
     }
 
+    /// <summary>
+    /// The same airborne shot from a start in water costs him the whole damage and throws at the jump scale: stock's
+    /// <c>bIsSoldierRocketJumping</c> is off the ground and out of the water (tf_player.cpp:8921), and the push's scale reads no
+    /// water (:10256-10300). The control is the dry start's 0.6 above (r5sol's todo row, the jump lane).
+    /// </summary>
+    [Fact]
+    public void AnAirborneBlastFromWaterIsTheWholeDamageAtTheJumpScale()
+    {
+        JumpFlight flight = Fly(Room(), Standing() with { InWater = true }, Hold(1, InJump, 40f), Hold(1, InAttack, 40f), Hold(20, 0, 40f));
+        JumpImpact blast = Assert.Single(flight.Impacts);
+        Assert.False(flight.Track[blast.Command].OnGround);
+        AssertBlast(ByTheMod(flight, blast, damageScale: 1f, TFRadiusDamage.ForceScaleSelfSoldierJump), blast);
+    }
+
+    /// <summary>The water is where he started: within a body's height (82 u) above it he is in it, past that out of it.</summary>
+    [Fact]
+    public void TheBodyIsInWaterWithinItsHeightOfAWetStart()
+    {
+        BlastJumpSim sim = JumpRig.Sim(Room());
+        JumpStart wet = Standing() with { InWater = true };
+        sim.Begin(wet);
+        Assert.True(sim.InWater);
+        sim.Begin(wet with { Origin = wet.Origin + new Vector(0f, 0f, 83f), OnGround = false });
+        Assert.True(sim.InWater, "measured from where it started");
+        sim.Begin(Standing());
+        Assert.False(sim.InWater);
+        sim.Begin(wet);
+        for (int i = 0; i < 400 && sim.InWater; i++)
+            sim.Step(new JumpCommand(new Vector(90f, 0f, 0f), 0f, 0f, 0f, i == 0 ? InJump : (i == 1 ? InAttack : 0)));
+        Assert.False(sim.InWater, "a rocket jump carries him more than his height up and out of it");
+    }
+
     [Fact]
     public void TheTriggerHeldFiresAgainOnlyWhenTheRefireTimeHasPassed()
     {

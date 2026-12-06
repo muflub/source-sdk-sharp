@@ -8,7 +8,7 @@ namespace SourceSharp.Ai.TF2.Jump;
 /// A stretch a bot asks about (plan_bots_teams_tf2_part_g G.5 step 6): where it stands, the way it
 /// is going over the ground (a unit vector), where it is going to, and the tick it asked on.
 /// </summary>
-public readonly record struct JumpStretchAsk(AiVector Origin, AiVector Heading, AiVector Goal, Tick At);
+public readonly record struct JumpStretchAsk(AiVector Origin, AiVector Heading, AiVector Goal, Tick At, bool InWater = false);
 
 /// <summary>Why a stretch has no jump.</summary>
 public enum JumpRefusal : byte
@@ -288,7 +288,7 @@ public sealed class JumpPlanner : IJumpPlanner
         float floor = _graph.Cell(from).FloorZ + VoxelMoveWorld.DistEpsilon;
         var takeoff = new Vector(ask.Origin.X + way.X * _settings.Lead, ask.Origin.Y + way.Y * _settings.Lead, floor);
         var landing = new Vector(takeoff.X + way.X * jump, takeoff.Y + way.Y * jump, floor);
-        var wanted = new JumpAsk(takeoff, landing, _settings.Tolerance, JumpFamilies.Forward);
+        var wanted = new JumpAsk(takeoff, landing, _settings.Tolerance, JumpFamilies.Forward, InWater: ask.InWater);
         JumpSearchResult result = _search.Find(wanted);
         Flights += result.Flights;
         if (result.Found is not { } found)
@@ -340,7 +340,7 @@ public sealed class JumpPlanner : IJumpPlanner
     /// One recipe flown from its own start and judged: it lands on the ask's landing, keeps its
     /// headroom, and beats the walk from its start to where it comes down.
     /// </summary>
-    private JumpRefusal Fly(in JumpAsk ask, in JumpRecipe recipe, out JumpOutcome flown, out float walk) => Fly(ask, recipe, recipe.Start(), out flown, out walk);
+    private JumpRefusal Fly(in JumpAsk ask, in JumpRecipe recipe, out JumpOutcome flown, out float walk) => Fly(ask, recipe, recipe.Start(ask.InWater), out flown, out walk);
 
     /// <summary>The same from <paramref name="start"/>, a body standing at the recipe's start.</summary>
     private JumpRefusal Fly(in JumpAsk ask, in JumpRecipe recipe, in JumpStart start, out JumpOutcome flown, out float walk)

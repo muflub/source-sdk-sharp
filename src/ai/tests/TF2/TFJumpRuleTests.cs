@@ -50,6 +50,20 @@ public sealed class TFJumpRuleTests
         Assert.DoesNotContain(Decides(f, () => Running(), 20), i => f.BeginsJump(i));
     }
 
+    /// <summary>A bot in water asks about its stretch in water, so the jump is priced at the water's whole self damage (r5sol's todo row); out of it, not.</summary>
+    [Fact]
+    public void TheStretchAskedAboutSaysWhetherTheBotIsInWater()
+    {
+        var wet = new TFJumpAdvice(null);
+        var f = Field(wet);
+        f.Step(Running(extra: SelfFlags.InWater), TFField.Ctf());
+        Assert.True(Assert.Single(wet.Asks).InWater);
+        var dry = new TFJumpAdvice(null);
+        var g = Field(dry);
+        g.Step(Running(), TFField.Ctf());
+        Assert.False(Assert.Single(dry.Asks).InWater);
+    }
+
     [Fact]
     public void TheStretchAskedAboutIsTheBotsPlaceItsHeadingAndItsGoal()
     {

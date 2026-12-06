@@ -131,9 +131,6 @@ lane named.
 - r3med: the Pocket's jump hold refuses a blast link after `JumpPays` accepted it, so the route is not told
   (`TFDecider.Soldier.cs`, `PocketHoldsJump`); tell it through `Jumps.Floor`/`LinkRefused`, or veto only the book's jumps.
 - r3med: no hysteresis at the beam's 450 u reach (`TFMedicPocket.cs`): hold a taken pocket to `BeamHold` (540 u).
-- r5sol: the jump simulation takes no water scale (`BlastJumpSim.cs`, `SelfDamageScale(..., inWater: false)`),
-  so a rocket jump from water is planned with the airborne 0.6; the bot now senses water (`SelfFlags.InWater`,
-  2a19ccdbc8): pass it to the sim (owner: the jump lane).
 - r5sol (review r5-sol3): the weapon-script test fixtures are stale against the live scripts (read from the game's VPK by
   review r5-sol3): `src/tf2/tests/TestData/weapons-extra/tf_weapon_rocketlauncher_directhit.txt` and
   `tf_weapon_rocketlauncher_airstrike.txt` say Damage 100 and `tf_weapon_particle_cannon.txt` 12, where the live scripts
