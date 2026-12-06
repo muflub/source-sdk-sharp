@@ -67,6 +67,13 @@ public enum SwitchOutcome
     Deferred,
 
     /// <summary>
+    /// The incoming weapon has no ammunition, in its clip or its pool — stock's <c>Weapon_CanSwitchTo</c> refusing a
+    /// weapon that <c>!HasAnyAmmo() &amp;&amp; !GetAmmoCount( m_iPrimaryAmmoType )</c>
+    /// (<c>basecombatcharacter_shared.cpp:83-84</c>). A weapon that uses no ammunition is never refused so.
+    /// </summary>
+    NoAmmo,
+
+    /// <summary>
     /// The incoming weapon's behaviour refused the deploy — stock's
     /// <c>Weapon_CanSwitchTo</c>'s <c>CanDeploy</c> clause
     /// (<c>basecombatcharacter_shared.cpp:88</c>), which every switch to a
@@ -1029,6 +1036,13 @@ public sealed class Arsenal : IWeaponGiver, IGameLifecycle, IFrameLifecycle, ISa
                 }
             }
         }
+
+        // Stock's Weapon_CanSwitchTo ammunition clause (basecombatcharacter_shared.cpp:83-84): a weapon with nothing in
+        // its clip and nothing in its pool, of one that uses ammunition at all, is no switch. Without it a player or a
+        // bot took an empty gun out and the exhausted-weapon rule put it away again (review r3-sct-2).
+        if (_weapons.ByIndex(carry.Weapons[slot].TypeIndex) is WeaponType wanted
+            && !HasAnyAmmo(carry, carry.Weapons[slot].Clip, in wanted))
+            return SwitchOutcome.NoAmmo;
 
         // Stock's Weapon_CanSwitchTo deploy clause, behind the holster window
         // exactly as BaseClass::Weapon_Switch is (:11836 — its

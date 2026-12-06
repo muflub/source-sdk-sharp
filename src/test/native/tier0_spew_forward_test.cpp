@@ -5,6 +5,9 @@
 // console and console.log, and ICvar::ConsolePrintf reaches only the console
 // (a live gate lost every native line from console.log that way). This binary
 // links no tier0; it loads fake_tier0/libtier0.so, whose slot the facts fill.
+// Built a second time with SS_FAKE_TIER0_SRV (tier0_spew_dedicated_test): the
+// dedicated server's layout, its engine's slot in libtier0_srv.so and the
+// client install's libtier0.so loaded beside it, the same facts on the first.
 //
 //=============================================================================//
 
@@ -30,6 +33,7 @@ struct SpewRecord
 
 std::vector<SpewRecord> g_EngineA;
 std::vector<SpewRecord> g_EngineB;
+std::vector<SpewRecord> g_OtherTier0;
 
 SpewRetval_t EngineA(SpewType_t type, const tchar* pText)
 {
@@ -40,6 +44,13 @@ SpewRetval_t EngineA(SpewType_t type, const tchar* pText)
 SpewRetval_t EngineB(SpewType_t type, const tchar* pText)
 {
 	g_EngineB.push_back(SpewRecord{type, pText});
+	return SPEW_CONTINUE;
+}
+
+// The slot of a libtier0 that is not the engine's (the dedicated layout's libtier0.so).
+SpewRetval_t OtherTier0(SpewType_t type, const tchar* pText)
+{
+	g_OtherTier0.push_back(SpewRecord{type, pText});
 	return SPEW_CONTINUE;
 }
 
@@ -63,14 +74,26 @@ class Tier0SpewForward : public ::testing::Test
 {
 protected:
 	static SetSpew_t s_pSetEngineSpew;
+	static SetSpew_t s_pSetOtherSpew;
 	CRecordingCvar m_Cvar;
+
+	static SetSpew_t SlotSetter(const char* pszPath)
+	{
+		void* h = dlopen(pszPath, RTLD_NOW | RTLD_LOCAL);
+		EXPECT_NE(nullptr, h) << dlerror();
+		return h ? (SetSpew_t)dlsym(h, "SpewOutputFunc") : nullptr;
+	}
 
 	// Loaded once and never closed: the port keeps the slot getter it found.
 	static void SetUpTestSuite()
 	{
-		void* h = dlopen(SS_FAKE_TIER0, RTLD_NOW | RTLD_LOCAL);
-		ASSERT_NE(nullptr, h) << dlerror();
-		s_pSetEngineSpew = (SetSpew_t)dlsym(h, "SpewOutputFunc");
+#ifdef SS_FAKE_TIER0_SRV
+		s_pSetOtherSpew = SlotSetter(SS_FAKE_TIER0);
+		ASSERT_NE(nullptr, s_pSetOtherSpew);
+		s_pSetEngineSpew = SlotSetter(SS_FAKE_TIER0_SRV);
+#else
+		s_pSetEngineSpew = SlotSetter(SS_FAKE_TIER0);
+#endif
 		ASSERT_NE(nullptr, s_pSetEngineSpew);
 	}
 
@@ -79,19 +102,27 @@ protected:
 		ASSERT_NE(nullptr, s_pSetEngineSpew);
 		SpewOutputFunc(NULL); // server.so's slot: the default
 		s_pSetEngineSpew(EngineA);
+		if (s_pSetOtherSpew)
+			s_pSetOtherSpew(OtherTier0);
 		Tier0_ConnectConsole(&m_Cvar);
 		g_EngineA.clear();
 		g_EngineB.clear();
+		g_OtherTier0.clear();
 	}
 
 	void TearDown() override
 	{
+		// No line ever reaches a libtier0 that is not the engine's.
+		EXPECT_TRUE(g_OtherTier0.empty()) << g_OtherTier0.size() << " line(s) went to the other libtier0's slot";
 		s_pSetEngineSpew(nullptr);
+		if (s_pSetOtherSpew)
+			s_pSetOtherSpew(nullptr);
 		Tier0_ConnectConsole(nullptr);
 	}
 };
 
 SetSpew_t Tier0SpewForward::s_pSetEngineSpew = nullptr;
+SetSpew_t Tier0SpewForward::s_pSetOtherSpew = nullptr;
 }
 
 TEST_F(Tier0SpewForward, MsgGoesToTheEngineSlotAndNotToICvar)

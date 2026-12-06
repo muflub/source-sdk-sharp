@@ -3282,6 +3282,7 @@ public sealed class ServerModule : ISideModule, IServerModule, IConVarHost, IHie
         SwitchOutcome.NoHistory       => "nothing was held before this",
         SwitchOutcome.CannotHolster   => "the weapon in the hands will not be put away (it is holding something, or its missile is flying)",
         SwitchOutcome.CannotDeploy    => "the weapon will not come out yet (its behaviour refused the deploy)",
+        SwitchOutcome.NoAmmo          => "the weapon has no ammunition, in its clip or its pool",
         _                             => outcome.ToString(),
     };
 

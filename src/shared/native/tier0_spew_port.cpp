@@ -67,9 +67,12 @@ void WriteToConsole(SpewType_t type, const char* pText)
 
 SpewRetval_t ConsoleSpew(SpewType_t type, const tchar* pText);
 
-// tier0's GetSpewOutputFunc in the libtier0.so the engine loaded, or NULL.
+// tier0's GetSpewOutputFunc in the libtier0 the engine loaded, or NULL.
 // Kept once found: engine.so needs that libtier0, so it outlives server.so. A
-// miss is not kept, so a libtier0 that arrives later is still found.
+// miss is not kept, so a libtier0 that arrives later is still found. The
+// dedicated server's engine runs on libtier0_srv.so, with the client install's
+// libtier0.so loaded beside it, whose slot writes no console.log (every
+// managed line was missing from a dedicated server's): _srv is asked first.
 using GetSpewOutputFunc_t = SpewOutputFunc_t (*)();
 std::atomic<GetSpewOutputFunc_t> s_pEngineGetSpew{nullptr};
 
@@ -78,7 +81,9 @@ SpewOutputFunc_t EngineSpew()
 	GetSpewOutputFunc_t pGet = s_pEngineGetSpew.load(std::memory_order_acquire);
 	if (!pGet)
 	{
-		pGet = (GetSpewOutputFunc_t)ss::FindLoadedSymbol("libtier0.so", "GetSpewOutputFunc");
+		pGet = (GetSpewOutputFunc_t)ss::FindLoadedSymbol("libtier0_srv.so", "GetSpewOutputFunc");
+		if (!pGet)
+			pGet = (GetSpewOutputFunc_t)ss::FindLoadedSymbol("libtier0.so", "GetSpewOutputFunc");
 		if (!pGet)
 			return nullptr;
 		s_pEngineGetSpew.store(pGet, std::memory_order_release);

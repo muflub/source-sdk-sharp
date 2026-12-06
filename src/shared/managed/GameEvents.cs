@@ -319,6 +319,34 @@ public sealed class GameUiHiddenEvent : IGameEvent<GameUiHiddenArgs>
     public void Dispatch(GameEventReader reader) => Raise(new GameUiHiddenArgs());      // the engine sends no fields
 }
 
+/// <summary>
+/// A building's line of the kill feed (TF2's <c>object_destroyed</c>, modevents.res), which stock's client death notice
+/// listens for (hud_basedeathnotice.cpp:65). A listener is what makes the server's unforced create answer one
+/// (lane r4hit: with none, TF2's announcer fired no event and printed no line).
+/// </summary>
+public readonly record struct ObjectDestroyedArgs(
+    int UserId, int Attacker, int Assister, string Weapon, int WeaponId, int ObjectType, int Index, bool WasBuilding, int Team);
+
+[GameEvent("object_destroyed")]
+public sealed class ObjectDestroyedEvent : IGameEvent<ObjectDestroyedArgs>
+{
+    public event Action<ObjectDestroyedArgs>? Fired;
+
+    public void Raise(ObjectDestroyedArgs args) => Fired?.Invoke(args);
+
+    public void Dispatch(GameEventReader reader)
+        => Raise(new ObjectDestroyedArgs(
+            reader.GetInt("userid"),
+            reader.GetInt("attacker"),
+            reader.GetInt("assister"),
+            reader.GetString("weapon"),
+            reader.GetInt("weaponid"),
+            reader.GetInt("objecttype"),
+            reader.GetInt("index"),
+            reader.GetBool("was_building"),
+            reader.GetInt("team")));
+}
+
 /// <summary>The win panel's event (modevents.res), stock's
 /// <c>CTFWinPanel</c> shows on (tf_hud_winpanel.cpp:127-665) and the
 /// server's <c>SendWinPanelInfo</c> fills. The defaults are the engine's

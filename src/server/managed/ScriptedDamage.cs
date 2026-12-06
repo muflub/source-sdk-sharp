@@ -45,7 +45,19 @@ public sealed class ScriptedDamage(IGameRules rules, IEngineEntities entities, D
             folded = 0f;
 
         int taken = victim.OnDamagedAt(attacker, folded, damageType, position, force, hitGroup);
+        if (taken > 0)
+            Told(victim, attacker, taken, damageType);
+        return taken;
+    }
 
+    /// <summary>
+    /// Tells the hurt hooks that <paramref name="victim"/> took <paramref name="taken"/> of a hit: after
+    /// <see cref="Damaged"/>'s fold, or for an entity that makes its own number and only tells it
+    /// (<see cref="ScriptedEntity.TellsHurt"/>).
+    /// </summary>
+    public void Told(ScriptedEntity victim, EntityHandle attacker, int taken, DamageType damageType)
+    {
+        ArgumentNullException.ThrowIfNull(victim);
         if (taken > 0 && hurtHooks.All.Count > 0)
         {
             // The shell subtracts the answer from the health once this
@@ -56,8 +68,6 @@ public sealed class ScriptedDamage(IGameRules rules, IEngineEntities entities, D
                                       damageType, hits.Critical);
             hurtHooks.Each(nameof(IEntityHurtHook.OnEntityHurt), h => h.OnEntityHurt(in hurt));
         }
-
-        return taken;
     }
 
     /// <summary>Routes one death: the entity's own, then the death hooks.</summary>

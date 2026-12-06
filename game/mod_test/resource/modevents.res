@@ -81,4 +81,17 @@
 		"spy"	"short"		// user ID of the saved spy
 		"attacker"	"short"		// user ID of the attacker, -1 when none
 	}
+
+	"object_destroyed"			// stock TF2's object_destroyed (tf2_misc_dir.vpk resource/modevents.res; fired at tf_obj.cpp:2369-2402)
+	{
+		"userid"	"short"		// user ID who died
+		"attacker"	"short"		// user ID who killed
+		"assister"	"short"		// user ID of assister
+		"weapon"	"string"	// weapon name killer used
+		"weaponid"	"short"		// id of the weapon used
+		"objecttype"	"short"		// type of object destroyed
+		"index"		"short"		// index of the object destroyed
+		"was_building"	"bool"		// object was being built when it died
+		"team"		"short"		// building's team
+	}
 }

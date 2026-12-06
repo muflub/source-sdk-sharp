@@ -171,7 +171,7 @@ public class ExhaustedSwitchTests
     /// <summary>Empties the SMG1 in the hands, runs an idle command long after its draw, and answers what is held.</summary>
     private static string? EmptyTheSmgAndIdle(Rig rig)
     {
-        Assert.Equal(SwitchOutcome.Switched, rig.Arsenal.Switch(Player, EntityNames.WeaponSmg1));
+        Assert.Contains(rig.Arsenal.Switch(Player, EntityNames.WeaponSmg1), new[] { SwitchOutcome.Switched, SwitchOutcome.AlreadyHeld });
         var carry = rig.Arsenal.CarryFor(Player);
         carry.Ammo["SMG1"] = 0;
         carry.Ammo["SMG1_Grenade"] = 0;
@@ -196,6 +196,8 @@ public class ExhaustedSwitchTests
     public void AWeaponOutOfAmmoIsNoChoice()
     {
         var rig = Armed(0, weapons: TheSmgSet);
+        // The SMG out first (an empty weapon is no switch: Weapon_CanSwitchTo), then every holstered clip emptied.
+        Assert.Equal(SwitchOutcome.Switched, rig.Arsenal.Switch(Player, EntityNames.WeaponSmg1));
         foreach (var owned in rig.Arsenal.CarryFor(Player).Weapons)
             owned.Clip = 0;
 
@@ -263,5 +265,39 @@ public class ExhaustedSwitchTests
         // with it, and the hands keep the crowbar.
         Assert.Equal(SwitchOutcome.CannotDeploy, rig.Arsenal.Switch(Player, EntityNames.WeaponPistol));
         Assert.Equal(EntityNames.WeaponCrowbar, rig.Arsenal.Holdings(Player).Single(h => h.Active).ClassName);
+    }
+
+    // =====================================================================
+    // The direct switch's ammunition clause (Weapon_CanSwitchTo,
+    // basecombatcharacter_shared.cpp:83-84): no clip and no pool is no switch.
+    // =====================================================================
+
+    /// <summary>The pistol holstered with an empty clip and an empty pool: the direct switch refuses it, and the hands keep the crowbar.</summary>
+    [Fact]
+    public void AnEmptyWeaponIsNotTakenByTheDirectSwitch()
+    {
+        var rig = Armed(0, weapons: TheSmgSet);
+        Assert.Contains(rig.Arsenal.Switch(Player, EntityNames.WeaponCrowbar), new[] { SwitchOutcome.Switched, SwitchOutcome.AlreadyHeld });
+        var carry = rig.Arsenal.CarryFor(Player);
+        foreach (var owned in carry.Weapons)
+            owned.Clip = 0;
+        carry.Ammo["Pistol"] = 0;
+
+        Assert.Equal(SwitchOutcome.NoAmmo, rig.Arsenal.Switch(Player, EntityNames.WeaponPistol));
+        Assert.Equal(EntityNames.WeaponCrowbar, rig.Arsenal.Holdings(Player).Single(h => h.Active).ClassName);
+    }
+
+    /// <summary>The control: the same pistol with an empty clip and rounds in its pool is taken (it reloads from the pool).</summary>
+    [Fact]
+    public void AWeaponWithAmmoInItsPoolIsTaken()
+    {
+        var rig = Armed(0, weapons: TheSmgSet);
+        Assert.Contains(rig.Arsenal.Switch(Player, EntityNames.WeaponCrowbar), new[] { SwitchOutcome.Switched, SwitchOutcome.AlreadyHeld });
+        var carry = rig.Arsenal.CarryFor(Player);
+        foreach (var owned in carry.Weapons)
+            owned.Clip = 0;
+        carry.Ammo["Pistol"] = 12;
+
+        Assert.Equal(SwitchOutcome.Switched, rig.Arsenal.Switch(Player, EntityNames.WeaponPistol));
     }
 }
