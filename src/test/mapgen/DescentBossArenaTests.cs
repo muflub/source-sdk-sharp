@@ -45,7 +45,7 @@ public sealed class DescentBossArenaTests(DescentLibraries libs) : IClassFixture
     [Theory]
     [InlineData(10)]
     [InlineData(15)]
-    // Level 5's arena has no west door: its boss faces the maze's way in, west (DescentMazeLevelTests, brief p18).
+    // Level 5's arena has no west door: its boss faces the door the maze's way in reaches first (DescentMazeLevelTests, brief p18).
     public void The_boss_faces_the_arenas_way_in(int depth)
     {
         Room arena = Arena(depth).Dressed;

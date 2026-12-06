@@ -22,6 +22,7 @@ public sealed class HeroLampsTests
         public int Depth { get; set; } = 1;
         public bool IsAlive(EntityHandle player) => !Dead.Contains(player);
         public double Pitch(EntityHandle player) => Look;
+        public bool RoomsMeasured => false;
     }
 
     private sealed class ModeOn : IDescentModeState

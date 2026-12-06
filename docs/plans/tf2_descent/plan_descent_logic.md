@@ -481,9 +481,11 @@ What they found that later packages must hold to:
 - **`HudNotices` asks the container for the localiser each time it draws**,
   because the UI registers it after the mod is composed and replaces it on a
   reload. It is the one place in the mod that looks a service up.
-- **Worn items' static attributes still do not reach a client while a
-  player has nothing rolled** (CR9 keeps the lists empty in plain TF2).
-  Sending the walk always would close it; not ruled.
+- ~~**Worn items' static attributes still do not reach a client while a
+  player has nothing rolled**~~ Closed at cab7d02898 (the tf2 port session,
+  2026-11-26): the walk is written whenever a worn item's definition has a
+  static value, and the client reads the statics from its own schema
+  (`TFAttributeWireFacts.AWornItemsStaticReachesTheClientWithNoValueOfItsOwn`).
 
 - **A hull wider than the game's own cannot climb stairs** (CR3's lane,
   `src/ai/tests/ServerNav/NavExtraHullStairTests.cs`). The derivation raises

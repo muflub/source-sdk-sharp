@@ -72,8 +72,13 @@ public sealed class HeroVisibility(HeroLamps lamps, Heroes heroes, ILampWorld wo
     /// <summary>Whether the darkness is the convar's (a dev override) rather than the depth's.</summary>
     public bool Overridden => dark.Value >= 0f;
 
-    /// <summary>The darkness the sight reads now: the convar's when set, else the depth's.</summary>
-    public double Darkness => Overridden ? Math.Clamp(dark.Value, 0f, 1f) : LampRules.Darkness(Lamp, world.Depth);
+    /// <summary>
+    /// The darkness the sight reads now: the convar's when set; else none on a level that measures its
+    /// rooms' light (the horde's sight reads the room's light there, <c>SightSenses.LightScale</c>, and
+    /// a lit lamp's reach: the coordinator's ruling of 2026-12-05 on Y5, so the dark is not counted
+    /// twice); else the depth's (lamp.json's <c>sight.darkness</c>, for a level with no <c>LITE</c>).
+    /// </summary>
+    public double Darkness => Overridden ? Math.Clamp(dark.Value, 0f, 1f) : world.RoomsMeasured ? 0 : LampRules.Darkness(Lamp, world.Depth);
 
     /// <summary>Whether <paramref name="hero"/>'s lamp is lit.</summary>
     public bool Lit(EntityHandle hero) => heroes.Of(hero.EntryIndex) is { } h && lamps.Lit(h);
@@ -91,6 +96,6 @@ public sealed class HeroVisibility(HeroLamps lamps, Heroes heroes, ILampWorld wo
 
     public string Describe(EntityHandle hero) =>
         string.Create(CultureInfo.InvariantCulture,
-            $"scale {SightScale(hero):0.00}: darkness {Darkness:0.00} ({(Overridden ? "tf2_descent_dark" : $"depth {world.Depth}, lamp.json")}), lamp {(Lit(hero) ? $"lit (x{Lamp.Sight.LampOn:0.00} in the black)" : $"out (x{Lamp.Sight.LampOff:0.00} in the black)")}" +
+            $"scale {SightScale(hero):0.00}: darkness {Darkness:0.00} ({(Overridden ? "tf2_descent_dark" : world.RoomsMeasured ? "the rooms' light rules" : $"depth {world.Depth}, lamp.json")}), lamp {(Lit(hero) ? $"lit (x{Lamp.Sight.LampOn:0.00} in the black)" : $"out (x{Lamp.Sight.LampOff:0.00} in the black)")}" +
             $"{(heroes.Of(hero.EntryIndex) is { } h ? $", its reach {LampReach(hero):0} (radius {lamps.RadiusOf(h):0}; brightness x{lamps.BrightnessOf(h):0.##} not counted), lamplighter {(Beacon(hero) ? "on: a beacon" : "off")}" : "")}");
 }

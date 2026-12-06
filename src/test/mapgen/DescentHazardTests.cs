@@ -77,4 +77,14 @@ public sealed class DescentHazardTests(DescentLibraries libs) : IClassFixture<De
     {
         Assert.Empty(libs.Built(depth).SelectMany(Volumes));
     }
+
+    [Fact]
+    // Depth 13 at seed 1 refused its library: this stope's hazard area ran to its east wall, and a lip of rock on that
+    // edge reached 10 past the cell (docs/todo.md, 2026-11-22). Every other room of the depth lints clean at seed 1.
+    public void Depth_13s_stope_with_a_hazard_by_its_wall_lints_clean_at_seed_1()
+    {
+        Room room = DescentRooms.Built(13, 1).Single(r => r.Name == "stope_b-ew-h-j.b1");
+
+        Assert.Empty(DescentRooms.Lint(13, DescentRooms.Dressed(13, 1, room)));
+    }
 }

@@ -233,15 +233,100 @@ public sealed class DescentMazeLevelTests(DescentLibraries libs) : IClassFixture
     //-------------------------------------------------------------------------
 
     [Fact]
-    public void The_magazine_is_2_by_2_of_the_512_kit_992_inside_with_its_boss_at_the_centre_facing_the_way_in()
+    public void The_magazine_is_2_by_2_of_the_512_kit_992_inside_with_its_boss_at_the_centre()
     {
         Room arena = libs.Rooms(5, 0).Single(r => r.Entry.Tags.Contains("boss_arena"));
 
         Assert.Equal((512, 2, 992), (arena.Kit.Cell, arena.Cells, (int)arena.Body.Width));
         Assert.Equal(new Point(arena.Extent / 2f, arena.Extent / 2f, arena.Kit.Sill), arena.Arena!.Boss);
-        Assert.Equal(180, arena.Arena.BossYaw);
         Assert.Empty(arena.Arena.Track);
     }
+
+    [Fact]
+    public void The_magazines_boss_faces_its_north_door_until_a_level_turns_him()
+    {
+        Room arena = libs.Rooms(5, 0).Single(r => r.Entry.Tags.Contains("boss_arena"));
+        Point door = arena.DoorInside(ArenaShape.MagazineNorth.Face, ArenaShape.MagazineNorth.Offset, 0);
+        double want = (Math.Atan2(door.Y - arena.Arena!.Boss.Y, door.X - arena.Arena.Boss.X) * 180 / Math.PI + 360) % 360;
+
+        Assert.InRange(Math.Abs(arena.Arena.BossYaw - want), 0, 1);
+    }
+
+    /// <summary>A maze of only the given runs of cells, each run's neighbours joined by a door, the way in on <paramref name="entryRow"/>.</summary>
+    private static MazeLevel.Maze Runs(int entryRow, params (int X, int Y)[][] runs)
+    {
+        var masks = new Dictionary<(int X, int Y), Doors>();
+        foreach (var run in runs)
+            for (int i = 0; i < run.Length; i++)
+            {
+                masks.TryAdd(run[i], Doors.None);
+                if (i == 0)
+                    continue;
+                var (a, b) = (run[i - 1], run[i]);
+                Doors side = b.X > a.X ? Doors.East : b.X < a.X ? Doors.West : b.Y > a.Y ? Doors.North : Doors.South;
+                masks[a] |= side;
+                masks[b] |= DoorSets.Opposite(side);
+            }
+
+        return new MazeLevel.Maze(masks, [], entryRow);
+    }
+
+    private static (int X, int Y)[] Line((int X, int Y) from, (int X, int Y) to)
+    {
+        var cells = new List<(int X, int Y)> { from };
+        for (var c = from; c != to;)
+        {
+            c = c.X != to.X ? (c.X + Math.Sign(to.X - c.X), c.Y) : (c.X, c.Y + Math.Sign(to.Y - c.Y));
+            cells.Add(c);
+        }
+
+        return [.. cells];
+    }
+
+    [Fact]
+    public void A_hero_arrives_by_the_south_door_when_the_maze_reaches_it_in_fewer_doors()
+    {
+        var south = MazeLevel.SouthDoorCell;
+        var north = MazeLevel.NorthDoorCell;
+        // Along the south door's row from the way in (5 doors), or up the west side and along the north door's (7).
+        var maze = Runs(south.Y, Line((0, south.Y), south), [.. Line((0, south.Y), (0, north.Y)), .. Line((0, north.Y), north).Skip(1)]);
+
+        Assert.Equal(CellFace.South, MazeLevel.ArrivalDoor(maze));
+    }
+
+    [Fact]
+    public void A_hero_arrives_by_the_north_door_when_the_maze_reaches_it_in_fewer_doors()
+    {
+        var south = MazeLevel.SouthDoorCell;
+        var north = MazeLevel.NorthDoorCell;
+        // Along the north door's row from the way in (4 doors), or down the west side and along the south door's (8).
+        var maze = Runs(north.Y, Line((0, north.Y), north), [.. Line((0, north.Y), (0, south.Y)), .. Line((0, south.Y), south).Skip(1)]);
+
+        Assert.Equal(CellFace.North, MazeLevel.ArrivalDoor(maze));
+    }
+
+    [Theory]
+    [InlineData(1UL, CellFace.North)]
+    [InlineData(SouthSeed, CellFace.South)]
+    public void The_levels_boss_faces_the_arena_door_its_way_in_reaches_first(ulong seed, CellFace door)
+    {
+        var (plan, maze) = Laid(seed);
+        Placement placed = plan.Placements.Single(p => p.Role == "arena");
+        Room room = libs.Built(5).Single(r => r.Name == placed.Room);
+        float cell = room.Kit.Cell;
+        string manifest = LibraryManifestWriter.Write(DescentRooms.LibraryName(5), libs.Built(5));
+        using var file = System.Text.Json.JsonDocument.Parse(DescentLevel.ArenaFile(plan, manifest, DescentLevel.BossFaces(5, seed)));
+        float[] boss = [.. file.RootElement.GetProperty("boss").EnumerateArray().Select(v => v.GetSingle())];
+        var (face, offset) = door == CellFace.North ? ArenaShape.MagazineNorth : ArenaShape.MagazineSouth;
+        Point inside = room.DoorInside(face, offset, 0);
+        double want = (Math.Atan2(placed.Row * cell + inside.Y - boss[1], placed.Column * cell + inside.X - boss[0]) * 180 / Math.PI + 360) % 360;
+
+        Assert.Equal((0, door), (placed.Rotation, MazeLevel.ArrivalDoor(maze)));
+        Assert.InRange(Math.Abs(boss[3] - want), 0, 2);
+    }
+
+    /// <summary>A seed whose maze reaches the arena's south door first.</summary>
+    private const ulong SouthSeed = 2;
 
     [Fact]
     public void The_magazines_three_mouths_stand_inside_it_at_its_edge_facing_in()

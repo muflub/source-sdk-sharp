@@ -94,6 +94,7 @@ public sealed class RoomLightTests
         Assert.All(level.Rooms, r => Assert.Null(r.Light));
         Assert.All(level.Rooms, r => Assert.False(r.DarkByDesign));
         Assert.Empty(level.Notes);
+        Assert.False(level.MeasuresLight);
     }
 
     [Fact]
@@ -125,6 +126,12 @@ public sealed class RoomLightTests
 
         Assert.True(level.Rooms[3].DarkByDesign);
         Assert.Single(level.Rooms, r => r.DarkByDesign);
+    }
+
+    [Fact]
+    public void A_level_with_a_LITE_section_measures_its_light()
+    {
+        Assert.True(ReadWith(Lite(1, Rooms(Fixture.Read().Rooms.Length))).MeasuresLight);
     }
 
     [Fact]

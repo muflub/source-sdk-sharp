@@ -137,7 +137,7 @@ public static class ArenaShape
     /// ring ledge at 96 (S2) along the west wall with stairs at its north end, and round the north-east curve
     /// as a bench with a reward and no stair; rocket shelves at 224 (B1) on the north and south walls; red
     /// warning lamps on the flat walls and one white work light over the middle. The boss in the middle facing
-    /// the west, the way in; three mouths at the edge facing in. Track 0.
+    /// the north door (a level turns him to the door its maze reaches first); three mouths at the edge facing in. Track 0.
     /// </summary>
     private static Room Magazine(RoomKit kit, RoomTheme theme, RoomSeed rng)
     {
@@ -147,8 +147,10 @@ public static class ArenaShape
         b.WithBrushes(b.RoundCorner(body, Corner.NorthEast, MagazineRound, 6)).WithBrushes(b.RoundCorner(body, Corner.SouthWest, MagazineRoundSouthWest, 4))
             .WithBrushes(b.RoundCorner(body, Corner.NorthWest, MagazineRoundSmall, 3)).WithBrushes(b.RoundCorner(body, Corner.SouthEast, MagazineRoundSmall, 3));
 
-        // The boss in the middle, facing the way in (the maze's way in is the block's west side).
-        b.WithBossSpot(new Point(m, m, f), 180);
+        // The boss in the middle, facing the north door. The arena cannot know the maze round it: a level turns him to
+        // the door its way in reaches first (MazeLevel.ArrivalDoor, DescentLevel.ArenaFile), north or south.
+        Point north = DoorPoint(b, MagazineNorth.Face, MagazineNorth.Offset);
+        b.WithBossSpot(new Point(m, m, f), Toward(m, m, north.X, north.Y));
 
         foreach (var (x, y) in MagazinePillars)
             b.Pillar(m + x, m + y, MagazinePillarRadius, 10);

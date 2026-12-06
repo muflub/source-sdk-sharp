@@ -369,9 +369,10 @@ public static class DescentLevel
     /// <c>{"boss": [x, y, z, yaw], "track": [[x, y, z, flags], ...], "mouths": [[x, y, z, yaw, leg], ...]}</c>,
     /// each placed room's <c>arena</c> entry in <c>library.json</c> turned with the room as
     /// <see cref="RoomCameras"/> turns a camera (z as it is; a yaw turned by the placement). <c>{}</c> for a
-    /// level with no arena; a level with two is refused.
+    /// level with no arena; a level with two is refused. With <paramref name="faces"/> (<see cref="BossFaces"/>) the
+    /// boss faces that point of the level instead: the arena's door the level's way in reaches first.
     /// </summary>
-    public static string ArenaFile(LevelPlan plan, string manifestJson)
+    public static string ArenaFile(LevelPlan plan, string manifestJson, (float X, float Y)? faces = null)
     {
         using var doc = JsonDocument.Parse(manifestJson);
         var rooms = doc.RootElement.GetProperty("rooms");
@@ -386,24 +387,44 @@ public static class DescentLevel
             throw new InvalidOperationException($"{placed.Room} is not a room name");
         float cell = room.GetProperty("cell").GetSingle(), m = shape!.CellsX * cell / 2;
         double a = placed.Rotation * Math.PI / 180;
-        string Turned(float x, float y, float z)
+        (float X, float Y) At(float x, float y)
         {
             float dx = x - m, dy = y - m;
-            float tx = placed.Column * cell + m + (float)(dx * Math.Cos(a) - dy * Math.Sin(a)), ty = placed.Row * cell + m + (float)(dx * Math.Sin(a) + dy * Math.Cos(a));
+            return (placed.Column * cell + m + (float)(dx * Math.Cos(a) - dy * Math.Sin(a)), placed.Row * cell + m + (float)(dx * Math.Sin(a) + dy * Math.Cos(a)));
+        }
+
+        string Turned(float x, float y, float z)
+        {
+            var (tx, ty) = At(x, y);
             return string.Create(CultureInfo.InvariantCulture, $"{MathF.Round(tx, 2)}, {MathF.Round(ty, 2)}, {z}");
         }
 
         string Yaw(float yaw) => ((int)MathF.Round(((yaw + placed.Rotation) % 360 + 360) % 360)).ToString(CultureInfo.InvariantCulture);
         float[] Of(JsonElement e) => [.. e.EnumerateArray().Select(v => v.GetSingle())];
         float[] boss = Of(arena.GetProperty("boss"));
+        string bossYaw = Yaw(boss[3]);
+        if (faces is { } to)
+        {
+            var (bx, by) = At(boss[0], boss[1]);
+            bossYaw = (((int)MathF.Round(MathF.Atan2(to.Y - by, to.X - bx) * 180 / MathF.PI) + 360) % 360).ToString(CultureInfo.InvariantCulture);
+        }
+
         var sb = new StringBuilder();
-        sb.Append(CultureInfo.InvariantCulture, $"{{\"room\": \"{placed.Room}\", \"boss\": [{Turned(boss[0], boss[1], boss[2])}, {Yaw(boss[3])}],\n \"track\": [");
+        sb.Append(CultureInfo.InvariantCulture, $"{{\"room\": \"{placed.Room}\", \"boss\": [{Turned(boss[0], boss[1], boss[2])}, {bossYaw}],\n \"track\": [");
         sb.Append(string.Join(",\n  ", arena.GetProperty("track").EnumerateArray().Select(Of).Select(t => $"[{Turned(t[0], t[1], t[2])}, {(uint)t[3]}]")));
         sb.Append("],\n \"mouths\": [");
         sb.Append(string.Join(",\n  ", arena.GetProperty("mouths").EnumerateArray().Select(Of).Select(t => $"[{Turned(t[0], t[1], t[2])}, {Yaw(t[3])}, {(int)t[4]}]")));
         sb.Append("]}\n");
         return sb.ToString();
     }
+
+    /// <summary>
+    /// The point of the level the boss faces at its intro when the arena alone cannot say (<see cref="ArenaFile"/>'s
+    /// <c>faces</c>): level 5's, the Magazine's door the maze's way in reaches first (<see cref="MazeLevel.ArrivalDoorPoint"/>);
+    /// null at every other depth, whose arena faces its one way in.
+    /// </summary>
+    public static (float X, float Y)? BossFaces(int depth, ulong seed) =>
+        depth == MazeLevel.Depth ? MazeLevel.ArrivalDoorPoint(MazeLevel.Lay(seed), DescentRooms.KitFor(depth).Cell) : null;
 
     /// <summary>The breakables a level holds: each placed room's <c>breakables</c> in <c>library.json</c> (0 for a room without one).</summary>
     public static int BreakablesIn(LevelPlan plan, string manifestJson)
@@ -447,7 +468,7 @@ public static class DescentLevel
             cameras.Add(doorway);
         File.WriteAllLines(Path.ChangeExtension(output, ".cameras"), cameras);
         File.WriteAllLines(Path.ChangeExtension(output, ".roomcams"), RoomCameras(plan, manifest));
-        File.WriteAllText(Path.ChangeExtension(output, ".arena"), ArenaFile(plan, manifest));
+        File.WriteAllText(Path.ChangeExtension(output, ".arena"), ArenaFile(plan, manifest, BossFaces(depth, seed)));
         return (null, comments);
     }
 

@@ -697,8 +697,10 @@ ai-nav:
 # (claude/nav-tf-maps): until maptools.lock carries them, MAPTOOLS_DIR=/path/to/that tree.
 # HULL=1 builds the map's hull navigation, maps/MAP.navhull, instead (plan_bots_teams_tf2_part_g
 # G.7): the one a map too tall for a .nav3d has (a jump map, found in content/tf/download/maps
-# too), and the one the loader prefers when a map has both.
-TF_NAV_MAPS := ctf_2fort cp_granary
+# too), and the one the loader prefers when a map has both. cp_foundry is built here: its 5.99M leaves pass the
+# in-game build's ai_nav_build_max_leaves (4M), and the built file loads (15 s, 1.07 GB peak, tools/ai-replay
+# navsize). Its four trigger_hurt hang over the floor, not under it: they are no death pits.
+TF_NAV_MAPS := ctf_2fort cp_granary cp_foundry
 
 ai-nav-tf:
 	$(call require-setup,$(CONFIG))

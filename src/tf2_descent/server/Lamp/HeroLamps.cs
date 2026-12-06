@@ -25,6 +25,9 @@ public interface ILampWorld
 
     /// <summary>The level's depth: 0 for the town or any map that is no Descent level.</summary>
     int Depth { get; }
+
+    /// <summary>Whether the level measures its rooms' light (its <c>.map2d</c>'s <c>LITE</c>): then the horde's sight reads the room's light, not the depth's darkness.</summary>
+    bool RoomsMeasured { get; }
 }
 
 /// <summary>The engine's players and eye angles, and the level the server read.</summary>
@@ -36,6 +39,8 @@ public sealed class EngineLampWorld(IEnginePlayers players, IEngineEntities enti
     public double Pitch(EntityHandle player) => entities.GetEyeAngles(player).X;
 
     public int Depth => level.Current?.Depth ?? 0;
+
+    public bool RoomsMeasured => level.Current?.MeasuresLight ?? false;
 }
 
 /// <summary>What a lamp switch came to.</summary>

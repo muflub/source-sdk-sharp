@@ -127,6 +127,33 @@ public static class MazeLevel
         return new Maze(masks, loops, entryRow);
     }
 
+    /// <summary>
+    /// The arena's door a hero arrives by: of its north and south doors, the one fewer maze doors from the cell the way
+    /// in opens on (the block's west side, on <see cref="Maze.EntryRow"/>), north on a tie.
+    /// </summary>
+    public static CellFace ArrivalDoor(Maze maze)
+    {
+        (int X, int Y) start = (0, maze.EntryRow);
+        var seen = new Dictionary<(int X, int Y), int> { [start] = 0 };
+        var queue = new Queue<(int X, int Y)>([start]);
+        while (queue.Count > 0)
+        {
+            var c = queue.Dequeue();
+            foreach (var (side, n) in (ReadOnlySpan<(Doors, (int X, int Y))>)[(Doors.North, (c.X, c.Y + 1)), (Doors.East, (c.X + 1, c.Y)), (Doors.South, (c.X, c.Y - 1)), (Doors.West, (c.X - 1, c.Y))])
+                if ((maze.Masks[c] & side) != 0 && maze.Masks.ContainsKey(n) && seen.TryAdd(n, seen[c] + 1))
+                    queue.Enqueue(n);
+        }
+
+        int north = seen.GetValueOrDefault(NorthDoorCell, int.MaxValue), south = seen.GetValueOrDefault(SouthDoorCell, int.MaxValue);
+        return south < north ? CellFace.South : CellFace.North;
+    }
+
+    /// <summary>The middle of <see cref="ArrivalDoor"/> in the level's frame: on the edge between the arena's cell and the maze cell outside it, <paramref name="cell"/> a cell's side.</summary>
+    public static (float X, float Y) ArrivalDoorPoint(Maze maze, float cell) =>
+        ArrivalDoor(maze) == CellFace.North
+            ? ((BlockColumn + NorthDoorCell.X + 0.5f) * cell, NorthDoorCell.Y * cell)
+            : ((BlockColumn + SouthDoorCell.X + 0.5f) * cell, (SouthDoorCell.Y + 1) * cell);
+
     private static void Join(Dictionary<(int X, int Y), Doors> masks, (int X, int Y) a, (int X, int Y) b)
     {
         Doors side = b.X > a.X ? Doors.East : b.X < a.X ? Doors.West : b.Y > a.Y ? Doors.North : Doors.South;

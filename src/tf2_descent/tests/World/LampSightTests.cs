@@ -20,6 +20,7 @@ public sealed class LampSightTests
         public int Depth { get; set; } = 1;
         public bool IsAlive(EntityHandle player) => true;
         public double Pitch(EntityHandle player) => 0;
+        public bool RoomsMeasured { get; set; }
     }
 
     private sealed class ModeOn : IDescentModeState
@@ -73,6 +74,27 @@ public sealed class LampSightTests
         var on = Hero(lamp: true);
 
         Assert.Equal(Sight.LampOn, Visibility().SightScale(on.Player));
+    }
+
+    [Fact]
+    public void On_the_black_depth_a_level_that_measures_its_rooms_light_leaves_the_dark_to_the_rooms()
+    {
+        _world.Depth = 15;
+        _world.RoomsMeasured = true;
+        var off = Hero(lamp: false);
+
+        Assert.Equal(0.0, Visibility().Darkness);
+        Assert.Equal(1.0, Visibility().SightScale(off.Player));
+    }
+
+    [Fact]
+    public void The_dark_convar_still_overrides_a_level_that_measures_its_rooms_light()
+    {
+        _world.Depth = 15;
+        _world.RoomsMeasured = true;
+        var off = Hero(lamp: false);
+
+        Assert.Equal(Sight.LampOff, Visibility("1").SightScale(off.Player));
     }
 
     [Fact]

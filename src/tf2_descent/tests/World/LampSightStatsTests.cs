@@ -23,6 +23,7 @@ public sealed class LampSightStatsTests
         public int Depth => 15;   // the black depth: darkness 1
         public bool IsAlive(EntityHandle player) => true;
         public double Pitch(EntityHandle player) => 0;
+        public bool RoomsMeasured => false;
     }
 
     private sealed class ModeOn : IDescentModeState
