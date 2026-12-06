@@ -732,11 +732,10 @@ ai-nav-tf:
 # movement report walks from; with them the mod reads the spawns from the
 # .nav3d and the report reaches nothing), keeps only its first spawn (the
 # arrival: tools/descent-preview-spawns, so the preview plans one spawn view,
-# not four of one wall), sets every face's side flag in both maps from its node
-# (tools/descent-face-sides: the linker writes it wrong in every turned room,
-# whose walls the game then draws only from behind; the preview does not cull
-# by it; the same step writes the rewritten map's checksum into the .map2d the
-# link wrote beside it, and --check then fails on a wrong flag or a stale
+# not four of one wall), checks every face's side flag in both maps against its
+# node, in both face lumps (tools/descent-face-sides --check: map tools before
+# 1.0.8 wrote it wrong in every turned room, whose walls the game then drew only
+# from behind, and the preview does not cull by it; it also fails a stale
 # .map2d), and previews that with where a Heavy can go and a
 # camera in a corner of each family's first room (MapGen writes them beside
 # the level file, dNN/tf2_descent-n-ss.cameras); then renders every room's own
@@ -790,13 +789,11 @@ descent-level: descent-view
 	@$(SSMAP_DESCENT) link $(DESCENT_D)/$(DESCENT_LEVEL).yaml -rooms $(DESCENT_D)/$(DESCENT_LIB).roompack -mod-entities \
 	    -out $(DESCENT_D)/maps/$(DESCENT_LEVEL).bsp > $(DESCENT_D)/$(DESCENT_LEVEL).link.log 2>&1 || { tail -20 $(DESCENT_D)/$(DESCENT_LEVEL).link.log; exit 1; }
 	@grep 'map entities' $(DESCENT_D)/$(DESCENT_LEVEL).link.log
-	@tools/descent-face-sides $(DESCENT_D)/maps/$(DESCENT_LEVEL).bsp >> $(DESCENT_D)/$(DESCENT_LEVEL).link.log 2>&1 || { tail -5 $(DESCENT_D)/$(DESCENT_LEVEL).link.log; exit 1; }
 	@tools/descent-face-sides --check $(DESCENT_D)/maps/$(DESCENT_LEVEL).bsp >> $(DESCENT_D)/$(DESCENT_LEVEL).link.log 2>&1 || { tail -5 $(DESCENT_D)/$(DESCENT_LEVEL).link.log; exit 1; }
 	@echo "==> ssmap link $(DESCENT_LEVEL) for the preview"
 	@$(SSMAP_DESCENT) link $(DESCENT_D)/$(DESCENT_LEVEL).yaml -rooms $(DESCENT_D)/$(DESCENT_LIB).roompack \
 	    -out $(DESCENT_D)/maps/$(DESCENT_LEVEL)-preview.bsp > $(DESCENT_D)/$(DESCENT_LEVEL)-preview.link.log 2>&1 || { tail -20 $(DESCENT_D)/$(DESCENT_LEVEL)-preview.link.log; exit 1; }
 	@tools/descent-preview-spawns $(DESCENT_D)/maps/$(DESCENT_LEVEL)-preview.bsp >> $(DESCENT_D)/$(DESCENT_LEVEL)-preview.link.log 2>&1 || { tail -5 $(DESCENT_D)/$(DESCENT_LEVEL)-preview.link.log; exit 1; }
-	@tools/descent-face-sides $(DESCENT_D)/maps/$(DESCENT_LEVEL)-preview.bsp >> $(DESCENT_D)/$(DESCENT_LEVEL)-preview.link.log 2>&1 || { tail -5 $(DESCENT_D)/$(DESCENT_LEVEL)-preview.link.log; exit 1; }
 	@tools/descent-face-sides --check $(DESCENT_D)/maps/$(DESCENT_LEVEL)-preview.bsp >> $(DESCENT_D)/$(DESCENT_LEVEL)-preview.link.log 2>&1 || { tail -5 $(DESCENT_D)/$(DESCENT_LEVEL)-preview.link.log; exit 1; }
 	@echo "==> ssmap preview $(DESCENT_LEVEL) -movement heavy"
 	@cams=(); while IFS= read -r c; do cams+=(-camera "$$c"); done < $(DESCENT_D)/$(DESCENT_LEVEL).cameras; \

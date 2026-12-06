@@ -33,7 +33,7 @@ Entries by owner (the file keeps its order; this is the index):
   its follow-up is "Game logic the ABI pass left unreferenced" under client
   port follow-ups.
 - **TF2**: Pyro vision's facts; the convar callbacks and waiting-for-players default.
-- **descent and the host**: the hosted-reload hazard; descent-death P3-P6.
+- **descent and the host**: the hosted-reload hazard; descent-death P3-P6; the motion worker's Windows CI timeout.
 - **Unowned infrastructure**: the vtable trap's re-entry; -assertstack per
   DLL; sdk-links/windows.txt.
 - **The perf pass** (after the port, user ruling 2026-10-12): the ViewEffects
@@ -1681,3 +1681,15 @@ opportunistic look 0.9 ms and 7.5 ms; the 75 u prune (`0bb0f533b0`) already cut 
 the pool, not the game thread, but a 43 ms search delays that bot's decide. Next: measure it in Release with a full
 team of Demomen, then cut the grid (a coarse pass first, or stock's 100 random looks with the first that lands) if
 the worst case still holds a decide back.
+
+## Descent: the motion worker's fact timed out once on Windows CI (2026-12-06)
+
+`RobotMotionTests.A_worker_step_is_applied_one_tick_after_the_tick_that_asked_for_it` failed on PR #45's
+win-x64 managed-fast job (run 47656729821, attempt 1, head `c2342ed36e`): `VoxelStepperTests.Settle` threw "the worker
+never finished the set it was handed" after its 60 s guard, the fact taking 2 min 46 s. Neither the fact, `Settle` nor
+`WorkerMotionStepper` (`src/tf2_descent/server/Horde/Motion/MotionSteppers.cs`, queued with
+`ThreadPool.UnsafeQueueUserWorkItem`) changed in that PR. The same job passed in the run before it, and on its re-run
+(attempt 2), so it is 1 failure in 3 Windows runs. A likely reading, unproven: the shared pool gave the queued step no
+thread for a minute on a loaded 4-core runner while other facts held pool threads. Owner: Descent's horde. Next: count
+it on CI (rerun the job N times) and, if it recurs, give the fact a worker that runs on a thread of the fact's own, as
+the HostLinkTests facts were fixed.
