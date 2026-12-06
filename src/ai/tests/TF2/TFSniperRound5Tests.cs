@@ -345,6 +345,37 @@ public sealed class TFSniperRound5Tests
         Assert.Empty(firsts.Intersect(seconds));
     }
 
+    /// <summary>
+    /// Over lists of 1 to 12 spots, every band length, 2 to 6 Snipers (no more than spots) and 200 coins: each rank's spots are
+    /// in the list and its own (no two ranks share one), and every band spot is some rank's (review b22 S4: the floored stride
+    /// left band spots unused, and with a band of three the first Sniper never left spot 0).
+    /// </summary>
+    [Fact]
+    public void ATeamsSpotsAreInRangeApartAndUseTheWholeBand()
+    {
+        for (int n = 1; n <= 12; n++)
+        {
+            for (int stock = 0; stock <= n; stock++)
+            {
+                for (int snipers = 2; snipers <= Math.Min(6, n); snipers++)
+                {
+                    var byRank = Enumerable.Range(0, snipers)
+                        .Select(r => Enumerable.Range(0, 200).Select(c => TFSniperClass.FirstSpot(stock, n, 0, r, snipers, c)).ToHashSet()).ToArray();
+                    string at = $"n {n}, band {stock}, {snipers} Snipers";
+                    Assert.All(byRank, set => Assert.All(set, i => Assert.InRange(i, 0, n - 1)));
+                    for (int a = 0; a < snipers; a++)
+                    {
+                        for (int b = a + 1; b < snipers; b++)
+                            Assert.True(!byRank[a].Overlaps(byRank[b]), $"{at}: ranks {a} and {b} share a spot");
+                    }
+
+                    var used = byRank.SelectMany(x => x).ToHashSet();
+                    Assert.True(Enumerable.Range(0, stock).All(used.Contains), $"{at}: a band spot no rank takes");
+                }
+            }
+        }
+    }
+
     /// <summary>A lone Sniper's first spot is drawn among the band's (two of six here), as before: never one outside it.</summary>
     [Fact]
     public void ALoneSnipersFirstSpotIsDrawnInTheBand()

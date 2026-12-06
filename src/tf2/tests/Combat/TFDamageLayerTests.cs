@@ -2717,12 +2717,12 @@ public sealed class TFDamageLayerTests
     /// <summary>The Cozy Camper worn: a wearable, so its aiming_no_flinch reaches
     /// the player's own manager (stock's CALL_ATTRIB_HOOK_INT on the player,
     /// tf_player.cpp:3419), never the held rifle.</summary>
-    private static AttributeContainer CamperWorn()
+    private static AttributeContainer CamperWorn(float value = 1f)
     {
         var manager = new AttributeContainer(null, AttributeProviderType.Generic);
         manager.Set(AttributeValue.OfFloat(new AttributeDefinition(
             9102, "aiming no flinch", TFDamageLayer.NoFlinchAttribute, AttributeDescriptionFormat.Additive,
-            AttributeEffectType.Neutral, false, false, AttributeValueType.Default, MergedKeys.Block("n")), 1f));
+            AttributeEffectType.Neutral, false, false, AttributeValueType.Default, MergedKeys.Block("n")), value));
         return manager;
     }
 
@@ -2873,6 +2873,27 @@ public sealed class TFDamageLayerTests
 
         Assert.DoesNotContain(held.Engine.Calls, c => c.Member == "Players.SetPunch");
         Assert.Empty(held.Temps.Animations);
+    }
+
+    [Fact]
+    public void ANegativeNoFlinchLeavesTheCampersPunchOn()
+    {
+        // Stock reads the hook as iAimingNoFlinch > 0 (tf_player.cpp:3420): an aimed, fully charged rifle under a
+        // negative aiming_no_flinch still flinches.
+        var held = new CombatRig();
+        held.VictimState.PlayerClass = (int)TFClass.Sniper;
+        held.VictimState.SetConditions(TFCondMask.Of(TFCond.Aiming));
+        held.VictimWeapon = "tf_weapon_sniperrifle";
+        held.Owners.Held[CombatRig.Victim.EntryIndex] = "tf_weapon_sniperrifle";
+        held.Owners.Managers[CombatRig.Victim.EntryIndex] = CamperWorn(-1f);
+        held.Entities.WeaponEntity = new SsWeapon { Handle = RigEntities.Weapon };
+        held.Entities.WeaponEntity.State.BindLocal();
+        held.Entities.WeaponEntity.State.BehaviourMeter = held.Clock.Now - 4f;   // past the 150 cap
+        Punched(held);
+
+        held.Hit(60f, DamageType.Bullet);
+
+        Assert.Equal(new Vector(-TFDamageLayer.FlinchPunch, 3f, 4f), held.Engine.Last("Players.SetPunch")?.ArgAs<Vector>(1));
     }
 
     [Fact]

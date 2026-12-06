@@ -85,12 +85,13 @@ public static class TFSniperClass
         if (snipers <= 1)
             return draw % (stock > 0 ? stock : n);
         int inBand = Math.Min(snipers, stock);
+        // Each rank's spots are rank, rank + stride, ... while inside its part of the list, so every band spot is some rank's.
         if (rank < inBand)
-            return rank + coin % Math.Max(1, stock / inBand) * inBand;
-        int rest = snipers - inBand, past = n - stock;
+            return rank + coin % ((stock - 1 - rank) / inBand + 1) * inBand;
+        int rest = snipers - inBand, past = n - stock, i = rank - inBand;
         if (past <= 0 || rest <= 0)
             return rank % n;
-        return stock + (rank - inBand) % past + coin % Math.Max(1, past / rest) * rest;
+        return rest > past ? stock + i % past : stock + i + coin % ((past - 1 - i) / rest + 1) * rest;
     }
 
     /// <summary>A body with a Medic beside it is guessed overhealed by this much (ours: stock's overheal is +50 %).</summary>

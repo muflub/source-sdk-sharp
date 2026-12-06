@@ -69,6 +69,11 @@ MOD        = $(CURDIR)/bin/$(CONFIG)/mods/$(RUN_MOD_ID)
 # `#` starts a make comment, hence the backslash (tools/launcher-name-test).
 LAUNCH     = ./source\#
 LAUNCH_MOD = -mod $(RUN_MOD_ID)
+# Every windowed launch runs with the displays awake (tools/displays.py): KWin
+# 6.6.7 never maps an X11 window shown while they are DPMS-off, and SDL waits
+# for the map forever, so a game started with the screens asleep (the 04:17
+# gate) opens no socket. The dedicated server has no window and is not wrapped.
+AWAKE      = python3 $(CURDIR)/tools/displays.py wrap --
 TESTS     := src/test/managed
 WEBUI     := src/webui
 
@@ -478,7 +483,7 @@ run: $(CONFIG) node run-snapshot
 	    exec $(CURDIR)/tools/debug-api-proxy $(UI_PORT) ) > $(RUN_TMP)/ui.log 2>&1 & \
 	  proxy=$$!; \
 	  trap 'kill $$watcher $$proxy 2> /dev/null' EXIT INT TERM; \
-	  cd $(GAME) && . $(GPU_OFFLOAD) && TMPDIR=$(RUN_TMP) $(LAUNCH) $(LAUNCH_MOD) -game $(RUN_MOD) $(RUN_ARGS) +map $(MAP); \
+	  cd $(GAME) && . $(GPU_OFFLOAD) && TMPDIR=$(RUN_TMP) $(AWAKE) $(LAUNCH) $(LAUNCH_MOD) -game $(RUN_MOD) $(RUN_ARGS) +map $(MAP); \
 	  status=$$?; kill $$watcher $$proxy 2> /dev/null; \
 	  cp -f $(RUN_TMP)/ui.log $(CURDIR)/tools/.ui-proxy.log 2>/dev/null; \
 	  cp -f $(RUN_MOD)/console.log $(CURDIR)/$(GAME)/mods/test/console-last-run.log 2>/dev/null; \
@@ -501,7 +506,7 @@ run-debug: $(CONFIG)
 	$(call require-setup,$(CONFIG))
 	@echo "==> running $(MAP) from $(GAME) for debugging"
 	@echo "==> it will wait for a debugger; attach with F5 in VS Code (\"Debug the game (C#)\")"
-	@cd $(GAME) && . $(GPU_OFFLOAD) && SOURCESHARP_DEBUG=1 $(LAUNCH) $(LAUNCH_MOD) $(RUN_ARGS) +map $(MAP)
+	@cd $(GAME) && . $(GPU_OFFLOAD) && SOURCESHARP_DEBUG=1 $(AWAKE) $(LAUNCH) $(LAUNCH_MOD) $(RUN_ARGS) +map $(MAP)
 
 # NOBUILD=1 (and only 1) launches the tree as it is built, with no build first: for the
 # tools (tools/ai-scenario), which build once before a batch, so games started
@@ -519,7 +524,7 @@ headless: $(LAUNCH_BUILD)
 	$(if $(filter 1,$(NOBUILD)),@echo "==> NOBUILD=1: no build first; launching the $(CONFIG) build as it stands")
 	@mkdir -p $(RUN_TMP)
 	@echo "==> running $(MAP) from $(GAME) headless (temp dir $(RUN_TMP))"
-	@cd $(GAME) && . $(GPU_OFFLOAD) && TMPDIR=$(RUN_TMP) $(LAUNCH) $(LAUNCH_MOD) $(HEADLESS_ARGS) -toolgame +map $(MAP); \
+	@cd $(GAME) && . $(GPU_OFFLOAD) && TMPDIR=$(RUN_TMP) $(AWAKE) $(LAUNCH) $(LAUNCH_MOD) $(HEADLESS_ARGS) -toolgame +map $(MAP); \
 	  status=$$?; rm -rf $(RUN_TMP); exit $$status
 
 # A DEDICATED SERVER (plan_host_sdk §2.5): the mod's engine.dedicated role
@@ -553,7 +558,7 @@ join: $(CONFIG)
 	@test -n "$(ADDR)" || { echo "join: ADDR=<host:port> is required"; exit 2; }
 	@case "$(ADDR)" in 127.*) echo "join: warning: a dedicated server ignores connectionless packets from 127.0.0.1 (plan_host_sdk P6); dial this machine's LAN address";; esac
 	@mkdir -p $(RUN_TMP)
-	@cd $(GAME) && . $(GPU_OFFLOAD) && TMPDIR=$(RUN_TMP) $(LAUNCH) -mod $(JOIN_MOD) $(filter-out -hushsteam,$(RUN_ARGS)) +connect $(ADDR); \
+	@cd $(GAME) && . $(GPU_OFFLOAD) && TMPDIR=$(RUN_TMP) $(AWAKE) $(LAUNCH) -mod $(JOIN_MOD) $(filter-out -hushsteam,$(RUN_ARGS)) +connect $(ADDR); \
 	  status=$$?; rm -rf $(RUN_TMP); exit $$status
 
 run-release: override CONFIG = release
@@ -561,7 +566,7 @@ run-release: release
 	$(call require-setup,$(CONFIG))
 	@mkdir -p $(RUN_TMP)
 	@echo "==> running $(MAP) against the release build ($(GAME))"
-	@cd $(GAME) && . $(GPU_OFFLOAD) && TMPDIR=$(RUN_TMP) $(LAUNCH) $(LAUNCH_MOD) $(RUN_ARGS) +map $(MAP); \
+	@cd $(GAME) && . $(GPU_OFFLOAD) && TMPDIR=$(RUN_TMP) $(AWAKE) $(LAUNCH) $(LAUNCH_MOD) $(RUN_ARGS) +map $(MAP); \
 	  status=$$?; rm -rf $(RUN_TMP); exit $$status
 
 #-----------------------------------------------------------------------------

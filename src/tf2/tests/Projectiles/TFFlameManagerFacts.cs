@@ -36,6 +36,9 @@ internal sealed class ManagerRig
     public ProjectileRig.DirectoryView Directory { get; } = new();
     public FakeOwners Owners { get; } = new();
 
+    /// <summary>The stream the airblast's punch draws from.</summary>
+    public DialRandom Random { get; } = new();
+
     /// <summary>The typed convars and the carrier registry the effects' ctor takes.</summary>
     public ConVarRegistry Convars { get; } = new(new StoredConVarBackend());
     public TFPlayerCarriers Carriers { get; } = new();
@@ -74,7 +77,8 @@ internal sealed class ManagerRig
                                      Convars.Declared<TFPushbackScaleVerticalConVar>(), Carriers,
                                      new TF2.Shared.Econ.AttributeHooks(), new ProjectileRig.Resupply(), Engine,
                                      new TF2.Tests.Player.ComposedComponents.IdleLag(), Afterburns,
-                                     Records, Engine, Stats);
+                                     Records, Engine, Stats, FlameRig.PunchesOf(Carriers, Engine, Directory, new AttributeHooks(), Owners, Log),
+                                     Random);
 
         Engine.Returns("Entities.Create", ManagerHandle);
         Engine.Returns("Players.GetHandle", Attacker);

@@ -31,6 +31,7 @@ daily-gate	routine	tools/daily-gate --self-test
 pch-heal	routine	python3 tools/build/pch_heal.py --self-test
 gate-budget	routine	tools/gate-budget --self-test && tools/gate-budget
 local-launch	routine	python3 tools/local_launch.py --self-test
+displays	routine	python3 tools/displays.py --self-test
 steam-installs	routine	python3 tools/steam_installs.py --self-test
 kwin-bg-rule	routine	tools/kwin-bg-rule --self-test
 slot-census	routine	tools/slot-census --self-test
@@ -55,4 +56,4 @@ descent-gate	routine	tools/descent-gate --self-test
 descent-preview-spawns	routine	tools/descent-preview-spawns --self-test
 descent-face-sides	routine	tools/descent-face-sides --self-test
 descent-room-light	routine	tools/descent-room-light --self-test
-mutation-lock	routine	tools/mutation-lock --self-test
+mutation-lock	routine	tools/mutation-lock --self-test && tools/mutation-lock --wiring

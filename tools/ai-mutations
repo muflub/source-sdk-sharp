@@ -112,6 +112,9 @@ class Edit:
 
     def apply(self):
         p = path(self.rel)
+        # The mark first (tools/mutation-lock mark): killed before the restore, it leaves the mutant named and every later
+        # build refused.
+        subprocess.run([os.path.join(ROOT, "tools", "mutation-lock"), "mark", self.rel], check=True)
         if self.create:
             assert not os.path.exists(p), "%s already exists" % self.rel
             with open(p, "w") as f:
@@ -137,13 +140,12 @@ class Edit:
         if self.create:
             if os.path.exists(p):
                 os.remove(p)
-            return
-        if getattr(self, "original", None) is None:
-            return
-        with open(p, "w") as f:
-            f.write(self.original)
-        os.utime(p, None)
-        os.chmod(p, self.mode)
+        elif getattr(self, "original", None) is not None:
+            with open(p, "w") as f:
+                f.write(self.original)
+            os.utime(p, None)
+            os.chmod(p, self.mode)
+        subprocess.run([os.path.join(ROOT, "tools", "mutation-lock"), "unmark", self.rel], check=True)
 
 
 TOUCH_AI = Edit("src/ai/core/Brain/Brain.cs", None, "// ai-mutations: an AI edit beside the mutant\n")

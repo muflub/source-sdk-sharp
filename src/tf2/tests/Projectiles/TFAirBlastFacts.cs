@@ -332,6 +332,59 @@ public class TFAirBlastFacts
         Assert.Equal(TFAirBlastDefs.LoseFootingDuration, footing.Duration);
     }
 
+    /// <summary>
+    /// The pushed enemy's view punch (tf_weapon_flamethrower.cpp:1702-1709): his own ApplyPunchImpulseX(RandomInt(10, 15)) sets
+    /// his punch's pitch, its yaw and roll kept; the dial at its top draws 15. The blaster's airblast_pushback_no_viewpunch
+    /// spares him.
+    /// </summary>
+    [Fact]
+    public void The_pushed_enemys_view_is_punched_unless_the_blaster_carries_airblast_pushback_no_viewpunch()
+    {
+        (EntityHandle, Vector)? Punch(bool spared)
+        {
+            var rig = new FlameRig();
+            rig.Directory.Instance = null;
+            rig.Engine.FillsSphere(FlameRig.Victim);
+            rig.Engine.Returns("Entities.IsPlayer", true);
+            InsideCone(rig);
+            Teams(rig, targetTeam: 3, blasterTeam: 2);
+            Centers(rig, targetCenter: new Vector(0f, 512f, 64f), blasterCenter: new Vector(0f, 0f, 64f));
+            rig.Engine.Returns("Players.GetPunch", new Vector(1f, 3f, 4f));
+            rig.Random.At = 1f;
+            if (spared)
+                rig.Owners.Items[3] = rig.AttributeItem(TFFlameEffects.NoViewPunchAttribute, AttributeDescriptionFormat.Additive, 1f);
+
+            rig.Effects.AirBlast(Attack(), Script());
+
+            Assert.NotNull(rig.Engine.Last("Entities.ApplyVelocityImpulse"));
+            return rig.Engine.Last("Players.SetPunch") is { } set ? (set.ArgAs<EntityHandle>(0), set.ArgAs<Vector>(1)) : null;
+        }
+
+        Assert.Equal(((FlameRig.Victim, new Vector(15f, 3f, 4f)), ((EntityHandle, Vector)?)null), (Punch(spared: false), Punch(spared: true)));
+    }
+
+    /// <summary>
+    /// Stock's CanAirBlastPushPlayer (tf_weapon_flamethrower.cpp:368-381, the gate at :1660): a blaster whose item carries
+    /// airblast_pushback_disabled neither pushes nor punches an enemy in its cone.
+    /// </summary>
+    [Fact]
+    public void A_blaster_carrying_airblast_pushback_disabled_pushes_and_punches_no_enemy()
+    {
+        var rig = new FlameRig();
+        rig.Directory.Instance = null;
+        rig.Engine.FillsSphere(FlameRig.Victim);
+        rig.Engine.Returns("Entities.IsPlayer", true);
+        InsideCone(rig);
+        Teams(rig, targetTeam: 3, blasterTeam: 2);
+        Centers(rig, targetCenter: new Vector(0f, 512f, 64f), blasterCenter: new Vector(0f, 0f, 64f));
+        rig.Engine.Returns("Players.GetPunch", Vector.Zero);
+        rig.Owners.Items[3] = rig.AttributeItem(TFFlameEffects.NoPushAttribute, AttributeDescriptionFormat.Additive, 1f);
+
+        rig.Effects.AirBlast(Attack(), Script());
+
+        Assert.Equal((false, false), (rig.Engine.Last("Entities.ApplyVelocityImpulse") is not null, rig.Engine.Last("Players.SetPunch") is not null));
+    }
+
     [Fact]
     public void A_target_running_at_the_blaster_is_reflected_first()
     {

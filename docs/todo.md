@@ -105,18 +105,7 @@ From batch 13's lane reviews (round 2 wave 3), one row each with its change poin
   rocket, so most Soldier sentry kills come from outside it. More would need the Soldiers to seek the sentry's scene
   (`TFSoldierSplash.cs`, `Scene`; `TFSoldierPlay.cs`, `Shell`). The default stays 1 (user 2026-11-26).
 - r5pyr: a friendly building's swing (the wrench's, the Homewrecker's on a sapper) traces its line ignoring only the swinger, where stock's `CTraceFilterIgnorePlayers` ignores every player (`tf_weapon_wrench.cpp:170-186`): an Engineer hugging his sentry stops a Pybro's swing at the sapper (`TFSapperUse.PickFriendlyBuilding`, the buildings' game side). Next: trace the line on past a struck player from its end, ignoring him, a few times; a hull blocked by a player falls to the reach pick below it; `BuildingsRig` answers `IsPlayer` per handle and honours the ignore handle, with a fact for an Engineer on the line.
-- r5pyr: the airblast's view punch on the pushed player (`ApplyPunchImpulseX( RandomInt( 10, 15 ) )` unless `airblast_pushback_no_viewpunch`, tf_weapon_flamethrower.cpp:1702-1709) is not ported in `TFFlameEffects.DeflectPlayer`: the punch lives in `TFDamageLayer.Flinch`'s private path. Next: a punch seam the damage layer and the airblast share, with a fact.
 - r5pyr: the Pyro's push flight lets an airborne body climb a kerb up to a step over its feet (`TFPyro.Shoves.cs` `Fly`, the wall test `solid > q.Z + StepRise`), where in the air a body steps up nothing (stock's `AirMove` has no step move). Input: `ARailingAtTheRimStopsTheBody`'s layout with the rail 20 u high instead of 32. A level push leaves at 592 u/s flat and 100 u/s up, the feet are 5.8 u up at the rail 54 u on, and 20 is under 23.8, so the body lands on the rail, slides off and reads Lethal; kerbs of about 6 to 23 u read so, 24 u and up are walls. The tolerance cannot go to zero: the free space's floors are quantised to the nav's voxel, and a small one walls the body on its own floor (review r5pyr2, finding 5). Next: an airborne tolerance from the voxel's height, with a fact on the 20 u rail.
-- r5snp: `tools/mutation-lock`'s lows (review r5-snp2 section 4):
-  - a harness killed outright leaves its mutant in the file and the lock free, and the next build compiles it: the
-    harness writes the mutated path into `bin/mutation.pending` and removes it on restore, and the build refuses while
-    it exists;
-  - the wait line names no holder: the holder writes its pid and `--say` into the lock file and the wait prints them;
-  - `lock_path()` and the wiring have no check (every self-test case passes `path=`; removing the re-exec from
-    `buildsourcesharp` or a harness stays green): a case that runs `lock_path()` and a check that each of the four
-    callers re-execs;
-  - `SS_MUTATION_LOCK_HELD` names no tree (a holder building another tree skips its lock; an exported `=1` turns the
-    lock off): set it to the lock's path and compare.
 - r5snp: a Sniper's first spot is drawn before it knows of its team's other Snipers: on cp_granary (two Marksmen on
   red, six runs) every Sniper drew its first spot alone and learnt of the other only after (the dropped redraw's
   counters, `sniper.first_redraws` 1 and `sniper.first_snipers` 2 in every run). With slots whose gap is a multiple of
@@ -124,7 +113,9 @@ From batch 13's lane reviews (round 2 wave 3), one row each with its change poin
   and without a redraw). The idea: draw the first spot again while the bot has not reached it and its team's Snipers
   change (kept at tag `archive/r5snp2-redraw`, with two facts). It comes back only with a measure that shows sharing
   without it and none with it, and with the 2 of 6 runs where the lower-slot Sniper went "to the point" at 15 s
-  (`ObjectiveUnattended`) explained.
+  (`ObjectiveUnattended`) explained. Snipers who count the team differently can also meet since the first spots are drawn by
+  rank and coin (review b22 S5): three Snipers and a band of six, slot 2 knowing both others (rank 0 of 3, spots 0 and 3)
+  and slot 5 knowing only slot 2 (rank 1 of 2, spots 1, 3 and 5) take spot 3 together one time in six.
 
 ## TF2 bots: batch 14's open items (2026-11-27)
 

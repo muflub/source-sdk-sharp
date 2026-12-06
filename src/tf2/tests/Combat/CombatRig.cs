@@ -382,7 +382,9 @@ internal sealed class CombatRig
                                   Conditions, Engine, Engine, Mediguns, Damage, Healing, Temps, Engine, Engine,
                                   Engine, ConVars.Declared<TFRocketPackImpactPushMinConVar>(),
                                   ConVars.Declared<TFRocketPackImpactPushMaxConVar>(),
-                                  spies ?? new TF2.Tests.Player.IdleSkillSpies());
+                                  spies ?? new TF2.Tests.Player.IdleSkillSpies(),
+                                  new TFPunchImpulse(Players, Engine, Entities, new TFWeaponScripts(Log, files), new TF2.Shared.Econ.AttributeHooks(),
+                                                     Owners, Clock));
         Rules = new TFDamageRules(Players, Engine, Scopes, Carriers);
         ShoveFlush = new TFScattergunKnockback(Carriers, Engine, Layer);
         ShoveFlush.Attach(CombatRig.Victim);
