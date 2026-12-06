@@ -44,13 +44,15 @@ public sealed partial class DescentMazeNavTests
     public void A_hull_wider_than_the_doorways_stays_in_the_maze_cell_it_starts_in()
     {
         // The control: a 200-wide hull stands in a cell's 256 corridor but passes no doorway (192 between the frame's
-        // posts), so the walk is held by the maze's real widths.
+        // posts), so the walk is held by the maze's real widths. It starts in the first maze cell whose centre it stands
+        // in: since a room's static props are solid in its nav (MapTools 1.0.7) a cell's dressing can narrow its centre.
         Nav3dReader nav = Nav3dReader.Open(File.ReadAllBytes(BuiltDescentLevelFactAttribute.Nav3d(5, 1)));
         var cells = Enumerable.Range(0, nav.Columns * nav.Rows).Where(c => nav.Cell(c).Room is { } room && MazeRoom().IsMatch(room)).ToArray();
-        var reached = Reached(nav, Centre(nav, cells[0]), 200, GiantHeight);
+        var (start, reached) = cells.Take(12).Select(c => (c, Reached(nav, Centre(nav, c), 200, GiantHeight)))
+            .FirstOrDefault(t => t.Item2.Contains(nav.FindLeaf(Centre(nav, t.c))));
 
-        Assert.Contains(nav.FindLeaf(Centre(nav, cells[0])), reached);
-        Assert.DoesNotContain(cells.Skip(1), c => reached.Contains(nav.FindLeaf(Centre(nav, c))));
+        Assert.NotNull(reached);
+        Assert.DoesNotContain(cells.Where(c => c != start), c => reached.Contains(nav.FindLeaf(Centre(nav, c))));
     }
 
     private static int CellOf(Nav3dReader nav, Vec3 p) =>
