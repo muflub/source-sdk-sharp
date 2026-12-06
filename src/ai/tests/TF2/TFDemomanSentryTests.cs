@@ -571,30 +571,99 @@ public sealed class TFDemomanSentryTests
     }
 
     /// <summary>
-    /// Two full sets detonated at a sentry he has not seen since (it may be gone: a decide knows only what it sees) end the
-    /// laying; one does not.
+    /// The kill feed's line for the sentry being laid at (object_destroyed, <see cref="AiEventKind.BuildingDestroyed"/>) ends
+    /// the laying, as stock's "Sentry destroyed": he lays no more at it, and it is not picked again though he saw it a
+    /// moment ago.
     /// </summary>
     [Fact]
-    public void TwoSetsAtAnUnseenSentryEndTheLaying()
+    public void TheFeedNamingTheSentryDestroyedEndsTheLaying()
     {
         AiVector sentry = Mid + new AiVector(800f, 0f, 0f);
         TFField f = Laying(sentry);
-        long ends = -1;
-        for (int set = 0; set < 2; set++)
+        f.StepSeeing(Holding(Mid), null, [], [AiEvent.BuildingDestroyed(f.Bot, new Tick(f.Tick + 1), 900, ActorId.None)]);
+        string[] after = [.. Enumerable.Range(0, 4).Select(_ =>
         {
-            ThingFacts[] laid = [Own(310 + (set * 3), Mid + new AiVector(500f, 0f, 0f)), Own(311 + (set * 3), Mid + new AiVector(500f, 60f, 0f)),
-                                 Own(312 + (set * 3), Mid + new AiVector(500f, -60f, 0f))];
+            f.StepSeeing(Holding(Mid), null, []);
+            return f.Decider.Doing.Verdict;
+        })];
+        Assert.Equal(1L, Counter(f, "demoman.sentry_fed_ends"));
+        Assert.DoesNotContain(after, IsLaying);
+        Assert.DoesNotContain(after, v => v == "to a sentry's stand");
+    }
+
+    /// <summary>Another building's line in the feed, with his sentry out of view, does not end the laying.</summary>
+    [Fact]
+    public void AnotherBuildingInTheFeedDoesNotEndTheLaying()
+    {
+        AiVector sentry = Mid + new AiVector(800f, 0f, 0f);
+        TFField f = Laying(sentry);
+        f.StepSeeing(Holding(Mid), null, [], [AiEvent.BuildingDestroyed(f.Bot, new Tick(f.Tick + 1), 901, ActorId.None)]);
+        f.StepSeeing(Holding(Mid), null, []);
+        Assert.Equal(0L, Counter(f, "demoman.sentry_fed_ends"));
+        Assert.True(IsLaying(f.Decider.Doing.Verdict), f.Decider.Doing.Verdict);
+    }
+
+    /// <summary>
+    /// A feed line older than his last sight of a sentry with that id (the id's earlier building) does not end the laying
+    /// at the one he sees now.
+    /// </summary>
+    [Fact]
+    public void AFeedLineOlderThanTheSightDoesNotEndTheLaying()
+    {
+        AiVector sentry = Mid + new AiVector(800f, 0f, 0f);
+        TFField f = Laying(sentry);
+        f.StepSeeing(Holding(Mid), null, [Sentry(sentry)], [AiEvent.BuildingDestroyed(f.Bot, new Tick(f.Tick - 1), 900, ActorId.None)]);
+        f.StepSeeing(Holding(Mid), null, [Sentry(sentry)]);
+        Assert.Equal(0L, Counter(f, "demoman.sentry_fed_ends"));
+        Assert.True(IsLaying(f.Decider.Doing.Verdict), f.Decider.Doing.Verdict);
+    }
+
+    /// <summary>Standing at <paramref name="at"/>, two sets laid 500 u on with the sentry out of the view, each detonated; then two decides with nothing out.</summary>
+    private static void TwoUnseenSets(TFField f, AiVector at)
+    {
+        for (int set = 0; set < TFDemomanSentryKill.UnseenSets; set++)
+        {
+            ThingFacts[] laid = [Own(310 + (set * 3), at + new AiVector(500f, 0f, 0f)), Own(311 + (set * 3), at + new AiVector(500f, 60f, 0f)),
+                                 Own(312 + (set * 3), at + new AiVector(500f, -60f, 0f))];
             bool went = false;
             for (int n = 0; n < 20 && !went; n++)
-                went = Detonates(f, f.StepSeeing(Holding(Mid, clip: 5), null, laid));
+                went = Detonates(f, f.StepSeeing(Holding(at, clip: 5), null, laid));
             Assert.True(went, $"set {set} not detonated");
             for (int n = 0; n < 2; n++)
-                f.StepSeeing(Holding(Mid, clip: 5), null, []);
-            if (set == 0)
-                ends = Counter(f, "demoman.sentry_unseen_ends");
+                f.StepSeeing(Holding(at, clip: 5), null, []);
         }
+    }
 
-        Assert.Equal((0L, 1L), (ends, Counter(f, "demoman.sentry_unseen_ends")));
+    /// <summary>
+    /// Sets detonated at a sentry he saw in the laying, then lost, do not end it (stock lays on while the sentry lives; the feed
+    /// tells him when it does not).
+    /// </summary>
+    [Fact]
+    public void SetsAtASentrySeenInTheLayingDoNotEndIt()
+    {
+        TFField f = Laying(Mid + new AiVector(800f, 0f, 0f));
+        TwoUnseenSets(f, Mid);
+        Assert.True(IsLaying(f.Decider.Doing.Verdict), f.Decider.Doing.Verdict);
+        Assert.Equal(0L, Counter(f, "demoman.sentry_unseen_ends"));
+    }
+
+    /// <summary>
+    /// The feed's fallback (the coordinator's ruling on review r5-dem's finding 3): a laying begun at a sentry he knows but does not
+    /// see (the opportunistic shot from a corner), not seen since, ends after <see cref="TFDemomanSentryKill.UnseenSets"/> sets, as a
+    /// sentry gone with no feed line would be laid at until the launcher was dry.
+    /// </summary>
+    [Fact]
+    public void SetsAtASentryNotSeenSinceTheLayingBeganEndIt()
+    {
+        var f = new TFField(weapons: Weapons, jumps: new LevelJumps(Level(2000f))) { Hud = StockKit() };
+        AiVector at = new(0f, 0f, 0f), sentry = new(800f, 0f, 0f);
+        f.StepSeeing(Holding(new AiVector(-1200f, 0f, 0f)), null, [Sentry(sentry)]);
+        for (int n = 0; n < 3; n++)
+            f.StepSeeing(Holding(at), null, []);
+        Assert.True(IsLaying(f.Decider.Doing.Verdict), f.Decider.Doing.Verdict);
+        TwoUnseenSets(f, at);
+        Assert.Equal(1L, Counter(f, "demoman.sentry_unseen_ends"));
+        Assert.False(IsLaying(f.Decider.Doing.Verdict), f.Decider.Doing.Verdict);
     }
 
     /// <summary>A laying that launches nothing for its idle bound (the launcher's bar never begins) ends: the sentry is given up.</summary>

@@ -36,7 +36,7 @@ public sealed class TFBotGame(WeaponCatalog catalog, TFWeaponScripts scripts, TF
     /// <see cref="Nav.TFWalkCosts"/>.
     /// </summary>
     public IDecider Decider(BrainSetup setup)
-        => new Trees.TFDecider(setup, Classes()) { Feel = feel.Read(), Jumps = jumps?.Book, CourseEnds = _ends, Pin = pins?.Of(setup.Bot), RouteDashes = dashes, Walks = walks,
+        => new Trees.TFDecider(setup, Classes()) { Feel = feel.Read(), Jumps = jumps?.Book, StickyJumps = jumps?.StickyBook, CourseEnds = _ends, Pin = pins?.Of(setup.Bot), RouteDashes = dashes, Walks = walks,
                                      ScoutCleaverAim = cleaverAim?.Value ?? 1, RocketSelfDamageMax = rocketSelfDamageMax?.Value ?? 0f, HurtBrushes = _hurt };
 
     public AbilityTable Abilities => _abilities;

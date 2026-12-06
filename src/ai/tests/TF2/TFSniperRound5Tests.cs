@@ -100,6 +100,28 @@ public sealed class TFSniperRound5Tests
         Assert.Equal("backing off (too near)", f.Decider.Doing.Verdict);
     }
 
+    /// <summary>
+    /// The crit jar thrown at one Soldier, who is then out of sight while another, dry, stands 250 u off: the close behind the
+    /// jar is for the man it went at, so the bot backs off from the other (review r5-snp2: the 0.6 s closed on whatever target
+    /// was inside 350 u).
+    /// </summary>
+    [Fact]
+    public void TheCloseBehindACritJarIsForItsMarkAlone()
+    {
+        TFField f = Jarate();
+        bool thrown = false;
+        for (int n = 0; n < 12 && !thrown; n++)
+            thrown = Step(f, TFSniperPlayTests.JarKind, 1f, 250f).Action.Kind == ActionKind.Fire;
+        Assert.True(thrown, "no throw");
+        var other = TFSniperPlayTests.Drawn(new ActorId(6, 0x4000_0001), Middle + new AiVector(250f, 60f, 0f), TFClass.Soldier);
+        for (int n = 1; n <= 5; n++)
+        {
+            f.Hud = Bushwacka(0f);
+            f.StepDrawn(TFSniperPlayTests.Me(Middle, TFSniperPlayTests.Rifle), TFField.Ctf(), other);
+            Assert.NotEqual("closing behind a crit jar", f.Decider.Doing.Verdict);
+        }
+    }
+
     /// <summary>The bow (a weapon table with it) for a pinned Huntsman with the Bushwacka.</summary>
     private static readonly WeaponKnowledge BowWeapons = new([
         .. TFSniperPlayTests.Weapons.All,
@@ -293,18 +315,34 @@ public sealed class TFSniperRound5Tests
     // ------------------------------------------------------------------ the first spot
 
     /// <summary>
-    /// One spot in stock's band, six kept, two Snipers on the team: the first takes the band's spot and the second the whole
-    /// list's next, whatever either's draw (it was the band's one spot for both).
+    /// One spot in stock's band, six kept, two Snipers on the team: the first takes the band's spot and the second one past it,
+    /// whatever either's draw and coin (it was the band's one spot for both); the second's coin picks among the five past it.
     /// </summary>
     [Fact]
     public void WithOneBandSpotTwoSnipersStartApart()
     {
-        foreach (int draw in new[] { 0, 1, 2, 3, 5, 7 })
-        {
-            int first = TFSniperClass.FirstSpot(stock: 1, n: 6, draw: draw, rank: 0, snipers: 2);
-            int second = TFSniperClass.FirstSpot(stock: 1, n: 6, draw: draw + 1, rank: 1, snipers: 2);
-            Assert.Equal((0, 1), (first, second));
-        }
+        int[] coins = [0, 1, 2, 3, 5, 7, 11, 40];
+        int[] firsts = [.. coins.Select(c => TFSniperClass.FirstSpot(stock: 1, n: 6, draw: c, rank: 0, snipers: 2, coin: c))];
+        int[] seconds = [.. coins.Select(c => TFSniperClass.FirstSpot(stock: 1, n: 6, draw: c + 1, rank: 1, snipers: 2, coin: c))];
+        Assert.All(firsts, f => Assert.Equal(0, f));
+        Assert.All(seconds, x => Assert.InRange(x, 1, 5));
+        Assert.True(seconds.Distinct().Count() > 1, $"the second Sniper always took {seconds[0]}");
+    }
+
+    /// <summary>
+    /// Four spots in stock's band, two Snipers: each keeps to the band and to its own spots (the first 0 or 2, the second 1 or
+    /// 3), so no coin of either meets any coin of the other, and the first does not start at the band's first spot every life
+    /// (review r5-snp2: with a team, rank % n had no coin).
+    /// </summary>
+    [Fact]
+    public void ATeamsFirstSniperIsDrawnAmongItsBandSpots()
+    {
+        int[] coins = [.. Enumerable.Range(0, 8)];
+        int[] firsts = [.. coins.Select(c => TFSniperClass.FirstSpot(stock: 4, n: 6, draw: 0, rank: 0, snipers: 2, coin: c))];
+        int[] seconds = [.. coins.Select(c => TFSniperClass.FirstSpot(stock: 4, n: 6, draw: 0, rank: 1, snipers: 2, coin: c))];
+        Assert.Equal(new[] { 0, 2 }, firsts.Distinct().Order().ToArray());
+        Assert.Equal(new[] { 1, 3 }, seconds.Distinct().Order().ToArray());
+        Assert.Empty(firsts.Intersect(seconds));
     }
 
     /// <summary>A lone Sniper's first spot is drawn among the band's (two of six here), as before: never one outside it.</summary>

@@ -209,7 +209,10 @@ public class PathSmootherTests
     }
 
     /// <summary>A graph of 16 u cells at z 0 where <paramref name="rows"/> has a '.' (row 0 at the top, y down as the rows go), each joined to its four neighbours.</summary>
-    private static (NavGraph Graph, Dictionary<(int, int), CellId> Ids) Plan16(params string[] rows)
+    private static (NavGraph Graph, Dictionary<(int, int), CellId> Ids) Plan16(params string[] rows) => Plan16Hops(rows, []);
+
+    /// <summary>As <see cref="Plan16"/>, with a door hop both ways between each pair of (column, row) cells in <paramref name="hops"/>.</summary>
+    internal static (NavGraph Graph, Dictionary<(int, int), CellId> Ids) Plan16Hops(string[] rows, ((int, int) A, (int, int) B)[] hops)
     {
         var b = new NavGraphBuilder();
         var ids = new Dictionary<(int, int), CellId>();
@@ -232,7 +235,224 @@ public class PathSmootherTests
                 b.AddBoth(id, s, NavEdgeType.Walk);
         }
 
+        foreach (((int, int) a, (int, int) hb) in hops)
+            b.AddBoth(ids[a], ids[hb], NavEdgeType.Door);
         return (b.Build(), ids);
+    }
+
+    // Two rooms with two gap columns between them (x 80..112), crossed only by a door hop from (7 2) to (4 2); the hop's line
+    // is y 56. The east room's south-east corner is 48 u south of that line.
+    private static readonly string[] HopRooms =
+    [
+        ".....  ........",
+        ".....  ........",
+        ".....  ........",
+        ".....  ........",
+        ".....  ........",
+        ".....  ........",
+    ];
+
+    private static List<PathCorner> SquaredHop(string[] rows, (int, int) from, (int, int) to)
+    {
+        var (g, ids) = Plan16Hops(rows, [((7, 2), (4, 2))]);
+        List<PathCorner> corners = Smoothed16(g, ids[from], ids[to]);
+        PathSmoother.SquareHops(g, ClearanceClass.Stand, new NavObstacleState(0), corners);
+        return corners;
+    }
+
+    /// <summary>
+    /// A path that comes to a forced door hop across its line is brought onto the line a whole approach short of the take-off,
+    /// so the body crosses the gap facing it (the review of r3s14: ctf_2fort's red up door, met off its line by its jamb).
+    /// </summary>
+    [Fact]
+    public void ADoorHopMetAcrossItsLineIsSquaredAWholeApproachShortOfItsTakeOff()
+    {
+        List<PathCorner> corners = SquaredHop(HopRooms, (14, 5), (0, 0));
+        int hop = corners.FindIndex(c => c.Arrive == NavEdgeType.Door);
+        Assert.True(hop >= 2, "the hop is a forced corner after a take-off");
+        Assert.Equal(new AiVector(120f, 56f, 0f), corners[hop - 1].Point);
+        Assert.Equal(new AiVector(120f + PathSmoother.HopApproach, 56f, 0f), corners[hop - 2].Point);
+    }
+
+    /// <summary>A path already on the hop's line is left as it is.</summary>
+    [Fact]
+    public void ADoorHopMetAlongItsLineIsLeftAsItIs()
+    {
+        var (g, ids) = Plan16Hops(HopRooms, [((7, 2), (4, 2))]);
+        List<PathCorner> corners = Smoothed16(g, ids[(14, 2)], ids[(0, 2)]);
+        var before = corners.ToList();
+        PathSmoother.SquareHops(g, ClearanceClass.Stand, new NavObstacleState(0), corners);
+        Assert.Equal(before, corners);
+    }
+
+    /// <summary>When the line back from the take-off runs into a wall, no corner is added: the body walks there as before.</summary>
+    [Fact]
+    public void ADoorHopWithAWallBehindItsTakeOffIsLeftAsItIs()
+    {
+        string[] rows =
+        [
+            ".....  ........",
+            ".....  ........",
+            ".....  . ......",
+            ".....  ........",
+            ".....  ........",
+            ".....  ........",
+        ];
+        var (g, ids) = Plan16Hops(rows, [((7, 2), (4, 2))]);
+        List<PathCorner> corners = Smoothed16(g, ids[(14, 5)], ids[(0, 0)]);
+        var before = corners.ToList();
+        PathSmoother.SquareHops(g, ClearanceClass.Stand, new NavObstacleState(0), corners);
+        Assert.Equal(before, corners);
+    }
+
+    // HopRooms two rows taller (y 0..128), the hop from (7 4) to (4 4) still along y 56, and a post: the cell x 160..176,
+    // y 64..80, just north of the hop's line (the review of r5nav's probe).
+    private static readonly string[] HopRoomsPost =
+    [
+        ".....  ........",
+        ".....  ........",
+        ".....  ........",
+        ".....  ... ....",
+        ".....  ........",
+        ".....  ........",
+        ".....  ........",
+        ".....  ........",
+    ];
+
+    /// <summary>The nearest any leg of <paramref name="corners"/> comes to the box (x0 y0)..(x1 y1), in the ground plane.</summary>
+    private static float NearestTo(List<PathCorner> corners, float x0, float y0, float x1, float y1)
+    {
+        float best = float.MaxValue;
+        for (int i = 0; i + 1 < corners.Count; i++)
+        {
+            AiVector a = corners[i].Point, b = corners[i + 1].Point;
+            for (int s = 0; s <= 200; s++)
+            {
+                AiVector p = a + ((b - a) * (s / 200f));
+                float dx = MathF.Max(MathF.Max(x0 - p.X, 0f), p.X - x1), dy = MathF.Max(MathF.Max(y0 - p.Y, 0f), p.Y - y1);
+                best = MathF.Min(best, MathF.Sqrt((dx * dx) + (dy * dy)));
+            }
+        }
+
+        return best;
+    }
+
+    /// <summary>
+    /// The squared leg keeps the wall margin: a post beside it, 0.5 u off the line to the approach corner, leaves the path as
+    /// the shortcut made it (the review of r5nav: 246 of 1,440 squared paths came under 10 u from a post).
+    /// </summary>
+    [Fact]
+    public void ADoorHopIsNotSquaredPastAPost()
+    {
+        var (g, ids) = Plan16Hops(HopRoomsPost, [((7, 4), (4, 4))]);
+        List<PathCorner> corners = Smoothed16(g, ids[(14, 1)], ids[(0, 4)], new AiVector(226f, 109f, 0f));
+        float before = NearestTo(corners, 160f, 64f, 176f, 80f);
+        PathSmoother.SquareHops(g, ClearanceClass.Stand, new NavObstacleState(0), corners);
+        Assert.True(before >= 10f, $"the shortcut's path keeps {before} u off the post");
+        Assert.True(NearestTo(corners, 160f, 64f, 176f, 80f) >= 10f, $"the squared path keeps {NearestTo(corners, 160f, 64f, 176f, 80f)} u off the post");
+    }
+
+    /// <summary>A leg to the approach corner that cannot be walked (a hole on it, the margin's side points both on floor) leaves the path as it is.</summary>
+    [Fact]
+    public void ADoorHopIsNotSquaredOverAHole()
+    {
+        string[] rows =
+        [
+            ".....  ........",
+            ".....  ........",
+            ".....  .... ...",
+            ".....  ........",
+            ".....  ........",
+            ".....  ........",
+            ".....  ........",
+            ".....  ........",
+        ];
+        var (g, _) = Plan16Hops(rows, [((7, 4), (4, 4))]);
+        var corners = new List<PathCorner>
+        {
+            new(new AiVector(200f, 104f, 0f), NavEdgeType.Walk),
+            new(new AiVector(120f, 56f, 0f), NavEdgeType.Walk),
+            new(new AiVector(72f, 56f, 0f), NavEdgeType.Door),
+        };
+        var before = corners.ToList();
+        PathSmoother.SquareHops(g, ClearanceClass.Stand, new NavObstacleState(0), corners);
+        Assert.Equal(before, corners);
+    }
+
+    /// <summary>A post beside the leg to the approach corner, 9.2 u off it and far from the corner itself, leaves the path as it is: the leg asks the margin as a shortcut does.</summary>
+    [Fact]
+    public void ADoorHopIsNotSquaredWhenItsLegPassesAPost()
+    {
+        string[] rows =
+        [
+            ".....  ........",
+            ".....  ........",
+            ".....  ........",
+            ".....  ..... ..",
+            ".....  ........",
+            ".....  ........",
+            ".....  ........",
+            ".....  ........",
+        ];
+        var (g, _) = Plan16Hops(rows, [((7, 4), (4, 4))]);
+        var corners = new List<PathCorner>
+        {
+            new(new AiVector(200f, 104f, 0f), NavEdgeType.Walk),
+            new(new AiVector(120f, 56f, 0f), NavEdgeType.Walk),
+            new(new AiVector(72f, 56f, 0f), NavEdgeType.Door),
+        };
+        var before = corners.ToList();
+        PathSmoother.SquareHops(g, ClearanceClass.Stand, new NavObstacleState(0), corners);
+        Assert.Equal(before, corners);
+    }
+
+    /// <summary>
+    /// A new corner 8 u under a post, its leg arriving from the south 17 u off the post's corner (no wall beside it for the
+    /// margin's side points, which forgive the leg's last 12 u), is not made: the corner itself keeps the margin on one side.
+    /// </summary>
+    [Fact]
+    public void ADoorHopIsNotSquaredOntoACornerUnderAPost()
+    {
+        var (g, _) = Plan16Hops(HopRoomsPost, [((7, 4), (4, 4))]);
+        var corners = new List<PathCorner>
+        {
+            new(new AiVector(200f, 8f, 0f), NavEdgeType.Walk),
+            new(new AiVector(120f, 56f, 0f), NavEdgeType.Walk),
+            new(new AiVector(72f, 56f, 0f), NavEdgeType.Door),
+        };
+        var before = corners.ToList();
+        PathSmoother.SquareHops(g, ClearanceClass.Stand, new NavObstacleState(0), corners);
+        Assert.Equal(before, corners);
+    }
+
+    /// <summary>The same leg with no hole is squared, so the refusal above is the hole's.</summary>
+    [Fact]
+    public void ThatLegWithNoHoleIsSquared()
+    {
+        var (g, _) = Plan16Hops([.. Enumerable.Repeat(".....  ........", 8)], [((7, 4), (4, 4))]);
+        var corners = new List<PathCorner>
+        {
+            new(new AiVector(200f, 104f, 0f), NavEdgeType.Walk),
+            new(new AiVector(120f, 56f, 0f), NavEdgeType.Walk),
+            new(new AiVector(72f, 56f, 0f), NavEdgeType.Door),
+        };
+        PathSmoother.SquareHops(g, ClearanceClass.Stand, new NavObstacleState(0), corners);
+        Assert.Equal(new AiVector(160f, 56f, 0f), corners[1].Point);
+    }
+
+    /// <summary>A corner before the take-off nearer than twice the approach gets one half the way back along the line.</summary>
+    [Fact]
+    public void ADoorHopMetFromNearIsSquaredHalfTheWayBack()
+    {
+        var (g, ids) = Plan16Hops(HopRooms, [((7, 2), (4, 2))]);
+        var corners = new List<PathCorner>
+        {
+            new(new AiVector(152f, 40f, 0f), NavEdgeType.Walk),
+            new(new AiVector(120f, 56f, 0f), NavEdgeType.Walk),
+            new(new AiVector(72f, 56f, 0f), NavEdgeType.Door),
+        };
+        PathSmoother.SquareHops(g, ClearanceClass.Stand, new NavObstacleState(0), corners);
+        Assert.Equal(new AiVector(136f, 56f, 0f), corners[1].Point);
     }
 
     private static List<PathCorner> Smoothed16(NavGraph g, CellId from, CellId to, AiVector? start = null, AiVector? end = null)

@@ -342,8 +342,13 @@ as batch 11 (`597fd806a`, 120 commits). Open after it:
 - **Grenades:** the Scout bot throws the Flying Guillotine and its hits are logged per throw (lane r5sct,
   `ai_tf_scout_cleaver_log`: cp_granary, 57 throws and 6 strikes by four Harassers in 300 s at `ac086b9676`). The
   same-build A/B of `ai_tf_scout_cleaver_aim` at `d59f6230e2` (cp_granary, four Harassers, 300 s dedicated, six runs an
-  arm) shows no effect: strikes per throw by run 0.17-0.44 (arm 0, launch arc and lead), 0.28-0.44 (arm 1, physics arc
-  and lead), 0.20-0.64 (arm 2, physics arc, launch lead); 28/119, 39/120, 39/129 in all. Arm 1 stays the default. The generic
+  arm: 28/119, 39/120, 39/129 strikes per throw) is no verdict on the aim: its throws were at marks standing still and at
+  remembered places, because the throw's unnamed look restarted the view's reaction every decide and a running mark was
+  never thrown at. Run again at `40580e307f` (the look names its mark and leads by the
+  view's lag, no press at a mark out of sight, the 0.1 s toss; same map, bots and length): strikes per logged throw by run
+  0.26-0.65 (arm 0), 0.38-0.65 (arm 1), 0.41-0.70 (arm 2), 56/165, 76/155, 76/140 in all; the runs overlap, so no
+  effect is shown and arm 1 stays the default. Unaimed give-ups fell from 21-48 a run to 2-12; 3-17 a run give up on a
+  lost mark. The generic
   `ITFProjectileSpawner.Spawn` pipe is unfaced and unspun; the stock-ab render tracer no longer compiles.
 
 ## 9. Decisions

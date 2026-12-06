@@ -26,16 +26,19 @@ namespace SourceSharp.Ai.Tests.Jump;
 public class TFJumpsTests
 {
     /// <summary>The game's files: the rocket launcher's script, as the mod's tests hold it.</summary>
-    private sealed class LauncherScript(bool present = true) : IEngineFiles
+    private sealed class LauncherScript(bool present = true, bool sticky = false) : IEngineFiles
     {
-        private const string Script = "scripts/tf_weapon_rocketlauncher.txt";
+        private const string Script = "scripts/tf_weapon_rocketlauncher.txt", StickyScript = "scripts/tf_weapon_pipebomblauncher.txt";
 
         public int GameFileSize(string path) => ReadGameFileBytes(path)?.Length ?? -1;
 
         public string? ReadGameFile(string path) => ReadGameFileBytes(path) is { } bytes ? System.Text.Encoding.UTF8.GetString(bytes) : null;
 
+        // The sticky launcher's script only when asked (round 2's S3): every other fact's level opens no sticky pass.
         public byte[]? ReadGameFileBytes(string path)
-            => present && path == Script ? File.ReadAllBytes(RepoLayout.Repo("src", "tf2", "tests", "TestData", "weapons", "tf_weapon_rocketlauncher.txt")) : null;
+            => present && path == Script ? File.ReadAllBytes(RepoLayout.Repo("src", "tf2", "tests", "TestData", "weapons", "tf_weapon_rocketlauncher.txt"))
+               : sticky && path == StickyScript ? File.ReadAllBytes(RepoLayout.Repo("src", "tf2", "tests", "TestData", "weapons", "tf_weapon_pipebomblauncher.txt"))
+               : null;
 
         public byte[]? ReadFileOnPath(string path, string pathId) => ReadGameFileBytes(path);
     }
@@ -90,11 +93,11 @@ public class TFJumpsTests
     }
 
     private static Rig Service(bool script = true, ITFLevelEntities? placed = null, string? cache = null, string? skip = null, ExperienceSlot? snapshots = null,
-                               TFBlastLinks? published = null)
+                               TFBlastLinks? published = null, bool sticky = false)
     {
         var log = new Log();
         var nav = new Navigation { CacheDirectory = cache };
-        return new Rig(new TFJumps(Sims(), new global::TF2.Shared.TFWeaponScripts(log, new LauncherScript(script)), Classes(), nav, log, placed, published: published,
+        return new Rig(new TFJumps(Sims(), new global::TF2.Shared.TFWeaponScripts(log, new LauncherScript(script, sticky)), Classes(), nav, log, placed, published: published,
                                    skip: DeclaredConVars.Holding<TFLinksSkipConVar>(skip), snapshots: snapshots), nav, log);
     }
 
@@ -325,6 +328,141 @@ public class TFJumpsTests
         none.Jumps.OnPreThink(TickSeconds);
         LinksDone(none.Jumps);
         Assert.Equal(1, SeedsOf(none));
+    }
+
+    /// <summary>
+    /// With the sticky launcher's script, the level's sticky links (round 2's S3, the Demoman's) are found on a worker beside the
+    /// rocket's and published apart: the sticky set for the profile, the sticky book with a plan for each link that lays its
+    /// sticky an arm's time before the jump; the ability's name gets the sticky program, not the rocket's; the dev API counts
+    /// them. Without the script there is none, and the dev API says why.
+    /// </summary>
+    [JumpMapFact]
+    public void TheLevelsStickyLinksAreFoundAndPublishedApart()
+    {
+        Rig rig = Service(sticky: true);
+        rig.Nav.Current = Level();
+        rig.Jumps.OnPreThink(TickSeconds);
+        Assert.True(rig.Jumps.Reading!.Wait(TimeSpan.FromSeconds(60)));
+        rig.Jumps.OnPreThink(TickSeconds);
+        Task work = rig.Jumps.StickyWork ?? throw new Xunit.Sdk.XunitException("no sticky links' work was started");
+        Assert.True(((IAsyncResult)work).AsyncWaitHandle.WaitOne(TimeSpan.FromSeconds(300)), "the sticky links' work did not end in five minutes");
+        LinksDone(rig.Jumps);
+        JumpLinkSet set = rig.Jumps.StickySet ?? throw new Xunit.Sdk.XunitException($"no sticky links: {rig.Jumps.Json()}");
+        Assert.True(set.Links.Count > 0, "no sticky link on the jump map");
+        Assert.Same(set, rig.Jumps.Published.StickySet);
+        Assert.NotSame(rig.Jumps.LinkSet, set);
+        JumpPlan[] plans = rig.Jumps.StickyBook.LinkPlans();
+        Assert.Equal(set.Links.Count, plans.Length);
+        Assert.All(plans, p => Assert.True(p.Recipe.ShotDelay <= -60 && p.Recipe.RunUp == 0f, $"recipe {p.Recipe}"));
+        Assert.DoesNotContain(rig.Jumps.Book.LinkPlans(), p => plans.Contains(p));
+        IAbilityProgram? sticky = rig.Jumps.Named(TFDemomanClass.StickyJump), rocket = rig.Jumps.Named(TFAbilities.RocketJump);
+        Assert.True(sticky is not null && rocket is not null && !ReferenceEquals(sticky, rocket));
+        using var json = System.Text.Json.JsonDocument.Parse(rig.Jumps.Json());
+        Assert.Equal((set.Links.Count, "found"), (json.RootElement.GetProperty("sticky.links").GetInt32(), json.RootElement.GetProperty("sticky.links.state").GetString()));
+
+        Rig none = Opened();
+        LinksDone(none.Jumps);
+        using var noneJson = System.Text.Json.JsonDocument.Parse(none.Jumps.Json());
+        Assert.Equal((0, "no sticky launcher script"), (noneJson.RootElement.GetProperty("sticky.links").GetInt32(), noneJson.RootElement.GetProperty("sticky.links.state").GetString()));
+    }
+
+    /// <summary>A service with the sticky launcher's script, <paramref name="level"/> set, its sticky links' work ended and the rocket's.</summary>
+    private static Rig StickyDone(LoadedNav level, string? cache = null)
+    {
+        Rig rig = Service(sticky: true, cache: cache);
+        rig.Nav.Current = level;
+        rig.Jumps.OnPreThink(TickSeconds);
+        Assert.True(rig.Jumps.Reading!.Wait(TimeSpan.FromSeconds(60)));
+        rig.Jumps.OnPreThink(TickSeconds);
+        Task work = rig.Jumps.StickyWork ?? throw new Xunit.Sdk.XunitException("no sticky links' work was started");
+        Assert.True(((IAsyncResult)work).AsyncWaitHandle.WaitOne(TimeSpan.FromSeconds(300)), "the sticky links' work did not end in five minutes");
+        LinksDone(rig.Jumps);
+        return rig;
+    }
+
+    private static string StickyState(Rig rig)
+    {
+        using var json = System.Text.Json.JsonDocument.Parse(rig.Jumps.Json());
+        return json.RootElement.GetProperty("sticky.links.state").GetString()!;
+    }
+
+    /// <summary>
+    /// The sticky links' cache is a file of its own beside the rocket's (review r5-dem, finding 6): the first load finds them and
+    /// writes both files, the second reads the sticky set back from its own.
+    /// </summary>
+    [JumpMapFact]
+    public void TheStickyLinksAreReadBackFromTheirOwnCache()
+    {
+        string dir = Path.Combine(Path.GetTempPath(), "r5dem-sticky-cache-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            LoadedNav level = Level();
+            Rig first = StickyDone(level, dir);
+            Assert.Equal("found", StickyState(first));
+            string[] files = Directory.GetFiles(dir);
+            Assert.Contains(files, f => f.EndsWith(".navgraph." + new JumpLinkCache().Suffix, StringComparison.Ordinal));
+            Assert.Contains(files, f => f.EndsWith(".navgraph." + new JumpLinkCache(kind: "sticky").Suffix, StringComparison.Ordinal));
+
+            Rig second = StickyDone(level, dir);
+            Assert.Equal("read from the cache", StickyState(second));
+            Assert.Equal(first.Jumps.StickySet!.Links.Hash, second.Jumps.StickySet!.Links.Hash);
+        }
+        finally
+        {
+            if (Directory.Exists(dir))
+                Directory.Delete(dir, recursive: true);
+        }
+    }
+
+    /// <summary>A level change empties the sticky links (review r5-dem, finding 6): the set, the published set and the book's plans.</summary>
+    [JumpMapFact]
+    public void ALevelChangeEmptiesTheStickyLinks()
+    {
+        Rig rig = StickyDone(Level());
+        Assert.NotEmpty(rig.Jumps.StickyBook.LinkPlans());
+        rig.Nav.Current = null;
+        rig.Jumps.OnPreThink(TickSeconds);
+        Assert.Null(rig.Jumps.StickySet);
+        Assert.Null(rig.Jumps.Published.StickySet);
+        Assert.Empty(rig.Jumps.StickyBook.LinkPlans());
+    }
+
+    /// <summary>
+    /// The wiring (round 2's S3): the TF2 binding hands each bot's decider the service's sticky book beside its rocket book, and
+    /// its programs answer the sticky jump's row with the sticky program.
+    /// </summary>
+    [Fact]
+    public void TheBindingHandsADeciderTheStickyBook()
+    {
+        Rig rig = Service();
+        var feel = new TFFeelSwitchConVars(DeclaredConVars.Fresh<TFFeelCarrierConVar>(), DeclaredConVars.Fresh<TFFeelSearchConVar>(), DeclaredConVars.Fresh<TFFeelAimConVar>(),
+                                           DeclaredConVars.Fresh<TFFeelRetreatConVar>(), DeclaredConVars.Fresh<TFFeelFriendGateConVar>(), DeclaredConVars.Fresh<TFFeelGlanceConVar>(),
+                                           DeclaredConVars.Fresh<TFFeelPrefireConVar>(), DeclaredConVars.Fresh<TFFeelJumpHealthConVar>(),
+                                           DeclaredConVars.Fresh<TFFeelFightConVar>(), DeclaredConVars.Fresh<TFFeelRoutesConVar>(),
+                                           DeclaredConVars.Fresh<TFFeelSpyTouchConVar>());
+        var game = new TFBotGame(WeaponCatalog.Stock(), null!, Classes(), null!, null!, feel, new TF2.NoGameFiles(), jumps: rig.Jumps);
+        var duel = new SourceSharp.Ai.Tests.Trees.Duel(SourceSharp.Ai.Tests.Trees.Duel.Preset("normal"));
+        var decider = (TFDecider)game.Decider(new BrainSetup(new ActorId(1, 1), 7UL, duel.Memory, duel.Params, 0.015f));
+        Assert.Same(rig.Jumps.StickyBook, decider.StickyJumps);
+        Assert.Same(rig.Jumps.Book, decider.Jumps);
+        Assert.NotSame(decider.Jumps, decider.StickyJumps);
+        Assert.NotNull(game.Programs!.Named(TFDemomanClass.StickyJump));
+        Assert.Contains(game.Abilities.Rows, r => r.Name == TFDemomanClass.StickyJump && r.Run == AbilityRun.Program);
+    }
+
+    /// <summary>A follower's report reaches the sticky book too: a Demoman's route link is read from it (round 2's S3).</summary>
+    [Fact]
+    public void AFollowersReportGoesToTheStickyBook()
+    {
+        Rig rig = Service();
+        var (g, ids) = SourceSharp.Ai.Tests.Nav.Grids.Parse("..... .....");
+        NavLinks links = NavLinks.Build(g, [new NavLink(ids[4, 0], ids[6, 0], NavLinkKind.Blast, 1f, 30f, 1f, 0)], new NavLinkCosts { RunSpeed = 280f });
+        JumpPlan plan = SourceSharp.Ai.Tests.TF2.TFJumpAdvice.Plan(id: NavLinks.Argument(0)) with { StartsStanding = true };
+        rig.Jumps.StickyBook.SetLinks(links, [plan]);
+        var goal = new AiVector(10f, 20f, 0f);
+        ((SourceSharp.Ai.Server.INavLinkReports)rig.Jumps).Note(new ActorId(4, 1), new Tick(7), new NavLinkStep(0, links.Hash, goal, true));
+        Assert.Same(plan, rig.Jumps.StickyBook.RouteLink(4, new Tick(8), goal));
+        Assert.Null(rig.Jumps.Book.RouteLink(4, new Tick(8), goal));
     }
 
     /// <summary>What a follower said, as the main thread hands it over, is what the tree then reads from the book.</summary>

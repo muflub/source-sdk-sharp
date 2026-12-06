@@ -155,8 +155,7 @@ public sealed class AiNav(IEngineFiles files, IModInfo mod, IEngineEntities enti
     /// <summary>How long the last level's choke points took on their worker, in milliseconds, and whether they came from the cache.</summary>
     public (double Ms, bool FromCache) ChokeCost { get; private set; }
 
-    private CancellationTokenSource? _chokeCancel;
-    private Task? _chokeWork;
+    private readonly LatestWork _chokeWork = new();
 
     /// <summary>Why there is no navigation for this level, or null.</summary>
     public string? Refusal { get; private set; } = "no level is loaded";
@@ -329,21 +328,13 @@ public sealed class AiNav(IEngineFiles files, IModInfo mod, IEngineEntities enti
         log.Msg($"[SourceSharp/Ai] navigation for {job.Map}: the build was cancelled\n");
     }
 
-    private void StopChokes()
-    {
-        _chokeCancel?.Cancel();
-        try
-        {
-            _chokeWork?.Wait();
-        }
-        catch (AggregateException e) when (e.InnerExceptions.All(x => x is OperationCanceledException))
-        {
-            // What Cancel asks for.
-        }
+    private void StopChokes() => ChokesFaulted(_chokeWork.Stop());
 
-        _chokeCancel?.Dispose();
-        _chokeCancel = null;
-        _chokeWork = null;
+    /// <summary>Says once that a level's choke points failed on their worker: the level goes on without them.</summary>
+    private void ChokesFaulted(Exception? fault)
+    {
+        if (fault is not null)
+            log.Warning($"[SourceSharp/Ai] the choke points failed on their worker: {fault.GetType().Name}: {fault.Message}\n");
     }
 
     /// <summary>
@@ -356,10 +347,8 @@ public sealed class AiNav(IEngineFiles files, IModInfo mod, IEngineEntities enti
     {
         var slot = new ChokeSlot();
         Chokes = slot;
-        var cancel = new CancellationTokenSource();
-        _chokeCancel = cancel;
-        CancellationToken token = cancel.Token;
-        _chokeWork = Task.Run(() =>
+        // The room before's choke points, if still being worked out, are cancelled and joined here.
+        ChokesFaulted(_chokeWork.Start(token =>
         {
             long start = System.Diagnostics.Stopwatch.GetTimestamp();
             ChokeMap? map = cache.TryReadChokes(nav.Map, nav.BspSha256, nav.NavSha256, nav.Nav.Graph, nav.NumbersKey);
@@ -381,7 +370,7 @@ public sealed class AiNav(IEngineFiles files, IModInfo mod, IEngineEntities enti
             double ms = System.Diagnostics.Stopwatch.GetElapsedTime(start).TotalMilliseconds;
             ChokeCost = (ms, cached);
             slot.Map = map;
-        }, token);
+        }));
     }
 
     public void OnLevelShutdown()

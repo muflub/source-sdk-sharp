@@ -32,11 +32,11 @@ public readonly record struct DriveInput(
 
 /// <summary>What a bot's drive has done so far, by the lane's own count: read from the step's result, never from the driver.</summary>
 public readonly record struct DriveCounters(long Breaks, long BreaksGivenUp, long Mounts, long Climbs, long Stucks, long Yields, long Builds, long BuildsOnMain,
-                                            long HopsFailed = 0)
+                                            long HopsFailed = 0, long MemoAsks = 0, long MemoHits = 0)
 {
     public static DriveCounters operator +(DriveCounters a, DriveCounters b)
         => new(a.Breaks + b.Breaks, a.BreaksGivenUp + b.BreaksGivenUp, a.Mounts + b.Mounts, a.Climbs + b.Climbs, a.Stucks + b.Stucks, a.Yields + b.Yields,
-               a.Builds + b.Builds, a.BuildsOnMain + b.BuildsOnMain, a.HopsFailed + b.HopsFailed);
+               a.Builds + b.Builds, a.BuildsOnMain + b.BuildsOnMain, a.HopsFailed + b.HopsFailed, a.MemoAsks + b.MemoAsks, a.MemoHits + b.MemoHits);
 }
 
 /// <summary>

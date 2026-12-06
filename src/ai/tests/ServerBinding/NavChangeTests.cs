@@ -108,6 +108,54 @@ public sealed class NavChangeTests : IDisposable
         Assert.Null(off.Session.LockstepSettle);
     }
 
+    /// <summary>
+    /// The tick's start under lockstep (lane r5fast2): <see cref="AiLockstepTickStart"/> finishes what the workers still run
+    /// and settles the game's work, which in a game is the session's settle; out of lockstep it settles nothing.
+    /// </summary>
+    [Theory]
+    [InlineData("1", 1)]
+    [InlineData("0", 0)]
+    public void ATicksStartSettlesTheGamesWorkInLockstepOnly(string lockstep, int settles)
+    {
+        IEnginePlayers nobody = FakeEngine.Of<IEnginePlayers>((m, _) => m.Name == "GetHandle" ? EntityHandle.None : throw FakeEngine.Unasked(m));
+        var work = new CountedWork();
+        var ai = new ServerAiSession(new Rooms(), new Game(), nobody, new Quiet(), DeclaredConVars.Fresh<AiThreadsConVar>(),
+                                     DeclaredConVars.FreshAt<AiSyncConVar>("0"), lockstepConVar: DeclaredConVars.FreshAt<AiLockstepConVar>(lockstep),
+                                     lockstepWork: work);
+        ai.FollowSync();
+        // A settle the session would run in any mode: only the lockstep guard may keep it from the tick's start.
+        ai.Session.LockstepSettle ??= work.Settle;
+
+        new AiLockstepTickStart(ai).OnPreThink(0.015f);
+
+        Assert.Equal(settles, work.Settles);
+    }
+
+    /// <summary>
+    /// And it is first of the AI's tick work: before every frame participant of the AI's server assemblies (the core's,
+    /// HL2MP's and TF2's) that has a PreThink of its own, a new one included. The control: there are such participants.
+    /// </summary>
+    [Fact]
+    public void ATicksStartRunsBeforeTheAIsOtherTickWork()
+    {
+        static int Order(Type t) => ((IFrameLifecycle)System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(t)).FrameOrder;
+        int start = Order(typeof(AiLockstepTickStart));
+        Type[] withPreThink = [.. new[] { typeof(AiBots).Assembly, typeof(SourceSharp.Ai.TF2.Jump.TFJumps).Assembly, typeof(SourceSharp.Ai.Hl2mp.Hl2mpAiService).Assembly }
+            .Distinct()
+            .SelectMany(a => a.GetTypes())
+            .Where(t => t is { IsClass: true, IsAbstract: false } && t != typeof(AiLockstepTickStart) && typeof(IFrameLifecycle).IsAssignableFrom(t))
+            .Where(t =>
+            {
+                System.Reflection.InterfaceMapping map = t.GetInterfaceMap(typeof(IFrameLifecycle));
+                int at = Array.FindIndex(map.InterfaceMethods, m => m.Name == nameof(IFrameLifecycle.OnPreThink));
+                return map.TargetMethods[at].DeclaringType == t;
+            })];
+
+        Assert.Contains(typeof(AiBots), withPreThink);
+        Assert.Contains(typeof(SourceSharp.Ai.TF2.Jump.TFJumps), withPreThink);
+        Assert.All(withPreThink, t => Assert.True(start < Order(t), t.Name));
+    }
+
     private static ServerAiSession Session(Rooms nav, Quiet log)
     {
         IEnginePlayers nobody = FakeEngine.Of<IEnginePlayers>((m, _) => m.Name == "GetHandle" ? EntityHandle.None : throw FakeEngine.Unasked(m));

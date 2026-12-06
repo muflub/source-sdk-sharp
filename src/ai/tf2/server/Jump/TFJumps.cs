@@ -126,7 +126,34 @@ public sealed class TFJumps : IFrameLifecycle, IGameLifecycle, IDebugRouteProvid
         _snapshots = snapshots ?? experience?.Slot;
         _desk = new JumpDesk(new JumpBook(new JumpBookSettings(), _published.Floors), new JumpTally(), ThreadCpuClock.Micros()) { Cue = Cue };
         _program = new RocketJumpProgram(_desk.Book, classes, Flew);
+        _stickyBook = new JumpBook(new JumpBookSettings(), _published.Floors);
+        _stickyProgram = new RocketJumpProgram(_stickyBook, classes, FlewSticky, runner: TFClass.Demoman, detonates: true);
     }
+
+    // The Demoman's sticky jumps (round 2's S3): their own book (the route links only: no stretch is planned for them), program,
+    // link pass and published set, beside the rocket's.
+    private readonly JumpBook _stickyBook;
+    private readonly RocketJumpProgram _stickyProgram;
+    private volatile JumpLinkSet? _stickySet;
+    private volatile JumpLinkOutcome? _stickyOutcome;
+    private volatile string _stickyState = "no navigation";
+    private Task? _stickyWork;
+    private readonly long[] _stickyEnds = new long[Enum.GetValues<JumpEnd>().Length];
+
+    /// <summary>The Demoman's sticky jumps' book: the level's sticky links and the plan the sticky program flies for each.</summary>
+    public JumpBook StickyBook => _stickyBook;
+
+    /// <summary>The level's sticky links with their jumps, or null while they are being found.</summary>
+    public JumpLinkSet? StickySet => _stickySet;
+
+    /// <summary>The sticky links' work under way or done, or null: a fact waits on it.</summary>
+    internal Task? StickyWork => _stickyWork;
+
+    /// <summary>How the sticky jumps a bot made ended, by <see cref="JumpEnd"/>.</summary>
+    public long StickyEnded(JumpEnd end) => Interlocked.Read(ref _stickyEnds[(int)end]);
+
+    /// <summary>A sticky jump a bot made, from the applier on the game's thread: counted by how it ended (the rocket's tally and experience are the Soldier's).</summary>
+    private void FlewSticky(JumpFlown flown) => Interlocked.Increment(ref _stickyEnds[(int)flown.End]);
 
     private readonly ExperienceService? _experience;
     private readonly TFFeelJumpHealthConVar? _jumpHealthSwitch;
@@ -186,7 +213,11 @@ public sealed class TFJumps : IFrameLifecycle, IGameLifecycle, IDebugRouteProvid
     public TFBlastLinks Published => _published;
 
     /// <summary>What a bot's follower said of its route's next link, from the main thread as it takes the drive step back: kept in the book, which the brains read.</summary>
-    public void Note(ActorId bot, Tick stamp, in NavLinkStep step) => _desk.Book.NoteRoute(bot.Slot, stamp, step);
+    public void Note(ActorId bot, Tick stamp, in NavLinkStep step)
+    {
+        _desk.Book.NoteRoute(bot.Slot, stamp, step);
+        _stickyBook.NoteRoute(bot.Slot, stamp, step);
+    }
 
     /// <summary>The level's jumps as the brains read them.</summary>
     public JumpBook Book => _desk.Book;
@@ -194,7 +225,8 @@ public sealed class TFJumps : IFrameLifecycle, IGameLifecycle, IDebugRouteProvid
     /// <summary>The desk: the book, the tally and the worker's work.</summary>
     public JumpDesk Desk => _desk;
 
-    public IAbilityProgram? Named(string ability) => ability == TFAbilities.RocketJump ? _program : null;
+    public IAbilityProgram? Named(string ability)
+        => ability == TFAbilities.RocketJump ? _program : ability == Trees.TFDemomanClass.StickyJump ? _stickyProgram : null;
 
     /// <summary>There is work: one task does it. From any thread.</summary>
     private void Cue() => Task.Run(_desk.Work);
@@ -214,6 +246,7 @@ public sealed class TFJumps : IFrameLifecycle, IGameLifecycle, IDebugRouteProvid
             _desk.Close();
             StopLinks(wait: false);
             _linkState = now is null ? "no navigation" : "waiting for the simulator";
+            _stickyState = _linkState;
             _state = now is null ? "no navigation" : "reading the navigation's free space";
             // The reader is immutable; the columns are read off the game's thread and picked up below.
             _reading = now is null ? null : Task.Run(() => VoxelColumns.FromNav(now.File.Source));
@@ -246,6 +279,7 @@ public sealed class TFJumps : IFrameLifecycle, IGameLifecycle, IDebugRouteProvid
         _desk.Open(JumpPlanner.Of(level.Nav.Graph, _sims.Create(columns, launcher, _tick), _sims.Create(JumpEnvelope.OpenAir(), launcher, _tick), limits,
                                   new JumpSearchSettings(), new JumpPlanSettings()));
         StartLinks(level, columns, launcher, limits);
+        StartStickyLinks(level, columns);
         _openMs = System.Diagnostics.Stopwatch.GetElapsedTime(start).TotalMilliseconds;
         _state = "open";
         _log.Msg(string.Create(CultureInfo.InvariantCulture,
@@ -364,6 +398,77 @@ public sealed class TFJumps : IFrameLifecycle, IGameLifecycle, IDebugRouteProvid
     }
 
     /// <summary>
+    /// Starts finding the level's sticky links (round 2's S3, the Demoman's): the sticky launcher's script read here, on the game's
+    /// thread, its simulators flying a Demoman's body (his run speed), the sticky search (<see cref="JumpSearchSettings.ForSticky"/>),
+    /// the same seeds and places as the rocket's pass, a cache file of its own (<c>sticky</c>), and the heal places with the
+    /// Demoman's health and jump floor (<see cref="Trees.TFDemomanClass.JumpHealthFloor"/>). On a task under the rocket pass's
+    /// cancellation, so a level change stops both. No launcher script: no sticky links.
+    /// </summary>
+    private void StartStickyLinks(LoadedNav level, VoxelColumns columns)
+    {
+        if (_scripts.GetQuiet(Trees.TFDemomanKit.StickyLauncher) is not { } script || _linkCancel is not { } cancel)
+        {
+            _stickyState = "no sticky launcher script";
+            return;
+        }
+
+        JumpLauncher launcher = JumpLauncher.Sticky(script);
+        float run = _classes[TFClass.Demoman].MaxSpeed;
+        JumpPilotLimits limits = JumpPilotLimits.Of(TFViewVectors.Params, run, _tick, PlannerTurn);
+        JumpSearchSettings search = JumpSearchSettings.ForSticky(launcher, _tick);
+        JumpPlacesSettings places = JumpPlacesSettings.Of(TFNavProfile.ModNumbers);
+        int[] seeds = Seeds(level.Nav.Graph);
+        string key = JumpLinkCache.InputsKey(launcher, limits, search, places, seeds, _linkSkip);
+        var cache = new JumpLinkCache(kind: "sticky");
+        string? path = _nav.CacheDirectory is { } dir && level.BspSha256.Length >= 16 && level.NavSha256.Length >= 16
+            ? new NavGraphCache(dir, NavEdgeCosts.Default).SidePathFor(level.Map, level.BspSha256, level.NavSha256, level.NumbersKey, cache.Suffix)
+            : null;
+        var costs = new NavLinkCosts { RunSpeed = limits.RunSpeed };
+        var work = new JumpLinkWork(level.Nav.Graph, columns, _sims.Create(columns, launcher, _tick, TFClass.Demoman),
+                                    _sims.Create(JumpEnvelope.OpenAir(), launcher, _tick, TFClass.Demoman), limits, search, places, seeds, costs, cache, path, key,
+                                    ThreadCpuClock.Micros(), _linkSkip);
+        JumpHealPlace[] healPlaces = _placed is null ? [] : JumpHeals.PlacesOf(_placed.Read());
+        int max = _classes[TFClass.Demoman].MaxHealth > 0 ? _classes[TFClass.Demoman].MaxHealth : Trees.TFDemomanClass.MaxHealth;
+        _stickyState = "finding";
+        CancellationToken token = cancel.Token;
+        NavGraph graph = level.Nav.Graph;
+        _stickyWork = Task.Run(() =>
+        {
+            try
+            {
+                JumpHeals heals = JumpHeals.Of(graph, healPlaces);
+                JumpLinkOutcome outcome = work.Run(token);
+                (JumpLinkSet published, JumpPlan[] plans) = Publishable(graph, outcome.Set, outcome.Plans, heals, costs, max, Trees.TFDemomanClass.JumpHealthFloor);
+                lock (_linkGate)
+                {
+                    token.ThrowIfCancellationRequested();
+                    _stickySet = published;
+                    _stickyOutcome = outcome;
+                    _stickyBook.Heals = heals;
+                    _stickyBook.SetLinks(published.Links, plans);
+                    _published.StickySet = published;
+                    _stickyState = outcome.FromCache ? "read from the cache" : outcome.CacheError is { } why ? $"found; not cached: {why}" : "found";
+                }
+
+                _log.Msg(string.Create(CultureInfo.InvariantCulture,
+                    $"[SourceSharp/Ai] TF2 sticky links for {level.Map}: {outcome.Set.Links.Count} {(outcome.FromCache ? "read from the cache" : "found")} in {outcome.CpuMs:F0} ms of a worker's CPU ({outcome.Candidates} candidates, {outcome.Flights} flights)\n"));
+            }
+            catch (OperationCanceledException)
+            {
+                // A level change: what it found is no level's.
+            }
+            catch (Exception e)
+            {
+                if (!token.IsCancellationRequested)
+                {
+                    _stickyState = $"faulted: {e.GetType().Name}: {e.Message}";
+                    _log.Warning($"[SourceSharp/Ai] TF2 sticky links for {level.Map}: {e.GetType().Name}: {e.Message}\n");
+                }
+            }
+        }, token);
+    }
+
+    /// <summary>
     /// A set of links as it is published (lane G9): each link's plan with the heal places by its landing
     /// (<see cref="JumpPlan.Heals"/>), and, with <c>ai_tf_feel_jumphealth</c> on, each link spending what its landing's place
     /// does not give back (<see cref="JumpHeals.Spends"/>, a Soldier's health against the floor) and weighed at what its blast
@@ -371,6 +476,11 @@ public sealed class TFJumps : IFrameLifecycle, IGameLifecycle, IDebugRouteProvid
     /// takes it; off, or with no link that lands by health, the set as found.
     /// </summary>
     private (JumpLinkSet Set, JumpPlan[] Plans) Publishable(NavGraph graph, JumpLinkSet set, IReadOnlyList<JumpPlan> plans, JumpHeals heals, NavLinkCosts costs)
+        => Publishable(graph, set, plans, heals, costs, _jumpHealthMax, Trees.TFDecider.RocketJumpHealthFloor);
+
+    /// <summary><see cref="Publishable(NavGraph, JumpLinkSet, IReadOnlyList{JumpPlan}, JumpHeals, NavLinkCosts)"/> for a jumper of <paramref name="maxHealth"/> whose jumps leave him at <paramref name="floor"/> (the Demoman's sticky links).</summary>
+    private (JumpLinkSet Set, JumpPlan[] Plans) Publishable(NavGraph graph, JumpLinkSet set, IReadOnlyList<JumpPlan> plans, JumpHeals heals, NavLinkCosts costs,
+                                                            int maxHealth, float floor)
     {
         var withHeals = new JumpPlan[plans.Count];
         for (int i = 0; i < withHeals.Length; i++)
@@ -382,8 +492,8 @@ public sealed class TFJumps : IFrameLifecycle, IGameLifecycle, IDebugRouteProvid
 
         if (!_jumpHealth)
             return (set, withHeals);
-        float[] spends = heals.Spends(set, withHeals, _jumpHealthMax, Trees.TFDecider.RocketJumpHealthFloor);
-        float[] weights = heals.Weights(set, withHeals, _jumpHealthMax, costs);
+        float[] spends = heals.Spends(set, withHeals, maxHealth, floor);
+        float[] weights = heals.Weights(set, withHeals, maxHealth, costs);
         // No link lands by health: the set as found, its hash and every mask over it as they were.
         for (int i = 0; i < spends.Length; i++)
         {
@@ -434,9 +544,14 @@ public sealed class TFJumps : IFrameLifecycle, IGameLifecycle, IDebugRouteProvid
             _heals = null;
             _desk.Book.SetLinks(null, null);
             _desk.Book.Heals = null;
+            _stickySet = null;
+            _stickyOutcome = null;
+            _published.StickySet = null;
+            _stickyBook.SetLinks(null, null);
+            _stickyBook.Heals = null;
         }
 
-        foreach (Task? running in (ReadOnlySpan<Task?>)[_linkWork, _learnWork])
+        foreach (Task? running in (ReadOnlySpan<Task?>)[_linkWork, _learnWork, _stickyWork])
         {
             if (!wait || running is null)
                 continue;
@@ -459,6 +574,7 @@ public sealed class TFJumps : IFrameLifecycle, IGameLifecycle, IDebugRouteProvid
         StopLinks(wait: true);
         _linkWork = null;
         _learnWork = null;
+        _stickyWork = null;
     }
 
     /// <summary>The learn pass under way or done, or null: a fact waits on it.</summary>
@@ -663,6 +779,18 @@ public sealed class TFJumps : IFrameLifecycle, IGameLifecycle, IDebugRouteProvid
         }
 
         json.Append(LearnJson());
+        json.Append(CultureInfo.InvariantCulture,
+            $"\"sticky.links.state\":{AiJson.Quote(_stickyState)},\"sticky.links\":{_stickySet?.Links.Count ?? 0},\"sticky.links.cpu.ms\":{_stickyOutcome?.CpuMs ?? 0d:F1},"
+            + $"\"sticky.links.flights\":{_stickyOutcome?.Flights ?? 0},\"sticky.jump.begun\":{_stickyProgram.Begun},\"sticky.jump.links_begun\":{_stickyProgram.LinksBegun},"
+            + $"\"sticky.jump.link.advised\":{_stickyBook.RouteCounts.Advised},");
+        foreach (JumpEnd end in Enum.GetValues<JumpEnd>())
+            json.Append(CultureInfo.InvariantCulture, $"\"sticky.jump.end.{end.ToString().ToLowerInvariant()}\":{StickyEnded(end)},");
+        foreach (JumpLinkRefusal why in Enum.GetValues<JumpLinkRefusal>())
+        {
+            if (why != JumpLinkRefusal.None)
+                json.Append(CultureInfo.InvariantCulture, $"\"sticky.jump.link.refused.{why.ToString().ToLowerInvariant()}\":{_stickyBook.LinkRefusals(why)},");
+        }
+
         json.Append(CultureInfo.InvariantCulture,
             $"\"links.list\":{LinksJson()},"
             + $"\"near_units\":{JumpTally.NearUnits:F0},\"last\":{_desk.Tally.LastJson()},\"plans\":[");

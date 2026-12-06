@@ -104,6 +104,9 @@ public sealed class BlastJumpSim
     /// <summary>The movement under the flight, for a caller that walks without firing.</summary>
     public SoldierMover Mover => _mover;
 
+    /// <summary>What it fires: a sticky launcher's shot waits for the second trigger (<see cref="JumpPilot.Detonating"/>).</summary>
+    public JumpLauncher Launcher => _launcher;
+
     /// <summary>The free space it flies through, for a caller that asks whether a body fits somewhere before flying from it.</summary>
     public VoxelMoveWorld World => _world;
 

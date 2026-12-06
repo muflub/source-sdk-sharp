@@ -208,12 +208,16 @@ public static class TFScoutClass
 /// weapon in hand or, holstered, the meter and stamp its client is sent run on at the item's recharge. Its own player's
 /// state only.
 /// </summary>
-// A hook of the meters chain: registered as itself, the container adds it to every chain it implements (an As list would
-// claim ITFHudMeters alone, beside TFMedigunMeters's claim: "registered twice" at the side's composition).
-[SideService(Side.Server)]
+// A hook of the meters chain: registered as itself, the container adds it to every chain it implements (an As list naming
+// ITFHudMeters would claim it alone, beside TFMedigunMeters's claim: "registered twice" at the side's composition). Its one
+// contract is the bot's own hype for its routes (Nav.ITFOwnHype, TFNavProfile).
+[SideService(Side.Server, As = [typeof(Nav.ITFOwnHype)])]
 public sealed class TFScoutMeters(ITFPlayerData players, ITFPlayerConditions conditions, ITFOwnKit kits, IEnginePlayers enginePlayers,
-                                  IEntityDirectory directory, IEngineEnvironment environment) : ITFHudMeters, IOrderedHook
+                                  IEntityDirectory directory, IEngineEnvironment environment) : ITFHudMeters, IOrderedHook, Nav.ITFOwnHype
 {
+    /// <summary>The player's own hype, 0..100, off its own networked state (the boost bar its HUD draws); 0 with none.</summary>
+    public float HypeOf(int entIndex) => players.Networked(entIndex)?.HypeMeter ?? 0f;
+
     public const string Drink = "scout.drink", Hype = "scout.hype", Phased = "scout.phased", Bar = "scout.bar";
 
     /// <summary>The thrown secondaries whose effect bar <see cref="Bar"/> shows.</summary>
@@ -684,7 +688,7 @@ public sealed partial class TFDecider
             _scoutDrinking = false;
             _scoutDashStage = 0;
             _scoutWasPhased = false;
-            _scoutShoveAt = default;
+            (_scoutShoveAt, _scoutHypeAt) = (default, default);
             ThrowDied();
         }
     }

@@ -248,14 +248,38 @@ public sealed class HitSense(VisionPass vision, ITraceQueries traces, DamageInfl
         }
     }
 
+    /// <summary>
+    /// What bot <paramref name="botSlot"/>'s two lines to building <paramref name="thing"/> answer now (the hidden-sentry stage of
+    /// wave 5's Demoman lane): its sight's (<see cref="ThingSight.SightLineClear"/>), its hit number's (<see cref="Sees"/>'s brush-only
+    /// line from the building's world-space centre), and whether the building is in a cone of <paramref name="fovDeg"/>. A building
+    /// a hit can find unseen is one whose number's line is clear and whose sight line is not. Null when the bot or the building is
+    /// not read.
+    /// </summary>
+    public (bool Sight, bool Number, bool InCone)? LinesTo(int botSlot, EntityHandle thing, float fovDeg)
+    {
+        if (vision.ReadOf(botSlot) is not { } me)
+            return null;
+        game.View.Things(_things);
+        foreach (ThingRead t in _things)
+        {
+            if (t.Entity != thing || t.Facts.Kind != ThingKind.Building)
+                continue;
+            return (ThingSight.SightLineClear(traces, me.Eye, in t, me.Player), NumberLineClear(in me, Vec(entities.GetWorldSpaceCenter(thing))),
+                    VisionMath.InCone(me.Eye, VisionMath.Forward(me.View), t.Facts.Origin, fovDeg));
+        }
+
+        return null;
+    }
+
     /// <summary>Whether the bot could see a hit's mark on a body: a brush-only line from <paramref name="middle"/> to its eye, and <paramref name="body"/> in its field of view.</summary>
     private bool Sees(in ActorRead me, AiVector middle, AiVector body, float fovDeg)
     {
-        if (!VisionMath.InCone(me.Eye, VisionMath.Forward(me.View), body, fovDeg))
-            return false;
-        TraceAnswer line = traces.Line(new Vector(middle.X, middle.Y, middle.Z), new Vector(me.Eye.X, me.Eye.Y, me.Eye.Z), BrushOnlyMask, EntityHandle.None);
-        return line.Fraction >= 1f;
+        return VisionMath.InCone(me.Eye, VisionMath.Forward(me.View), body, fovDeg) && NumberLineClear(in me, middle);
     }
+
+    /// <summary>The number's line: brush-only, from <paramref name="middle"/> to the bot's eye, all the way.</summary>
+    private bool NumberLineClear(in ActorRead me, AiVector middle)
+        => traces.Line(new Vector(middle.X, middle.Y, middle.Z), new Vector(me.Eye.X, me.Eye.Y, me.Eye.Z), BrushOnlyMask, EntityHandle.None).Fraction >= 1f;
 
     /// <summary>Where the bot's own blast went off, when the hit is a blast's (the inflictor's place); null for any other hit.</summary>
     private AiVector? Shot(EntityHandle attacker, DamageType kind)

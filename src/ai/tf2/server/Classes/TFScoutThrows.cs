@@ -128,7 +128,7 @@ public sealed partial class TFDecider
                     if (SecondsSince(_scoutThrowPhaseAt) < ThrowAimSeconds)
                         return false;
                     // A cleaver goes only at a mark in sight: one gone behind cover leaves a place standing still, which the view
-                    // settles on (review r5-sct2 finding 2: 186 throws at no mark struck 4 %). The milk at a group's place keeps it.
+                    // settles on (186 cleavers thrown with no mark in sight struck 4 % over 18 runs). The milk at a group's place keeps it.
                     bool lost = !milk && !_scoutThrowSeen;
                     if (D.Busy || lost || !OnTheLook())
                     {
@@ -154,8 +154,9 @@ public sealed partial class TFDecider
                 default:
                     if (BarMeter < 1f || D._self.ActiveWeapon != kind || SecondsSince(_scoutThrowPhaseAt) > ThrowDeployMost)
                     {
-                        // A cleaver is counted when it has left: its bar emptied (a press before the deploy's end throws nothing,
-                        // review r5-sct2 finding 3: the press count ran 387 to the log's 368).
+                        // A cleaver is counted when it has left: its bar emptied (the press spends it, as stock's FireJar does).
+                        // A press the game refused throws nothing, whether it times out with the cleaver in hand or the hands
+                        // change for another reason (counting presses ran 387 against 368 logged throws over 18 runs).
                         if (!milk && BarMeter < 1f)
                             _scoutCleaverThrows++;
                         EndThrow();
@@ -226,7 +227,7 @@ public sealed partial class TFDecider
 
             // The look names its mark, so its point moving with him each decide is one stimulus to the view, not a new one that
             // restarts the reaction (BotCommandApplier.StimulusOf: an unnamed point keyed by 8 u cells froze the view on any mark
-            // running over about 90 u/s, review r5-sct2 finding 1). The point sent is led by the view's own lag as HL2MP's
+            // running over about 90 u/s). The point sent is led by the view's own lag as HL2MP's
             // fight look is (Hl2mpDecider.LookAtTarget): the view runs the tracking lag behind it and the point is half a decide
             // old, so the view stands on the arc point as the press reads it.
             _scoutThrowLook = arc ?? at;
@@ -475,7 +476,9 @@ public sealed partial class TFDecider
 
         private void ThrowDied()
         {
-            _scoutThrowPhase = 0;
+            // A life's throws are its own: the wait between two throws and a refusal's pause end with it (the bar refills at
+            // the respawn).
+            (_scoutThrowPhase, _scoutThrowNextAt) = (0, default);
             _scoutBurningMate = ActorId.None;
         }
     }

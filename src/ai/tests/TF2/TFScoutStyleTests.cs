@@ -360,7 +360,7 @@ public sealed class TFScoutStyleTests
         Assert.True(thrown && Counter(g, "scout.throws_unaimed") == 0, "the aimed throw did not go");
     }
 
-    /// <summary>The throw's look names its mark, so the point moving with him each decide is one stimulus to the view (review r5-sct2 1).</summary>
+    /// <summary>The throw's look names its mark, so the point moving with him each decide is one stimulus to the view, not a restart of its reaction.</summary>
     [Fact]
     public void TheThrowsLookNamesItsMark()
     {
@@ -470,6 +470,18 @@ public sealed class TFScoutStyleTests
     }
 
     /// <summary>
+    /// A press the game refused (the bar still full) and then the Scattergun back in hand for another reason threw nothing:
+    /// no cleaver is counted. A thrown one spends its bar at the press (stock's FireJar), which the next decide counts.
+    /// </summary>
+    [Fact]
+    public void ARefusedPressThenASwitchCountsNoCleaver()
+    {
+        var (f, foe) = Thrown();
+        f.StepDrawn(Self(Scattergun), TFField.Ctf(), foe);
+        Assert.Equal(0, Counter(f, "scout.cleaver_throws"));
+    }
+
+    /// <summary>
     /// The game tosses the cleaver 0.1 s after the press (7 ticks, FireJar's toss think), reading the eye then: the decide after
     /// the press, its bar spent, still sends the throw's look at its mark, so the view holds it through ticks 6 to 11.
     /// </summary>
@@ -507,6 +519,32 @@ public sealed class TFScoutStyleTests
 
         Assert.Equal((0, true), (soon, later));
         Assert.Equal(1, Counter(f, "scout.cleaver_throws"));
+    }
+
+    /// <summary>
+    /// A throw's 3 s wait ends with the life: thrown, killed, and back with a full bar and a target at 600 u, the cleaver comes
+    /// out at once (alive, the same decide draws none for 2.9 s).
+    /// </summary>
+    [Fact]
+    public void ADeathEndsTheWaitBetweenThrows()
+    {
+        var (f, foe) = Thrown();
+        f.Hud = Harasser(0f);
+        Aimed(f, foe);
+        f.StepDrawn(Self(Scattergun) with { Flags = SelfFlags.None }, TFField.Ctf());
+        f.Hud = Harasser(1f);
+        Assert.True(Selects(f.StepDrawn(Self(Scattergun), TFField.Ctf(), Foe(Enemy, new(600f, 0f, 0f))), Cleaver), "no cleaver after the respawn");
+    }
+
+    /// <summary>The hype's 1 s between presses ends with the life: drunk, killed, back with the hype full, drunk again at once.</summary>
+    [Fact]
+    public void ADeathEndsTheWaitBetweenHypes()
+    {
+        TFField f = Scout(BonkBoy(100f), TFScoutClass.BonkBoy);
+        ActorFacts foe = Foe(Enemy, new(500f, 0f, 0f));
+        Assert.Equal(ActionKind.AltFire, f.StepDrawn(Self(Popper), TFField.Ctf(), foe).Action.Kind);
+        f.StepDrawn(Self(Popper) with { Flags = SelfFlags.None }, TFField.Ctf());
+        Assert.Equal(ActionKind.AltFire, f.StepDrawn(Self(Popper), TFField.Ctf(), foe).Action.Kind);
     }
 
     /// <summary>Pressed and still in hand with the bar full (the throw did not go): the press is held again, and the throw gives up after 1.5 s.</summary>

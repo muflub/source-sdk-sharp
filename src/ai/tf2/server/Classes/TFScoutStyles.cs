@@ -98,7 +98,7 @@ public sealed partial class TFDecider
         /// target in sight when it is a Pyro (out of his flames' reach) or stands on a point in play (off it), no sooner than the
         /// shove's own refire (<see cref="TFWeaponBehaviour.ShoveRefire"/>) after the last. The push lands
         /// <see cref="TFWeaponBehaviour.ShoveDelay"/> after the press, along the view then: pressed when the two, each on its run,
-        /// will be within <see cref="TFScoutClass.ShovePress"/> at the push (review r5-sct2 finding 5: pressed at up to 90 u while
+        /// will be within <see cref="TFScoutClass.ShovePress"/> at the push (pressed on the distance now at up to 90 u while
         /// backing off, 7 shoves in 28 met anyone).
         /// </summary>
         private bool ShoveOneShot()

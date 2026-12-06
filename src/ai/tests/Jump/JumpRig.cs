@@ -35,10 +35,13 @@ internal static class JumpRig
 
         public string? ReadGameFile(string path) => null;
 
+        // The Soldier's script, and the Demoman's for his sticky jump (round 2's S3): the shipped files' copies.
         public byte[]? ReadGameFileBytes(string path)
             => path == TFClassTable.ScriptName(TFClass.Soldier) + ".txt"
                 ? File.ReadAllBytes(RepoLayout.Repo("src", "tf2", "tests", "TestData", "playerclasses", "soldier.txt"))
-                : null;
+                : path == TFClassTable.ScriptName(TFClass.Demoman) + ".txt"
+                    ? File.ReadAllBytes(RepoLayout.Repo("src", "tf2", "tests", "TestData", "playerclasses", "demoman.txt"))
+                    : null;
 
         public byte[]? ReadFileOnPath(string path, string pathId) => pathId == "GAME" ? ReadGameFileBytes(path) : null;
     }

@@ -28,7 +28,8 @@ public sealed record JumpLinkFile(IReadOnlyList<JumpLink> Links, int Candidates,
 /// numbers are the bits they were at revision 1.
 /// </remarks>
 /// <param name="revision">The format's and the pass's revision: <see cref="Revision"/>, another only in a fact.</param>
-public sealed class JumpLinkCache(int revision = JumpLinkCache.Revision)
+/// <param name="kind">The links' kind in the file's name: <c>blast</c> for the rocket's, <c>sticky</c> for the Demoman's sticky jumps (round 2's S3), so neither overwrites the other.</param>
+public sealed class JumpLinkCache(int revision = JumpLinkCache.Revision, string kind = "blast")
 {
     /// <summary>
     /// Raised whenever the pass or the file changes what a link is: 2, a recipe's second rocket (lane G7b); 3, a second rocket
@@ -40,7 +41,7 @@ public sealed class JumpLinkCache(int revision = JumpLinkCache.Revision)
     private static ReadOnlySpan<byte> Magic => "SSJLNK01"u8;
 
     /// <summary>The suffix of the file beside the graph's.</summary>
-    public string Suffix => $"blast{revision}";
+    public string Suffix => $"{kind}{revision}";
 
     /// <summary>
     /// The key of the inputs the links come from besides the graph: the first 16 hex digits of the

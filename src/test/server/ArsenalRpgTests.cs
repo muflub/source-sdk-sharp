@@ -155,20 +155,21 @@ public class ArsenalRpgTests
 
     /// <summary>
     /// The death's strip (PlayerDeaths' RemoveAllItems, ArsenalPlayers) puts the held
-    /// weapon away through its Holster as a switch does: the RPG's dot goes. A held
-    /// jar's waiting toss is handed to the server's clock on the same call.
+    /// weapon away through its Holster as a switch does: the RPG's own holster turns
+    /// its guiding off on the weapon's state, which nothing else in the strip touches.
+    /// A held jar's waiting toss is handed to the server's clock on the same call.
     /// </summary>
     [Fact]
     public void TheDeathsStripPutsTheHeldWeaponAwayThroughItsHolster()
     {
         var rig = Armed();
         Command(rig, 0, 30f);
-        var dot = TheDot(rig)!;
+        var held = Held(rig);
+        Assert.True(RpgState.Has(held.Special, RpgState.Guiding), "the RPG was not guiding before the strip");
 
         rig.Arsenal.Strip(Player);
 
-        Assert.Contains(rig.Engine.Calls, c => c.Member == "Entities.Remove" && c.ArgAs<EntityHandle>(0) == dot.Handle);
-        Assert.False(dot.IsOn);
+        Assert.False(RpgState.Has(held.Special, RpgState.Guiding));
     }
 
     /// <summary>

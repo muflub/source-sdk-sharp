@@ -42,12 +42,8 @@ Entries by owner (the file keeps its order; this is the index):
 - **User directions waiting on a stage**: the usercmd wire format.
 - **Stock A/B** (tools/stock-ab): what running stock hl2mp beside the test
   mod found and this mod still does differently.
-- **TF2 AI, round 2** (the Scout's lane): a Baby Face's Blaster bot's reach by
-  its own boost meter.
 - **TF2 AI, round 2** (lane r2s14): two derived jump edges on ctf_2fort no body
   can take.
-- **TF2 AI, round 2** (lane r3dem): the Demoman's sentry aim's cost on the
-  pool.
 - **TF2 AI, round 2** (lane r3s14): the path's wall margin's drive cost; the
   rooms fact's teardown race; forced hops beside a jamb (2fort's up door); the
   margin's side points: their height, a shallow exit from a wall, the 12 u
@@ -78,9 +74,20 @@ was not the cause. Owner: whoever takes bot-game speed next.
   6.8±2.6 at 5.3x against real 5.8±3.0), ctf_2fort does not (fast 23.7±1.8 at 4.5x, range 21-26, against real 17.2±1.3,
   range 16-19). The real speed in lockstep (`--lockstep 1`) gave 19.5±1.6, so lockstep accounts for about 2 of the 6.5
   lines and the benchmark mode itself for the rest. `--fast` stays opt-in and the default speed stays the real one.
-  **Next:** find what the benchmark mode changes on ctf_2fort beyond the tick rate (a 2-arm A/B of `--fast` against
-  `--lockstep 1` per suspect, six runs each); make `--fast` the default (`tools/ai-tf-class` DEFAULT_TIMESCALE's comment)
-  once ctf_2fort's fast arm falls within the real speed's range.
+- Lane r5fast2 found and fixed two causes, both in lockstep: a pooled brain step handed over at a tick's senses ran
+  alongside the next tick, because the benchmark mode has no wait between ticks (662ac72880: each tick now starts by
+  finishing them, `AiLockstepTickStart`); and lockstep landed each step one tick later than the real speed does
+  (700ef8f0a6: a step finished at a tick's start lands at its first take-back). Tables at 700ef8f0a6, six runs an arm,
+  four games at once, pinned Soldier's stuck lines: ctf_2fort fast 19.7±3.6 (14-25), real 17.3±2.8 (14-22), real in
+  lockstep 22.3±2.1; every bot's 42.5±8.0, 35.0±18.8 (one run 73, the others 25-32), 49.5±13.0; kills 14.3, 14.0,
+  12.7. cp_granary fast 9.0±5.1 (3-16) against real 5.7±3.0 (2-11), but its last three real runs had two games beside
+  them, not four. The real speed in lockstep is significantly worse than the real speed (22.3 against 17.3, p 0.006),
+  though after these fixes it differs from the fast mode only by the engine's wait, and the landing change moved the
+  fast and lockstep arms in opposite directions (23.5 to 19.7, 20.3 to 22.3). So the fast mode stays opt-in
+  (`tools/ai-tf-class --fast`; DEFAULT_FAST off, `--real` the default). **Next:** at the landed tip, both maps, arms
+  fast, real and real in lockstep, interleaved in the same slots at one fixed concurrency, 12 runs an arm at least, the
+  pass bound stated before running (the interval of fast minus real inside a bound on pinned stuck, every bot's stuck
+  and kills); if it passes, DEFAULT_FAST on; if real in lockstep still differs, find why before.
 - The benchmark mode across a managed reload: `DedicatedBenchmarkMode.On` (`src/server/managed/DedicatedBenchmarkMode.cs`)
   is the composition's, so a managed reload in a fast game builds a new one at off while the engine keeps the mode, and
   the movement's CheckStuck goes back to the wall clock (`MovementClock.Now`). Change: on composition, read the engine's
@@ -118,9 +125,6 @@ From batch 13's lane reviews (round 2 wave 3), one row each with its change poin
   change (kept at tag `archive/r5snp2-redraw`, with two facts). It comes back only with a measure that shows sharing
   without it and none with it, and with the 2 of 6 runs where the lower-slot Sniper went "to the point" at 15 s
   (`ObjectiveUnattended`) explained.
-- r5snp: the Sniper's small lows (review r5-snp2): the 0.6 s after a crit jar closes on whatever target is inside
-  350 u, not only the jar's (`TFSniper.cs` `CritJarPending`: compare `_jarOn[0]`); with two or more Snipers the first
-  spot is `rank % n` with no coin, so rank 0 starts at the band's first spot every life (`TFSniperClass.FirstSpot`).
 
 ## TF2 bots: batch 14's open items (2026-11-27)
 
@@ -128,12 +132,6 @@ From batch 14's lane reviews and the landing (round 2 wave 3), one row each with
 lane named.
 
 - r3spy: the Engineer's `engineer.sentry_up_s` counts a sapped gun's time as up (`TFEngineer.cs`); skip it while sapped.
-- r4hit: a sentry is learnt from a hit (`SentriesFoundByHit`) only when the hit's number shows over it while the bot's
-  sight line to it is blocked (the number's line is brush-only, tf_hud_account.cpp:622-625; sight's mask stops at
-  props and moveables, not players). Building hits are told since the hurt-hook fix (pinned ctf_2fort Demoman/Engineer,
-  6 runs an arm: 8 and 3 building hits, against 0), but none found a sentry the bot had not seen, and no live stage has
-  yet hidden one from sight and shown its number (a spawned prop_dynamic crate in front of it did not).
-- r4hit: one HL2MP A/B of the sense (the r3hit row's last part), not run.
 - r3med: the spawn-room class re-evaluation (stock's `tf_bot_reevaluate_class_in_spawnroom`,
   `tf_bot_behavior.cpp:152-173`), without which the Medic's class keep never acts (`TFMedicClassKeep.cs`).
 - r3med: the Medic's `Push()` (`TFMedicHeal.cs`, the Über pop's push) changed as the lane's hand-back proposes.
@@ -150,8 +148,6 @@ lane named.
   `tf_weapon_rocketlauncher_airstrike.txt` say Damage 100 and `tf_weapon_particle_cannon.txt` 12, where the live scripts
   say 90 for all three. A rocket's own pass now takes the script's damage (85055e6b3c), so a fact that loads them would
   price a self blast at 100 or 12: refresh them from the live scripts (owner: tf2).
-- landing: the Demoman's sentry laying could end on the feed's building line (`AiEventKind.BuildingDestroyed`, now
-  fired) instead of two unseen sets (`TFDemomanSentry.cs`, the `LayingEnds` divergences row).
 
 ## Two derived jump edges on ctf_2fort no body can take (2026-11-24)
 
@@ -182,6 +178,12 @@ crouch-jump at (168 850 15) landed at z 64), and along y 856 the wall brush 49
 path's wall margin (`PathSmoother.WallMargin`) cannot help on a one-row strip.
 What is left is map-tools' floor height and rows of that block: ask its owner.
 
+Lane r5nav (2026-12-05) changed nothing here: an in-repo stopgap (land a forced corner up to 7 u off a side with no
+cell at any height, never towards a lower floor) moves every forced landing beside a wall on every map and wants its own
+live arms. Stuck lines within 64 u of the red end (168 856) in ctf_2fort runs of 8 Soldiers, 300 s, dedicated ts 1, one
+native build: 17 and 6 in two base batches of six (8239232727), 11 and 16 with the lane's smoothing (24d6ae2dc3); the
+blue end (-168 -856) 6 and 5 against 6 and 5.
+
 ## The path's wall margin makes a drive dearer (2026-11-27)
 
 `PathSmoother`'s wall margin (lane r3s14) asks for floor 12 u to each side of
@@ -192,76 +194,35 @@ b8eb62b527 135.9 us, late 0.31%; at cbc1042bed (portal ends ordered) 102.7 us
 against 142.2, max 47,665..82,148 against 37,876..75,885, late 2,690 of
 477,866 (0.56%) against 2,580 of 478,005 (0.54%), in a busier session. Stuck
 lines there 29.0 against 16.0 a run. The ctf_2fort measure (six pairs) predates
-cbc1042bed. The corridor is rebuilt and smoothed every tick. Next step: smooth
-once per corridor until the route changes (a per-corridor cache), then
-re-measure three runs a side. Owner: the nav follower (src/ai/core,
-src/ai/nav).
+cbc1042bed. The corridor is rebuilt and smoothed every tick.
 
-## A forced hop beside a jamb is met off its line (2026-11-27)
-
-ctf_2fort's red up door (door_red1_2_up) is crossed by a forced two-column Door
-hop, cell 122469 to 122467, centres (952 1368) to (920 1368); the door is 192 u
-wide (y 1344..1536) and its south jamb 24 u from the hop's line. A bot's long
-shortcut from the spawn room arrives with a drift south and stops 2 u south of
-the line against the jamb. Every approach in the run samples (lane r3s14's
-batches; the review of r3s14, round 4):
-
-| build | approaches | from north of the line | stops, from north | stops, from south |
-|---|---|---|---|---|
-| base ad514045c4 (first batch) | 72 | 52 | 20 of 52 | 0 of 1 |
-| 469c8a0bb4 | 64 | 18 | 1 of 18 | 2 of 21 |
-| base (second batch) | 70 | 48 | 25 of 48 | 1 of 6 |
-| b8eb62b527 | 63 | 38 | 18 of 38 | 1 of 4 |
-
-It is main's behaviour, not the wall margin's (469c8a0bb4's drop was a side
-effect of a shortcut test since replaced). The margin adds a little: a forced
-hop's centre is 4 u on the wall's side of the one-walled portals round it, so
-the path steps towards the jamb onto the take-off (the ai-world golden's
-corner (580 240) before the hop at (584 248)). The blue hop at (1368 -1800 256)
-is the same kind (2 stuck lines at base, 7 at b8eb62b527, and two of that
-batch's Fetch stands, 54 s and 41 s). Next step: bring the path onto a forced
-hop's own line before its take-off, as Descent's horde does
-(`HordePaths.SquareDoors` / `DoorApproach`, `src/tf2_descent/server/Horde/Nav/HordePaths.cs:397-409`).
-Owner: src/ai/core/Nav/PathSmoother.cs.
-
-## The wall margin's side points (2026-11-27)
-
-`PathSmoother.Clear` (lane r3s14) asks for floor 12 u to each side of a
-shortcut every 8 u. Three shortfalls the review of r3s14 (round 4) found, none
-worse than main, which took all these lines:
-- **Height.** Each point takes its height from the straight line between the
-  shortcut's ends. Over a flat and then a stair that is more than a step off
-  the real floor, both points read "no place", which passes as a strip
-  narrower than the margin: a line 6 u from a post on a flat floor is refused,
-  the same line ending 228 u up a stair beyond the post is taken. Next step:
-  the points' height from the floor the line walks (the cell `WalkableLine`
-  is in at that sample).
-- **A shallow exit from a wall.** The first 12 u are forgiven, so a line
-  leaving an edge cell's centre at under about 14 degrees still fails its first
-  sample, and the furthest collinear corner down the wall is taken instead:
-  the ai-world golden's route is (648 248) (648 56) (700 40), 246 u, against
-  main's (648 248) (700 40), 214 u, 192 u of it on the edge cells' centre line.
-  Next step: a rule for a line leaving a wall (forgive the samples while the
-  line's distance from the wall grows).
-- **The exact 12 u boundary.** `NavGraph.Holds` is half-open, so a line
-  exactly 12 u off a wall passes beside a south or west wall and fails beside
-  a north or east one; and points 8 u apart let a wall cell's corner slip
-  between them (the nearest line taken past a one-cell post was 8.2 u off it,
-  over 3,630 simulated lines). Next step: ask the points 12 u + a hair out,
-  and 4 u apart near a wall's corner, or measure the distance to the nearest
-  non-place cell instead of sampling.
-Owner: src/ai/core/Nav/PathSmoother.cs.
-
-## AiNavRoomsTests' teardown races the nav cache writer (2026-11-27)
-
-`AiNavRoomsTests.Dispose` (`src/ai/tests/ServerNav/AiNavRoomsTests.cs:61`)
-calls `Directory.Delete(_dir, recursive: true)` after `AiNav.OnShutdown`, and
-once in four full `make ai-test` runs (lane r3s14, 2026-11-27) it threw
-`IOException: Directory not empty`: a writer was still putting the cache under
-`maps/ai-nav`. `OnShutdown` joins the room job with a timeout
-(`StopRoomJob`, `BuildStopSeconds`) and does not wait for that write. Next
-step: find the writer the shutdown leaves running and join it there (not a
-retry in the test). Owner: src/ai/server/Nav.
+Lane r5nav (2026-12-05) added `PathSmootherMemo`, one per follower: the funnel's
+portal margins and every shortcut margin not from the bot's own place are
+remembered while the graph and class hold (96% of its questions answered from
+memory in the soaks). A literal per-corridor cache of the corners is not
+possible: the corners start at the bot every tick, and `NavObstacleState`
+changes in place with no version. The lane's margin rewrite (9d0a98700d,
+22787d6287: walked floor, leaving rule, 4 u samples) made each test dearer;
+0ca3c9bbc2 reads a line only as far as its answer needs (4012 ctf_2fort
+corridors, every corner unchanged, 377 us a corridor against 1082; base's
+plain test about 150). dm_lockdown listen soaks, 8 bots, 300 s, debug, three a
+side interleaved on one native build, the box shared with other lanes:
+base 8239232727 127.4 us (120.0, 115.9, 146.4), late 1,467 of 463,359 steps,
+against 24d6ae2dc3 162.7 us, late 3,818; then base 148.7 us (149.5, 160.4,
+136.2), late 2,440, against 7cc4128196 169.5 us (163.0, 152.6, 193.0), late
+3,853. What was left was the shortcut from the bot's own place, tested against
+every corner in reach each tick: from 137590cf5a its margin is remembered per
+cell and corner (taken as the same from anywhere in the bot's cell), and a
+squared hop's leg past the bot is remembered too. A scratch probe walking 300
+ctf_2fort corridors tick by tick (6 u a tick, a 32-cell window, one memo;
+7,612 ticks) smooths in 105.8 us a tick at d330b48fb0 against 150.2 at base's
+smoother, 95% of the memo's 51,013 questions answered from memory. Not yet
+measured live: the dm_lockdown soaks at d330b48fb0 could not start a listen
+game on 2026-12-06
+(`tools/kwin-bg-rule --probe`: SDL_SetWindowBordered stalled), and the test
+mod's dedicated server has no SteamApps connection. Next step: three soaks a
+side, base 8239232727 against the tip, drive us and late steps. Owner: the nav
+follower (src/ai/core, src/ai/nav).
 
 ## A first spawn into a class may read the eye height before the class (2026-11-22)
 
@@ -278,6 +239,33 @@ VEC_VIEW for the first tick in a new class, a commandless bot's for good; it
 does not touch hitboxes, only a still dev bot used as a shooter. Owner: TF2
 player spawn.
 
+## The horde's smoothing cost is unmeasured since the margin rewrite (2026-12-06)
+
+Descent's horde smooths every path through `PathSmoother` (`HordePaths.Find`,
+src/tf2_descent/server/Horde/Nav/HordePaths.cs) with one `PathSmootherMemo` a
+thread and class. Lane r5nav's margin rewrite (9d0a98700d, 22787d6287) made
+each margin test dearer: a ctf_2fort corridor took 377 us at 0ca3c9bbc2
+against about 150 at 8239232727, in a scratch probe. The horde's memo hit rate
+is unknown (the follower's was 96%), and from 137590cf5a the members on one
+thread share the margin from a cell. Next step: read `HordePaths.Find`'s own
+timer (its `Stopwatch` mean) in one Descent soak at 8239232727 and at the tip.
+Owner: Descent's horde (src/tf2_descent/server/Horde/Nav).
+
+## A straight line through a cell's corner is no walk (2026-12-06)
+
+`NavGraph.WalkableLine` (src/ai/core/Nav/NavGraph.cs) samples the line every
+4 u and needs each sample's cell to be the last one's or a Walk/Door neighbour
+of it. When two samples fall on either side of a cell's corner, the cell
+between them is skipped, a diagonal neighbour is no edge, and the line is
+refused. On an open 30 by 10 grid of 16 u cells (lane r5nav's probe for
+`PathSmootherMemoTests.TheMarginFromTheBotsPlaceIsAskedOnceACell`), about one
+start point in five, on a 3 by 1.5 u lattice, had no walk to a corner 390 u
+away across open floor. So a shortcut is refused there and the path keeps the
+funnel's corners. Next step: walk the line cell by cell (the exits of each
+cell's box) instead of sampling, or take a diagonal step through either
+shared neighbour. Then count the ctf_2fort corridors whose corners change.
+Owner: src/ai/core/Nav/NavGraph.cs.
+
 ## A bot standing on an enemy's head is not on the ground for its jump program (2026-11-24)
 
 Staged on ss_ai_tf_jump (round 2 lane r2s1, `.scratch/r2s1-stage3-garden` at 5a213e3755): a Soldier's 250 u ledge
@@ -290,17 +278,15 @@ game's own ground entity is the player under it (stock's `CGameMovement::Categor
 and which of the facts or the program should see it. Owner: the game's movement lane,
 then the jump program.
 
-## A Baby Face's Blaster bot plans the double jump whatever its boost (2026-11-22)
-
-Stock spends 75 boost on each of a BFB Scout's dashes, the meter clamped at 0
-(tf_gamemovement.cpp:1008-1016; SetScoutHypeMeter, tf_player_shared.cpp:14129):
-free at spawn, dear with a full meter. The coordinator's ruling (2026-11-22,
-round 2 lane r2j) keeps the BFB planning `JumpReach.Double` as any Scout
-(TFJumpKit.ReachOf, src/ai/tf2/server/Nav/TFJumpKit.cs), the behaviour before
-r2j. Open: plan by the meter, `Double` while the bot's own hype is under a
-dash's cost and none above it, with hysteresis so NavFollower.ReachChanged
-does not rebuild on every flicker; the profile needs the bot's own meter
-(TFScoutMeters). Owner: the Scout's round 2 lane.
+Read 2026-12-05 (lane r5nav, 8239232727; code only, no live probe ran): the facts' ground is `FL_ONGROUND` in the
+managed player state (`PlayerStances.OnGround`, read by `BotSelf` into `AbilityBody.OnGround` and `JumpBody.OnGround`);
+the movement sets it from `MoveTrace.HasGround` (`Movement.SetGroundEntity`, src/shared/interop/Movement.cs), which
+native fills from `MovementGroundFromTrace` (src/shared/native/movement_ground.h): the world, or any hit with a game
+entity behind it, NULL only for a static prop. `TFMovementRules.Footing` has no player arm. So by reading a player on
+another player's box should be on the ground, and the air times above are not explained. Next step: stage the r2s1
+garden on ss_ai_tf_jump and log, each tick the Soldier stands at z 348, `SsPlayer.State.Flags & 1`, the movement's
+`HasGround` and the native trace's entity class: the first that reads false owns it (the movement lane for the flag,
+the jump program if the flag is set and `JumpPilot.Step`'s `body.OnGround` still reads false).
 
 ## The client prediction still walks through box-solid entities (2026-11-15)
 
@@ -1665,17 +1651,6 @@ headers into the clone's gitignored `src/game/client/ss_ab/` on every build, and
 function 'bool RenderTrace::Begin(const CClientEngineInterfaces&)'`. The lane built stock's server alone (a copy
 of the script that runs `ninja ... server_tf` and skips the copy). A shim patch in `tools/stock-ab/patches` that
 carries the new include and `Begin`'s argument, as patch 0007 did for `client_entity.h`, fixes it.
-
-## TF2 bots: the Demoman's sentry aim costs 5.3 ms a search (2026-11-27)
-
-From batch 12 (lane r3dem). The Demoman's sentry kill searches its sticky aim by flying stock's 16 u hull from the
-muzzle through the level's columns (`TFDemomanSentryKill.Flown`, `src/ai/tf2/server/Classes/TFDemomanSentry.cs`;
-the divergences row "A Demoman bot's sticky aim"). On cp_granary's columns (Debug, 300 random throws, Ryzen 9 9950X,
-measured at `cb7c3bfeb7`) the full search takes 5.3 ms median and 43 ms at most per search on the AI pool, the
-opportunistic look 0.9 ms and 7.5 ms; the 75 u prune (`0bb0f533b0`) already cut it to a sixth. It runs on
-the pool, not the game thread, but a 43 ms search delays that bot's decide. Next: measure it in Release with a full
-team of Demomen, then cut the grid (a coarse pass first, or stock's 100 random looks with the first that lands) if
-the worst case still holds a decide back.
 
 ## Descent: the motion worker's fact timed out once on Windows CI (2026-12-06)
 

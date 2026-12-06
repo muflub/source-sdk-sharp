@@ -43,17 +43,21 @@ public static class TFDemomanSentryKill
     public const float SearchSeconds = 3f;
 
     /// <summary>
-    /// The laying's own ends past stock's (whose Done arms are the sentry destroyed, out of ammo and no aim): a laying that has
-    /// launched nothing in <see cref="IdleSeconds"/>, and one that has detonated <see cref="UnseenSets"/> full sets at a sentry
-    /// it has not seen since (stock knows a destroyed sentry from its entity; a decide knows only what it sees).
+    /// The laying's own end past stock's (whose Done arms are the sentry destroyed, out of ammo and no aim): a laying that has
+    /// launched nothing in this long. The sentry destroyed is stock's, told by the kill feed's building line
+    /// (<see cref="AiEventKind.BuildingDestroyed"/>, the <c>object_destroyed</c> every client's feed shows).
     /// </summary>
     public const float IdleSeconds = 10f;
 
+    /// <summary>
+    /// <see cref="IdleSeconds"/>' companion, the feed's fallback (the coordinator's ruling on review r5-dem's finding 3): a laying
+    /// at a sentry it has not seen since the laying began ends after this many sets detonated, as a sentry gone with no feed line
+    /// (its Engineer's own, one removed with him, one hauled away) would be laid at until the launcher was dry.
+    /// </summary>
+    public const int UnseenSets = 2;
+
     /// <summary>After a hit ends a laying, the next may begin this soon (the tactical monitor's own look, 0.3 to 0.5 s).</summary>
     public const float LayAgainMin = 0.3f, LayAgainMax = 0.5f;
-
-    /// <summary><see cref="IdleSeconds"/>' companion: sets detonated at an unseen sentry before the laying ends.</summary>
-    public const int UnseenSets = 2;
 
     /// <summary>The stickies laid before the detonation (stock's 3; 5 in Mann vs. Machine, tf_bot_stickybomb_sentrygun.cpp:151-157).</summary>
     public const int Required = 3;
@@ -313,15 +317,15 @@ public sealed partial class TFDecider
     /// </summary>
     private sealed partial class DemomanPlay
     {
-        private bool _laying, _reloadFirst, _charging, _hasAim;
+        private bool _laying, _reloadFirst, _charging, _hasAim, _seenSinceLaying;
+        private int _unseenSets;
 
         // The old set: the stickies out when a laying began, or still out when it ended, by their own ids. They are
         // detonated first, whatever their number (stock's OnStart and OnEnd press the second trigger), and never count
         // toward a laying's own three.
         private readonly List<int> _oldIds = new();
-        private long _oldSetDetonations, _sentryDryEnds, _sentrySelfBlastEnds, _sentryIdleEnds, _sentryUnseenEnds, _sentryPipeEnds;
+        private long _oldSetDetonations, _sentryDryEnds, _sentrySelfBlastEnds, _sentryIdleEnds, _sentryFedEnds, _sentryUnseenEnds, _sentryPipeEnds;
         private Tick _lastLaunchAt, _layAgainAt;
-        private int _unseenSets;
         private Tick _searchSince;
         private float _aimCharge;
         private AiVector _aimLook, _aimFrom;
@@ -406,7 +410,7 @@ public sealed partial class TFDecider
         /// <summary>Begins the laying: the old set to be detonated (stock's OnStart), a full reload, the given aim or a search.</summary>
         private void BeginLaying((float Charge, AiVector Look)? aim)
         {
-            (_laying, _reloadFirst, _charging, _searchSince, _lastLaunchAt, _unseenSets) = (true, true, false, D._now, D._now, 0);
+            (_laying, _reloadFirst, _charging, _searchSince, _lastLaunchAt, _seenSinceLaying, _unseenSets) = (true, true, false, D._now, D._now, false, 0);
             MarkOldSet();
             _hasAim = aim is not null;
             if (aim is { } a)
@@ -609,14 +613,14 @@ public sealed partial class TFDecider
         /// The laying's own ends, each decide before the fire (none ends what stock's ends by a hit or the branch): the launcher
         /// dry with nothing of the laying's out (stock's "Out of ammo", :178-181); the pipes now the sentry's weapon (they need the
         /// sentry in sight, and a corner is out of it); nothing launched in <see cref="TFDemomanSentryKill.IdleSeconds"/>; and
-        /// <see cref="TFDemomanSentryKill.UnseenSets"/> full sets detonated at a sentry not seen since (it may be gone).
+        /// <see cref="TFDemomanSentryKill.UnseenSets"/> sets detonated at a sentry not seen on any decide since the laying began.
+        /// The sentry destroyed (stock's "Sentry destroyed", :125-128) is <see cref="SentryFedDestroyed"/>'s.
         /// </summary>
         private void LayingEnds(bool sentrySeen)
         {
             if (!_laying)
                 return;
-            if (sentrySeen)
-                _unseenSets = 0;
+            _seenSinceLaying |= sentrySeen;
             bool ownOut = false;
             for (int i = 0; i < _outCount; i++)
                 ownOut |= !IsOld(in _out[i]);
@@ -635,10 +639,39 @@ public sealed partial class TFDecider
                 _sentryIdleEnds++;
                 GiveUpSentry();
             }
-            else if (_unseenSets >= TFDemomanSentryKill.UnseenSets)
+            else if (!_seenSinceLaying && _unseenSets >= TFDemomanSentryKill.UnseenSets)
             {
                 _sentryUnseenEnds++;
                 GiveUpSentry();
+            }
+        }
+
+        /// <summary>
+        /// A sentry the kill feed names destroyed (<see cref="AiEventKind.BuildingDestroyed"/>, every client's feed) at or after
+        /// he last saw it leaves his memory, and the kill of it ends (stock's "Sentry destroyed", tf_bot_stickybomb_sentrygun.cpp:125-128,
+        /// and the destroy-sentry behaviour's lost target, tf_bot_destroy_enemy_sentry.cpp:572-580); what the laying left out is
+        /// detonated, as stock's OnEnd. A line older than his last sight of a sentry with that id is another building's.
+        /// </summary>
+        private void SentryFedDestroyed()
+        {
+            foreach ((int thing, Tick when) in D._memory.BuildingsFed)
+            {
+                if (when.Value <= 0)
+                    continue;
+                foreach (SeenSentry s in D.Sentries)
+                {
+                    if (s.Id != thing || when < s.Last)
+                        continue;
+                    D.DemomanForgetSentry(s.Id);
+                    if (s.Id == _sentryId)
+                    {
+                        if (_laying)
+                            _sentryFedEnds++;
+                        ForgetSentry();
+                    }
+
+                    break;
+                }
             }
         }
 
