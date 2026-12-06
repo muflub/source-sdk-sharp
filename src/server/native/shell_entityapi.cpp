@@ -801,7 +801,7 @@ static const CollisionGroupName_t s_CollisionGroupNames[] = {
 static const int s_nCollisionGroupNames = sizeof(s_CollisionGroupNames) / sizeof(s_CollisionGroupNames[0]);
 
 // The mod groups that pass through are the engine's own past the shared table, and no wider than the wire's field.
-static_assert(SS_COLLISION_GROUP_MOD_FIRST == LAST_SHARED_COLLISION_GROUP,
+static_assert((int)SS_COLLISION_GROUP_MOD_FIRST == (int)LAST_SHARED_COLLISION_GROUP,
 			  "a mod's first collision group is LAST_SHARED_COLLISION_GROUP");
 static_assert(SS_COLLISION_GROUP_MOD_LAST == (1 << STANDALONE_COLLISION_GROUP_BITS) - 1,
 			  "a mod's last collision group is the widest m_CollisionGroup the wire carries");
