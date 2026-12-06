@@ -167,7 +167,7 @@ public sealed class TFMedicKitTests
         Assert.Equal((Heavy, Scout), (Patient(Kit.Stock), Patient(Kit.QuickFix)));
     }
 
-    /// <summary>The push pops the stock gun's charge, not the Quick-Fix's megaheal; the patient under half pops both.</summary>
+    /// <summary>The push (the team's called) pops the stock gun's charge, not the Quick-Fix's megaheal; the patient under half pops both.</summary>
     [Fact]
     public void TheQuickFixSavesButDoesNotPush()
     {
@@ -175,6 +175,8 @@ public sealed class TFMedicKitTests
         {
             TFField f = Field(Hud(kit, charge: 1f, beam: Soldier.Slot, mates: [TFMedicTests.Panel(Soldier, patientHealth, 200, East(200f))]));
             ActorFacts[] seen = push ? [Mate(Soldier, 200f, TFClass.Soldier, ActorActivity.Firing), Foe(Enemy, 900f), Foe(Enemy2, 950f)] : [Mate(Soldier, 200f, TFClass.Soldier)];
+            if (push)
+                TFMedicTests.PushCalled(f);
             return PopsWithin(f, () => f.StepDrawn(Me(), TFField.Ctf(), seen));
         }
 

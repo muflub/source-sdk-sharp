@@ -277,13 +277,17 @@ public sealed class TFMedicTests
     [Fact]
     public void AFlagCarrierPatientIsNotUbered() => Assert.Equal((true, false), (PopsIn(80), PopsIn(80, carrier: true)));
 
-    /// <summary>P7's push: the patient whole and firing with two enemies in sight within 900 u of him pops the charge; one enemy does not.</summary>
+    /// <summary>The team's push heard (here his own call, which he hears as his teammates will): the stock gun's push pop needs it.</summary>
+    internal static void PushCalled(TFField f) => f.Memory.Said(CalloutKind.Push, Mid, new Tick(f.Tick));
+
+    /// <summary>P7's push in the team's push: the patient whole and firing with two enemies in sight within 900 u of him pops the charge; one enemy does not.</summary>
     [Fact]
     public void ThePatientFightingTwoEnemiesIsUbered()
     {
         bool Pushes(int enemies)
         {
             TFField f = Field(Hud(charge: 1f, beam: Soldier.Slot, mates: [Panel(Soldier, 200, 200, East(200f))]));
+            PushCalled(f);
             ActorFacts[] seen = [Mate(Soldier, East(200f), TFClass.Soldier, activity: ActorActivity.Firing), Foe(Enemy, East(900f)), Foe(Enemy2, East(950f))];
             for (int k = 0; k < 8; k++)
             {
@@ -295,6 +299,59 @@ public sealed class TFMedicTests
         }
 
         Assert.Equal((true, false), (Pushes(2), Pushes(1)));
+    }
+
+    /// <summary>
+    /// The stock gun's push pop is the team's (medic.md's pop, "Ours"): the same fight pops the charge with the team's push called 2 s
+    /// before, not with none, nor with one called 13 s before (past the push's 12 s join time).
+    /// </summary>
+    [Fact]
+    public void AFightOutsideTheTeamsPushDoesNotPopTheUber()
+    {
+        bool PopsWith(float? calledSecondsAgo)
+        {
+            TFField f = Field(Hud(charge: 1f, beam: Soldier.Slot, mates: [Panel(Soldier, 200, 200, East(200f))]));
+            ActorFacts[] seen = [Mate(Soldier, East(200f), TFClass.Soldier, activity: ActorActivity.Firing), Foe(Enemy, East(900f)), Foe(Enemy2, East(950f))];
+            if (calledSecondsAgo is { } ago)
+                f.Memory.Said(CalloutKind.Push, Mid, new Tick(f.Tick - (int)(ago / 0.015f)));
+            for (int k = 0; k < 8; k++)
+            {
+                if (Pops(f, f.StepDrawn(Me(Mid), TFField.Ctf(), seen)))
+                    return true;
+            }
+
+            return false;
+        }
+
+        Assert.Equal((true, false, false), (PopsWith(2f), PopsWith(null), PopsWith(13f)));
+    }
+
+    /// <summary>
+    /// The push pop needs his Über to lead the enemy's: an enemy Medic in sight, alive and his charge unknown, holds it; the same Medic
+    /// with an enemy Über seen 2,000 u off (beyond the trade's reach) a moment before does not, his bar not back.
+    /// </summary>
+    [Fact]
+    public void AnEnemyMedicWithHisChargeUnknownHoldsThePushPop()
+    {
+        var enemyMedic = new ActorId(11, 0x4000_0001);
+        bool PopsWith(bool enemyUberSeen)
+        {
+            TFField f = Field(Hud(charge: 1f, beam: Soldier.Slot, mates: [Panel(Soldier, 200, 200, East(200f))]));
+            PushCalled(f);
+            var medicFoe = new ActorFacts(enemyMedic, East(1200f), AiVector.Zero, TFField.Launcher, ActorActivity.None, 1f, TFField.Blue, (int)TFClass.Medic);
+            if (enemyUberSeen)
+                f.StepDrawn(Me(Mid), TFField.Ctf(), Mate(Soldier, East(200f), TFClass.Soldier), Foe(Enemy, East(-2000f), ActorConditions.Invulnerable));
+            ActorFacts[] seen = [Mate(Soldier, East(200f), TFClass.Soldier, activity: ActorActivity.Firing), Foe(Enemy, East(900f)), Foe(Enemy2, East(950f)), medicFoe];
+            for (int k = 0; k < 8; k++)
+            {
+                if (Pops(f, f.StepDrawn(Me(Mid), TFField.Ctf(), seen)))
+                    return true;
+            }
+
+            return false;
+        }
+
+        Assert.Equal((false, true), (PopsWith(enemyUberSeen: false), PopsWith(enemyUberSeen: true)));
     }
 
     /// <summary>The trade: an enemy seen invulnerable 1,200 u off pops the charge; the same enemy not invulnerable does not.</summary>

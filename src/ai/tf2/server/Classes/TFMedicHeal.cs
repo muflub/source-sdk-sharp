@@ -33,7 +33,8 @@ namespace SourceSharp.Ai.TF2.Trees;
 /// patient no enemy it sees can see.</item>
 /// <item>The pop (:631-701): the patient under half health and not already invulnerable, the bot under
 /// <see cref="SelfSaveHealth"/> and hurt in the last second, or under <see cref="LastHealth"/>; and P7's push (the
-/// review's fix 5): the patient firing with two or more enemies in sight within <see cref="PushReach"/> of him; and the
+/// review's fix 5): the patient firing with two or more enemies in sight within <see cref="PushReach"/> of him, for the stock
+/// gun only in the team's push with his Über leading the enemy's (medic.md's pop, "Ours"; the Kritzkrieg pops on the fight alone); and the
 /// trade: an enemy seen invulnerable within <see cref="TradeReach"/>. Never in setup, never for a flag carrier patient
 /// unless to save the bot, after the bot's reaction time.</item>
 /// </list>
@@ -70,6 +71,12 @@ public sealed partial class TFDecider
 
         /// <summary>P7's push trigger: two or more enemies in sight within this of a firing patient; the trade: an Über seen within this.</summary>
         public const float PushReach = 900f, TradeReach = 1500f;
+
+        /// <summary>
+        /// An enemy Über seen this lately leaves his Medic's bar under 90 %: 0.9 of a stock medigun's 40 s build at the base rate
+        /// (<c>weapon_medigun_charge_rate</c>), so the stock gun's push pop has the lead medic.md asks for.
+        /// </summary>
+        public const float EnemyRebuildSeconds = 36f;
 
         /// <summary>The cover search's rings (stock's, :958-1047): from the stop range by 100 u to 600 u, 250 u when the patient runs or the charge is ready, 16 ways.</summary>
         public const float CoverStep = 100f, CoverFar = 600f, CoverNear = 250f;
@@ -192,6 +199,7 @@ public sealed partial class TFDecider
                && Seconds(_handOffAt) < UntakenKeepSeconds;
 
         // The counters.
+        private long _pushHeld;
         private long _peakCharge, _beamOnDecides, _popSends, _beamDrops, _beamOneShots, _glowDecides, _bubbles, _beamPlain, _beamLostPlain;
         private int _beamSlotLast;
         private bool _beamedLast;
@@ -1137,7 +1145,39 @@ public sealed partial class TFDecider
             bool covered = (_patient.Conditions & ActorConditions.Invulnerable) != 0;
             if (!covered && _patientMost > 0 && _patientHealth < PatientLowShare * _patientMost)
                 return true;
-            return Push() || Trade();
+            if (!Push())
+                return Trade();
+            if (TeamPushes() && UberLeads())
+                return true;
+            _pushHeld++;
+            return Trade();
+        }
+
+        /// <summary>
+        /// The team's push (medic.md's pop, "Ours": with C.6.1's rally push): his own push in the team stance, or a push a teammate called
+        /// (heard, as every callout is) within the push's join time (<see cref="TFDecider.PushJoinSeconds"/>).
+        /// </summary>
+        private bool TeamPushes()
+            => D.TeamPlay == TFTeamPlay.Push
+               || (D._memory.LastPush is { Kind: CalloutKind.Push } heard && Seconds(heard.Tick) <= TFDecider.PushJoinSeconds);
+
+        /// <summary>
+        /// Whether his Über leads the enemy's (medic.md's pop, "Ours": by 10 % or more, or the enemy has no live Medic): no enemy Medic
+        /// known alive, or an enemy Über seen within <see cref="EnemyRebuildSeconds"/> (his bar cannot be back over 90 % since). With
+        /// nothing known of an enemy Medic's charge, it is taken as full: no lead.
+        /// </summary>
+        private bool UberLeads()
+        {
+            if (Seconds(_enemyUberAt) <= EnemyRebuildSeconds)
+                return true;
+            Blackboard board = D._memory.Board;
+            for (int slot = 0; slot < board.Slots; slot++)
+            {
+                if (board.Actor(slot) is { Known: true, Dead: false } a && TeamRule.IsGameTeam(a.Team) && !D._memory.IsFriend(a) && a.ClassBelieved == (int)TFClass.Medic)
+                    return false;
+            }
+
+            return true;
         }
 
         /// <summary>P7's push (the review's fix 5): the patient in sight firing, with two or more enemies in sight within <see cref="PushReach"/> of him.</summary>

@@ -147,6 +147,7 @@ public sealed partial class TFDecider
             into.Add(new("medic.beam_on", _beamOnDecides));
             into.Add(new("medic.seek_picks", _seekPicks));
             into.Add(new("medic.pop_sends", _popSends));
+            into.Add(new("medic.push_held", _pushHeld));
             into.Add(new("medic.beam_drops", _beamDrops));
             into.Add(new("medic.beam_oneshots", _beamOneShots));
             into.Add(new("medic.beam_plain", _beamPlain));

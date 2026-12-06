@@ -18,6 +18,14 @@ public sealed class AiBotClassCooldownConVar : FloatConVar { }
 public sealed class AiBotClassStayConVar : FloatConVar { }
 
 /// <summary>
+/// <c>ai_bot_reevaluate_class_in_spawnroom</c>: stock's <c>tf_bot_reevaluate_class_in_spawnroom</c> (tf_bot_behavior.cpp:54, default 1,
+/// a cheat): a living bot in its own team's respawn room weighs a change of class every 1 to 2 s, as a dead bot does
+/// (<see cref="TFBotClassPick.Step"/>); 0 leaves the change to the dead.
+/// </summary>
+[ConVar("ai_bot_reevaluate_class_in_spawnroom", "1", Help = "If set, bots will opportunisticly switch class while in spawnrooms if their current class is no longer their first choice (stock's tf_bot_reevaluate_class_in_spawnroom)", Flags = ConVarFlags.Cheat)]
+public sealed class AiBotReevaluateClassInSpawnroomConVar : BoolConVar { }
+
+/// <summary>
 /// <c>ai_bot_classes_ready</c> (P7): classes the composition fields beside those whose file says they are ready, a comma
 /// list (<c>scout,medic</c>), for a class lane's A/B runs before its class is ready; empty by default.
 /// </summary>
@@ -74,9 +82,18 @@ public sealed class TFClassChanges
 
     public void Refused() => Held++;
 
+    /// <summary>Changes made by a living bot in its respawn room (<c>ai_bot_reevaluate_class_in_spawnroom</c>), a part of <see cref="Changes"/>.</summary>
+    public int Reevaluated { get; private set; }
+
+    /// <summary>A living bot in its respawn room changed class.</summary>
+    public void ChangedLiving() => Reevaluated++;
+
     private readonly int[] _kept = new int[(int)TFClass.CountAll];
 
-    /// <summary>Deaths of a <paramref name="playerClass"/> bot whose change was not weighed because he holds his class (<see cref="TFBotClassPick.HoldsClass"/>, <see cref="TFMedicClassKeep"/>).</summary>
+    /// <summary>
+    /// Changes of a <paramref name="playerClass"/> bot his class keep stopped (<see cref="TFBotClassPick.HoldsClass"/>, <see cref="TFMedicClassKeep"/>): a
+    /// death not weighed, once a death, and a respawn room's re-evaluation that would have changed his class.
+    /// </summary>
     public int Kept(TFClass playerClass) => (uint)playerClass < (uint)_kept.Length ? _kept[(int)playerClass] : 0;
 
     public void Keep(TFClass playerClass)
@@ -95,10 +112,11 @@ public sealed class TFClassChanges
 
 /// <summary>
 /// One bot as the class pick reads it each frame (<see cref="TFBotClassPick.Step"/>): its slot, player, team, asked-for class,
-/// life and pin, and whether it holds its class (<see cref="TFBotClassPick.HoldsClass"/>: an Engineer with a sentry or a
-/// teleporter exit standing; <see cref="TFMedicClassKeep"/>: a living Medic over a quarter charge).
+/// life and pin, whether it holds its class (<see cref="TFBotClassPick.HoldsClass"/>: an Engineer with a sentry or a
+/// teleporter exit standing; <see cref="TFMedicClassKeep"/>: a living Medic over a quarter charge, the medigun in his hands), and
+/// whether it stands alive in its own team's respawn room (where a class change respawns it at once).
 /// </summary>
-public readonly record struct TFClassSeat(int Slot, EntityHandle Player, int Team, TFClass Desired, bool Alive, TFBotPin? Pin, bool HoldsClass = false);
+public readonly record struct TFClassSeat(int Slot, EntityHandle Player, int Team, TFClass Desired, bool Alive, TFBotPin? Pin, bool HoldsClass = false, bool InSpawnRoom = false);
 
 /// <summary>
 /// A TF2 bot picks its class as a player does at the class menu (plan_bots_teams_tf2 C.4, P6 step 7, P7 step 4): on a
@@ -111,6 +129,13 @@ public readonly record struct TFClassSeat(int Slot, EntityHandle Player, int Tea
 /// <item>A dead bot weighs a change once per death, while it waits to respawn; the best gain over its stay bonus gets the
 /// shared window (<see cref="TFClassChanges"/>), and <c>joinclass</c> takes effect at the respawn, by the mod's rules. A
 /// pinned bot never changes.</item>
+/// <item>A living bot in its own team's respawn room weighs a change too (stock's spawn-room re-evaluation,
+/// tf_bot_behavior.cpp:152-173, <c>ai_bot_reevaluate_class_in_spawnroom</c>): the first frame there starts a draw of 1 to 2 s,
+/// and when it has run the bot weighs a change as a dead bot does, under the same window and stay; its class keep (stock's
+/// <c>CanChangeClass</c>) stops it. The draw is not started again until it has run (stock's timer is not reset on leaving the
+/// room or dying). Stock's bot then kills itself and picks on its death (<c>ReEvaluateCurrentClass</c>, tf_bot.cpp:1394-1399); a
+/// player sends <c>joinclass</c>, which in the respawn room respawns him at once as the new class
+/// (<c>HandleCommand_JoinClass</c>, tf_player.cpp:6981), and so does the bot.</item>
 /// <item>A class whose file is not ready (<see cref="TFClassSpecs.Ready"/>) is never fielded unless
 /// <c>ai_bot_classes_ready</c> lists it.</item>
 /// </list>
@@ -120,11 +145,15 @@ public readonly record struct TFClassSeat(int Slot, EntityHandle Player, int Tea
 public sealed class TFBotClassPick(AiBots bots, IEnginePlayers players, TFPlayerCarriers carriers, IBotClientCommand commands, IGameClock clock,
                                    TFBotPins pins, AiBotClassCooldownConVar cooldown, AiBotClassStayConVar stay, AiBotClassesReadyConVar extraReady,
                                    ITFRoundFacts round, IEngineEnvironment environment, global::TF2.Server.Buildings.ITFBuildings buildings,
-                                   TFMedigunMeters medigunMeters)
+                                   TFMedigunMeters medigunMeters, AiBotReevaluateClassInSpawnroomConVar reevaluate,
+                                   global::TF2.Server.Entities.Rooms.ITFRespawnRooms rooms)
     : IFrameLifecycle, IGameLifecycle
 {
     /// <summary>A refused pick is asked again after this long.</summary>
     public const float RetrySeconds = 3f;
+
+    /// <summary>The respawn room's re-evaluation waits a draw between these (stock's <c>RandomFloat( 1.f, 2.f )</c>, tf_bot_behavior.cpp:161).</summary>
+    public const float ReevaluateLeast = 1f, ReevaluateMost = 2f;
 
     /// <summary>After the TF2 AI's level service (First + 650).</summary>
     public int FrameOrder => ModStages.First + 655;
@@ -142,6 +171,7 @@ public sealed class TFBotClassPick(AiBots bots, IEnginePlayers players, TFPlayer
         _weighed.Clear();
         _kept.Clear();
         _askedAt.Clear();
+        _reevaluateAt.Clear();
     }
 
     private readonly List<TFClassSeat> _seats = new();
@@ -153,6 +183,12 @@ public sealed class TFBotClassPick(AiBots bots, IEnginePlayers players, TFPlayer
     private readonly int[] _red = new int[(int)TFClass.CountAll], _blue = new int[(int)TFClass.CountAll];
     private readonly List<(int Slot, TFClass To, float Gain)> _wants = new();
     private readonly Dictionary<int, EntityHandle> _wantsPlayer = new();
+    private readonly HashSet<int> _wantsLiving = new();
+
+    /// <summary>Each bot's spawn-room re-evaluation timer: when it runs out; no entry, not started.</summary>
+    private readonly Dictionary<int, float> _reevaluateAt = new();
+
+    private readonly AiRandom _draws = new(0x5446_5245UL);
 
     /// <summary>The shared clock of changes.</summary>
     public TFClassChanges Clock { get; } = new();
@@ -190,24 +226,27 @@ public sealed class TFBotClassPick(AiBots bots, IEnginePlayers players, TFPlayer
                 continue;
             TFClass desired = carriers.Part<TFPlayerClass>(player.EntryIndex)?.Desired ?? TFClass.Undefined;
             bool alive = players.IsAlive(player);
+            bool inRoom = alive && reevaluate.Value && rooms.InRespawnRoom(player, sameTeamOnly: true);
             _seats.Add(new TFClassSeat(bot.Id.Slot, player, players.GetTeam(player), desired, alive, pins.Of(bot.Id),
-                                       HoldsClass(buildings, player, desired) || TFMedicClassKeep.Keeps(medigunMeters, player, desired, alive, _meters)));
+                                       HoldsClass(buildings, player, desired) || TFMedicClassKeep.Keeps(medigunMeters, players, player, desired, alive, _meters), inRoom));
         }
 
         CountTeams();
-        Step(clock.Now, round.InSetup, _seats, _red, _blue, cooldown.Value, stay.Value);
+        Step(clock.Now, round.InSetup, _seats, _red, _blue, cooldown.Value, stay.Value, reevaluate.Value);
     }
 
     /// <summary>
     /// One frame of the pick over <paramref name="seats"/> (what <see cref="OnPostThink"/> reads off the bots and the
     /// engine), with each team's classes as the scoreboard shows them (<paramref name="red"/>, <paramref name="blue"/>, by
     /// class number, the bots counted, each changed as a pick is asked): a first pick for a bot with none, and for the
-    /// dead the one change the window lets through this frame.
+    /// dead, and with <paramref name="reevaluate"/> for the living in their respawn room whose draw has run, the one change the
+    /// window lets through this frame.
     /// </summary>
-    public void Step(float now, bool setup, IReadOnlyList<TFClassSeat> seats, int[] red, int[] blue, float cooldownSeconds, float staySeconds)
+    public void Step(float now, bool setup, IReadOnlyList<TFClassSeat> seats, int[] red, int[] blue, float cooldownSeconds, float staySeconds, bool reevaluate = false)
     {
         _wants.Clear();
         _wantsPlayer.Clear();
+        _wantsLiving.Clear();
         foreach (TFClassSeat seat in seats)
         {
             int slot = seat.Slot, team = seat.Team;
@@ -233,6 +272,20 @@ public sealed class TFBotClassPick(AiBots bots, IEnginePlayers players, TFPlayer
             {
                 _weighed[slot] = false;
                 _kept.Remove(slot);
+                if (!reevaluate || !seat.InSpawnRoom || !DrawRan(slot, now))
+                    continue;
+                // The draw has run in the respawn room: stock's ShouldReEvaluateCurrentClass, its class keep first (CanChangeClass).
+                (TFClass livingTo, float livingGain) = Gain(desired, counts, team);
+                if (livingGain <= 0f)
+                    continue;
+                if (seat.HoldsClass)
+                {
+                    Clock.Keep(desired);
+                    continue;
+                }
+
+                if (Want(seat, livingTo, livingGain, now, setup, cooldownSeconds, staySeconds))
+                    _wantsLiving.Add(slot);
                 continue;
             }
 
@@ -244,19 +297,9 @@ public sealed class TFBotClassPick(AiBots bots, IEnginePlayers players, TFPlayer
                 continue;
             }
             _weighed[slot] = true;
-            counts[(int)desired]--;
-            (TFClass to, float gain) = TFClassComposition.Change(desired, counts, StanceOf(team), Ready);
-            counts[(int)desired]++;
-            if (gain <= 0f)
-                continue;
-            if (!Clock.Open(now, cooldownSeconds, setup) || !Clock.Stayed(slot, now, staySeconds, setup))
-            {
-                Clock.Refused();
-                continue;
-            }
-
-            _wants.Add((slot, to, gain));
-            _wantsPlayer[slot] = seat.Player;
+            (TFClass to, float gain) = Gain(desired, counts, team);
+            if (gain > 0f)
+                Want(seat, to, gain, now, setup, cooldownSeconds, staySeconds);
         }
 
         if (TFClassChanges.Winner(_wants) is not { } won)
@@ -270,6 +313,50 @@ public sealed class TFBotClassPick(AiBots bots, IEnginePlayers players, TFPlayer
 
         Ask(_wantsPlayer[won.Slot], won.To);
         Clock.Changed(won.Slot, now, setup);
+        if (_wantsLiving.Contains(won.Slot))
+            Clock.ChangedLiving();
+    }
+
+    /// <summary>What a bot playing <paramref name="desired"/> gains by changing (<see cref="TFClassComposition.Change"/>), its own seat left out of <paramref name="counts"/>.</summary>
+    private (TFClass To, float Gain) Gain(TFClass desired, int[] counts, int team)
+    {
+        counts[(int)desired]--;
+        (TFClass to, float gain) = TFClassComposition.Change(desired, counts, StanceOf(team), Ready);
+        counts[(int)desired]++;
+        return (to, gain);
+    }
+
+    /// <summary>A change worth <paramref name="gain"/> asks for the window: held when it is shut or the bot's stay has not passed.</summary>
+    private bool Want(in TFClassSeat seat, TFClass to, float gain, float now, bool setup, float cooldownSeconds, float staySeconds)
+    {
+        if (!Clock.Open(now, cooldownSeconds, setup) || !Clock.Stayed(seat.Slot, now, staySeconds, setup))
+        {
+            Clock.Refused();
+            return false;
+        }
+
+        _wants.Add((seat.Slot, to, gain));
+        _wantsPlayer[seat.Slot] = seat.Player;
+        return true;
+    }
+
+    /// <summary>
+    /// Stock's <c>m_reevaluateClassTimer</c> (tf_bot_behavior.cpp:158-167) for the bot in <paramref name="slot"/>, alive in his respawn room:
+    /// not started, it starts a draw of <see cref="ReevaluateLeast"/> to <see cref="ReevaluateMost"/> s and answers false; run out, it
+    /// stops and answers true (the next frame in the room starts it again).
+    /// </summary>
+    private bool DrawRan(int slot, float now)
+    {
+        if (!_reevaluateAt.TryGetValue(slot, out float at))
+        {
+            _reevaluateAt[slot] = now + ReevaluateLeast + _draws.NextFloat() * (ReevaluateMost - ReevaluateLeast);
+            return false;
+        }
+
+        if (now < at)
+            return false;
+        _reevaluateAt.Remove(slot);
+        return true;
     }
 
     private void Ask(EntityHandle player, TFClass cls)

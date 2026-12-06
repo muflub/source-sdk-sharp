@@ -124,14 +124,6 @@ From batch 13's lane reviews (round 2 wave 3), one row each with its change poin
 From batch 14's lane reviews and the landing (round 2 wave 3), one row each with its change pointer. Owner: the class
 lane named.
 
-- r3med: the spawn-room class re-evaluation (stock's `tf_bot_reevaluate_class_in_spawnroom`,
-  `tf_bot_behavior.cpp:152-173`), without which the Medic's class keep never acts (`TFMedicClassKeep.cs`).
-- r3med: the Medic's `Push()` (`TFMedicHeal.cs`, the Über pop's push) changed as the lane's hand-back proposes.
-- r3med: a Pocket whose beam is lost with his Medic out of view holds 5 s at his own last beamed place
-  (`TFMedicPocket.cs`, `MedicPlace`, `GoPocketPlace`); he should look for the Medic, or let go.
-- r3med: the Pocket's jump hold refuses a blast link after `JumpPays` accepted it, so the route is not told
-  (`TFDecider.Soldier.cs`, `PocketHoldsJump`); tell it through `Jumps.Floor`/`LinkRefused`, or veto only the book's jumps.
-- r3med: no hysteresis at the beam's 450 u reach (`TFMedicPocket.cs`): hold a taken pocket to `BeamHold` (540 u).
 - r5dem2 (review b22 D2, D3): a jump's water is the takeoff's nav cell (`JumpWater`), its surface only to a voxel (16 u: the `.nav3d` floor leaf is a run of wet voxels, and the surface lies in its top one). One wet voxel prices dry, two a wade with the surface at its lowest, three or more are refused. The stretch's blast goes off 42.8 u over its start (`JumpPlannerTests.TheStretchsBlastGoesOffAboveAnyWade`, at the tip of tf2ai-R5-dem2), so stock's test (the unit over the feet under the surface) prices it dry in any wade; a recipe that fires before it rises (the up family's early shots) is priced by the voxel-coarse surface, which may misprice water between 1 and 16 u deep. Still open: the surface's own height (sense it, or read the water brush's top), the route links' pass (searched dry: `JumpPlaces` asks with no water), a `.navhull` level (no table: dry), and water movement in the simulator, which a takeoff deeper than a wade would need instead of its refusal (owner: the jump lane).
 
 ## Two derived jump edges on ctf_2fort no body can take (2026-11-24)

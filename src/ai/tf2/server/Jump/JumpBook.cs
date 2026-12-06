@@ -117,6 +117,9 @@ public enum JumpLinkRefusal : byte
 
     /// <summary>A Demoman's own stickies out (round 2's S3): the sticky jump's detonation would set off his trap with it.</summary>
     StickiesOut,
+
+    /// <summary>A Pocket Soldier's: the landing beyond the beam's reach of his Medic (<c>TFMedicPocket.LeavesTheMedic</c>).</summary>
+    Pocket,
 }
 
 /// <summary>The book's numbers.</summary>

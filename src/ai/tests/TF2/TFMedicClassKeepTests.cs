@@ -13,7 +13,8 @@ namespace SourceSharp.Ai.Tests.TF2;
 
 /// <summary>
 /// Stock's class keep for a Medic (CTFBot::CanChangeClass, tf_bot.cpp:1164-1171): over a quarter of a charge on a living Medic's own
-/// bar keeps his class; a quarter or less, or a dead Medic (no active weapon in stock), keeps nothing.
+/// bar, the medigun in his hands, keeps his class; a quarter or less, another weapon in his hands, or a dead Medic (no active weapon in
+/// stock), keeps nothing.
 /// </summary>
 public sealed class TFMedicClassKeepTests : IDisposable
 {
@@ -21,6 +22,7 @@ public sealed class TFMedicClassKeepTests : IDisposable
     private static readonly EntityHandle Bot = new(0x0001_0000u | BotIndex);
     private readonly TestGlobals _globals = new(maxClients: 8);
     private float _charge;
+    private string _hands = "tf_weapon_medigun";
 
     public void Dispose() => _globals.Dispose();
 
@@ -33,10 +35,17 @@ public sealed class TFMedicClassKeepTests : IDisposable
             _ => throw FakeEngine.Unasked(m),
         }), _globals);
 
-    private bool Keeps(float charge, bool alive = true, TFClass desired = TFClass.Medic)
+    private IEnginePlayers Players()
+        => FakeEngine.Of<IEnginePlayers>((m, a) => m.Name switch
+        {
+            "GetActiveWeapon" => (EntityHandle)a[0]! == Bot ? _hands : "",
+            _ => throw FakeEngine.Unasked(m),
+        });
+
+    private bool Keeps(float charge, bool alive = true, TFClass desired = TFClass.Medic, string hands = "tf_weapon_medigun")
     {
-        _charge = charge;
-        return TFMedicClassKeep.Keeps(Meters(), Bot, desired, alive, []);
+        (_charge, _hands) = (charge, hands);
+        return TFMedicClassKeep.Keeps(Meters(), Players(), Bot, desired, alive, []);
     }
 
     /// <summary>A living Medic whose bar shows 26 % keeps his class.</summary>
@@ -52,6 +61,14 @@ public sealed class TFMedicClassKeepTests : IDisposable
     [Fact]
     public void ADeadMedicKeepsNothingWhateverHisLastCharge()
         => Assert.Equal((false, true), (Keeps(1f, alive: false), Keeps(1f, alive: true)));
+
+    /// <summary>
+    /// Stock reads the active weapon's charge (<c>dynamic_cast&lt;CWeaponMedigun*&gt;( GetActiveTFWeapon() )</c>): a living Medic with a full bar
+    /// holding his syringe gun or his saw keeps nothing; the control, the medigun in his hands, keeps.
+    /// </summary>
+    [Fact]
+    public void AMedicWithoutHisMedigunInHandKeepsNothing()
+        => Assert.Equal((false, false, true), (Keeps(1f, hands: "tf_weapon_syringegun_medic"), Keeps(1f, hands: "tf_weapon_bonesaw"), Keeps(1f)));
 
     /// <summary>Another class with a medigun's meter read keeps nothing by it.</summary>
     [Fact]
@@ -79,7 +96,7 @@ public sealed class TFMedicClassKeepTests : IDisposable
             }));
             var sent = new Commands();
             var pick = new TFBotClassPick(null!, null!, null!, sent, null!, new TFBotPins(), convars.Declare<AiBotClassCooldownConVar>(),
-                                          convars.Declare<AiBotClassStayConVar>(), convars.Declare<AiBotClassesReadyConVar>(), null!, null!, null!, null!);
+                                          convars.Declare<AiBotClassStayConVar>(), convars.Declare<AiBotClassesReadyConVar>(), null!, null!, null!, null!, null!, null!);
             var red = new int[(int)TFClass.CountAll];
             red[(int)TFClass.Medic] = 2;
             red[(int)TFClass.Soldier] = 4;

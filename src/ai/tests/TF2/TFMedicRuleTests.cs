@@ -107,13 +107,14 @@ public sealed class TFMedicRuleTests
         Assert.Equal((true, false), (Trades(1400f), Trades(1600f)));
     }
 
-    /// <summary>The push counts enemies within 900 u of the patient: two at 950 and 1,000 u from him do not pop it; at 700 and 750 they do.</summary>
+    /// <summary>The push (the team's called) counts enemies within 900 u of the patient: two at 950 and 1,000 u from him do not pop it; at 700 and 750 they do.</summary>
     [Fact]
     public void ThePushHasItsReach()
     {
         bool Pushes(float a, float b)
         {
             TFField f = Field(Whole(health: 200));
+            TFMedicTests.PushCalled(f);
             return PopsWithin(f, 8, _ => f.StepDrawn(Me(Mid), TFField.Ctf(), Mate(Soldier, East(200f), TFClass.Soldier, activity: ActorActivity.Firing),
                                                     Foe(Enemy, East(200f + a)), Foe(Enemy2, East(200f + b))));
         }
