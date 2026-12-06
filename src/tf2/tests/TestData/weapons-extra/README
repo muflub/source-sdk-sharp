@@ -31,6 +31,12 @@ tf_weapon_katana: the Half-Zatoichi (items_working.tsv:357), the demoman's and
 soldier's honourbound duel melee (CTFKatana, tf_weapon_sword.h). Extracted and
 trimmed exactly as TestData/weapons/README describes.
 
+tf_weapon_rocketlauncher_directhit, tf_weapon_rocketlauncher_airstrike, tf_weapon_particle_cannon: refreshed
+2026-12-06 from the install's tf/tf2_misc_dir.vpk (sha256 570a47438417f14e...), extracted and trimmed exactly as
+TestData/weapons/README describes. The earlier copies were not the live scripts (Damage 100, 100 and 12 where the live
+scripts say 90; the Cow Mangler's whole row differed: TimeFireDelay 0.5 for 0.8, a muzzle flash the live script does not
+name); a rocket's own pass takes the script's damage, so a stale Damage priced a self blast wrongly.
+
 tf_weapon_raygun, tf_weapon_drg_pomson, tf_weapon_particle_cannon: the energy
 family — the bison's and the pomson's rings, the Cow Mangler's charged ball —
 for the energy behaviour's facts (TFWeaponKind's Energy case, the ring and ball

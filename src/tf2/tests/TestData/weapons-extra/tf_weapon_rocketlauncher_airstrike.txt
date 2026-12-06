@@ -1,11 +1,11 @@
 WeaponData
 {
-	"printname"		"#TF_Weapon_RocketLauncher_Airstrike"
+	"printname"		"#TF_Weapon_RocketLauncher"
 	"BuiltRightHanded"	"0"
 	"weight"		"3"
 	"WeaponType"		"primary"
 	"ITEM_FLAG_NOITEMPICKUP" 	"1"
-	"Damage"		"100"
+	"Damage"		"90"
 	"Range"			"0"
 	"BulletsPerShot"	"1"
 	"Spread"		"0.0"

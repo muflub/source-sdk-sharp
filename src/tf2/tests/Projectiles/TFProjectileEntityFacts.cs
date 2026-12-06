@@ -892,7 +892,11 @@ public sealed class TFProjectileEntityFacts
         {
             var rig = VictimAtSixty();
             IAttributeProvider falloff = rig.AttributeItem("mult_dmg_falloff", AttributeDescriptionFormat.Percentage, 0.5f);
-            rig.Owners.ItemBy = (index, name) => index == owner && name == weapon ? falloff : null;
+            // The Soldier's launcher is an item either way (a plain one when the hook is on the Pyro's): a launcher with
+            // no item is no launcher, and the deflector's would become the first (review r5-sol4 finding 3).
+            IAttributeProvider plain = rig.AttributeItem("mult_explosion_radius", AttributeDescriptionFormat.Percentage, 1f);
+            rig.Owners.ItemBy = (index, name) => index == owner && name == weapon ? falloff
+                : index == 3 && name == "tf_weapon_rocketlauncher" ? plain : null;
             var rocket = rig.Rocket();
             rocket.OnSpawn();
             rocket.ArmedBy(90f, TFWeaponId.Rocketlauncher, "tf_weapon_rocketlauncher", critical: false, ownerIndex: 3);
@@ -933,6 +937,37 @@ public sealed class TFProjectileEntityFacts
         var hits = rig.Engine.AllOf("Damage.TakeDamageAnswered").ToArray();
         Assert.Contains(hits, c => c.ArgAs<EntityHandle>(0) == ProjectileRig.Player);
         Assert.DoesNotContain(hits, c => c.ArgAs<EntityHandle>(0) == ProjectileRig.Victim);
+    }
+
+    [Fact]
+    public void A_deflected_rockets_radius_reads_the_deflectors_weapon()
+    {
+        // The radius is the one m_hLauncher read in the blast
+        // (tf_weaponbase_rocket.cpp:582), and Deflected moves m_hLauncher to
+        // the Pyro's weapon (tf_projectile_rocket.cpp:154): a Direct Hit's 0.3
+        // on the Soldier's launcher spares the victim whose box starts 76 out
+        // while the Soldier's rocket flies (the control), and once the Pyro
+        // sends it back the stock 146 reaches him (review r5-sol4 finding 2).
+        bool VictimHit(bool deflected)
+        {
+            var rig = VictimAtHundred();
+            rig.Engine.Returns("Entities.GetBounds", (new Vector(-24f, -24f, 0f), new Vector(24f, 24f, 82f)));
+            Place(rig, ProjectileRig.Victim, new Vector(100f, 0f, 1f),
+                  ProjectileRig.Victim, new Vector(100f, 0f, 1f));
+            IAttributeProvider directHit = rig.AttributeItem("mult_explosion_radius", AttributeDescriptionFormat.Percentage, 0.3f);
+            rig.Owners.ItemBy = (index, name) => index == 3 && name == "tf_weapon_rocketlauncher" ? directHit : null;
+            var rocket = rig.Rocket();
+            rocket.OnSpawn();
+            rocket.ArmedBy(90f, TFWeaponId.Rocketlauncher, "tf_weapon_rocketlauncher", critical: false, ownerIndex: 3);
+            rocket.FiredBy(ProjectileRig.Player, new Vector(1100f, 0f, 0f));
+            if (deflected)
+                rocket.DeflectBy(ProjectileRig.Player, new Vector(-1100f, 0f, 0f), deflectorCritBoosted: false);
+            rocket.OnTouch(EntityHandle.None);
+            return rig.Engine.AllOf("Damage.TakeDamageAnswered").Any(c => c.ArgAs<EntityHandle>(0) == ProjectileRig.Victim);
+        }
+
+        Assert.False(VictimHit(deflected: false), "the control: the Soldier's 0.3 spares him");
+        Assert.True(VictimHit(deflected: true));
     }
 
     [Fact]

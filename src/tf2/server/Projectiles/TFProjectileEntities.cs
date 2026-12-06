@@ -175,9 +175,10 @@ public sealed class TFRocket : FlyingProjectile, ITFOwnedProjectile
     /// <summary>
     /// The first launcher, whose item the blast's hooks read after a deflection too: stock's blast carries
     /// <c>GetOriginalLauncher()</c> (tf_weaponbase_rocket.cpp:509), which <c>SetLauncher</c> sets only once
-    /// (baseprojectile.cpp:105-107); the radius reads the deflector's (<c>m_hLauncher</c>, :582).
+    /// (baseprojectile.cpp:105-107); the radius reads the deflector's (<c>m_hLauncher</c>, :582). -1 until armed: the
+    /// blast's "the attacker's" arm.
     /// </summary>
-    private int _launcherOwnerIndex;
+    private int _launcherOwnerIndex = -1;
 
     private string _launcherName = "";
 
@@ -249,6 +250,10 @@ public sealed class TFRocket : FlyingProjectile, ITFOwnedProjectile
         // GetOriginalLauncher() (tf_weaponbase_rocket.cpp:509), which
         // SetLauncher sets only once (baseprojectile.cpp:105-107).
         WeaponName = Players.GetActiveWeapon(deflector);
+        // SetLauncher's first-non-null rule (baseprojectile.cpp:105-108): a rocket with no launcher item behind it (a
+        // spawner's, or one whose launcher is gone) takes the deflector's weapon as its first (review r5-sol4 finding 3).
+        if (Owners.ItemOf(_launcherOwnerIndex, _launcherName) is null)
+            (_launcherOwnerIndex, _launcherName) = (_ownerIndex, WeaponName);
         State.TeamNumber = Team();
         State.Critical = Critical;
         State.OwnerIndex = _ownerIndex;

@@ -481,9 +481,36 @@ public sealed class TFEnergyBehaviourTests
         Assert.Equal(0, w.Clip);
         Assert.Equal(0f, w.BehaviourMeter, 4);
         Assert.False(world.Owners.Of(Owner).Has(TFCond.Aiming));
-        Assert.Equal(12.5f, w.NextPrimaryAttack, 3);
-        Assert.DoesNotContain("Weapon_Mangler.Single", world.Arms.Sounds);
-        Assert.Single(world.Arms.Flashes, ("tf_weapon_particle_cannon", "muzzle_flare"));
+        // The live script's TimeFireDelay, 0.8 (the fixture was 0.5 until it was refreshed from the game's VPK).
+        Assert.Equal(12.8f, w.NextPrimaryAttack, 3);
+        // The charged shot plays no single shot sound (the live script's single_shot is Weapon_RPG.Single).
+        Assert.DoesNotContain("Weapon_RPG.Single", world.Arms.Sounds);
+        // The live script names no MuzzleFlashParticleEffect: no flash (the next fact gives it one and sees it).
+        Assert.DoesNotContain(world.Arms.Flashes, f => f.Item1 == "tf_weapon_particle_cannon");
+    }
+
+    /// <summary>
+    /// The charged shot flashes the muzzle the script names: the Mangler's live script given a <c>MuzzleFlashParticleEffect</c> in
+    /// memory, the self-fired charge flashes it once (review b22 D5: the live script names none, so this holds the flash's code).
+    /// </summary>
+    [Fact]
+    public void The_charged_shot_flashes_the_muzzle_its_script_names()
+    {
+        string path = SourceSharp.Tests.RepoLayout.Repo("src", "tf2", "tests", "TestData", "weapons-extra", "tf_weapon_particle_cannon.txt");
+        string text = File.ReadAllText(path);
+        int open = text.IndexOf('{', StringComparison.Ordinal);
+        string flashed = text[..(open + 1)] + "\n\t\"MuzzleFlashParticleEffect\"\t\"drg_cow_muzzleflash_normal\"" + text[(open + 1)..];
+        var files = WeaponFixtures.WithExtras(WeaponFixtures.Shipped());
+        files.Bytes[TFWeaponScripts.ScriptName("tf_weapon_particle_cannon") + ".ctx"] = WeaponFixtures.Seal(System.Text.Encoding.UTF8.GetBytes(flashed));
+        var world = new TFWeaponWorld(files: files);
+        var (w, vm) = world.Armed("tf_weapon_particle_cannon", clip: 4, reserve: 0);
+        world.Owners.Of(Owner);
+        world.Run(w, vm, Hold, 10f, NoCrit);
+
+        world.Run(w, vm, 0, 12.0f, NoCrit);
+
+        Assert.Single(world.Effects.Projectiles);
+        Assert.Single(world.Arms.Flashes, ("tf_weapon_particle_cannon", "drg_cow_muzzleflash_normal"));
     }
 
     [Fact]

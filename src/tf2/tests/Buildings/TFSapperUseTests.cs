@@ -565,6 +565,43 @@ public sealed class TFSapperUseTests
         Assert.Equal(DamageType.Club, hit.ArgAs<DamageType>(3));
     }
 
+    /// <summary>
+    /// Stock's swing passes every player (<c>CTraceFilterIgnorePlayers</c>, tf_weapon_wrench.cpp:172): a teammate hugging the gun,
+    /// standing on the swing line between the engineer and his sapped sentry, does not take the blow (r5pyr: the port's trace
+    /// ignored only the swinger, so an Engineer at his gun blocked the Pybro's swing).
+    /// </summary>
+    [Fact]
+    public void A_player_between_the_swing_and_the_building_does_not_block_it()
+    {
+        var (rig, sapper, _, engineer) = ASappedBuilding();
+        EntityHandle teammate = rig.AddBuilder(TFTeam.Red);
+        rig.Centers[teammate] = new Vector(30f, 0f, 64f);   // on the swing line, nearer than the sapper at 40
+
+        Assert.Equal(WrenchSmackResult.Useful, Use(rig).WrenchSmack(engineer.EntryIndex, Swing));
+        var hit = Assert.Single(rig.Engine.AllOf("Damage.TakeDamage"));
+        Assert.Equal(sapper.Handle, hit.ArgAs<EntityHandle>(0));
+    }
+
+    /// <summary>
+    /// The second review's A4: two teammates overlapping on the swing line. The seam ignores one player, so a line that swapped its
+    /// ignore met the first again from inside the second and ran out of passes: a miss. The building stands 20 u off the line, which
+    /// the line reaches and the reach's fallback (18 u) does not, so only the line can find it.
+    /// </summary>
+    [Fact]
+    public void Two_overlapping_players_on_the_swing_line_do_not_block_it()
+    {
+        var (rig, sapper, sentry, engineer) = ASappedBuilding();
+        rig.Centers[sapper.Handle] = new Vector(40f, 20f, 64f);
+        rig.Centers[sentry.Handle] = new Vector(60f, 20f, 64f);
+        EntityHandle first = rig.AddBuilder(TFTeam.Red), second = rig.AddBuilder(TFTeam.Red);
+        rig.Centers[first] = new Vector(20f, 0f, 64f);
+        rig.Centers[second] = new Vector(28f, 0f, 64f);   // inside the first's box
+
+        Assert.Equal(WrenchSmackResult.Useful, Use(rig).WrenchSmack(engineer.EntryIndex, Swing));
+        var hit = Assert.Single(rig.Engine.AllOf("Damage.TakeDamage"));
+        Assert.Equal(sapper.Handle, hit.ArgAs<EntityHandle>(0));
+    }
+
     [Fact]
     public void The_smack_lands_on_the_nearest_sapper_the_swing_reaches()
     {
