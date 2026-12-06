@@ -5,6 +5,7 @@
 //
 //=============================================================================//
 using SourceSharp.Ai.TF2.Knowledge;
+using SourceSharp.Ai.TF2.Jump;
 using TF2.Server.Projectiles;
 using TF2.Shared;
 using TF2.Shared.Movement;
@@ -13,6 +14,9 @@ namespace SourceSharp.Ai.TF2.Trees;
 
 public sealed partial class TFDecider
 {
+    /// <summary>The level's trigger_hurt brushes (<see cref="TFHurtBrushes"/>, TFBotGame reads them with the level): a hurt zone matched to its brushes answers by them, else by its box.</summary>
+    public TFHurtBrushes? HurtBrushes { get; init; }
+
     /// <summary>
     /// Whom the Pyro shoves, and why (the user's request of 2026-11-22: push people off objectives, push Übered Medics away
     /// from the one they heal, push people off cliffs; stock's <c>ShouldFireCompressionBlast</c>, tf_bot.cpp:4111-4144, for
@@ -87,6 +91,12 @@ public sealed partial class TFDecider
         /// <summary>A column with a hurt zone at most this far below the body (and no higher than his height over him) is open: a pit.</summary>
         public const float PitDepth = 3000f, BodyHeight = 72f;
 
+        /// <summary>
+        /// Where the level's free space is known (<see cref="IJumpAdvisor.Columns"/>), the body's middle, this high over its feet,
+        /// must stay in it: a solid there is a wall the body stops against.
+        /// </summary>
+        public const float BodyMiddle = 36f;
+
         /// <summary>A step from one cell to the next along the slide rises or falls at most this (a stair's step, the step-up height).</summary>
         public const float StepRise = 18f;
 
@@ -119,7 +129,7 @@ public sealed partial class TFDecider
         {
             (who, inCone) = (default, false);
             ShoveWhy best = ShoveWhy.None;
-            float cone = MathF.Cos(TFAirBlastDefs.AirBlastConeAngle * (MathF.PI / 180f));
+            float cone = ShoveConeCos();
             foreach (ref readonly ActorFacts f in D._view.Sighted)
             {
                 float distance = D._self.Origin.DistanceTo(f.Origin);
@@ -171,6 +181,20 @@ public sealed partial class TFDecider
                 return Consistent(0.5f, 0x4A55474C) < 0.5f ? ShoveWhy.Pushy : ShoveWhy.None;
             return Consistent(3f, 0x50555348) < 0.5f ? ShoveWhy.Pushy : ShoveWhy.None;
         }
+
+        /// <summary>
+        /// The blast's cone as the game retests a pushed player against it: stock's 35 degree half-angle under the flamethrower's
+        /// own <c>mult_airblast_cone_scale</c> (tf_weapon_flamethrower.cpp:1682-1690), as a cosine. The reach stays stock's bot
+        /// range (<see cref="ShoveRange"/>, <c>tf_bot_pyro_shove_away_range</c>), which no item scales.
+        /// </summary>
+        private float ShoveConeCos()
+        {
+            float scale = Flamethrower(out Senses.TFKitItem flame) ? flame.Attribute(ConeScale, 1f) : 1f;
+            return MathF.Cos(MathF.Min(89f, scale * TFAirBlastDefs.AirBlastConeAngle) * (MathF.PI / 180f));
+        }
+
+        /// <summary>The flamethrower attribute that scales the blast cone's half-angle.</summary>
+        public const string ConeScale = "mult_airblast_cone_scale";
 
         /// <summary>Whether <paramref name="f"/> is drawn charging with his shield (<see cref="ActorConditions.Charging"/>, as his client draws it). The one place the charge is read.</summary>
         private static bool Charging(in ActorFacts f) => (f.Conditions & ActorConditions.Charging) != 0;
@@ -293,28 +317,31 @@ public sealed partial class TFDecider
             if (!here.IsValid)
                 return LedgeWhy.None;
             bool grounded = MathF.Abs(f.Velocity.Z) <= GroundedSpeed;
-            AiVector push = PushImpulse(D.OwnEye, f.Origin, f.Velocity, grounded);
-            return push.LengthSquared < 1f ? LedgeWhy.None : Fly(graph, here.Index, f.Origin, f.Velocity + push);
+            AiVector push = PushImpulse(D.OwnEye, Forward(D._self.Eye), f.Origin, f.Velocity, grounded);
+            return push.LengthSquared < 1f ? LedgeWhy.None : Fly(graph, here.Index, f.Origin, f.Velocity + push, f.Team);
         }
 
         /// <summary>
         /// The cray push a blast from <paramref name="eye"/> gives a body at <paramref name="feet"/> moving at
         /// <paramref name="velocity"/> (<c>CTFFlameThrower::ComputeCrayAirBlastForce</c>, tf_weapon_flamethrower.cpp:1306-1590,
-        /// as TFFlameEffects.CrayForce plays it): the push's way is the aim's pitch (at <see cref="PushAimHeight"/> over his feet)
-        /// with the yaw from the Pyro to him (:1724-1731, pitch control off); his momentum into the aim is mirrored at twice its
+        /// as TFFlameEffects.CrayForce plays it): the push's way is the aim's pitch (the view's,
+        /// <paramref name="view"/>, when he is in its blast cone now; else to <see cref="PushAimHeight"/> over his feet) with the yaw from the Pyro to him (:1724-1731, pitch control off); his momentum into the aim is mirrored at twice its
         /// size (<c>tf_airblast_cray_reflect_coeff</c> 2), what is left of the power (<c>tf_airblast_cray_power</c> 600 times the
         /// flamethrower's <see cref="PushbackScale"/>, less half the mirror's size) pushes along the aim; a grounded body's push
         /// into the floor is mirrored off it and lifted to <c>tf_airblast_cray_ground_minz</c> 100 with speed taken from the push's
         /// flat part (:1465-1564); the lift wears the flamethrower's <see cref="VerticalPushbackScale"/> last (:1574-1577). The
         /// victim's own vulnerability attributes are his kit's, which no player sees: 1.
         /// </summary>
-        private AiVector PushImpulse(AiVector eye, AiVector feet, AiVector velocity, bool grounded)
+        private AiVector PushImpulse(AiVector eye, AiVector view, AiVector feet, AiVector velocity, bool grounded)
         {
             AiVector way = PushWay(feet);
             AiVector look = feet + new AiVector(0f, 0f, PushAimHeight) - eye;
             if (way.LengthSquared < 0.5f || look.LengthSquared < 1f)
                 return default;
-            float up = look.Normalised().Z, flat = MathF.Sqrt(MathF.Max(0f, 1f - up * up));
+            // The press goes the first decide he is in the blast's cone of the view as it is, and stock's push takes that view's
+            // pitch (review r5pyr, finding 5): in the cone now, the view's; else the pitch the look will turn to, at his body.
+            bool pressNow = look.Normalised().Dot(view) >= ShoveConeCos();
+            float up = pressNow ? view.Z : look.Normalised().Z, flat = MathF.Sqrt(MathF.Max(0f, 1f - up * up));
             var aim = new AiVector(way.X * flat, way.Y * flat, up);
             float power = TFAirBlastDefs.AirBlastPower, lift = 1f;
             if (Flamethrower(out Senses.TFKitItem flame))
@@ -359,11 +386,15 @@ public sealed partial class TFDecider
         /// the flight ends. The body moves from cell to cell over Walk, Door and Drop edges (a stair is climbed, never read
         /// through); where it leaves a cell with none, the column <see cref="LedgeGap"/> on is open when a lower floor or a hurt
         /// zone lies under it (a ledge, a pit), and the body flies on over it; else it is a wall, and the body stops against it
-        /// and falls where it is. Over open air a column with neither under it is a wall too (a pit's far side).
+        /// and falls where it is. Over open air a column with neither under it is a wall too (a pit's far side). Where the level's
+        /// free space is known (<see cref="IJumpAdvisor.Columns"/>, the jump desk's), it decides instead: a solid at the body's
+        /// middle is a wall, free air past an edge is open, and over open air the body lands on the solid under it (a slope the
+        /// graph has no cell on, a pit's floor), so a kill trigger under the world's floor reads as no pit behind a wall.
         /// </summary>
-        private LedgeWhy Fly(NavGraph graph, int cell, AiVector feet, AiVector velocity)
+        private LedgeWhy Fly(NavGraph graph, int cell, AiVector feet, AiVector velocity, int team)
         {
             float g = TFViewVectors.Params.Gravity, friction = TFViewVectors.Params.Friction, stop = TFViewVectors.Params.StopSpeed;
+            VoxelColumns? columns = D.Jumps?.Columns;
             float start = graph.Cell(cell).FloorZ;
             (AiVector p, AiVector v, int cur, bool air, bool fell) = (feet, velocity, cell, true, false);
             for (float t = FlightStep; t <= FlightSeconds; t += FlightStep)
@@ -371,15 +402,24 @@ public sealed partial class TFDecider
                 AiVector q = p + v * FlightStep;
                 if (air)
                     (q, v) = (q - new AiVector(0f, 0f, 0.5f * g * FlightStep * FlightStep), v - new AiVector(0f, 0f, g * FlightStep));
-                int next = NextCell(graph, cur, p, q, v);
+                // A solid at the body's middle, or under it more than a step over its feet (a railing, a kerb: an airborne
+                // body steps up nothing), is a wall (review r5pyr, finding 2).
+                float solid = columns is null ? float.NegativeInfinity : SolidUnder(columns, q);
+                int next = columns is not null && (!TFDemomanSentryKill.Free(columns, q + new AiVector(0f, 0f, BodyMiddle)) || solid > q.Z + StepRise)
+                    ? Wall : NextCell(graph, columns, cur, p, q, v, team);
                 if (next == Wall)
                 {
                     // Against a wall: the flat speed is spent, and the body falls where it was.
                     (q, v, next) = (new AiVector(p.X, p.Y, q.Z), new AiVector(0f, 0f, v.Z), cur);
+                    solid = columns is null ? float.NegativeInfinity : SolidUnder(columns, q);
                 }
 
                 cur = next;
+                // Over open air the floor is the higher of the cell below and the solid under the body: a roof over a lower
+                // room is landed on, not fallen through (review r5pyr, finding 4).
                 float floor = cur >= 0 ? graph.Cell(cur).FloorZ : float.NegativeInfinity;
+                if (columns is not null && (air || cur < 0))
+                    floor = MathF.Max(floor, solid);
                 if (!air && floor < q.Z - StepRise)
                     air = true;
                 if (air && q.Z <= floor)
@@ -392,7 +432,7 @@ public sealed partial class TFDecider
                     q = new AiVector(q.X, q.Y, floor);
                 }
 
-                if (InHurt(q.X, q.Y, q.Z, q.Z + BodyHeight))
+                if (InHurt(q.X, q.Y, q.Z, q.Z + BodyHeight, team))
                     return LedgeWhy.Lethal;
                 if (air && q.Z < start - PitDepth)
                     return LedgeWhy.None;
@@ -422,12 +462,21 @@ public sealed partial class TFDecider
         /// the floor below if any, else -1 while its column or the one <see cref="LedgeGap"/> on is open (a hurt zone under it,
         /// or the ledge's gap before the lower floor), else <see cref="Wall"/>.
         /// </summary>
-        private int NextCell(NavGraph graph, int cur, AiVector p, AiVector q, AiVector v)
+        private int NextCell(NavGraph graph, VoxelColumns? columns, int cur, AiVector p, AiVector q, AiVector v, int team)
         {
             AiVector way = new AiVector(v.X, v.Y, 0f).Normalised();
             AiVector past = q + way * LedgeGap;
             if (cur < 0)
-                return OpenColumn(graph, q, out int below) || OpenColumn(graph, past with { Z = q.Z }, out _) ? below : Wall;
+            {
+                if (columns is not null)
+                {
+                    CellId under = graph.FindCell(q + new AiVector(0f, 0f, StepRise));
+                    return under.IsValid ? under.Index : -1;
+                }
+
+                return OpenColumn(graph, q, team, out int below) || OpenColumn(graph, past with { Z = q.Z }, team, out _) ? below : Wall;
+            }
+
             if (Holds(graph.Cell(cur), q))
                 return cur;
             int crack = -1;
@@ -447,7 +496,15 @@ public sealed partial class TFDecider
             if (crack >= 0)
                 return crack;
             float floor = graph.Cell(cur).FloorZ;
-            return OpenColumn(graph, new AiVector(past.X, past.Y, MathF.Min(q.Z, floor)), out int lower) && (lower < 0 || graph.Cell(lower).FloorZ < floor - StepRise)
+            if (columns is not null)
+            {
+                // Past the edge with no edge on, the body flies on over open air (a solid in its way stops it, in Fly); a cell
+                // at the same height there is behind a thin wall the voxels did not see.
+                CellId beyond = graph.FindCell(new AiVector(past.X, past.Y, floor + StepRise));
+                return beyond.IsValid && graph.Cell(beyond).FloorZ >= floor - StepRise ? Wall : -1;
+            }
+
+            return OpenColumn(graph, new AiVector(past.X, past.Y, MathF.Min(q.Z, floor)), team, out int lower) && (lower < 0 || graph.Cell(lower).FloorZ < floor - StepRise)
                 ? -1 : Wall;
         }
 
@@ -455,21 +512,39 @@ public sealed partial class TFDecider
         /// Whether the column under <paramref name="q"/> is open: a floor below it (<paramref name="below"/>, the cell) or a hurt
         /// zone within <see cref="PitDepth"/> under it (<paramref name="below"/> -1).
         /// </summary>
-        private bool OpenColumn(NavGraph graph, AiVector q, out int below)
+        private bool OpenColumn(NavGraph graph, AiVector q, int team, out int below)
         {
             CellId c = graph.FindCell(q + new AiVector(0f, 0f, StepRise));
             below = c.IsValid ? c.Index : -1;
-            return c.IsValid || InHurt(q.X, q.Y, q.Z - PitDepth, q.Z + BodyHeight);
+            return c.IsValid || InHurt(q.X, q.Y, q.Z - PitDepth, q.Z + BodyHeight, team);
+        }
+
+        /// <summary>The top of the solid under <paramref name="q"/>'s middle: the bottom of the free span that holds it (-infinity outside one).</summary>
+        private static float SolidUnder(VoxelColumns columns, AiVector q)
+        {
+            float z = q.Z + BodyMiddle;
+            foreach (FreeSpan s in columns.Spans(columns.ColumnX(q.X), columns.ColumnY(q.Y)))
+            {
+                if (z >= s.Bottom && z < s.Top)
+                    return s.Bottom;
+            }
+
+            return float.NegativeInfinity;
         }
 
         private static bool Holds(in NavCell c, AiVector p) => p.X >= c.MinX && p.X < c.MaxX && p.Y >= c.MinY && p.Y < c.MaxY;
 
-        /// <summary>Whether a hurt zone of the map (<see cref="ZoneKind.Hurt"/>) holds the column at (<paramref name="x"/>, <paramref name="y"/>) anywhere between <paramref name="low"/> and <paramref name="high"/>.</summary>
-        private bool InHurt(float x, float y, float low, float high)
+        /// <summary>Whether a hurt zone of the map (<see cref="ZoneKind.Hurt"/>) holds the column at (<paramref name="x"/>, <paramref name="y"/>) anywhere between <paramref name="low"/> and <paramref name="high"/>, for a body of <paramref name="team"/>.</summary>
+        private bool InHurt(float x, float y, float low, float high, int team)
         {
             foreach (TeamZone z in D._map.TeamZones)
             {
-                if (z.Kind == ZoneKind.Hurt && x >= z.Mins.X && x <= z.Maxs.X && y >= z.Mins.Y && y <= z.Maxs.Y && z.Maxs.Z >= low && z.Mins.Z <= high)
+                // A team-filtered trigger_hurt hurts only its team (its filter_activator_tfteam): 0 is everyone's.
+                if (z.Kind != ZoneKind.Hurt || (z.Team != 0 && z.Team != team) || x < z.Mins.X || x > z.Maxs.X || y < z.Mins.Y || y > z.Maxs.Y
+                    || z.Maxs.Z < low || z.Mins.Z > high)
+                    continue;
+                // Inside its box: the brushes, where the map's are known, decide (a sloped kill brush leaves floors in its box).
+                if (D.HurtBrushes?.Of(z.Mins, z.Maxs) is not { } volume || volume.Meets(x, y, low, high, Knowledge.TFKnowledge.BodyHalfWidth))
                     return true;
             }
 

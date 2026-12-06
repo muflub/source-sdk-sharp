@@ -68,10 +68,36 @@ public sealed partial class TFDecider
         public const float SapperReach = 1000f, SapperSwingReach = 60f, SapperMeleeNear = 300f;
 
         /// <summary>
-        /// A teleporter's swing reach: it is 12 u tall, and aimed at from 60 u the swing's hull, 18 u under its line's end 48 u
-        /// out of a 68 u eye, passes 15 u over it; from 40 u it reaches (review r3pyr, question 4).
+        /// A teleporter's swing reach: its standoff (<see cref="TeleporterStandoff"/>) and the 16 u within which the bot's move
+        /// counts its spot reached (BotCommandApplier.CornerReached), so the bot that stops short of its spot still swings. The
+        /// swing is crouched: from the floor 66 u off, the 45 u eye's 48 u line ends 15 u up and
+        /// its 18 u hull overlaps the teleporter's near 13 u; from 57 u the line reaches its near top edge itself. At a 56 u
+        /// reach the bot that stopped 57 u off walked on and hardly swung (live at 27e021612c: 1 to 4 swings, 0 of 9 sappers off).
         /// </summary>
-        public const float TeleporterSwingReach = 40f;
+        public const float TeleporterSwingReach = 66f;
+
+        /// <summary>A teleporter's near top edge, the swing's aim: its half width and its height (TELEPORTER_MINS/MAXS, tf_obj_teleporter.cpp:34-35; TFObjectModels).</summary>
+        public const float TeleporterHalfWidth = 24f, TeleporterHeight = 12f;
+
+        /// <summary>
+        /// Where on the floor the bot goes to swing at a teleporter: this far off its origin on the bot's side, just outside its
+        /// 24 u and the bot's 24 u. The bot is not sent at the origin: a teleporter is a 12 u step, and a run at its origin carried
+        /// the bot onto it (live, ss_ai_tf_jump at c3f1e73487: eye 80 u over the origin, 14 to 44 u off its middle across the floor,
+        /// pitched 70 to 88 degrees down).
+        /// </summary>
+        public const float TeleporterStandoff = 50f;
+
+        /// <summary>
+        /// The standoff and the swing ask for a teleporter drawn this lately, and feet within this of its origin's height (its 12 u
+        /// and a step: on its floor or on its top).
+        /// </summary>
+        public const float TeleporterDrawnSeconds = 1f, TeleporterBand = TeleporterHeight + StepRise;
+
+        /// <summary>Feet this near a teleporter's origin height stand at its base, not on its 12 u top.</summary>
+        public const float InTeleporterRise = 6f;
+
+        /// <summary>The walk in to a teleporter's standoff starts this near, so the bot does not run past its spot onto the step.</summary>
+        public const float TeleporterWalkNear = 120f;
 
         /// <summary>
         /// A sapper the Pybro answers is believed on the building this long after the bot last saw it there, unless seen off:
@@ -184,9 +210,7 @@ public sealed partial class TFDecider
                     return false;
             }
 
-            AiVector eye = D.OwnEye;
-            AiVector spot = _nestAt + new AiVector(0f, 0f, 24f);
-            return eye.DistanceTo(spot) < NestGoneNear && VisionMath.InCone(eye, Forward(D._self.Eye), spot, NestGoneFovDeg);
+            return SpotSeenEmpty(_nestAt);
         }
 
         /// <summary>The teammate Engineer the Pybro keeps by while it knows no nest: the one in sight nearest it, else the one it had, for <see cref="EngineerForgetSeconds"/>.</summary>
@@ -210,8 +234,56 @@ public sealed partial class TFDecider
                 _engineer = ActorId.None;
         }
 
-        /// <summary>Where on building <paramref name="id"/> the swing aims: 24 u up, a teleporter's 6.</summary>
-        private float SapperAimHeight(int id) => IsTeleporter(id) ? 6f : 24f;
+        /// <summary>
+        /// Where on building <paramref name="id"/> at <paramref name="at"/> the swing aims: 24 u up its middle, a teleporter's
+        /// near top edge (<see cref="TeleporterSwingReach"/>).
+        /// </summary>
+        private AiVector SapperAim(int id, AiVector at)
+        {
+            if (!IsTeleporter(id))
+                return at + new AiVector(0f, 0f, 24f);
+            AiVector toMe = new AiVector(D._self.Origin.X - at.X, D._self.Origin.Y - at.Y, 0f).Normalised();
+            return at + toMe * TeleporterHalfWidth + new AiVector(0f, 0f, TeleporterHeight);
+        }
+
+        /// <summary>
+        /// The way to sapped teleporter <paramref name="id"/> at <paramref name="at"/>. To its origin while it is not drawn within
+        /// <see cref="TeleporterDrawnSeconds"/> or the bot's feet are more than <see cref="TeleporterBand"/> off its height: the
+        /// standoff is a point on the line to the bot, and only a teleporter in view on the bot's own floor puts it on that floor
+        /// (one held from memory across a wall, or under a ledge, put it in the far room or in the air; review r5pyr2, finding 3).
+        /// Else to its standoff (<see cref="TeleporterStandoff"/>, walked in the last <see cref="TeleporterWalkNear"/>) while out
+        /// of the swing's reach. False within reach on its floor: the swing.
+        /// </summary>
+        private bool TeleporterStep(int id, AiVector at)
+        {
+            AiVector feet = D._self.Origin, across = new(feet.X - at.X, feet.Y - at.Y, 0f);
+            if (!TeleporterDrawnLately(id) || MathF.Abs(feet.Z - at.Z) > TeleporterBand)
+            {
+                D.GoTo(at, MoveSpeed.Run);
+                D._verdict = "to the sapper";
+                return true;
+            }
+
+            if (feet.DistanceTo(at) <= TeleporterSwingReach)
+                return false;
+            float apart = across.Length2D;
+            AiVector side = apart > 1f ? across * (1f / apart) : new AiVector(1f, 0f, 0f);
+            D.GoTo(at + side * TeleporterStandoff, apart < TeleporterWalkNear ? MoveSpeed.Walk : MoveSpeed.Run);
+            D._verdict = "to the sapper";
+            return true;
+        }
+
+        /// <summary>Whether building <paramref name="id"/> was drawn within <see cref="TeleporterDrawnSeconds"/>.</summary>
+        private bool TeleporterDrawnLately(int id)
+        {
+            foreach (KnownBuilding k in D.FriendlyBuildings)
+            {
+                if (k.Id == id)
+                    return D.SecondsSince(k.Last) <= TeleporterDrawnSeconds;
+            }
+
+            return false;
+        }
 
         /// <summary>How near building <paramref name="id"/> the swing is pressed: <see cref="SapperSwingReach"/>, a teleporter's <see cref="TeleporterSwingReach"/>.</summary>
         private float SwingReachOf(int id) => IsTeleporter(id) ? TeleporterSwingReach : SapperSwingReach;
@@ -241,7 +313,9 @@ public sealed partial class TFDecider
 
         /// <summary>
         /// The sapper the Pybro answers, still believed on its building (<paramref name="b"/>): the building last seen with it on,
-        /// <see cref="SapperHoldSeconds"/> ago at most.
+        /// <see cref="SapperHoldSeconds"/> ago at most, and its spot not seen empty since (a building the sapper killed stays in
+        /// the memory: near, well inside the view and no building drawn there is let go at once, as a nest is; review r5pyr,
+        /// finding 3).
         /// </summary>
         private bool HeldSapper(out KnownBuilding b)
         {
@@ -250,14 +324,41 @@ public sealed partial class TFDecider
                 return false;
             foreach (KnownBuilding k in D.FriendlyBuildings)
             {
-                if (k.Id == _sapperId && (k.Flags & (int)TFBuildingFlags.Sapped) != 0 && D.SecondsSince(k.Last) <= SapperHoldSeconds)
+                if (k.Id != _sapperId || (k.Flags & (int)TFBuildingFlags.Sapped) == 0 || D.SecondsSince(k.Last) > SapperHoldSeconds)
+                    continue;
+                if (k.Last != D._now && (SpotSeenEmpty(k.At) || StandsInTeleporter(k)))
                 {
-                    b = k;
-                    return true;
+                    (_sapperId, _swungAtSapper) = (-1, false);
+                    return false;
                 }
+
+                b = k;
+                return true;
             }
 
             return false;
+        }
+
+        /// <summary>
+        /// Whether the bot's feet stand inside teleporter <paramref name="k"/>'s footprint at its base (within its half width across the
+        /// floor and <see cref="InTeleporterRise"/> of its origin's height): a teleporter stops every player's movement, so one standing
+        /// there means it is gone. The spot under the feet is never in the view's cone (live, ss_ai_tf_jump at db97847f36: a teleporter
+        /// the sapper finished under the crouched Pybro dropped him onto its spot, and he swung at it 95 to 106 times for the hold).
+        /// A sentry or dispenser is not asked: a teammate walks through his team's.
+        /// </summary>
+        private bool StandsInTeleporter(in KnownBuilding k)
+        {
+            AiVector feet = D._self.Origin;
+            return k.Type is TFThingType.TeleporterEntrance or TFThingType.TeleporterExit
+                && new AiVector(feet.X - k.At.X, feet.Y - k.At.Y, 0f).Length2D < TeleporterHalfWidth
+                && MathF.Abs(feet.Z - k.At.Z) < InTeleporterRise;
+        }
+
+        /// <summary>Whether a building's spot <paramref name="at"/> is near and well inside the view (<see cref="NestGoneNear"/>, <see cref="NestGoneFovDeg"/>) this decide.</summary>
+        private bool SpotSeenEmpty(AiVector at)
+        {
+            AiVector eye = D.OwnEye, spot = at + new AiVector(0f, 0f, 24f);
+            return eye.DistanceTo(spot) < NestGoneNear && VisionMath.InCone(eye, Forward(D._self.Eye), spot, NestGoneFovDeg);
         }
 
         /// <summary>Whether the kit's melee reaches sappers (the Homewrecker's family).</summary>
@@ -294,6 +395,8 @@ public sealed partial class TFDecider
                 if (id != _sapperId)
                     (_sappersRead, _swungAtSapper) = (_sappersRead + 1, false);
                 (_sapperId, _sapperAt, _sapperWork) = (id, at, true);
+                if (IsTeleporter(id) && TeleporterStep(id, at))
+                    return true;
                 if (D._self.Origin.DistanceTo(at) > SwingReachOf(id))
                 {
                     D.GoTo(at, MoveSpeed.Run);
@@ -301,9 +404,14 @@ public sealed partial class TFDecider
                     return true;
                 }
 
-                // A teleporter is 12 u tall: the hull clears it at the sentry's 24 u, so aim at its top.
-                D._look = new LookIntent(LookKind.Point, at + new AiVector(0f, 0f, SapperAimHeight(id)), ActorId.None, AimPoint.Body, 0f, 0);
+                // A teleporter is 12 u tall: aimed at its near top edge from the floor (SapperAim), as a sentry at 24 u up.
+                D._look = new LookIntent(LookKind.Point, SapperAim(id, at), ActorId.None, AimPoint.Body, 0f, 0);
                 D._verdict = "off the sapper";
+                // A teleporter's swing is crouched: the 45 u eye brings the 48 u swing down onto its 12 u from the floor anywhere
+                // in its reach and from on top of it (eye 57 u over its origin, the line ending 9 u up, inside its box). Standing
+                // on it the hull passed 3 u over its top (live, ss_ai_tf_jump at c3f1e73487: 1 of 13 sappers off).
+                if (IsTeleporter(id))
+                    D._move = MoveIntent.Hold with { Kind = MoveKind.Crouch, CrouchOn = true };
                 if (D.HoldingMelee)
                 {
                     D._action = new ActionIntent(ActionKind.Fire, FireStyle.Spray, 0, 0);

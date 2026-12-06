@@ -3,7 +3,7 @@
 
   tools/ai-tf-class --class scout[,medic,...] [--archetype NAME] [--items 450[,..]] [--map cp_granary] [--bots 8] [--pinned 4]
                     [--seconds 300] [--control soldier] [--control-archetype NAME (a Soldier control: Stock)] [--arms arm,control]
-                    [--config debug] [--extra "+convar value"] [--cmds "cmd;cmd"] [--tag TAG] [--keep]
+                    [--config debug] [--extra "+convar value"] [--cmds "cmd;cmd"] [--tag TAG] [--keep] [--one-team]
                     [--listen | --dedicated [--timescale N | --fast]] [--lockstep 0|1]
 
 Runs the map once per arm, each a headless tf2 game of its own (tools/ai-scenario's Game: its instance, temp dir,
@@ -286,6 +286,28 @@ def kills_by(lines, ids, names):
     return out
 
 
+def teams_of(bots, pinned, one_team=False):
+    """Each bot's team in add order: alternate red and blue; with one_team the pinned bots are all red and the rest fill the
+    teams to even sizes (red's remaining places first), so a one-team A/B's pinned bots never meet each other."""
+    if not one_team:
+        return [RED if i % 2 == 0 else BLUE for i in range(bots)]
+    red_places = max(0, (bots + 1) // 2 - pinned)
+    teams = [RED] * min(pinned, bots)
+    for _ in range(bots - len(teams)):
+        teams.append(RED if red_places > 0 else BLUE)
+        red_places -= 1 if teams[-1] == RED else 0
+    return teams
+
+
+FAULT_MARKS = ("EXCEPTION IN", "Exception", "cannot be")
+
+
+def fault_lines(lines):
+    """The console lines a run must be read for before its numbers are trusted: a managed exception, or a hook chain or
+    service that "cannot be" constructed (an unregistered chain fails only so)."""
+    return [l for l in lines if any(m in l for m in FAULT_MARKS)]
+
+
 BUILD_KEYS = ("hash", "at", "commit", "dirty", "freshness")
 
 
@@ -326,9 +348,10 @@ def run_arm(a, arm, cls, archetype, out, items=""):
         game.start()
         result["build"] = build_of(lambda: game.json("/status"))
         names = []
+        teams = teams_of(a.bots, a.pinned, a.one_team)
         for i in range(a.bots):
             name = "P7%s%d" % ("Pin" if i < a.pinned else "Mix", i + 1)
-            team = RED if i % 2 == 0 else BLUE
+            team = teams[i]
             words = ["ai_bot_add", name, a.skill, "team=%d" % team]
             if i < a.pinned:
                 words += pin_words(cls, archetype, items, i)
@@ -367,6 +390,8 @@ def run_arm(a, arm, cls, archetype, out, items=""):
         with open(os.path.join(out, arm + ".hits.json"), "w") as f:
             json.dump(hits, f, indent=1)
         destroyed = sum(1 for line in game.lines() if "[TF2/Build] object_destroyed:" in line)
+        faults = fault_lines(game.lines())
+        result["fault_lines"] = {"count": len(faults), "first": faults[:10]}
         fault = (samples_fault(samples) or unread or playercmds_fault(cmds_line)
                  or speed_fault(game.fast, result["speed"]["game_per_wall"]))
         classes = classes if isinstance(classes, dict) else {}
@@ -619,6 +644,13 @@ def self_test():
     check(fast_refusal(True, False, None, True) and fast_refusal(False, False, 4.0, True) and not fast_refusal(False, False, None, True)
           and not fast_refusal(False, False, 1.0, True) and not fast_refusal(True, False, None, False),
           "--fast is refused with --listen and with a --timescale above 1, and taken alone")
+    check(fault_lines(["[x] ok", "EXCEPTION IN hook", "System.NullReferenceException: x", "IHooks<X> cannot be constructed"])
+          == ["EXCEPTION IN hook", "System.NullReferenceException: x", "IHooks<X> cannot be constructed"],
+          "an exception and a construction failure are fault lines; an ordinary line is not")
+    check(teams_of(4, 2) == [RED, BLUE, RED, BLUE], "the bots alternate teams by default")
+    check(teams_of(8, 2, True) == [RED, RED, RED, RED, BLUE, BLUE, BLUE, BLUE] and teams_of(8, 1, True).count(RED) == 4
+          and teams_of(8, 4, True)[:4] == [RED] * 4 and teams_of(8, 4, True).count(BLUE) == 4,
+          "one team: the pinned bots are red and the teams are even")
     half = {"known": True, "hash": "ab12", "at": 1, "parts": 3, "commit": "c0ffee", "dirty": False, "freshness": "Current", "path": "/x"}
     stamped = build_of(lambda: {"build": {"native": half, "managed": dict(half, hash="cd34")}})
     check(stamped == {"native": {"hash": "ab12", "at": 1, "commit": "c0ffee", "dirty": False, "freshness": "Current"},
@@ -686,6 +718,7 @@ def main():
     ap.add_argument("--extra", default="")
     ap.add_argument("--cmds", default="")
     ap.add_argument("--tag", default="")
+    ap.add_argument("--one-team", action="store_true", help="the pinned bots all red, the rest filling the teams evenly (a one-team A/B)")
     ap.add_argument("--keep", action="store_true")
     ap.add_argument("--dedicated", action="store_true", help="a dedicated server with no client (the default)")
     ap.add_argument("--listen", action="store_true", help="a listen server and its client, at the real speed, in place of the dedicated server")
@@ -709,7 +742,7 @@ def main():
         cls, archetype = (a.cls, a.archetype) if arm == "arm" else (a.control, control_archetype(a.control, a.control_archetype))
         results.append(run_arm(a, arm, cls, archetype, out, a.items if arm == "arm" else ""))
     with open(os.path.join(out, "report.json"), "w") as f:
-        json.dump({"map": a.map, "bots": a.bots, "pinned": a.pinned, "seconds": a.seconds, "dedicated": a.dedicated, "timescale": a.timescale,
+        json.dump({"map": a.map, "bots": a.bots, "pinned": a.pinned, "one_team": a.one_team, "seconds": a.seconds, "dedicated": a.dedicated, "timescale": a.timescale,
                    "fast": a.fast,
                    "mode": sc.mode_label(a.dedicated, a.timescale, sc.lockstep_for(a.dedicated, a.timescale, a.lockstep, a.fast), a.fast),
                    "steam": report_steam(results), "builds": [list(k) if k else None for k in builds_seen(results)],
@@ -722,6 +755,9 @@ def main():
             print("  %s: %s game s in %s wall s (%sx), lockstep %s" % (r["arm"], r["speed"]["game_s"], r["speed"]["wall_s"],
                                                                      r["speed"]["game_per_wall"], r["speed"]["lockstep"]))
     print(table(results))
+    for r in results:
+        if (r.get("fault_lines") or {}).get("count"):
+            print("  %s: %d exception or construction lines, first: %s" % (r["arm"], r["fault_lines"]["count"], r["fault_lines"]["first"][0][:200]))
     builds = builds_seen(results)
     print("  build: %s" % "; ".join("native %s managed %s" % (k[0][:12], k[1][:12]) if k else "unknown" for k in builds))
     if len(builds) > 1 or None in builds:

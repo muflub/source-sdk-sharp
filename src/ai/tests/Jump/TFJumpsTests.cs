@@ -597,14 +597,14 @@ public class TFJumpsTests
     public void TheBindingHandsItsTreesTheBookAndTheApplierTheProgram()
     {
         Rig rig = Service();
-        var game = new TFBotGame(WeaponCatalog.Stock(), null!, Classes(), null!, null!, TF2.TFFeelSwitchTests.Switches(), rig.Jumps);
+        var game = new TFBotGame(WeaponCatalog.Stock(), null!, Classes(), null!, null!, TF2.TFFeelSwitchTests.Switches(), new TF2.NoGameFiles(), rig.Jumps);
         Assert.IsType<RocketJumpProgram>(game.Programs?.Named(TFAbilities.RocketJump));
         Assert.Null(game.Programs?.Named(TFAbilities.SpinUp));
         var field = new TF2.TFField();
         var decider = Assert.IsType<TFDecider>(game.Decider(new BrainSetup(field.Bot, 7, field.Memory, field.Params, TickSeconds)));
         Assert.Same(rig.Jumps.Book, decider.Jumps);
         // A binding composed without the service has no program and its trees no book.
-        var bare = new TFBotGame(WeaponCatalog.Stock(), null!, Classes(), null!, null!, TF2.TFFeelSwitchTests.Switches());
+        var bare = new TFBotGame(WeaponCatalog.Stock(), null!, Classes(), null!, null!, TF2.TFFeelSwitchTests.Switches(), new TF2.NoGameFiles());
         Assert.Null(bare.Programs);
         Assert.Null(Assert.IsType<TFDecider>(bare.Decider(new BrainSetup(field.Bot, 7, field.Memory, field.Params, TickSeconds))).Jumps);
     }

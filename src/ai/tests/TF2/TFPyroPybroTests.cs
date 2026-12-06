@@ -115,6 +115,78 @@ public sealed class TFPyroPybroTests
         Assert.NotEqual("to the sapper", f.Decider.Doing.Verdict);
     }
 
+    /// <summary>
+    /// A sapped sentry that dies stays in the memory; its spot seen empty (near, in the view, nothing drawn) is let go, not
+    /// swung at for the rest of the 9 s hold (review r5pyr, finding 3): 200 u ahead, 4 s after it was last drawn, no sapper
+    /// draws the Pybro.
+    /// </summary>
+    [Fact]
+    public void ASapperWhoseSpotIsSeenEmptyIsLetGo()
+    {
+        TFField f = Pybro();
+        AiVector at = Mid + new AiVector(200f, 0f, 0f);
+        Steps(f, 2, Pyro(Mid), [Sentry(at, sapped: true)], TFField.Ctf());
+        Steps(f, Decides(TFDecider.SappedHoldSeconds + 1f), Pyro(Mid), [], TFField.Ctf());
+        Assert.False(f.Decider.Doing.Verdict is "to the sapper" or "off the sapper", f.Decider.Doing.Verdict);
+    }
+
+    /// <summary>
+    /// A sapped teleporter the bot now stands in, at its base 3 u off its middle (the sapper finished it under him and he dropped
+    /// onto its spot), is let go past the decider's hold: a teleporter stops every player, so it is gone, though the spot under
+    /// his feet is never in his view (live, ss_ai_tf_jump at db97847f36: 95 to 106 swings at the empty spot).
+    /// </summary>
+    [Fact]
+    public void ASappedTeleporterTheBotStandsInIsLetGo()
+    {
+        TFField f = Pybro();
+        AiVector at = Mid + new AiVector(60f, 0f, 0f);
+        Steps(f, 2, Pyro(Mid, weapon: Homewrecker), [SappedTeleporter(at)], TFField.Ctf());
+        Steps(f, Decides(TFDecider.SappedHoldSeconds + 1f), Pyro(at - new AiVector(3f, 0f, 0f), weapon: Homewrecker), [], TFField.Ctf());
+        Assert.False(f.Decider.Doing.Verdict is "to the sapper" or "off the sapper", f.Decider.Doing.Verdict);
+    }
+
+    /// <summary>
+    /// On its 12 u top the bot is not standing in it: a sapped teleporter under his feet, out of his view, is still swung at past
+    /// the decider's hold, within the Pybro's own.
+    /// </summary>
+    [Fact]
+    public void ASappedTeleporterTheBotStandsOnIsKept()
+    {
+        TFField f = Pybro();
+        AiVector at = Mid + new AiVector(60f, 0f, 0f);
+        Steps(f, 2, Pyro(Mid, weapon: Homewrecker), [SappedTeleporter(at)], TFField.Ctf());
+        Steps(f, Decides(TFDecider.SappedHoldSeconds + 1f), Pyro(at + new AiVector(-3f, 0f, 12f), weapon: Homewrecker), [], TFField.Ctf());
+        Assert.True(f.Decider.Doing.Verdict is "to the sapper" or "off the sapper", f.Decider.Doing.Verdict);
+    }
+
+    /// <summary>
+    /// A sapped teleporter held from memory, not drawn for 1.5 s, is walked to at its origin, not its standoff: the standoff lies
+    /// on the line to the bot, and only a teleporter in view on his floor puts it there (review r5pyr2, finding 3: across a
+    /// wall it lay in the far room).
+    /// </summary>
+    [Fact]
+    public void ASappedTeleporterNotDrawnLatelyIsWalkedToItsOrigin()
+    {
+        TFField f = Pybro();
+        AiVector at = Mid + new AiVector(200f, 0f, 0f);
+        Steps(f, 2, Pyro(Mid, weapon: Homewrecker), [SappedTeleporter(at)], TFField.Ctf());
+        Steps(f, Decides(1.5f), Pyro(Mid, weapon: Homewrecker), [], TFField.Ctf());
+        Assert.Equal(("to the sapper", at), (f.Decider.Doing.Verdict, f.Decider.Doing.Goal));
+    }
+
+    /// <summary>
+    /// A sapped teleporter 64 u under the bot, within the swing's 66 u in all, is walked to and not swung at: from a ledge 40 u
+    /// over it the crouched swing's hull ends 10 u over its top (review r5pyr2, finding 3). Its height band is its 12 u and a step.
+    /// </summary>
+    [Fact]
+    public void ASappedTeleporterFarBelowIsWalkedToAndNotSwungAt()
+    {
+        TFField f = Pybro();
+        AiVector at = Mid + new AiVector(60f, 0f, 0f);
+        IntentCommand i = Steps(f, 3, Pyro(at + new AiVector(-10f, 0f, 64f), weapon: Homewrecker), [SappedTeleporter(at)], TFField.Ctf());
+        Assert.Equal(("to the sapper", 0L, false), (f.Decider.Doing.Verdict, Counter(f, "pyro.sapper_swings"), i.Move.CrouchOn));
+    }
+
     /// <summary>A sentry seen with its sapper off is let go at once, whatever the hold.</summary>
     [Fact]
     public void ASapperSeenOffIsLetGo()
@@ -196,28 +268,61 @@ public sealed class TFPyroPybroTests
         Assert.Equal("to the sapper", f.Decider.Doing.Verdict);
     }
 
-    /// <summary>A sapped teleporter 50 u off is walked closer: from there the swing's hull passes over its 12 u (it swings from 40 u).</summary>
+    private static ThingFacts SappedTeleporter(AiVector at)
+        => new(SentryId + 1, ThingKind.Building, (int)TFThingType.TeleporterEntrance, at, default, TFField.Red, Engineer.Slot, 1,
+               Flags: (int)TFBuildingFlags.Sapped);
+
+    /// <summary>
+    /// A sapped teleporter 70 u off is walked closer, to its standoff on the bot's side 50 u off its origin, not to the origin: a
+    /// run at the origin carried the bot up the 12 u step onto it, where the swing passes over its top (live, ss_ai_tf_jump).
+    /// </summary>
     [Fact]
-    public void ASappedTeleporterOutOfItsReachIsWalkedCloser()
+    public void ASappedTeleporterOutOfItsReachIsWalkedToItsStandoff()
     {
         TFField f = Pybro();
-        var tele = new ThingFacts(SentryId + 1, ThingKind.Building, (int)TFThingType.TeleporterEntrance, Mid + new AiVector(50f, 0f, 0f), default, TFField.Red,
-                                  Engineer.Slot, 1, Flags: (int)TFBuildingFlags.Sapped);
-        Steps(f, 3, Pyro(Mid, weapon: Homewrecker), [tele], TFField.Ctf());
+        AiVector at = Mid + new AiVector(70f, 0f, 0f);
+        IntentCommand near = Steps(f, 3, Pyro(Mid, weapon: Homewrecker), [SappedTeleporter(at)], TFField.Ctf());
         Assert.Equal((0L, "to the sapper"), (Counter(f, "pyro.sapper_swings"), f.Decider.Doing.Verdict));
+        Assert.True(f.Decider.Doing.Goal.DistanceTo(at - new AiVector(50f, 0f, 0f)) < 1f, $"{f.Decider.Doing.Goal}");
+
+        // Walked in the last 120 u, so the run does not carry it past the spot; run from farther.
+        TFField far = Pybro();
+        IntentCommand away = Steps(far, 3, Pyro(Mid, weapon: Homewrecker), [SappedTeleporter(Mid + new AiVector(300f, 0f, 0f))], TFField.Ctf());
+        Assert.Equal((MoveSpeed.Walk, MoveSpeed.Run), (near.Move.Speed, away.Move.Speed));
     }
 
-    /// <summary>A sapped teleporter (12 u tall) 35 u off gets the swing at its top, not a sentry's 24 u.</summary>
+    /// <summary>
+    /// The swing at a sapped teleporter is crouched, from the floor at the far end of its reach (64 u, the standoff and the move's
+    /// 16 u) and from on top of it (feet 12 u over its origin): the 45 u eye brings the 48 u swing down onto its 12 u
+    /// (TFSapperUseTests: standing on it the hull passes over its top).
+    /// </summary>
     [Fact]
-    public void ASappedTeleporterIsSwungAtLow()
+    public void ASappedTeleporterIsSwungAtCrouchedFromTheFloorAndFromOnTop()
+    {
+        IntentCommand Swing(AiVector feetOff)
+        {
+            TFField f = Pybro();
+            AiVector at = Mid + new AiVector(80f, 0f, 0f);
+            return Steps(f, 3, Pyro(at + feetOff, weapon: Homewrecker), [SappedTeleporter(at)], TFField.Ctf());
+        }
+
+        IntentCommand floor = Swing(new AiVector(-64f, 0f, 0f)), top = Swing(new AiVector(-10f, 0f, 12f));
+        Assert.Equal((ActionKind.Fire, true, ActionKind.Fire, true), (floor.Action.Kind, floor.Move.CrouchOn, top.Action.Kind, top.Move.CrouchOn));
+    }
+
+    /// <summary>
+    /// A sapped teleporter (12 u tall, 24 u a side) 52 u off, the bot on the floor at its edge as the game lets it stand, gets
+    /// the swing at its near top edge, 24 u towards the bot and 12 u up (review r5pyr, finding 1: from its middle 6 u up the
+    /// hull passed over it).
+    /// </summary>
+    [Fact]
+    public void ASappedTeleporterIsSwungAtItsNearTopEdgeFromTheFloor()
     {
         TFField f = Pybro();
-        AiVector at = Mid + new AiVector(35f, 0f, 0f);
-        var tele = new ThingFacts(SentryId + 1, ThingKind.Building, (int)TFThingType.TeleporterEntrance, at, default, TFField.Red, Engineer.Slot, 1,
-                                  Flags: (int)TFBuildingFlags.Sapped);
-        IntentCommand i = Steps(f, 3, Pyro(Mid, weapon: Homewrecker), [tele], TFField.Ctf());
+        AiVector at = Mid + new AiVector(52f, 0f, 0f);
+        IntentCommand i = Steps(f, 3, Pyro(Mid, weapon: Homewrecker), [SappedTeleporter(at)], TFField.Ctf());
         Assert.Equal(ActionKind.Fire, i.Action.Kind);
-        Assert.Equal(at.Z + 6f, i.Look.Point.Z, 1f);
+        Assert.True(i.Look.Point.DistanceTo(at + new AiVector(-24f, 0f, 12f)) < 1f, $"{i.Look.Point}");
     }
 
     /// <summary>A teammate by the nest gets one puff of flame (the trigger held at him), and none again within 10 s.</summary>

@@ -55,7 +55,7 @@ public sealed class TFCloseRocketTests
         var setup = new BrainSetup(field.Bot, 7, field.Memory, field.Params, 0.015f);
         TFDecider Of(TFSoldierRocketSelfDamageMaxConVar c)
             => Assert.IsType<TFDecider>(new SourceSharp.Ai.TF2.TFBotGame(SourceSharp.Shared.WeaponCatalog.Stock(), null!, Jump.JumpRig.Classes(), null!, null!, TFFeelSwitchTests.Switches(),
-                                                                       rocketSelfDamageMax: c).Decider(setup));
+                                                                       new NoGameFiles(), rocketSelfDamageMax: c).Decider(setup));
         Assert.Equal((0f, 30f), (Of(shipped).RocketSelfDamageMax, Of(held).RocketSelfDamageMax));
     }
 

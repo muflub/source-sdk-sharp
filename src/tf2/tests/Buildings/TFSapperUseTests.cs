@@ -471,6 +471,7 @@ public sealed class TFSapperUseTests
     /// top edge, the 48 u swing's line ends short and the hull reaches its top: the blow lands on the sapper. Stood on it, his
     /// eye 80 u over its origin and aimed down at its far top edge, the hull ends 3 u over its top and nothing is struck (the
     /// live Pybro's miss, 1 of 13 sappers off on ss_ai_tf_jump at c3f1e73487; scripted from the floor at 49 u, 5 of 6).
+    /// Crouched (a 45 u eye) the swing lands from on top, its eye 57 u over the origin, and from the floor 66 u off.
     /// The world here is the teleporter's box alone, swept exactly.
     /// </summary>
     [Fact]
@@ -478,6 +479,8 @@ public sealed class TFSapperUseTests
     {
         Assert.Equal((true, false), (SwingAtATeleporter(new Vector(0f, 0f, 68f), new Vector(24f, 0f, 12f)),
                                      SwingAtATeleporter(new Vector(58f, 0f, 80f), new Vector(72f, 0f, 12f))));
+        Assert.Equal((true, true), (SwingAtATeleporter(new Vector(58f, 0f, 57f), new Vector(72f, 0f, 12f)),
+                                    SwingAtATeleporter(new Vector(-18f, 0f, 45f), new Vector(24f, 0f, 12f))));
     }
 
     /// <summary>
