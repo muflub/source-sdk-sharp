@@ -17,6 +17,7 @@ using TF2.Shared.Conditions;
 using TF2.Shared.Econ;
 using TF2.Shared.Player;
 using TF2.Shared.Projectiles;
+using TF2.Shared.Rules;
 using TF2.Server.Buildings;
 using TF2.Server.Combat;
 using TF2.Server.Entities.Items;
@@ -91,6 +92,9 @@ public interface ITFOwnedProjectile
 [Precache(PrecacheKind.ParticleSystem, "mvm_soldier_shockwave")]
 public sealed class TFRocket : FlyingProjectile, ITFOwnedProjectile
 {
+    /// <summary>CTFBaseRocket::Spawn's TFCOLLISION_GROUP_ROCKETS (tf_weaponbase_rocket.cpp:157): a player's body meets it, his movement passes it, and its sweep passes grenades, weapons and projectiles.</summary>
+    protected override int FlightCollisionGroup => TFCollisionGroup.Rockets;
+
     /// <summary><c>CTFBaseRocket::PhysicsSolidMaskForEntity</c> (tf_weaponbase_rocket.cpp:354-369):
     /// no <c>CONTENTS_HITBOX</c>, so the sweep finds a player's hull. A hitbox ray let
     /// a rocket through a spy's or a scout's arm's width of a heavy's.</summary>
@@ -492,6 +496,8 @@ public sealed class TFPipebomb : ScriptedEntity, ITFOwnedProjectile
         SetModel(Model);
         Physics.SetGravity(Handle, TFProjectileDefs.PipebombGravity);
         Physics.SetFriction(Handle, TFProjectileDefs.PipebombFriction);
+        // Spawn's TF_COLLISIONGROUP_GRENADES (tf_weaponbase_grenadeproj.cpp:278): no player's body or movement meets it, the ray does.
+        SetCollisionGroup((CollisionGroup)TFCollisionGroup.Grenades);
     }
 
     /// <summary>
@@ -582,8 +588,8 @@ public sealed class TFPipebomb : ScriptedEntity, ITFOwnedProjectile
     /// reflected off the hit normal (:781), times
     /// <see cref="TFProjectileDefs.PipebombElasticity"/> (:784), an enemy half
     /// again (:786-789), the angular velocity reversed and halved (:791). The
-    /// thrower is a miss. Most player contacts reach the pipe as the engine's
-    /// touch after the solver's collision instead (docs/divergences.md).
+    /// thrower is a miss. It is the only way the pipe meets a player: its group
+    /// never meets one in the solver (TFCollisionGroupRules).
     /// </summary>
     public override void OnPhysicsUpdate()
     {
@@ -686,12 +692,6 @@ public sealed class TFPipebomb : ScriptedEntity, ITFOwnedProjectile
         EntityHandle hit = other == PhysicsEvent.NoEntity ? EntityHandle.None : new EntityHandle(other);
         if (hit == EntityHandle.None && (mine ? ev.Static1 : ev.Static0) == 0)
             return;
-        // A player's side is no impact: stock's grenades never collide with players (tf_gamerules.cpp:18053-18060), whose
-        // contact is the ray's touch (OnPhysicsUpdate) and the touch. The port's solver, with no TF collision groups, does
-        // collide them; that collision neither latches nor scales the pipe.
-        if (hit != EntityHandle.None && Entities.IsPlayer(hit))
-            return;
-
         if (hit != EntityHandle.None && TakesGrenades(hit))
         {
             if (!_touched)
@@ -1010,6 +1010,8 @@ public sealed class TFStickybomb : ScriptedEntity, ITFOwnedProjectile
         SetModel(Model);
         Physics.SetGravity(Handle, TFProjectileDefs.PipebombGravity);
         Physics.SetFriction(Handle, TFProjectileDefs.PipebombFriction);
+        // Spawn's TF_COLLISIONGROUP_GRENADES (tf_weaponbase_grenadeproj.cpp:278): no player's body or movement meets it, the ray does.
+        SetCollisionGroup((CollisionGroup)TFCollisionGroup.Grenades);
         // PreArmThink books the arm at the live time
         // (tf_weapon_grenade_pipebomb.cpp:1144, GetLiveTime :1186-1210): the
         // launch's stamped total, or the bare convar for an unstamped bomb.
@@ -1557,6 +1559,9 @@ public sealed class TFStickybomb : ScriptedEntity, ITFOwnedProjectile
 [ScriptedEntity(TFProjectileEntityNames.Syringe, ScriptedEntityKind.Projectile)]
 public sealed class TFSyringe : FlyingProjectile, ITFOwnedProjectile
 {
+    /// <summary>CTFBaseProjectile::Spawn's COLLISION_GROUP_PROJECTILE (tf_projectile_base.cpp:125): a player's movement passes it (tf_gamerules.cpp:18015-18020).</summary>
+    protected override int FlightCollisionGroup => (int)EngineCollisionGroup.Projectile;
+
     private readonly TFDamageScopes Scopes;
     private readonly DamageHitGroups HitGroups;
     private readonly IEngineDamage Damage;
@@ -1620,6 +1625,9 @@ public sealed class TFSyringe : FlyingProjectile, ITFOwnedProjectile
 [ScriptedEntity(TFProjectileEntityNames.Arrow, ScriptedEntityKind.Projectile)]
 public sealed class TFArrow : FlyingProjectile, ITFOwnedProjectile
 {
+    /// <summary>FireArrow's TFCOLLISION_GROUP_ROCKET_BUT_NOT_WITH_OTHER_ROCKETS over the arrow's own ROCKETS (tf_weaponbase_gun.cpp:801, tf_projectile_arrow.cpp:236).</summary>
+    protected override int FlightCollisionGroup => TFCollisionGroup.RocketButNotWithOtherRockets;
+
     private readonly TFDamageScopes Scopes;
     private readonly DamageHitGroups HitGroups;
     private readonly IEngineDamage Damage;
@@ -1850,6 +1858,9 @@ public sealed class TFArrow : FlyingProjectile, ITFOwnedProjectile
 [Precache(PrecacheKind.Sound, TFProjectileDefs.EnergyDrainSound)]
 public sealed class TFProjectileEnergyRing : FlyingProjectile, ITFOwnedProjectile
 {
+    /// <summary>CTFProjectile_EnergyRing::Spawn's TFCOLLISION_GROUP_ROCKETS (tf_projectile_energy_ring.cpp:190).</summary>
+    protected override int FlightCollisionGroup => TFCollisionGroup.Rockets;
+
     private readonly TFDamageScopes Scopes;
     private readonly DamageHitGroups HitGroups;
     private readonly IEngineDamage Damage;
@@ -2099,6 +2110,9 @@ public sealed class TFProjectileEnergyRing : FlyingProjectile, ITFOwnedProjectil
 [ScriptedEntity(TFProjectileEntityNames.EnergyBall, ScriptedEntityKind.Projectile)]
 public sealed class TFProjectileEnergyBall : FlyingProjectile, ITFOwnedProjectile
 {
+    /// <summary>A CTFBaseRocket's TFCOLLISION_GROUP_ROCKETS (tf_weaponbase_rocket.cpp:157).</summary>
+    protected override int FlightCollisionGroup => TFCollisionGroup.Rockets;
+
     /// <summary><c>CTFBaseRocket::PhysicsSolidMaskForEntity</c> (tf_weaponbase_rocket.cpp:354-369):
     /// no <c>CONTENTS_HITBOX</c>, so the sweep finds a player's hull. A hitbox ray let
     /// a rocket through a spy's or a scout's arm's width of a heavy's.</summary>
@@ -2338,6 +2352,9 @@ public sealed class TFProjectileEnergyBall : FlyingProjectile, ITFOwnedProjectil
 [Precache(PrecacheKind.Sound, HealSound)]
 public sealed class TFHealingBolt : FlyingProjectile, ITFOwnedProjectile
 {
+    /// <summary>An arrow's, fired by FireArrow (tf_weaponbase_gun.cpp:801).</summary>
+    protected override int FlightCollisionGroup => TFCollisionGroup.RocketButNotWithOtherRockets;
+
     /// <summary>The heal's cue, on the bolt (<c>ImpactSound</c>, :1235).</summary>
     internal const string HealSound = "Weapon_Arrow.ImpactFleshCrossbowHeal";
 
@@ -2530,6 +2547,9 @@ public sealed class TFHealingBolt : FlyingProjectile, ITFOwnedProjectile
 [ScriptedEntity(TFProjectileEntityNames.BallOfFire, ScriptedEntityKind.Projectile)]
 public sealed class TFBallOfFire : FlyingProjectile, ITFOwnedProjectile
 {
+    /// <summary>CTFProjectile_BallOfFire::Spawn's TFCOLLISION_GROUP_ROCKETS (tf_projectile_dragons_fury.cpp:75).</summary>
+    protected override int FlightCollisionGroup => TFCollisionGroup.Rockets;
+
     /// <summary><c>CTFBaseRocket::PhysicsSolidMaskForEntity</c> (tf_weaponbase_rocket.cpp:354-369):
     /// no <c>CONTENTS_HITBOX</c>, so the sweep finds a player's hull. A hitbox ray let
     /// a rocket through a spy's or a scout's arm's width of a heavy's.</summary>
@@ -2710,6 +2730,12 @@ public sealed class TFBallOfFire : FlyingProjectile, ITFOwnedProjectile
 [Precache(PrecacheKind.Sound, TFFlare.ScorchImpactSound)]
 public sealed class TFFlare : FlyingProjectile, ITFOwnedProjectile
 {
+    /// <summary>A CTFBaseRocket's TFCOLLISION_GROUP_ROCKETS (tf_weaponbase_rocket.cpp:157), until a scorch hit leaves
+    /// it debris (tf_projectile_flare.cpp:234), whose keep-flying sweeps as debris.</summary>
+    protected override int FlightCollisionGroup => _debris ? (int)EngineCollisionGroup.Debris : TFCollisionGroup.Rockets;
+
+    private bool _debris;
+
     /// <summary><c>CTFBaseRocket::PhysicsSolidMaskForEntity</c> (tf_weaponbase_rocket.cpp:354-369):
     /// no <c>CONTENTS_HITBOX</c>, so the sweep finds a player's hull. A hitbox ray let
     /// a rocket through a spy's or a scout's arm's width of a heavy's.</summary>
@@ -2946,6 +2972,7 @@ public sealed class TFFlare : FlyingProjectile, ITFOwnedProjectile
         Vector velocity = Entities.GetVelocity(Handle);
 
         // Now it only collides with the world (:234).
+        _debris = true;
         Physics.SetCollisionGroup(Handle, CollisionGroup.Debris);
 
         bool burning = Conditions.InCond(victim, TFCond.Burning);
@@ -3348,6 +3375,8 @@ public sealed class TFJar : ScriptedEntity, ITFOwnedProjectile
         // own numbers as the pipe's: the solver flies the body under the environment's gravity, which reads neither.
         Physics.SetGravity(Handle, TFProjectileDefs.PipebombGravity);
         Physics.SetFriction(Handle, TFProjectileDefs.PipebombFriction);
+        // Spawn's TF_COLLISIONGROUP_GRENADES (tf_weaponbase_grenadeproj.cpp:278): no player's body or movement meets it, the ray does.
+        SetCollisionGroup((CollisionGroup)TFCollisionGroup.Grenades);
 
         // The shatter, heard before it is seen — both precached at spawn as
         // stock's Precache is (<c>tf_weapon_jar.cpp:118-123</c>).
@@ -3462,10 +3491,8 @@ public sealed class TFJar : ScriptedEntity, ITFOwnedProjectile
             return;
         }
 
-        // A player's side is no impact (the pipe's arm: stock's grenades never collide with players).
+        // No player's side: the grenade group never meets one (tf_gamerules.cpp:18052-18059); the ray does.
         var hit = new EntityHandle(other);
-        if (Entities.IsPlayer(hit))
-            return;
 
         // The pipebomb base's enemy arm first (tf_weapon_grenade_pipebomb.cpp:877-881): an enemy it can damage sets it off,
         // Detonate's Explode the burst; then the latch (:900) and the jar's own dynamic-prop arm.
@@ -3787,6 +3814,8 @@ public sealed class TFCleaver : ScriptedEntity, ITFOwnedProjectile
         // the environment's gravity, which reads neither.
         Physics.SetGravity(Handle, TFProjectileDefs.PipebombGravity);
         Physics.SetFriction(Handle, TFProjectileDefs.PipebombFriction);
+        // Spawn's TF_COLLISIONGROUP_GRENADES (tf_weaponbase_grenadeproj.cpp:278): no player's body or movement meets it, the ray does.
+        SetCollisionGroup((CollisionGroup)TFCollisionGroup.Grenades);
 
         // Both arms' sounds, precached at spawn as stock's Precache is
         // (<c>tf_weapon_jar.cpp:963-970</c>).
@@ -3887,11 +3916,9 @@ public sealed class TFCleaver : ScriptedEntity, ITFOwnedProjectile
             return;
         }
 
-        // A player's side is no impact (the pipe's arm: stock's grenades never collide with players); his contact is the
-        // ray's touch and the touch, where OnHit wounds.
+        // No player's side: the grenade group never meets one (tf_gamerules.cpp:18052-18059); his contact is the ray's touch
+        // and the touch, where OnHit wounds.
         var hit = new EntityHandle(other);
-        if (Entities.IsPlayer(hit))
-            return;
 
         // The pipebomb base's enemy arm (tf_weapon_grenade_pipebomb.cpp:877-881): Detonate, the cleaver's (tf_weapon_jar.cpp:1101-1111),
         // is its Explode, the miss when no player was hit (:1083-1096); then the latch (:900) and the jar's dynamic-prop arm.

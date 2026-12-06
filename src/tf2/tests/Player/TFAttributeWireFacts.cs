@@ -164,7 +164,7 @@ public sealed class TFAttributeWireFacts
         public readonly AttributeContainer Standing = new();
         public readonly TFAttributeListMirror Mirror;
 
-        public ServerWalk(bool values = true)
+        public ServerWalk(bool values = true, bool worn = true)
         {
             Launcher = new AttributeContainer(Schema.Item(18), AttributeProviderType.Weapon);
             ShotgunItem = new AttributeContainer(Schema.Item(10), AttributeProviderType.Weapon);
@@ -192,7 +192,8 @@ public sealed class TFAttributeWireFacts
             Launcher.ProvideTo(Manager);
             Launcher.Owner = Manager;
             ShotgunItem.Owner = Manager;
-            Worn.ProvideTo(Manager);
+            if (worn)
+                Worn.ProvideTo(Manager);
             Standing.ProvideTo(Manager);
 
             Rig.Items.SetManager(PlayerRig.Index, Manager);
@@ -279,7 +280,7 @@ public sealed class TFAttributeWireFacts
     [Fact]
     public void AWalkWithNoValuesOfItsOwnLeavesTheListsEmptyAndTheClientAsItWas()
     {
-        var server = new ServerWalk(values: false);
+        var server = new ServerWalk(values: false, worn: false);
         server.Mirror.Tick(0f);
 
         Assert.Equal(0, server.Rig.State.AttributeProviderCount);
@@ -293,6 +294,22 @@ public sealed class TFAttributeWireFacts
         Assert.Null(launcher.Owner);
         Assert.Empty(launcher.Attributes.ToArray());
         Assert.Equal(9f, client.Walk("mult_postfiredelay", launcher), 3); // the definition's 0.9 reached it
+    }
+
+    [Fact]
+    public void AWornItemsStaticReachesTheClientWithNoValueOfItsOwn()
+    {
+        // Plain TF2: nothing rolled, nothing at runtime, only the worn item's
+        // definition holding the sheet's x3. The weapon rows do not carry it.
+        var server = new ServerWalk(values: false);
+        server.Mirror.Tick(0f);
+        var client = new ClientRead(server.Rig.State);
+
+        Assert.Equal(30f, server.Walk("test_sheet", server.Manager), 3);
+        Assert.NotEqual(0, server.Rig.State.AttributeProviderCount);
+        Assert.Equal(30f, client.Walk("test_sheet", client.Owners.ManagerOf(Other)), 3);
+        // The launcher's static still reaches its item through the walk.
+        Assert.Equal(9f, client.Walk("mult_postfiredelay", client.Owners.ItemOf(Other, RocketLauncher)), 3);
     }
 
     // =========================================================================

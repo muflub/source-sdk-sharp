@@ -160,6 +160,45 @@ public class TFProjectileSpawnerFacts
         Assert.Equal((int)TFTeam.Blue, pipe.State.TeamNumber);
     }
 
+    /// <summary>A throw with pitch and yaw, so a facing left at zero cannot pass.</summary>
+    private static readonly Vector Lobbed = new(800f, 600f, 300f);
+
+    [Fact]
+    public void ASpawnedPipeIsBornFacingItsThrow()
+    {
+        var rig = Rig();
+        rig.Engine.Returns("Clock.Now", 10f);
+        var pipe = rig.Pipebomb();
+        rig.Directory.Instance = pipe;
+
+        rig.Spawner.Spawn(RobotShot(TFProjectileEntityNames.Pipebomb) with { Velocity = Lobbed });
+
+        int faced = rig.Engine.Calls.ToList().FindIndex(c => c.Member == "Entities.SetAngles");
+        int spawned = rig.Engine.Calls.ToList().FindIndex(c => c.Member == "Entities.Spawn");
+        Assert.True(faced >= 0 && faced < spawned, "the pipe is faced before it spawns");
+        Assert.Equal(Angles.FromVector(Lobbed), rig.Engine.Calls[faced].ArgAs<Vector>(1));
+    }
+
+    [Fact]
+    public void ASpawnedPipeSpinsAsTheDemomansAboutItsThrow()
+    {
+        var rig = Rig();
+        rig.Engine.Returns("Clock.Now", 10f);
+        rig.Random.At = 1f; // RandomInt( -1200, 1200 ) at its top
+        var pipe = rig.Pipebomb();
+        rig.Directory.Instance = pipe;
+
+        rig.Spawner.Spawn(RobotShot(TFProjectileEntityNames.Pipebomb) with { Velocity = Lobbed });
+
+        Vector spin = rig.Engine.Last("Entities.SetAngularVelocity")!.Value.ArgAs<Vector>(1);
+        Vector expected = TFProjectileEffects.GrenadeSpin(Angles.FromVector(Lobbed),
+                                                          new Vector(TFProjectileDefs.PipeSpinRoll, TFProjectileDefs.PipeSpinPitchMax, 0f));
+        Assert.Equal(expected.X, spin.X, 0.01f);
+        Assert.Equal(expected.Y, spin.Y, 0.01f);
+        Assert.Equal(expected.Z, spin.Z, 0.01f);
+        Assert.NotEqual(0f, spin.Z);
+    }
+
     [Fact]
     public void ANonPlayerOwnersFlareCarriesTheTeamTheCallerNamed()
     {

@@ -8,6 +8,7 @@
 using SourceSharp.Abi;
 using SourceSharp.Server;
 using SourceSharp.Shared;
+using TF2.Shared.Rules;
 
 using TF2.Shared.Rooms;
 
@@ -74,6 +75,10 @@ public sealed class FuncRespawnRoomVisualizer(IEntityDirectory directory, IEngin
         // own draw answer does the hiding); nothing on the server hides it.
         render.SetTransmitAlways(Handle, true);
         SetActive(true);
+
+        // TFCOLLISION_GROUP_RESPAWNROOMS (func_respawnroom.cpp:399): the wall meets players alone, so a grenade's body
+        // and a rocket's sweep pass it (tf_gamerules.cpp:18061-18063).
+        SetCollisionGroup((CollisionGroup)TFCollisionGroup.RespawnRooms);
     }
 
     /// <summary><c>InputRoundActivate</c>: find the room, join it, take its team.</summary>

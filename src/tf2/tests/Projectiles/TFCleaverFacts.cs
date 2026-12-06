@@ -49,6 +49,17 @@ public sealed class TFCleaverFacts
             => Advanced.Add((player, className, seconds));
     }
 
+    /// <summary>The cleaver spawns in TF_COLLISIONGROUP_GRENADES (tf_weaponbase_grenadeproj.cpp:278), as the pipe.</summary>
+    [Fact]
+    public void A_cleaver_spawns_in_the_grenade_group()
+    {
+        var rig = new Rig();
+        rig.Cleaver.OnSpawn();
+        EngineCall? set = rig.Base.Engine.Last("EntityPhysics.SetCollisionGroup");
+        Assert.True(set is not null, "the cleaver set no collision group");
+        Assert.Equal(TF2.Shared.Rules.TFCollisionGroup.Grenades, (int)set!.Value.ArgAs<CollisionGroup>(1));
+    }
+
     /// <summary>
     /// The cleaver over the projectile rig, plus the player data, conditions
     /// and bleeds its hit's arms read, and the giver its recharge pays.
@@ -600,20 +611,6 @@ public sealed class TFCleaverFacts
         rig.Base.Engine.Returns("WorldQuery.TraceLine", new TraceResult(true, 0.5f, new Vector(10f, 0f, 0f), new Vector(-1f, 0f, 0f), ProjectileRig.Victim));
 
         cleaver.OnPhysicsUpdate();
-
-        Assert.Single(rig.VictimBleed.State.Bleeds);
-    }
-
-    /// <summary>A player's physics collision is no impact (stock's grenades never collide with players): no latch, so his touch still wounds him.</summary>
-    [Fact]
-    public void A_players_collision_leaves_the_cleaver_for_his_touch()
-    {
-        var rig = new Rig();
-        var cleaver = rig.Arrived(Now + 1f);
-        PhysicsEvent ev = Collision(cleaver, mySide: 0, ProjectileRig.Victim.Value, otherStatic: 0);
-
-        cleaver.OnVPhysicsCollision(in ev, 0);
-        cleaver.OnTouch(ProjectileRig.Victim);
 
         Assert.Single(rig.VictimBleed.State.Bleeds);
     }

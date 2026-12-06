@@ -28,9 +28,13 @@ namespace TF2.Shared.Econ;
 /// </para>
 ///
 /// <para>
-/// <b>EMPTY.</b> While no provider holds a value of its own, nothing is
-/// written (<see cref="TFPlayerNetState.AttributeProviderCount"/> 0) and the
-/// client builds its manager from the weapon rows as it always has.
+/// <b>EMPTY.</b> While no provider holds a value of its own and no provider
+/// outside the kit's weapon rows (a worn item) has a definition with a static
+/// value, nothing is written (<see cref="TFPlayerNetState.AttributeProviderCount"/>
+/// 0) and the client builds its manager from the weapon rows as it always
+/// has: the rows' definition indexes bring their statics. A worn item's
+/// statics have no row, so a walk with one is written even with no value of
+/// its own: its definition index crosses and the client looks them up.
 /// </para>
 ///
 /// <para>
@@ -79,11 +83,13 @@ public static class TFAttributeWire
         int droppedValues = 0;
         bool any = false;
 
-        // A walk with no value of its own writes nothing: the arrays keep
-        // what they held and only the count says empty, so a kit change with
-        // nothing to tell sends nothing.
-        if (manager is not null && HoldsValues(manager, kitRows))
+        // A walk with no value of its own and no worn statics writes nothing:
+        // the arrays keep what they held and only the count says empty, so a
+        // kit change with nothing to tell sends nothing.
+        bool worn = manager is not null && WornStatics(manager, kitRows);
+        if (manager is not null && (worn || HoldsValues(manager, kitRows)))
         {
+            any = worn;
             Add(state, OwnListBit, manager.Attributes, ref providers, ref values, ref droppedProviders,
                 ref droppedValues, ref any);
 
@@ -194,6 +200,23 @@ public static class TFAttributeWire
         foreach (var item in kitRows.Keys)
         {
             if (HoldsValue(item.Attributes))
+                return true;
+        }
+        return false;
+    }
+
+    /// <summary>
+    /// Whether a provider the weapon rows do not bring (a worn item, a
+    /// standing source over an item) has a definition holding a static value a
+    /// hook could read: the client has no other way to its statics.
+    /// </summary>
+    private static bool WornStatics(IAttributeProvider manager, IReadOnlyDictionary<IAttributeProvider, int> kitRows)
+    {
+        var list = manager.Providers;
+        for (int i = 0; i < list.Count; i++)
+        {
+            if (list[i] is AttributeContainer { Item: { } item } provider && !kitRows.ContainsKey(provider)
+                && HoldsValue(item.StaticAttributes))
                 return true;
         }
         return false;

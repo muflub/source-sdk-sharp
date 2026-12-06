@@ -116,7 +116,7 @@ public interface ITFProjectileSpawner
 /// </para>
 /// </summary>
 [SideService(Side.Server, As = [typeof(ITFProjectileSpawner)])]
-public sealed class TFProjectileSpawner(IEngineEntities entities, IEntityDirectory directory, ILog log)
+public sealed class TFProjectileSpawner(IEngineEntities entities, IEntityDirectory directory, ILog log, IUniformRandom random)
     : ITFProjectileSpawner
 {
     /// <summary>
@@ -148,7 +148,13 @@ public sealed class TFProjectileSpawner(IEngineEntities entities, IEntityDirecto
             return null;
         }
 
-        ScriptedEntity? born = Born(spawn.ClassName, spawn.Origin);
+        // A pipe is born facing its throw, as the Demoman's is born facing the aim (CTFGrenadePipebombProjectile::Create's
+        // angles, tf_weapon_grenade_pipebomb.cpp:461-487): its body is made pointing there and spun about that forward.
+        // The request carries no eye, so the throw's own direction stands for it.
+        Vector pipeAngles = Angles.FromVector(spawn.Velocity);
+        ScriptedEntity? born = spawn.ClassName == TFProjectileEntityNames.Pipebomb
+            ? Born(spawn.ClassName, spawn.Origin, pipeAngles)
+            : Born(spawn.ClassName, spawn.Origin);
         if (born is null)
             return null;
 
@@ -171,6 +177,12 @@ public sealed class TFProjectileSpawner(IEngineEntities entities, IEntityDirecto
             case TFPipebomb pipe:
                 pipe.ThrownBy(owner, spawn.Velocity, spawn.Damage, PipeRadius, weapon, weaponName,
                               spawn.Critical, TFProjectileDefs.GrenadeModeRegular, team);
+                // FirePipeBomb's spin, AngularImpulse( 600, RandomInt( -1200, 1200 ), 0 ) (tf_weaponbase_gun.cpp:694), given the
+                // body as the Demoman's pipe gets it (TFProjectileEffects.GrenadeSpin).
+                var impulse = new Vector(TFProjectileDefs.PipeSpinRoll,
+                                         random.RandomInt(-TFProjectileDefs.PipeSpinPitchMax, TFProjectileDefs.PipeSpinPitchMax), 0f);
+                entities.SetAngularVelocity(pipe.Handle, entities.GetAngularVelocity(pipe.Handle)
+                                                         + TFProjectileEffects.GrenadeSpin(pipeAngles, impulse));
                 break;
 
             case TFFlare flare:

@@ -15,11 +15,9 @@ namespace TF2.Server.Projectiles;
 /// <summary>
 /// <c>CTFWeaponBaseGrenadeProj::VPhysicsUpdate</c>'s server branch (<c>tf_weaponbase_grenadeproj.cpp:716-795</c>), which
 /// every grenade inherits (the pipe, the sticky, the jar and the cleaver): a ray one tick ahead of the body touches what it
-/// strikes (:774), then bounces off a friend or an enemy (:776-793). Stock's grenades never collide with players
-/// (<c>tf_gamerules.cpp:18053-18060</c>), so there the ray is how a grenade meets one, on his hitboxes. Here the solver
-/// collides them first, on his bounding box, and most player contacts reach the grenade as the engine's touch after that
-/// collision: in a 12-game batch 106 of 108 unlatched player touches followed one, and the ray bounced a pipe off a player
-/// twice (docs/divergences.md).
+/// strikes (:774), then bounces off a friend or an enemy (:776-793). The grenades are in TF_COLLISIONGROUP_GRENADES, which
+/// never meets a player in the solver or his movement (<c>tf_gamerules.cpp:18052-18059</c>, <c>TFCollisionGroupRules</c>),
+/// so the ray is how a grenade meets one, on his hitboxes, as stock's does.
 ///
 /// <para>
 /// Stock's filter (<c>CTraceFilterCollisionGrenades</c>, :667-707) is entities only and skips the thrower, other grenades,

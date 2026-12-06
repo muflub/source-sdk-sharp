@@ -1265,25 +1265,6 @@ public sealed class TFProjectileEntityFacts
     };
 
     /// <summary>
-    /// A player's physics collision is no impact (stock's grenades never collide with players): no latch, so his touch
-    /// still sets the pipe off.
-    /// </summary>
-    [Fact]
-    public void A_players_collision_leaves_the_pipe_for_his_touch()
-    {
-        var rig = VictimAtSixty();
-        EnemyTouch(rig);
-        rig.Engine.Returns("Entities.IsPlayer", true);
-        var pipe = ThrownPipe(rig);
-        PhysicsEvent ev = PlayerCollision(pipe, ProjectileRig.Victim);
-
-        pipe.OnVPhysicsCollision(in ev, 0);
-        pipe.OnTouch(ProjectileRig.Victim);
-
-        Assert.Equal(1, rig.Engine.CountOf("Entities.Remove"));
-    }
-
-    /// <summary>
     /// An enemy it can damage that is no player (a building) sets the pipe off at once (VPhysicsCollision :877-881): the
     /// next think detonates it, the timer far off.
     /// </summary>

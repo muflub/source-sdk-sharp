@@ -735,21 +735,6 @@ public sealed class TFJarFacts
         Entity1 = body.Value,
     };
 
-    /// <summary>A player's physics collision is no impact (stock's grenades never collide with players): no latch, so his touch still bursts it.</summary>
-    [Fact]
-    public void A_players_collision_leaves_the_jar_for_his_touch()
-    {
-        var (rig, jar) = LandedJar();
-        EnemyInTheOpen(rig);
-        rig.Engine.Returns("Entities.GetClassName", "player");
-        PhysicsEvent ev = WithBody(jar, ProjectileRig.Victim);
-
-        jar.OnVPhysicsCollision(in ev, 0);
-        jar.OnTouch(ProjectileRig.Victim);
-
-        Assert.Equal(ProjectileRig.Victim, Assert.Single(rig.Wet.Added).Player);
-    }
-
     private sealed class DamageableBody : ScriptedEntity
     {
         public override bool TakesDamage => true;

@@ -134,7 +134,7 @@ internal sealed class ProjectileRig
         StickyVars.ForceFromBlast.Hold("0");
         StickyVars.ForceToMove.Hold("0");
         StickyVars.ForceSleepTime.Hold("0");
-        Spawner = new(Engine, Directory, Log);
+        Spawner = new(Engine, Directory, Log, Random);
         Effects = new(Engine, Spawner, Engine, Tray, FlareTray, Log, Owners, Random, Hooks, Temps, Engine, Engine, StickyVars, Engine);
 
         Engine.Returns("Entities.Create", ProjectileHandle);

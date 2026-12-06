@@ -16,6 +16,7 @@ using TF2.Shared;
 using TF2.Shared.Buildings;
 using TF2.Shared.Combat;
 using TF2.Shared.Econ;
+using TF2.Shared.Rules;
 
 namespace TF2.Server.Buildings;
 
@@ -519,9 +520,25 @@ public abstract class TFBaseObject(ITFMapPlayers players, ITFObjectAnnouncer ann
     /// this class, the model string gates the dress, not the object table the
     /// sapper has no row in.
     /// </summary>
+    /// <summary>
+    /// Stock's group for the object: <c>CBaseObject::Spawn</c>'s <c>SetSolidToPlayers</c> (tf_obj.cpp:386,
+    /// 3368-3379) from objects.txt's <c>SolidToPlayerMovement</c> (1 on the teleporter's row alone; the
+    /// parse's default 0, tf_shareddefs.cpp:1497, for the sentry, the dispenser and the sapper), and the
+    /// sapper's <c>CBaseObjectUpgrade::Spawn</c> <c>TFCOLLISION_GROUP_COMBATOBJECT</c>
+    /// (tf_obj_baseupgrade_shared.cpp:35). <see cref="TFObjectCollide"/> answers the team pass of
+    /// <see cref="TFCollisionGroup.Object"/>.
+    /// </summary>
+    public int StockCollisionGroup => Type switch
+    {
+        TFObjectType.Teleporter => TFCollisionGroup.ObjectSolidToPlayerMovement,
+        TFObjectType.AttachmentSapper => TFCollisionGroup.CombatObject,
+        _ => TFCollisionGroup.Object,
+    };
+
     public override void OnSpawn()
     {
         base.OnSpawn();
+        SetCollisionGroup((CollisionGroup)StockCollisionGroup);
         SetPlacing(true);
         _desiredBuildRotations = 0;           // m_iDesiredBuildRotations' Spawn reset (tf_obj.cpp:402)
         Entities.SetHealth(Handle, 0);
@@ -648,11 +665,8 @@ public abstract class TFBaseObject(ITFMapPlayers players, ITFObjectAnnouncer ann
         // (tf_obj.cpp:1406): construction is lived in the world, visible and
         // solid on the object's hull — SENTRYGUN_MINS/MAXS and kin
         // (tf_obj_sentrygun.cpp:470-482's UTIL_SetSize). Bounds before
-        // solidity: the partition insert carries the box. The collision group
-        // stays the default — stock's TFCOLLISION_GROUP_OBJECT_* is beyond the
-        // engine's LAST_SHARED_COLLISION_GROUP, and the default blocks every
-        // player as the SOLIDTOPLAYERMOVEMENT rule observably does
-        // (baseobject_shared.cpp:464-496).
+        // solidity: the partition insert carries the box. The group is the
+        // spawn's (StockCollisionGroup).
         if (TFObjectInfo.Of(Type) is not null)
         {
             ResetHull();
