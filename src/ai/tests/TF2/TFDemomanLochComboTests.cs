@@ -15,7 +15,7 @@ namespace SourceSharp.Ai.Tests.TF2;
 /// </summary>
 public sealed class TFDemomanLochComboTests
 {
-    private static TFHud LochKit()
+    internal static TFHud LochKit()
         => new([Item(TFLoadoutSlot.Primary, 308, "tf_weapon_grenadelauncher", Pipes, new TFOwnKitAttribute("set_detonate_mode", 2f), new TFOwnKitAttribute("mult_clipsize", 0.75f)),
                 Item(TFLoadoutSlot.Secondary, 20, "tf_weapon_pipebomblauncher", Stickies), Item(TFLoadoutSlot.Melee, 1, "tf_weapon_bottle", Bottle)], [], []);
 

@@ -101,4 +101,70 @@ public sealed class TFSniperKillTallyTests
 
         Assert.Equal(2, counts.Soaked);
     }
+
+    // ------------------------------------------------------------------ the hits (the r3 lane's measure)
+
+    private static (TFSniperHitTally Tally, TFSniperKillCounts Counts, TFDamageRecords Records) MakeHits()
+    {
+        var records = new TFDamageRecords();
+        var counts = new TFSniperKillCounts();
+        return (new TFSniperHitTally(records, counts), counts, records);
+    }
+
+    private static void Hit(TFSniperHitTally tally, TFDamageRecords records, TFWeaponId weapon, TFDamageCustom custom = TFDamageCustom.None,
+                            TFCritType crit = TFCritType.None, EntityHandle? recordBy = null)
+    {
+        records.Note(HeavyIndex, new TFHitRecord(recordBy ?? Sniper, 60f, DamageType.Bullet, crit, custom, weapon, "", 1f), damager: true);
+        tally.OnPlayerHurt(new PlayerHurt(Heavy, Sniper, 60, 240));
+    }
+
+    /// <summary>An arrow's headshot is an arrow hit and an arrow headshot; a body arrow an arrow hit only; neither is the rifle's.</summary>
+    [Fact]
+    public void AnArrowsHeadshotIsAnArrowHitAndAHeadshot()
+    {
+        (TFSniperHitTally tally, TFSniperKillCounts counts, TFDamageRecords records) = MakeHits();
+        Hit(tally, records, TFWeaponId.CompoundBow, TFDamageCustom.Headshot);
+        Hit(tally, records, TFWeaponId.CompoundBow);
+        Assert.Equal((2, 1, 0), (counts.Hits(SniperIndex, TFSniperHit.Arrow), counts.Hits(SniperIndex, TFSniperHit.ArrowHeadshot), counts.Hits(SniperIndex, TFSniperHit.Rifle)));
+    }
+
+    /// <summary>A rifle's headshot is a rifle hit and a rifle headshot.</summary>
+    [Fact]
+    public void ARiflesHeadshotIsARifleHitAndAHeadshot()
+    {
+        (TFSniperHitTally tally, TFSniperKillCounts counts, TFDamageRecords records) = MakeHits();
+        Hit(tally, records, TFWeaponId.Sniperrifle, TFDamageCustom.Headshot);
+        Assert.Equal((1, 1, 0), (counts.Hits(SniperIndex, TFSniperHit.Rifle), counts.Hits(SniperIndex, TFSniperHit.RifleHeadshot), counts.Hits(SniperIndex, TFSniperHit.Arrow)));
+    }
+
+    /// <summary>A club's crit swing is a melee hit and a melee crit; a plain swing a melee hit only.</summary>
+    [Fact]
+    public void AClubsCritIsAMeleeCrit()
+    {
+        (TFSniperHitTally tally, TFSniperKillCounts counts, TFDamageRecords records) = MakeHits();
+        Hit(tally, records, TFWeaponId.Club, crit: TFCritType.Full);
+        Hit(tally, records, TFWeaponId.Club);
+        Assert.Equal((2, 1), (counts.Hits(SniperIndex, TFSniperHit.Melee), counts.Hits(SniperIndex, TFSniperHit.MeleeCrit)));
+    }
+
+    /// <summary>A hurt whose last record is another attacker's is not the hurt's attacker's hit; another weapon's hit counts nothing.</summary>
+    [Fact]
+    public void AnothersRecordAndAnotherWeaponCountNothing()
+    {
+        (TFSniperHitTally tally, TFSniperKillCounts counts, TFDamageRecords records) = MakeHits();
+        Hit(tally, records, TFWeaponId.CompoundBow, recordBy: Medic);
+        Hit(tally, records, TFWeaponId.Smg);
+        Assert.Equal((0, 0, 0), (counts.Hits(SniperIndex, TFSniperHit.Arrow), counts.Hits(MedicIndex, TFSniperHit.Arrow), counts.Hits(SniperIndex, TFSniperHit.Rifle)));
+    }
+
+    /// <summary>A match reset clears the hits with the kills.</summary>
+    [Fact]
+    public void AResetClearsTheHits()
+    {
+        (TFSniperHitTally tally, TFSniperKillCounts counts, TFDamageRecords records) = MakeHits();
+        Hit(tally, records, TFWeaponId.CompoundBow);
+        int before = counts.Hits(SniperIndex, TFSniperHit.Arrow);
+        counts.OnMatchReset("test");
+        Assert.Equal((1, 0), (before, counts.Hits(SniperIndex, TFSniperHit.Arrow)));
+    }
 }

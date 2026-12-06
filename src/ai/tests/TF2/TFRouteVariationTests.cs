@@ -435,6 +435,48 @@ public sealed class TFRouteVariationTests
         }
     }
 
+    /// <summary>
+    /// A late flag: a life that drew its corridor before its flank answer came (no reads: drawn at once, as an unflagged
+    /// bot) draws again when the answer says it flanks, and then never takes the shortest way, over 12 seeds where the
+    /// unflagged draw took it in some. So a knight's first life flanks too.
+    /// </summary>
+    [Fact]
+    public async Task ALateFlagRedrawsTheLifesCorridor()
+    {
+        int tookShortest = 0;
+        for (int pair = 0; pair < 12; pair++)
+        {
+            var (v, g, at, corridors) = Pair(1 + pair, 31 + pair);
+            int shortest = corridors.Select((c, i) => (c.Ratio, i)).Min().i;
+            await Asked(v, g, at);
+            tookShortest += ChoiceOf(v, Bot) == shortest ? 1 : 0;
+            v.Flanks(Bot.Slot, true);
+            v.For(Bot.Slot, g, Blue, default, Plain(g), at);
+            Assert.NotEqual(shortest, ChoiceOf(v, Bot));
+        }
+
+        Assert.True(tookShortest > 0, "no unflagged first draw took the shortest: the fact shows nothing");
+    }
+
+    /// <summary>
+    /// A new bot seated in the slot clears the last bot's flank answer: its first life (life 1, as the last bot's was) waits
+    /// for its own answer instead of drawing on the old one.
+    /// </summary>
+    [Fact]
+    public async Task ANewBotInTheSlotClearsTheFlag()
+    {
+        var (v, g, at, _) = Pair(1, 31);
+        v.ReadFlanks();
+        v.Flanks(Bot.Slot, true);
+        await Asked(v, g, at);
+        Assert.True(SkillPresets.TryGet("normal", out SkillProfile? normal));
+        v.Seat([new AiBot(Bot, "c", normal!) { SeedIndex = 77 }, new AiBot(Mate, "b", normal!) { SeedIndex = 31 }], true);
+        v.Note(Bot.Slot, false);
+        v.Note(Bot.Slot, true);
+        v.For(Bot.Slot, g, Blue, default, Plain(g), at);
+        Assert.Equal(-1, ChoiceOf(v, Bot));
+    }
+
     /// <summary>The user, 2026-11-20: "Bots should take different ways to the same objective if arriving at the same time."</summary>
     [Fact]
     public async Task TwoTeammatesLeavingTogetherTakeDifferentCorridors()

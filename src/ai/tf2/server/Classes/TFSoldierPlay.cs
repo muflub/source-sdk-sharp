@@ -48,7 +48,7 @@ public sealed partial class TFDecider
         private Tick _gunSince, _fullSince, _foughtAt, _bannerOutSince, _bannerRestUntil;
         private bool _wasFull, _bannerOut;
         private float _lastRage = -1f;
-        private int _reflectHolds, _pointBlankSwaps, _drySwaps, _meleeSwaps, _bannerPops, _sentryShots, _shellDecides, _shellGiveUps;
+        private int _reflectHolds, _pointBlankSwaps, _drySwaps, _meleeSwaps, _bannerPops, _sentryShots, _shellDecides, _shellGiveUps, _gunLoads, _pyroFeetShots;
 
         /// <summary>The Soldier's rocket jump (TFDecider.Soldier.cs, TFDecider.Jump.cs): the Soldier's alone.</summary>
         public override void OneShots() => D.RocketJump();
@@ -58,6 +58,7 @@ public sealed partial class TFDecider
             _clips.Clear();
             _wasFull = _bannerOut = false;
             _lastRage = -1f;
+            _gunSince = _fullSince = _foughtAt = _bannerOutSince = _bannerRestUntil = default;
         }
 
         public override void Count(List<KeyValuePair<string, long>> into)
@@ -70,6 +71,8 @@ public sealed partial class TFDecider
             into.Add(new("soldier.sentry_shots", _sentryShots));
             into.Add(new("soldier.shell_decides", _shellDecides));
             into.Add(new("soldier.shell_give_ups", _shellGiveUps));
+            into.Add(new("soldier.gun_loads", _gunLoads));
+            into.Add(new("soldier.pyro_feet_shots", _pyroFeetShots));
             into.Add(new("soldier.rocket_jumps", D.RocketJumps));
             CountAir(into);
         }
@@ -128,19 +131,55 @@ public sealed partial class TFDecider
                 return;
             }
 
+            // The gun out in a lull to be loaded (the review's C8: a holstered weapon does not reload, so a shotgun emptied in a
+            // fight stayed empty for the life): it stays out while it loads, and gives way to the launcher once full.
+            if (active == gun && gun >= 0 && !(launcher >= 0 && Short(launcher)) && LullLoads())
+                return;
             if (launcher >= 0 && active != launcher && !(Banner(kit, out TFKitItem b) && b.WeaponKind == active))
             {
                 D.Select(launcher);
                 return;
             }
 
-            // A lull's reload.
-            if (D.HeldFacts(out WeaponFacts own) && own.HasClip && D._self.Clip < own.ClipSize && D._self.Reserve > 0
-                && (D._self.Flags & SelfFlags.Reloading) == 0)
+            // A lull's reload: the launcher's, then a gun left short in the last fight.
+            if (LullLoads())
+                return;
+            if (gun >= 0 && active == launcher && Short(gun))
+            {
+                D.Select(gun);
+                _gunLoads++;
+            }
+        }
+
+        /// <summary>A lull's reload of the weapon in hand: true while it loads or is told to.</summary>
+        private bool LullLoads()
+        {
+            if (!D.HeldFacts(out WeaponFacts own) || !own.HasClip || D._self.Clip >= own.ClipSize || D._self.Reserve <= 0)
+                return false;
+            if ((D._self.Flags & SelfFlags.Reloading) == 0)
             {
                 D._action = new ActionIntent(ActionKind.Reload, FireStyle.Tap, 0, ++D._oneShot);
                 D._handsAt = D._now + (int)(SwitchSeconds / D._tick);
             }
+
+            return true;
+        }
+
+        /// <summary>Whether weapon <paramref name="kind"/> was left with fewer rounds than its clip holds when it was last in hand.</summary>
+        private bool Short(int kind)
+        {
+            if (!_clips.TryGetValue(kind, out int clip) || !D._map.Weapons.TryGet(kind, out WeaponFacts facts))
+                return false;
+            if (D.Kit is { } kit)
+            {
+                foreach (TFKitItem item in kit.Kit)
+                {
+                    if (item.WeaponKind == kind)
+                        facts = TFItemFacts.Apply(in facts, item); // a Black Box's clip of three
+                }
+            }
+
+            return facts.HasClip && clip < facts.ClipSize;
         }
 
         private void FightHands(TFHud kit, int active, int launcher, int gun, int melee)
@@ -359,11 +398,19 @@ public sealed partial class TFDecider
                 return;
             if (PyroCanReflect())
             {
-                // A rocket into a Pyro's airblast comes back (research mistake 2): hold it.
+                // A rocket into a Pyro's airblast comes back (research mistake 2): held while a loaded gun is there to take out.
+                // With none (a banner, the Gunboats, a dry gun) the rocket goes at his feet as the bot backs off (research §4.3,
+                // the review's C7): held, nothing fired until the melee's reach.
+                if (GunKind(kit) is var gun && gun >= 0 && ClipOf(gun) > 0)
+                {
+                    if (D._action.Kind == ActionKind.Fire)
+                        D._action = ActionIntent.None;
+                    _reflectHolds++;
+                    return;
+                }
+
                 if (D._action.Kind == ActionKind.Fire)
-                    D._action = ActionIntent.None;
-                _reflectHolds++;
-                return;
+                    _pyroFeetShots++;
             }
 
             if (DirectHit(kit))

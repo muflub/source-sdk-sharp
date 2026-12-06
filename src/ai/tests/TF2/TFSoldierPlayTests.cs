@@ -298,6 +298,60 @@ public sealed class TFSoldierPlayTests
         Assert.Equal(ActionKind.Fire, i.Action.Kind);
     }
 
+    /// <summary>
+    /// A Pyro facing a bot that has no gun to take out (a banner kit) gets a rocket at his feet, not a held trigger until the
+    /// shovel's reach (the review's C7; the shotgun kit's hold is the fact above).
+    /// </summary>
+    [Fact]
+    public void APyroFacingABotWithNoGunGetsARocket()
+    {
+        IntentCommand i = Field(Kit(Launcher, BuffBanner, Shovel)).StepDrawn(TFField.Self(Mid, clip: 4), TFField.Ctf(), Pyro(300f, 180f));
+        Assert.Equal(ActionKind.Fire, i.Action.Kind);
+    }
+
+    // ------------------------------------------------------------------ a lull's loads (the review's C8)
+
+    /// <summary>Decides of a lull with the launcher in hand and full, after a fight that left the shotgun with <paramref name="shells"/>: whether the shotgun is taken out.</summary>
+    private static bool LullTakesTheShotgunOut(int shells)
+    {
+        var f = Field(StockKit());
+        f.Step(TFField.Self(Mid, clip: shells, weapon: TFField.Shotgun), TFField.Ctf(), EnemyAt(400f));
+        for (int n = 0; n < 40; n++)
+        {
+            if (Selects(f.Step(TFField.Self(Mid, clip: 4), TFField.Ctf()), TFField.Shotgun))
+                return true;
+        }
+
+        return false;
+    }
+
+    /// <summary>A shotgun a fight left short is taken out in the lull to be loaded (a holstered weapon does not reload).</summary>
+    [Fact]
+    public void AShotgunLeftShortIsTakenOutToLoadInALull() => Assert.True(LullTakesTheShotgunOut(2));
+
+    /// <summary>A shotgun left full stays away in the lull (the control of the fact above).</summary>
+    [Fact]
+    public void AShotgunLeftFullStaysAwayInALull() => Assert.False(LullTakesTheShotgunOut(6));
+
+    /// <summary>The first lull decide with the shotgun out after a fight that left it with <paramref name="shells"/>, the launcher full when last in hand.</summary>
+    private static IntentCommand LullWithTheShotgunOut(int shells)
+    {
+        var f = Field(StockKit());
+        f.Step(TFField.Self(Mid, clip: 4), TFField.Ctf(), EnemyAt(800f));
+        IntentCommand i = default;
+        for (int n = 0; n < 40 && i.Action.Kind == ActionKind.None; n++)
+            i = f.Step(TFField.Self(Mid, clip: shells, weapon: TFField.Shotgun), TFField.Ctf());
+        return i;
+    }
+
+    /// <summary>A short shotgun out in a lull, the launcher full, is loaded before the launcher comes back.</summary>
+    [Fact]
+    public void AShortShotgunOutInALullIsLoaded() => Assert.Equal(ActionKind.Reload, LullWithTheShotgunOut(3).Action.Kind);
+
+    /// <summary>A full shotgun out in a lull gives way to the launcher (the control of the fact above).</summary>
+    [Fact]
+    public void AFullShotgunOutInALullGivesWayToTheLauncher() => Assert.True(Selects(LullWithTheShotgunOut(6), TFField.Launcher));
+
     // ------------------------------------------------------------------ sentries
 
     private static readonly ThingFacts Sentry = new(77, ThingKind.Building, (int)TFThingType.Sentry, new AiVector(3500f, 256f, 0f), AiVector.Zero, TFField.Blue,

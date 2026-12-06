@@ -104,71 +104,15 @@ public static class TFDemomanClass
     public const float StickyRestSpeed = 30f;
 
     /// <summary>
-    /// The sentry kill (stock's CTFBotStickybombSentrygun, research §4.3): a sentry the bot saw within its shy time and
-    /// within <see cref="SentryReach"/> is gone after while the bot's health is over <see cref="SentryHealthShare"/>; it stands
-    /// <see cref="SentryStandOff"/> past the sentry's range, lays <see cref="SentryStickies"/> (stock's three, tf_bot_stickybomb_sentrygun.cpp:151; one more on a level 3, the research's for its 216 health)
-    /// within <see cref="SentryNear"/> of it and detonates them at rest; it gives up after <see cref="SentryGiveUpSeconds"/>.
+    /// The sentry kill (stock's <c>CTFBotDestroyEnemySentry</c> and <c>CTFBotStickybombSentrygun</c>: <see cref="TFDemomanSentryKill"/>):
+    /// a sentry the bot saw within its shy time and within <see cref="SentryReach"/> is gone after while his health is over
+    /// <see cref="SentryHealthShare"/>, under a fight near and the heal and over the objectives (<see cref="SentryUtility"/>);
+    /// a walk that has not begun the kill in <see cref="SentryGiveUpSeconds"/> is given up (the port's: stock walks on).
     /// </summary>
-    /// <summary>What the fight weighs while the bot holds a sentry's stand (stock's sentry kill attacks nobody else).</summary>
+    public const float SentryReach = 2500f, SentryGiveUpSeconds = 20f, SentryHealthShare = 0.4f, SentryUtility = 0.7f;
+
+    /// <summary>What the fight weighs while the bot lays stickies at a sentry (stock's sentry kill attacks nobody else).</summary>
     public const float StandFightWeight = 0.2f;
-
-    public const float SentryReach = 2500f, SentryStandOff = 150f, SentryNear = 120f, SentryGiveUpSeconds = 20f, SentryHealthShare = 0.4f,
-                       SentryUtility = 0.7f;
-
-    // SentryReach is how far off a seen sentry the bot will go to its stand: every stand is SentryStandOff past the sentry's
-    // range, where a tap falls short (StickyLevelReach) and the throw is charged. A full charge still has an arc onto a
-    // sentry at SentryReach itself, with the game's launch, fall and drag (AFullChargeHasAnArcOntoASentryAtTheSentryReach).
-
-    /// <summary>
-    /// How far a sticky launched at <paramref name="speed"/> lands on level ground at its best angle, drag left out: the
-    /// launch's speed with the game's up-kick (<c>forward * speed + up * 200</c>, <see cref="TFProjectileDefs.PipeLaunchUp"/>)
-    /// squared over the grenade's fall (<see cref="TFKnowledge.ProjectileGravity"/>). An uncharged sticky (900 u/s) reaches
-    /// about 1,060 u, short of a stand (1,250 u); a full charge (2,400 u/s) about 7,250, which the air's drag cuts well short.
-    /// </summary>
-    public static float StickyLevelReach(float speed)
-        => (speed * speed + TFProjectileDefs.PipeLaunchUp * TFProjectileDefs.PipeLaunchUp)
-           / Knowledge.TFKnowledge.ProjectileGravity(TFProjectile.PipebombRemote);
-
-    /// <summary>
-    /// Seconds a sticky launcher is held to throw at <paramref name="speed"/>: the inverse of the game's charge
-    /// (<see cref="TFProjectileDefs.StickySpeed"/>, 900 to 2,400 u/s over <paramref name="chargeSeconds"/>).
-    /// </summary>
-    public static float StickyChargeFor(float speed, float chargeSeconds)
-        => Math.Clamp((speed - TFProjectileDefs.StickyMinChargeSpeed) / (TFProjectileDefs.StickyMaxChargeSpeed - TFProjectileDefs.StickyMinChargeSpeed),
-                      0f, 1f) * chargeSeconds;
-
-    /// <summary>
-    /// What a charged throw at a sentry adds to the least speed that reaches it: the port's own margin, so the throw is
-    /// never at its speed's furthest reach, where the arc is steepest and least forgiving. Stock's tf_bot instead holds the
-    /// trigger 1.1 times the charge time its search found and keeps that aim, to overshoot (tf_bot_stickybomb_sentrygun.cpp:183-196);
-    /// here the arc is solved again for the margined speed, a flatter arc, not an overshoot.
-    /// </summary>
-    public const float SentryChargeMargin = 1.08f;
-
-    /// <summary>
-    /// The sticky thrown from <paramref name="eye"/> at a sentry's <paramref name="aim"/>: the least speed, from a tap's to a
-    /// full charge's in 25 u/s steps, whose arc (the game's launch) lands on it, times <see cref="SentryChargeMargin"/>, and
-    /// the look that lands it at that speed with the air's drag flown (<see cref="AimLead.LobLaunchDragged"/>). Null when no
-    /// speed to a full charge reaches it.
-    /// </summary>
-    public static (float Speed, AiVector Look)? SentryThrow(AiVector eye, AiVector aim, in WeaponFacts own)
-    {
-        for (float s = own.ProjectileSpeed; s <= TFProjectileDefs.StickyMaxChargeSpeed; s += 25f)
-        {
-            if (AimLead.LobLaunch(eye, aim, s, own.ProjectileGravity, own.LaunchUp) is null)
-                continue;
-            float margined = MathF.Min(TFProjectileDefs.StickyMaxChargeSpeed, s * SentryChargeMargin);
-            if (AimLead.LobLaunchDragged(eye, aim, margined, own.ProjectileGravity, own.LaunchUp, Knowledge.TFKnowledge.GrenadeDrag) is { } look)
-                return (margined, look);
-        }
-
-        return null;
-    }
-
-    public const int SentryStickies = 3;
-
-    /// <summary>How far over a sentry's origin its middle is (a level 1's body, about 40 u tall, halved).</summary>
-    public const float SentryMiddleUp = 20f;
 
     /// <summary>A lob at a place (a trap's spot, a sentry) goes once the view has held it this long (a reaction and a flick), the place within this of where it was.</summary>
     public const float LobSettleSeconds = 0.3f, LobSamePoint = 40f;
@@ -259,7 +203,11 @@ public static class TFDemomanClass
 
     /// <summary>The counters' names (<c>/ai/classes</c>, <c>tools/ai-tf-class</c>).</summary>
     public const string StickiesLaid = "demoman.stickies_laid", Detonations = "demoman.detonations", SentryDetonations = "demoman.sentry_detonations",
-                        SentriesGone = "demoman.sentries_gone", SentryKills = "demoman.sentry_kills", FireDecides = "demoman.fire_decides", FireRangeSum = "demoman.fire_range_sum",
+                        SentriesGone = "demoman.sentries_gone", SentryKills = "demoman.sentry_kills", LayingDecides = "demoman.sentry_laying_decides",
+                        RestingSum = "demoman.sentry_resting_sum", RestingCount = "demoman.sentry_resting_count",
+                        RestingNear = "demoman.sentry_resting_near", RestingFromSum = "demoman.sentry_resting_from_thrower_sum",
+                        RestingShort = "demoman.sentry_resting_short", RestingLong = "demoman.sentry_resting_long",
+                        SentryKillsBacked = "demoman.sentry_kills_backed", FireDecides = "demoman.fire_decides", FireRangeSum = "demoman.fire_range_sum",
                         FireNear = "demoman.fire_lt200", FireMid = "demoman.fire_200_1000", FireFar = "demoman.fire_gt1000",
                         Travel = "demoman.travel_units", AliveDecides = "demoman.alive_decides", TrapLaid = "demoman.trap_taps",
                         WatchDecides = "demoman.trap_watch_decides", InViewTurns = "demoman.inview_turns", Charges = "demoman.charges",
@@ -457,15 +405,27 @@ public sealed partial class TFDecider
                 SeeSentryGone();
             if (D.Busy)
                 return;
-            if ((!D._targetSighted || AtStand) && SentryInSight(out AiVector sentry))
+            // The laying is a behaviour of its own: a decide whose tree went elsewhere (a fight, a carrier, an errand) for two
+            // decides ends it, as stock's OnSuspend ends CTFBotStickybombSentrygun (tf_bot_stickybomb_sentrygun.cpp:305-312).
+            if (_laying && D._now - _standAt > DecideSchedule.Period * 2)
+                EndLaying();
+            bool sentrySeen = SentryInSight(out AiVector sentry);
+            LayingEnds(sentrySeen);
+            if (_laying)
+                _layingDecides++;
+            if (_laying || (!D._targetSighted && sentrySeen))
             {
-                // The sentry's own weapon, once in hand (the hands take it out): the Loch's pipes, else the stickies.
+                // The sentry's own weapon, once in hand (the hands take it out): the Loch's pipes, else the stickies, laid
+                // only in the kill's procedure.
                 int want = SentryWeapon();
                 if (want >= 0 && D._self.ActiveWeapon == want)
                 {
                     if (want == StickyKind)
-                        StickyAtSentry(sentry);
-                    else
+                    {
+                        if (_laying)
+                            StickyAtSentry();
+                    }
+                    else if (sentrySeen)
                         PipeAtSentry(sentry);
                 }
 
@@ -489,7 +449,7 @@ public sealed partial class TFDecider
 
         /// <summary>
         /// A sticky at the target in sight: lobbed on the low arc at its feet (on the ground) or its body, led by the flight,
-        /// tapped (an uncharged sticky, 900 u/s, lands at most about 1,060 u off on level ground: <see cref="TFDemomanClass.StickyLevelReach"/>);
+        /// tapped (an uncharged sticky, 900 u/s, lands at most about 1,060 u off on level ground);
         /// never inside <see cref="TFDemomanClass.PointBlank"/>, where
         /// the blast would take the bot too.
         /// </summary>
@@ -558,7 +518,10 @@ public sealed partial class TFDecider
             for (int i = 0; i < _outCount; i++)
             {
                 if (HullDistance(_out[i].At) < TFDemomanClass.SelfSafe && Age(in _out[i]) >= Kit.ArmSeconds)
+                {
+                    SelfBlastHoldsTheSet();
                     return;
+                }
             }
 
             int due = StickyDue();
@@ -574,9 +537,14 @@ public sealed partial class TFDecider
             D._action = new ActionIntent(ActionKind.Ability, FireStyle.Tap, AbilityCall.Pack(DetonateRow, 0), ++D._oneShot);
             D._verdict = "detonate";
             _detonations++;
-            if (_sentryDue)
+            if (_leftoverDue)
+                _oldSetDetonations++;
+            else if (_sentryDue)
             {
                 _sentryDetonations++;
+                if (!SentryInSight(out _))
+                    _unseenSets++;
+                CountResting();
                 (_blownSentry, _blownAt, _blownUntil) = (_sentryId, _sentryAt, D._now + (int)(TFDemomanClass.SentryKillSeenSeconds / D._tick));
             }
             if (_airDue)
@@ -594,12 +562,14 @@ public sealed partial class TFDecider
             _outCount = kept;
         }
 
-        private bool _sentryDue, _airDue;
+        private bool _sentryDue, _airDue, _leftoverDue;
 
         private int _blownSentry = int.MinValue;
         private AiVector _blownAt;
         private Tick _blownUntil;
-        private long _sentryKills, _sentryPicks, _sentryStands, _sentryWalks, _sentryThrows, _sentryNoArc, _sentryHurtGiveUps, _sentryTimeGiveUps;
+        private long _layingDecides, _restSum, _restCount, _restNear, _restFromSum, _restShort, _restLong, _sentryKillsBacked;
+        private bool _blownBacked;
+        private long _sentryKills, _sentryPicks, _sentryStands, _sentryWalks, _sentryThrows, _sentryNoAim, _sentryAims, _sentryOpportunistic, _sentryHurtGiveUps, _sentryTimeGiveUps;
 
         /// <summary>
         /// A sentry kill seen: within <see cref="TFDemomanClass.SentryKillSeenSeconds"/> of the sentry detonation the sentry it
@@ -624,6 +594,8 @@ public sealed partial class TFDecider
             if (!PlaceInClearSight(_blownAt))
                 return;
             _sentryKills++;
+            if (_blownBacked)
+                _sentryKillsBacked++;
             _blownSentry = int.MinValue;
         }
 
@@ -655,7 +627,7 @@ public sealed partial class TFDecider
         /// </summary>
         private int StickyDue()
         {
-            _sentryDue = _airDue = false;
+            _sentryDue = _airDue = _leftoverDue = false;
             bool look = D._now >= _detonateCheckAt;
             if (look)
                 _detonateCheckAt = D._now + (int)((TFDemomanClass.DetonateCheckMin
@@ -677,19 +649,7 @@ public sealed partial class TFDecider
                 return air;
             }
 
-            if (_sentryId == int.MinValue)
-                return -1;
-            int laid = 0, last = -1;
-            for (int i = 0; i < _outCount; i++)
-            {
-                if (Armed(in _out[i]) && _out[i].Resting && BySentry(_out[i].At))
-                    (laid, last) = (laid + 1, i);
-            }
-
-            if (laid < SentryNeed)
-                return -1;
-            _sentryDue = true;
-            return last;
+            return SentryStickyDue();
         }
 
         /// <summary>How far <paramref name="at"/> is from the nearest point of the bot's hull (its box, feet to head; ducked, lower).</summary>
@@ -701,16 +661,6 @@ public sealed partial class TFDecider
             var nearest = new AiVector(Math.Clamp(at.X, o.X - half, o.X + half), Math.Clamp(at.Y, o.Y - half, o.Y + half), Math.Clamp(at.Z, o.Z, o.Z + top));
             return at.DistanceTo(nearest);
         }
-
-        private int SentryNeed => TFDemomanClass.SentryStickies + (_sentryLevel >= 3 ? 1 : 0);
-
-        /// <summary>
-        /// Whether a sticky at <paramref name="at"/> lies by the sentry being killed: within <see cref="TFDemomanClass.SentryNear"/>
-        /// of its middle, up and down as well as across (stock measures its aim to <c>WorldSpaceCenter</c>,
-        /// tf_bot_stickybomb_sentrygun.cpp:91). Live (cp_granary), stickies stuck on a ledge 240 u over a sentry were counted by
-        /// a flat distance, detonated, and the sentry stood.
-        /// </summary>
-        private bool BySentry(AiVector at) => at.DistanceTo(_sentryAt + new AiVector(0f, 0f, TFDemomanClass.SentryMiddleUp)) <= TFDemomanClass.SentryNear;
 
         private static float Flat(AiVector v) => new AiVector(v.X, v.Y, 0f).Length;
 
@@ -901,41 +851,8 @@ public sealed partial class TFDecider
             return TFDemomanClass.SentryUtility;
         }
 
-        /// <summary>To the sentry's stand, past its range on the bot's side; there, held, the hands lay the stickies.</summary>
-        public override bool GoPlace()
-        {
-            if (_sentryId == int.MinValue)
-                return GoTrap();
-            float range = Knowledge.TFKnowledge.SentryRange;
-            AiVector self = D._self.Origin;
-            float d = Flat(self - _sentryAt);
-            // At the stand, or anywhere past the range with the sentry in sight and a throw onto it from here (stock's
-            // opportunistic sticky shot: an aim found, the kill begins where the bot stands, FindStickybombAim,
-            // tf_bot_destroy_enemy_sentry.cpp:80-151 and :660-664).
-            if (SentryInSight(out AiVector seen) && d > range && (d < range + TFDemomanClass.SentryStandOff * 3f || ThrowReaches(seen)))
-            {
-                D._move = MoveIntent.Hold;
-                D._verdict = "stickies at a sentry";
-                if (_standSince.Value < 0)
-                    _standSince = D._now;
-                _standAt = D._now;
-                _sentryStands++;
-                return true;
-            }
-
-            AiVector away = new AiVector(self.X - _sentryAt.X, self.Y - _sentryAt.Y, 0f).Normalised();
-            if (away.LengthSquared < 0.5f)
-                away = new AiVector(1f, 0f, 0f);
-            D.GoTo(_sentryAt + away * (range + TFDemomanClass.SentryStandOff), MoveSpeed.Run);
-            D._verdict = "to a sentry's stand";
-            _sentryWalks++;
-            return true;
-        }
-
-        /// <summary>Whether a sticky in hand has a throw from the bot's eye onto the sentry seen at <paramref name="sentry"/> (<see cref="TFDemomanClass.SentryThrow"/>).</summary>
-        private bool ThrowReaches(AiVector sentry)
-            => HoldingStickies && D.HeldFacts(out WeaponFacts own) && own.ProjectileSpeed > 0f
-               && TFDemomanClass.SentryThrow(D.OwnEye, sentry + new AiVector(0f, 0f, 8f), in own) is not null;
+        /// <summary>The class's place: a sentry's kill (<see cref="GoSentry"/>), else the trap's.</summary>
+        public override bool GoPlace() => _sentryId == int.MinValue ? GoTrap() : GoSentry();
 
         /// <summary>Chooses the sentry to kill (the nearest the rule allows), keeps it while it holds, gives it up after its time.</summary>
         private bool PickSentry()
@@ -959,17 +876,24 @@ public sealed partial class TFDecider
             if (best is not { } pick)
                 return ForgetSentry();
             if (pick.Id != _sentryId)
+            {
+                EndLaying();
                 (_sentryId, _sentrySince, _sentryLooking, _standSince) = (pick.Id, D._now, false, new Tick(-1));
+            }
             (_sentryAt, _sentryLevel) = (pick.At, pick.Level);
-            // Hit while at the stand: stock's OnInjured ends the sentry kill (tf_bot_stickybomb_sentrygun.cpp:316-319).
+            // Hit while laying: stock's OnInjured ends this laying only (tf_bot_stickybomb_sentrygun.cpp:316-319); nothing bars the
+            // sentry, and the kill may begin again once the tactical monitor would look again (its 0.3 to 0.5 s,
+            // tf_bot_tactical_monitor.cpp:293-329).
             if (AtStand && _standSince.Value >= 0 && D._memory.Board.LastDamageTick > _standSince)
             {
-                _sentryGiveUps.Add((pick.Id, D._now + (int)(SentryShySeconds / D._tick)));
                 _sentryHurtGiveUps++;
-                return ForgetSentry();
+                EndLaying();
+                // The walk's bound runs again from here: a hit late in a long errand ends the laying, never the sentry.
+                (_standSince, _sentrySince) = (new Tick(-1), D._now);
+                _layAgainAt = D._now + (int)((TFDemomanSentryKill.LayAgainMin + ((TFDemomanSentryKill.LayAgainMax - TFDemomanSentryKill.LayAgainMin) * D._rng.NextFloat())) / D._tick);
             }
 
-            if ((D._now - _sentrySince) * D._tick > TFDemomanClass.SentryGiveUpSeconds)
+            if (!_laying && (D._now - _sentrySince) * D._tick > TFDemomanClass.SentryGiveUpSeconds)
             {
                 _sentryTimeGiveUps++;
                 _sentryGiveUps.Add((pick.Id, D._now + (int)(SentryShySeconds / D._tick)));
@@ -992,6 +916,7 @@ public sealed partial class TFDecider
 
         private bool ForgetSentry()
         {
+            EndLaying();
             _sentryId = int.MinValue;
             _standSince = new Tick(-1);
             return false;
@@ -1000,12 +925,12 @@ public sealed partial class TFDecider
         private Tick _standSince = new(-1), _standAt = new(-1);
 
         /// <summary>
-        /// Whether the bot holds a sentry's stand (this decide or the last): stock's <c>CTFBotStickybombSentrygun</c> attacks
-        /// nobody else and does not retreat while it lays (ShouldAttack NO, ShouldRetreat NO, tf_bot_stickybomb_sentrygun.cpp:323-341),
+        /// Whether the bot is laying stickies at a sentry (stock's <c>CTFBotStickybombSentrygun</c>), held there this decide or the
+        /// last: it attacks nobody else and does not retreat (ShouldAttack NO, ShouldRetreat NO, tf_bot_stickybomb_sentrygun.cpp:323-341),
         /// so the fight weighs <see cref="TFDemomanClass.StandFightWeight"/> and the hands and the fire keep to the sentry, a
         /// target in sight or not; a hit there ends it (<see cref="PickSentry"/>).
         /// </summary>
-        private bool AtStand => _sentryId != int.MinValue && _standAt.Value >= 0 && D._now - _standAt <= DecideSchedule.Period * 2;
+        private bool AtStand => _sentryId != int.MinValue && _laying && _standAt.Value >= 0 && D._now - _standAt <= DecideSchedule.Period * 2;
 
         /// <summary>
         /// A sentry the bot looks at from within its sight range, its place in clear sight (<see cref="PlaceInClearSight"/>: no
@@ -1076,67 +1001,6 @@ public sealed partial class TFDecider
             return false;
         }
 
-        /// <summary>
-        /// Stickies lobbed onto the sentry in sight from past its range, until enough lie by it (the detonation waits for them at
-        /// rest). From the stand a tap cannot reach (<see cref="TFDemomanClass.StickyLevelReach"/>), so the throw is charged as
-        /// stock's tf_bot charges it (<c>CTFBotStickybombSentrygun</c>, tf_bot_stickybomb_sentrygun.cpp:183-200, 225-259): the
-        /// least speed whose arc lands on it, with <see cref="TFDemomanClass.SentryChargeMargin"/>, held for its charge
-        /// (<see cref="TFDemomanClass.StickyChargeFor"/>) and let go; the look is that speed's arc, the air's drag flown
-        /// (<see cref="AimLead.LobLaunchDragged"/>: a drag-free aim falls about 120 u short from the stand). No speed reaching it, no throw.
-        /// </summary>
-        private void StickyAtSentry(AiVector sentry)
-        {
-            if (!D.HeldFacts(out WeaponFacts own) || own.ProjectileSpeed <= 0f)
-                return;
-            AiVector eye = D.OwnEye;
-            AiVector aim = sentry + new AiVector(0f, 0f, 8f);
-            if (TFDemomanClass.SentryThrow(eye, aim, in own) is not (float speed, AiVector point))
-            {
-                _chargeSince = new Tick(-1);
-                D._look = new LookIntent(LookKind.Point, aim, ActorId.None, AimPoint.Body, 0f, 0);
-                D._verdict = "no arc reaches the sentry";
-                _sentryNoArc++;
-                return;
-            }
-
-            D._look = new LookIntent(LookKind.Point, point, ActorId.None, AimPoint.Body, 0f, 0);
-            int near = 0;
-            for (int i = 0; i < _outCount; i++)
-                near += BySentry(_out[i].At) ? 1 : 0;
-            if (near >= SentryNeed || D._self.Clip <= 0 || Flat(eye - sentry) < Knowledge.TFKnowledge.SentryRange || !LobSettled(point))
-            {
-                _chargeSince = new Tick(-1);
-                return;
-            }
-
-            // The held launcher's own full-charge time (the kit's GetChargeMaxTime), not the catalog's 4 s for every sticky launcher.
-            float hold = TFDemomanClass.StickyChargeFor(speed, Kit.StickyChargeSeconds);
-            if (hold <= 0f)
-            {
-                Fire();
-                _sentryThrows++;
-                return;
-            }
-
-            // The charge: the trigger held from the first decide that settled on the arc, let go once the charge is in.
-            if (_chargeSince.Value < 0 || D._now - _chargeSeenAt > DecideSchedule.Period * 2)
-                _chargeSince = D._now;
-            _chargeSeenAt = D._now;
-            if ((D._now - _chargeSince) * D._tick < hold)
-            {
-                D._action = new ActionIntent(ActionKind.Fire, FireStyle.Spray, 0, 0);
-                D._verdict = "charging a sticky at a sentry";
-                return;
-            }
-
-            // Let go: no fire this decide throws it.
-            _chargeSince = new Tick(-1);
-            D.Shots++;
-            _sentryThrows++;
-        }
-
-        private Tick _chargeSince = new(-1), _chargeSeenAt;
-
         /// <summary>Pipes lobbed at the sentry in sight from past its range (a kit with no stickies, or none loaded).</summary>
         private void PipeAtSentry(AiVector sentry)
         {
@@ -1155,9 +1019,40 @@ public sealed partial class TFDecider
 
         // ------------------------------------------------------------------ the life
 
+        /// <summary>The batch's measure of the laying: how far from the sentry its armed stickies rest when the set goes.</summary>
+        /// <remarks>
+        /// Also from the thrower, and short or long of the sentry along the line to it by more than the aim's 75 u; and whether
+        /// one lies within the blast's 146 u of the sentry (the set can have killed it).
+        /// </remarks>
+        private void CountResting()
+        {
+            AiVector self = D._self.Origin, toSentry = new(_sentryAt.X - self.X, _sentryAt.Y - self.Y, 0f);
+            float far = toSentry.Length;
+            AiVector dir = far > 1f ? toSentry * (1f / far) : default;
+            _blownBacked = false;
+            for (int i = 0; i < _outCount; i++)
+            {
+                if (!Armed(in _out[i]))
+                    continue;
+                float r = _out[i].At.DistanceTo(_sentryAt);
+                _restSum += (long)r;
+                _restCount++;
+                if (r <= TFDemomanSentryKill.AimRadius)
+                    _restNear++;
+                _blownBacked |= r <= TFProjectileDefs.GrenadeJumpRadius;
+                _restFromSum += (long)_out[i].At.DistanceTo(self);
+                float along = dir.Dot(new AiVector(_out[i].At.X - self.X, _out[i].At.Y - self.Y, 0f));
+                if (along < far - TFDemomanSentryKill.AimRadius)
+                    _restShort++;
+                else if (along > far + TFDemomanSentryKill.AimRadius)
+                    _restLong++;
+            }
+        }
+
         public override void Died()
         {
             _outCount = 0;
+            _oldIds.Clear();
             (_primaryClip, _secondaryClip) = (-1, -1);
             _travelKnown = false;
             _chargeUntil = new Tick(-1);
@@ -1175,9 +1070,25 @@ public sealed partial class TFDecider
             into.Add(new("demoman.sentry_stand_decides", _sentryStands));
             into.Add(new("demoman.sentry_walk_decides", _sentryWalks));
             into.Add(new("demoman.sentry_throws", _sentryThrows));
-            into.Add(new("demoman.sentry_no_arc", _sentryNoArc));
-            into.Add(new("demoman.sentry_hurt_give_ups", _sentryHurtGiveUps));
+            into.Add(new("demoman.sentry_no_aim", _sentryNoAim));
+            into.Add(new("demoman.sentry_aims", _sentryAims));
+            into.Add(new("demoman.sentry_opportunistic", _sentryOpportunistic));
+            into.Add(new("demoman.sentry_old_set_detonations", _oldSetDetonations));
+            into.Add(new("demoman.sentry_dry_ends", _sentryDryEnds));
+            into.Add(new("demoman.sentry_self_blast_ends", _sentrySelfBlastEnds));
+            into.Add(new("demoman.sentry_idle_ends", _sentryIdleEnds));
+            into.Add(new("demoman.sentry_unseen_ends", _sentryUnseenEnds));
+            into.Add(new("demoman.sentry_pipe_ends", _sentryPipeEnds));
+            into.Add(new("demoman.sentry_hurt_ends", _sentryHurtGiveUps));
             into.Add(new("demoman.sentry_time_give_ups", _sentryTimeGiveUps));
+            into.Add(new(TFDemomanClass.LayingDecides, _layingDecides));
+            into.Add(new(TFDemomanClass.RestingSum, _restSum));
+            into.Add(new(TFDemomanClass.RestingCount, _restCount));
+            into.Add(new(TFDemomanClass.RestingNear, _restNear));
+            into.Add(new(TFDemomanClass.RestingFromSum, _restFromSum));
+            into.Add(new(TFDemomanClass.RestingShort, _restShort));
+            into.Add(new(TFDemomanClass.RestingLong, _restLong));
+            into.Add(new(TFDemomanClass.SentryKillsBacked, _sentryKillsBacked));
             into.Add(new(TFDemomanClass.SentriesGone, _sentriesGone));
             into.Add(new(TFDemomanClass.FireDecides, _fires));
             into.Add(new(TFDemomanClass.FireRangeSum, _fireRange));

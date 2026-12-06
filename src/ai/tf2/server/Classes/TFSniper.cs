@@ -37,18 +37,19 @@ public static class TFSniperClass
         new AbilityRow(BowLower, AbilityRun.Buttons, Buttons: (int)(InputButtons.Attack | InputButtons.Attack2), HoldTicks: 2),
     ];
 
-    /// <summary>The stock Sniper's archetype (rifle, SMG, Kukri), the pub one with Jarate, the one with a Razorback against Spies, and the bow's.</summary>
+    /// <summary>The stock Sniper's archetype (rifle, SMG, Kukri), the pub one with Jarate and the Bushwacka, the one with a Razorback against Spies, and the bow's.</summary>
     public const string Marksman = "Marksman", Jarate = "Jarate", Guarded = "Guarded", Huntsman = "Huntsman";
 
     /// <summary>
     /// The Sniper's archetypes (C.3.1; the research's ship order A, B, D, C, its weights 40, 30, 10, 10), drawn by the bot's
     /// seed and weight. Each names its primary, its secondary and its melee: the stock Sniper Rifle 14, the Huntsman 56, the SMG
-    /// 16, Jarate 58, the Razorback 57, the Kukri 3 (each standing for its reskins: the Huntsman for 1005 and 1092).
+    /// 16, Jarate 58, the Razorback 57, the Kukri 3 (each standing for its reskins: the Huntsman for 1005 and 1092), the Bushwacka
+    /// 232 (Jarate's partner: it crits what the jar makes mini-crit).
     /// </summary>
     public static TFArchetypeTable Archetypes() => new(TFClass.Sniper,
     [
         new TFArchetype(Marksman, 40f, [new(TFLoadoutSlot.Primary, [14]), new(TFLoadoutSlot.Secondary, [16]), new(TFLoadoutSlot.Melee, [3])]),
-        new TFArchetype(Jarate, 30f, [new(TFLoadoutSlot.Primary, [14]), new(TFLoadoutSlot.Secondary, [58]), new(TFLoadoutSlot.Melee, [3])]),
+        new TFArchetype(Jarate, 30f, [new(TFLoadoutSlot.Primary, [14]), new(TFLoadoutSlot.Secondary, [58]), new(TFLoadoutSlot.Melee, [232])]),
         new TFArchetype(Guarded, 10f, [new(TFLoadoutSlot.Primary, [14]), new(TFLoadoutSlot.Secondary, [57]), new(TFLoadoutSlot.Melee, [3])]),
         new TFArchetype(Huntsman, 10f, [new(TFLoadoutSlot.Primary, [56]), new(TFLoadoutSlot.Secondary, [58]), new(TFLoadoutSlot.Melee, [3])]),
     ]);
@@ -149,6 +150,26 @@ public sealed partial class TFDecider
         /// <summary>A throw: the jar's deploy is waited at most this long, aimed this long, and the next not before this.</summary>
         public const float JarDeployMost = 1.5f, JarAimSeconds = 0.25f, JarEverySeconds = 3f;
 
+        /// <summary>
+        /// A melee that crits what would mini-crit (the Bushwacka's minicrits_become_crits, items_game 232; the game's
+        /// TFDamageModifyRules turns the mini-crit a Jarated or marked victim takes into a crit: 65 to 195). With it, a near enemy
+        /// the bot fights is jarred when the jar is ready (within <see cref="CritJarReach"/>), and a soaked or marked one in reach is
+        /// swung at (the melee taken within <see cref="CritSwingReach"/>, kept to <see cref="CritGiveUp"/>): no long walk to melee.
+        /// </summary>
+        public const float CritJarReach = 450f, CritSwingReach = 300f, CritGiveUp = 350f;
+
+        /// <summary>The attribute class of a melee that crits what would mini-crit.</summary>
+        public const string MiniCritsBecomeCrits = "minicrits_become_crits";
+
+        /// <summary>A crit swing is counted at most once a club's swing (the Kukri's and the Bushwacka's 0.8 s), and a kill as the melee's within this of one.</summary>
+        public const float SwingSeconds = 0.8f, MeleeKillSeconds = 1.5f;
+
+        /// <summary>
+        /// An enemy thrown into the air by a blast (a rocket or sticky jumper) is worth this over its class (round2.md §6: a hitscan
+        /// class answers a jumper): his arc is gravity's, so the scoped shot leads him along it.
+        /// </summary>
+        public const float AirborneJumperBonus = 0.3f;
+
         /// <summary>Stock's aim error (tf_bot_behavior.cpp:36, 0.01 rad), the Sniper's floor until human sessions show a tighter scoped hand.</summary>
         public const float StockErrorFloorDeg = 0.573f;
 
@@ -191,6 +212,15 @@ public sealed partial class TFDecider
         private Tick _jarPhaseAt, _jarNextAt;
         private AiVector _jarAt;
         private readonly List<ActorId> _jarOn = new();
+        private bool _jarForCrit;
+
+        // The crit melee.
+        private Tick _critSwingAt = new(-100000);
+        private long _critJars, _critSwings, _meleeKills, _critKills;
+
+        // The airborne counter: the scoped aim on a jumper, the shots that went at one, their hits.
+        private bool _aimAirborne, _shotAirborne;
+        private long _airborneDecides, _airborneShots, _airborneHits;
 
         // Counters.
         private long _zooms, _rifleShots, _scopedShots, _chargedShots, _relocations, _spotDecides, _aliveDecides, _jarThrows, _behind, _smgPicks, _meleePicks, _smgReloads, _rifleHits;
@@ -210,6 +240,19 @@ public sealed partial class TFDecider
         private int MeleeKind => D.Kit is { } kit && kit.TryWielded(TFLoadoutSlot.Melee, out Senses.TFKitItem i) ? i.WeaponKind : -1;
 
         private bool HoldingRifle => RifleKind >= 0 && D._self.ActiveWeapon == RifleKind;
+
+        /// <summary>Whether the kit's melee crits what would mini-crit (its item's own attribute, as the loadout shows it).</summary>
+        private bool MeleeCrits => D.Kit is { } kit && kit.TryWielded(TFLoadoutSlot.Melee, out Senses.TFKitItem i) && i.Attribute(MiniCritsBecomeCrits, 0f) == 1f;
+
+        /// <summary>Whether the target in sight shows what makes a hit on him a mini-crit (the jar's drips, the mark over his head), as his client draws him.</summary>
+        private bool TargetSoaked => D._targetSighted && D._target is { } t && D._view.TryActor(t.Id, out ActorFacts f) && (f.Conditions & MiniCritConditions) != 0;
+
+        /// <summary>Whether the melee goes to the target now for its crit: a crit melee, the target soaked or marked, in reach.</summary>
+        private bool CritSwingWanted(float dist)
+            => MeleeKind >= 0 && MeleeCrits && TargetSoaked && (dist < CritSwingReach || (D._self.ActiveWeapon == MeleeKind && dist < CritGiveUp));
+
+        /// <summary>Whether <paramref name="target"/> is drawn thrown into the air by a blast.</summary>
+        private bool Airborne(KnownActor target) => D._view.TryActor(target.Id, out ActorFacts f) && (f.Conditions & ActorConditions.BlastAirborne) != 0;
 
         private float Charge => D.Kit?.Meter(TFSniperMeters.Charge, 0f) ?? 0f;
 
@@ -250,8 +293,10 @@ public sealed partial class TFDecider
             {
                 if (_reserveSeen >= 0 && D._self.Reserve < _reserveSeen)
                 {
-                    (_shotAt, _shotHit) = (D._now, false);
+                    (_shotAt, _shotHit, _shotAirborne) = (D._now, false, _aimAirborne);
                     _rifleShots++;
+                    if (_aimAirborne)
+                        _airborneShots++;
                     if (_zoomed)
                         _scopedShots++;
                     if (_askedCharged)
@@ -267,11 +312,16 @@ public sealed partial class TFDecider
 
             // A rifle shot that hurt someone (the HUD's damage numbers: an enemy's engagement count rose) shortly after it went.
             int engaged = Engagements();
-            if (engaged > _engagedSeen && !_shotHit && Seconds(_shotAt) <= HitWindowSeconds && HoldingRifle)
+            bool hurtSomeone = engaged > _engagedSeen;
+            if (hurtSomeone && !_shotHit && Seconds(_shotAt) <= HitWindowSeconds && HoldingRifle)
+            {
                 (_shotHit, _rifleHits) = (true, _rifleHits + 1);
+                if (_shotAirborne)
+                    _airborneHits++;
+            }
             _engagedSeen = engaged;
 
-            ReadBow();
+            ReadBow(hurtSomeone);
             bool zoomed = (D.Kit?.Meter(TFSniperMeters.Zoomed, 0f) ?? 0f) >= 0.5f;
             if (zoomed && !_zoomed)
                 _zoomedAt = D._now;
@@ -287,6 +337,14 @@ public sealed partial class TFDecider
             if (D._memory.OwnKills.Last != _seenKill)
             {
                 _seenKill = D._memory.OwnKills.Last;
+                // The kill feed names the bot; the melee in hand, it was the melee's (a crit swing's when one went just now).
+                if (D.HoldingMelee)
+                {
+                    _meleeKills++;
+                    if (Seconds(_critSwingAt) <= MeleeKillSeconds)
+                        _critKills++;
+                }
+
                 if (_atSpot && _leaveAt.Value == 0)
                     _leaveAt = After(AfterKillLeast + _rng.NextFloat() * (AfterKillMost - AfterKillLeast));
             }
@@ -498,12 +556,16 @@ public sealed partial class TFDecider
 
         /// <summary>
         /// Draws the spot to go to: another than the one held, not one given up this life, within 500 u of <paramref name="near"/>
-        /// when it is given and one is; the first draw of a watch by the bot's slot, so two Snipers start apart.
+        /// when it is given and one is; the first draw of a watch by the bot's slot, so two Snipers start apart, among the spots
+        /// in stock's band when there are any (<see cref="TFSniperSpots.StockRangeUnits"/>).
         /// </summary>
         private void PickSpot(AiVector? near)
         {
-            int was = _spotPick, best = -1, n = _spots.Length;
-            int start = was < 0 ? (D._bot.Slot + _rng.NextInt(2)) % Math.Max(1, n) : _rng.NextInt(Math.Max(1, n));
+            int was = _spotPick, best = -1, n = _spots.Length, stock = 0;
+            foreach (TFSniperSpot s in _spots)
+                stock += s.StockBand ? 1 : 0;
+            // The first draw among stock's band when the watch has any (they lead the list), else among them all.
+            int start = was < 0 ? (D._bot.Slot + _rng.NextInt(2)) % Math.Max(1, stock > 0 ? stock : n) : _rng.NextInt(Math.Max(1, n));
             for (int pass = 0; pass < 2 && best < 0; pass++)
             {
                 for (int k = 0; k < n; k++)
@@ -669,6 +731,9 @@ public sealed partial class TFDecider
                 _ => 0f,
             };
 
+            // A jumper in the air (round2.md §6): the hitscan answer to a Soldier or Demoman coming in on a blast.
+            if (sighted && Airborne(target))
+                bonus += AirborneJumperBonus;
             // Scoped, the target is not swapped for a slightly better one inside its hold, unless the bot was just hit.
             if (_zoomed && sighted && ReferenceEquals(target, _held) && Seconds(_heldSince) < HoldTargetSeconds && Seconds(_hurtAt) > 0.5f)
                 bonus += HoldTargetBonus;
@@ -678,6 +743,19 @@ public sealed partial class TFDecider
         public override bool FightInSight()
         {
             float dist = D._targetDist;
+            if (CritSwingWanted(dist))
+            {
+                // The soaked target in reach: in for the crit swing, the melee out or coming out (never backing off from it).
+                if (D.HoldingMelee)
+                    return D.FightAtRange();
+                if (D.Feel.Fight)
+                    D.FightStep(0.8f);
+                else
+                    D.Strafe(0.8f);
+                D._verdict = "closing for a crit swing";
+                return true;
+            }
+
             if (D.HoldingMelee && dist < MeleeGiveUp)
                 return D.FightAtRange();
             if (HoldingBow)
@@ -723,9 +801,12 @@ public sealed partial class TFDecider
             if (JarKind >= 0 && D._self.ActiveWeapon == JarKind)
                 return;
 
+            _aimAirborne = false;
             if (!HoldingRifle)
             {
                 D.GeneralEngage();
+                if (D.HoldingMelee && D._action.Kind == ActionKind.Fire && MeleeCrits && TargetSoaked && Seconds(_critSwingAt) >= SwingSeconds)
+                    (_critSwingAt, _critSwings) = (D._now, _critSwings + 1);
                 return;
             }
 
@@ -751,7 +832,14 @@ public sealed partial class TFDecider
             // player tracks a crosser ahead of his crosshair, by the bot's lead skill, so the lagging view stands on him; the shot
             // waits for the view on the point he is at (the review's M4: on the led point the view was always behind, and on a
             // walking crosser the shot never went).
-            AiVector lead = _zoomed ? new AiVector(D._targetVel.X, D._targetVel.Y, 0f) * ((D._p.TrackingLagMs / 1000f + DecideSchedule.Period * D._tick) * D.LeadNow) : default;
+            // A blast jumper's arc is gravity's (round2.md §6): led along it, his rise or fall and the pull over the lag, not the floor's walk.
+            float lag = D._p.TrackingLagMs / 1000f + DecideSchedule.Period * D._tick;
+            _aimAirborne = drawn && (f.Conditions & ActorConditions.BlastAirborne) != 0;
+            if (_aimAirborne)
+                _airborneDecides++;
+            AiVector lead = !_zoomed ? default
+                : _aimAirborne ? (D._targetVel * lag + new AiVector(0f, 0f, -0.5f * TFKnowledge.Gravity * lag * lag)) * D.LeadNow
+                : new AiVector(D._targetVel.X, D._targetVel.Y, 0f) * (lag * D.LeadNow);
             D._look = new LookIntent(LookKind.Actor, aim + error + lead, target.Id, point, 0f, 0);
 
             if (!_zoomed)
@@ -881,6 +969,8 @@ public sealed partial class TFDecider
                 return D.SightJustLost ? D._self.ActiveWeapon : rifle;
             float dist = D._targetDist;
             int melee = MeleeKind, smg = SmgKind;
+            if (CritSwingWanted(dist))
+                return melee;
             if (melee >= 0 && (dist < MeleeRange || (D._self.ActiveWeapon == melee && dist < MeleeGiveUp)))
                 return melee;
             if (dist < SmgRange)
@@ -898,6 +988,8 @@ public sealed partial class TFDecider
                 return D.SightJustLost && D._self.ActiveWeapon != JarKind ? D._self.ActiveWeapon : bow;
             int melee = MeleeKind;
             float dist = D._targetDist;
+            if (!BowDrawn && CritSwingWanted(dist))
+                return melee;
             if (melee >= 0 && !BowDrawn && (dist < MeleeRange || (D._self.ActiveWeapon == melee && dist < MeleeGiveUp)))
                 return melee;
             return bow;
@@ -971,6 +1063,8 @@ public sealed partial class TFDecider
                         return false;
                     D._action = new ActionIntent(ActionKind.Fire, FireStyle.Tap, 0, 0);
                     _jarThrows++;
+                    if (_jarForCrit)
+                        _critJars++;
                     (_jarPhase, _jarPhaseAt) = (3, D._now);
                     return true;
                 default:
@@ -1018,11 +1112,24 @@ public sealed partial class TFDecider
             D._verdict = "jarate";
         }
 
-        /// <summary>Where a jar goes now, if anywhere: a burning teammate, or the middle of a group of enemies in its splash.</summary>
+        /// <summary>Where a jar goes now, if anywhere: the near enemy a crit melee would swing at, a burning teammate, or the middle of a group of enemies in its splash.</summary>
         private bool JarTarget(out AiVector at)
         {
             at = default;
             AiVector me = D._self.Origin;
+            _jarForCrit = false;
+            // With a crit melee (the Bushwacka), the near enemy the bot fights is soaked for the swing that follows; not one already
+            // soaked or marked, nor a Pyro facing the bot (the airblast sends it back).
+            if (MeleeKind >= 0 && MeleeCrits && D._targetSighted && D._target is { } fought && D._view.TryActor(fought.Id, out ActorFacts near)
+                && (near.Conditions & MiniCritConditions) == 0 && near.Origin.DistanceTo(me) is > 64f and <= CritJarReach
+                && !(near.Class == (int)TFClass.Pyro && FacingCos(in near, me) > AimedAtCos))
+            {
+                (at, _jarForCrit) = (near.Origin, true);
+                _jarOn.Clear();
+                _jarOn.Add(near.Id);
+                return true;
+            }
+
             foreach (ref readonly ActorFacts a in D._view.Sighted)
             {
                 bool friend = TeamRule.Friends(D._self.Team, a.Team);
@@ -1076,10 +1183,11 @@ public sealed partial class TFDecider
         public override void Died()
         {
             (_atSpot, _zoomed, _jarPhase, _held, _leaveAt, _behindUntil, _reserveSeen) = (false, false, 0, null, default, default, -1);
+            (_jarForCrit, _aimAirborne) = (false, false);
             _spotsMade = false;
             _spotCache.Clear();
             _givenUp.Clear();
-            (_drawnBefore, _letGo, _bowAmmoSeen) = (0f, false, -1);
+            BowDied();
             // A slot cleared and made again between two decides must not hide the next hit's attacker (the review's L8).
             _takenFrom.Clear();
         }
@@ -1102,6 +1210,13 @@ public sealed partial class TFDecider
             into.Add(new("sniper.spot_searches", SpotSearches));
             into.Add(new("sniper.spots_given_up", SpotsGivenUp));
             into.Add(new("sniper.yielded_decides", YieldedDecides));
+            into.Add(new("sniper.crit_jars", _critJars));
+            into.Add(new("sniper.crit_swings", _critSwings));
+            into.Add(new("sniper.melee_kills", _meleeKills));
+            into.Add(new("sniper.crit_kills", _critKills));
+            into.Add(new("sniper.airborne_decides", _airborneDecides));
+            into.Add(new("sniper.airborne_shots", _airborneShots));
+            into.Add(new("sniper.airborne_hits", _airborneHits));
             BowCount(into);
         }
     }

@@ -45,6 +45,8 @@ Entries by owner (the file keeps its order; this is the index):
   its own boost meter.
 - **TF2 AI, round 2** (lane r2s14): two derived jump edges on ctf_2fort no body
   can take.
+- **TF2 AI, round 2** (lane r3dem): the Demoman's sentry aim's cost on the
+  pool.
 - **Not open work**: the rulings and divergences kept only here, and the
   closed entries still cited, in the last two sections.
 
@@ -65,6 +67,17 @@ moves' two-column step (`NavGraphFromNav3d.cs`, `k == 2`, `OpenOver` /
 sky. Next step: find which builds the edge, and refuse a two-column jump whose
 middle column holds no open space between the two floors. Owner: the nav
 derivation (src/ai/nav) or map-tools (another repo: ask first).
+
+Re-read 2026-11-27 (lane r3s14, ad514045c4): the middle column is open from
+the deck up at both ends (leaves 855599..855602, 1125807..1125810), so the
+rule above would not remove the edge. At the red end the landing is a block,
+the bsp's brushes 307 (playerclip, top 64) and 5208 (detail solid, top 62) over
+x 192..318, y 796..880, which the nav has at z 53.3 on the one 16 u row y
+848..864; a body comes up onto it from the south (live: from (168 790 4) a
+crouch-jump at (168 850 15) landed at z 64), and along y 856 the wall brush 49
+(y 880..896) is 24 u off the line, so a body a unit north of it catches. The
+path's wall margin (`PathSmoother.WallMargin`) cannot help on a one-row strip.
+What is left is map-tools' floor height and rows of that block: ask its owner.
 
 ## A first spawn into a class may read the eye height before the class (2026-11-22)
 
@@ -1570,3 +1583,13 @@ function 'bool RenderTrace::Begin(const CClientEngineInterfaces&)'`. The lane bu
 of the script that runs `ninja ... server_tf` and skips the copy). A shim patch in `tools/stock-ab/patches` that
 carries the new include and `Begin`'s argument, as patch 0007 did for `client_entity.h`, fixes it.
 
+## TF2 bots: the Demoman's sentry aim costs 5.3 ms a search (2026-11-27)
+
+From batch 12 (lane r3dem). The Demoman's sentry kill searches its sticky aim by flying stock's 16 u hull from the
+muzzle through the level's columns (`TFDemomanSentryKill.Flown`, `src/ai/tf2/server/Classes/TFDemomanSentry.cs`;
+the divergences row "A Demoman bot's sticky aim"). On cp_granary's columns (Debug, 300 random throws, Ryzen 9 9950X,
+measured at `cb7c3bfeb7`) the full search takes 5.3 ms median and 43 ms at most per search on the AI pool, the
+opportunistic look 0.9 ms and 7.5 ms; the 75 u prune (`0bb0f533b0`) already cut it to a sixth. It runs on
+the pool, not the game thread, but a 43 ms search delays that bot's decide. Next: measure it in Release with a full
+team of Demomen, then cut the grid (a coarse pass first, or stock's 100 random looks with the first that lands) if
+the worst case still holds a decide back.

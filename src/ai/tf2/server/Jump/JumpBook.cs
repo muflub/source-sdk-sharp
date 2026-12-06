@@ -57,6 +57,11 @@ public interface IJumpAdvisor
     {
     }
 
+    /// <summary>The health <paramref name="bot"/>'s jumps leave it at, as its tree has it (round 2's S13: a roamer's floor), for its route planner. Nothing by default.</summary>
+    void Floor(ActorId bot, float floor)
+    {
+    }
+
     /// <summary>The blast jump <paramref name="bot"/>'s program has in the air now (round 2's S1), or null: none, or not launched yet. None by default.</summary>
     AirFlight? Flying(ActorId bot) => null;
 
@@ -66,6 +71,13 @@ public interface IJumpAdvisor
     /// level's places are not known. Null by default.
     /// </summary>
     bool? LandedBy(AiVector landing, AiVector place) => null;
+
+    /// <summary>
+    /// The level's free space (its floors and ceilings, <see cref="VoxelColumns"/>), as the simulators fly through it: null
+    /// until it has been read for the level, and by default. Immutable, so a decide on any worker may fly a throw through it
+    /// (round 2 wave 3: the Demoman's sentry aim).
+    /// </summary>
+    VoxelColumns? Columns => null;
 }
 
 /// <summary>Why the tree did not begin the link its bot stands at the start of (the first of its rule's parts that failed).</summary>
@@ -167,7 +179,7 @@ public readonly record struct JumpBookCounts(long Advised, long Asked, long Drop
 /// none that still stands, or on the line of a plan it will soon be in reach of, is not queued again.
 /// </para>
 /// </summary>
-public sealed class JumpBook(JumpBookSettings settings) : IJumpAdvisor
+public sealed class JumpBook(JumpBookSettings settings, JumpFloors? floors = null) : IJumpAdvisor
 {
     private readonly object _gate = new();
     private readonly List<JumpPlan> _plans = [];
@@ -179,6 +191,15 @@ public sealed class JumpBook(JumpBookSettings settings) : IJumpAdvisor
     private long _advised, _asked, _dropped, _planned, _calls, _covered;
 
     public JumpBookSettings Settings => settings;
+
+    private VoxelColumns? _columns;
+
+    /// <summary>The level's free space the desk's simulators were made over (<see cref="TFJumps"/> sets it), or null.</summary>
+    public VoxelColumns? Columns
+    {
+        get => Volatile.Read(ref _columns);
+        set => Volatile.Write(ref _columns, value);
+    }
 
     /// <summary>Called when a stretch is queued, from the asking thread: a worker's cue. Set once, before any ask.</summary>
     public Action? Queued { get; set; }
@@ -430,6 +451,9 @@ public sealed class JumpBook(JumpBookSettings settings) : IJumpAdvisor
         if ((uint)bot.Slot < RouteSlots)
             Volatile.Write(ref _hands[bot.Slot], ask is null || ask.Bot == bot ? ask : throw new ArgumentException($"an ask of {ask.Bot} written for {bot}", nameof(ask)));
     }
+
+    /// <summary>The bot's jump floor, for its route planner (<see cref="JumpFloors"/>).</summary>
+    public void Floor(ActorId bot, float floor) => floors?.Set(bot.Slot, floor);
 
     /// <summary>What <paramref name="bot"/>'s class play last asked of its hands in flight, or null: nothing, or an ask of another life of its slot.</summary>
     public AirAsk? HandsAsked(ActorId bot)

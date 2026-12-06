@@ -19,4 +19,7 @@ public sealed class TFBlastLinks
         get => _set;
         set => _set = value;
     }
+
+    /// <summary>Each bot's jump floor, as its tree says it (round 2's S13: a roamer's), for the profile's link budget.</summary>
+    public JumpFloors Floors { get; } = new();
 }

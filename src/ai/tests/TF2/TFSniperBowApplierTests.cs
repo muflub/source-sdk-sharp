@@ -151,4 +151,47 @@ public sealed class TFSniperBowApplierTests
         Assert.True((releasedAt - pressedAt) * 0.015f > 0.95f, $"let go {(releasedAt - pressedAt) * 0.015f:F2} s after the draw");
         Assert.True(f.Decider.ClassCounters().Single(kv => kv.Key == "sniper.bow_releases").Value >= 1, "the play's own release");
     }
+
+    /// <summary>
+    /// Through the applier, a Soldier crossing the line at a walk (240 u/s) 1,000 u off: the Huntsman draws and lets the arrow go
+    /// within 4.5 s, unlowered. The lagging view sat behind a crosser's led point (the scoped rifle's lesson, the review's M4),
+    /// so the arrow waited for a target that stopped, or the draw tired and was lowered: the look leads him by the view's lag.
+    /// </summary>
+    [Fact]
+    public void ACrossingSoldierGetsAnArrowThroughTheApplier()
+    {
+        TFField f = new(seed: TFSniperPlayTests.SeedOf(TFSniperClass.Huntsman), weapons: Weapons);
+        float eyeUp = SourceSharp.Ai.TF2.Knowledge.TFKnowledge.AimHeight(AimPoint.Head, TFClass.Sniper).Standing;
+        var runner = new Runner();
+        var self = new Self { Facts = new(true, false, At, At + new AiVector(0f, 0f, eyeUp), default) };
+        var applier = new BotCommandApplier(runner, self);
+        applier.Add(f.Bot, Player, new MotionParams(200f, 487.5f, 16.2f, 174f), 42);
+        var velocity = new AiVector(0f, 240f, 0f);
+        int pressedAt = -1, releasedAt = -1, tick = 0;
+        bool lowered = false;
+        for (int n = 0; n < 90 && releasedAt < 0; n++)
+        {
+            float draw = pressedAt < 0 ? 0f : (tick - pressedAt) * 0.015f;
+            AiVector there = At + new AiVector(1000f, -400f, 0f) + velocity * (tick * 0.015f);
+            var soldier = new ActorFacts(Soldier, there, velocity, TFSniperPlayTests.Rifle, ActorActivity.None, 1f, TFField.Blue, (int)TFClass.Soldier);
+            f.Hud = Kit(draw);
+            SelfState me = TFField.Self(At, health: 125, clip: 1, reserve: 12, weapon: Bow, playerClass: TFClass.Sniper) with { Eye = self.Facts.View };
+            applier.Submit(f.StepDrawn(me, TFField.Ctf(), soldier));
+            for (int k = 0; k < DecideSchedule.Period && releasedAt < 0; k++, tick++)
+            {
+                applier.ApplyTick(new Tick(f.Tick + k), 0.015f);
+                self.Facts = self.Facts with { View = new AiAngles(runner.Last.Pitch, runner.Last.Yaw, 0f) };
+                bool down = (runner.Last.Buttons & (int)InputButtons.Attack) != 0;
+                lowered |= pressedAt >= 0 && (runner.Last.Buttons & (int)InputButtons.Attack2) != 0;
+                if (down && pressedAt < 0)
+                    pressedAt = tick;
+                else if (!down && pressedAt >= 0)
+                    releasedAt = tick;
+            }
+        }
+
+        Assert.True(pressedAt >= 0, "never drew");
+        Assert.False(lowered, "the draw was lowered");
+        Assert.True(releasedAt > 0 && (releasedAt - pressedAt) * 0.015f < 4.5f, $"pressed {pressedAt} released {releasedAt}");
+    }
 }

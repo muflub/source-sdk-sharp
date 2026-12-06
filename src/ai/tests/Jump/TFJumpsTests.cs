@@ -181,6 +181,48 @@ public class TFJumpsTests
         Assert.Equal(0, rig.Jumps.Book.Counts.Plans);
     }
 
+    /// <summary>A strip of floor (<paramref name="columns"/> leaves, 200 u of headroom), its own nav: no map file needed.</summary>
+    private static LoadedNav Strip(int columns, string name)
+    {
+        var src = new FakeNavSource();
+        for (int x = 0; x < columns; x++)
+            src.Add(x, 0, 0f, 200f);
+        DerivedNav d = NavGraphFromNav3d.Derive(src, TFNavProfile.ModNumbers, NavEdgeCosts.Default, []);
+        return new LoadedNav(name, new NavFile(NavFile.Hull, $"maps/{name}.navhull", src, new OpenSpace()), d, new MapEntities([], null), "bsp", "nav", false, 0);
+    }
+
+    private sealed class OpenSpace : IVoxelSpace
+    {
+        public bool Free(AiVector p) => true;
+    }
+
+    /// <summary>
+    /// The level's free space is served on the book (<see cref="JumpBook.Columns"/>, the Demoman's sentry aim flies through
+    /// it) once its read completes, and taken away the frame the navigation changes: none while another level's is read.
+    /// </summary>
+    [Fact]
+    public async Task TheLevelsFreeSpaceIsServedOnceReadAndClearedWhenTheNavigationChanges()
+    {
+        Rig rig = Service();
+        rig.Nav.Current = Strip(4, "ss_strip_a");
+        rig.Jumps.OnPreThink(TickSeconds);
+        await rig.Jumps.Reading!.WaitAsync(TimeSpan.FromSeconds(60));
+        Assert.Null(rig.Jumps.Book.Columns);
+        rig.Jumps.OnPreThink(TickSeconds);
+        VoxelColumns? first = rig.Jumps.Book.Columns;
+        Assert.NotNull(first);
+        rig.Nav.Current = null;
+        rig.Jumps.OnPreThink(TickSeconds);
+        Assert.Null(rig.Jumps.Book.Columns);
+        rig.Nav.Current = Strip(6, "ss_strip_b");
+        rig.Jumps.OnPreThink(TickSeconds);
+        Assert.Null(rig.Jumps.Book.Columns);
+        await rig.Jumps.Reading!.WaitAsync(TimeSpan.FromSeconds(60));
+        rig.Jumps.OnPreThink(TickSeconds);
+        Assert.NotNull(rig.Jumps.Book.Columns);
+        Assert.NotSame(first, rig.Jumps.Book.Columns);
+    }
+
     [JumpMapFact]
     public void WithNoRocketLauncherScriptTheJumpsAreOffAndSaySo()
     {

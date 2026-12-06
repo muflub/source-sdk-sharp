@@ -429,4 +429,144 @@ public sealed class TFSniperBowTests
 
         Assert.Equal(Scout, last.Look.Actor);
     }
+
+    // ------------------------------------------------------------------ how a draw ends (the r3 brief's item 2)
+
+    private static long Counter(TFField f, string name) => f.Decider.ClassCounters().Single(kv => kv.Key == name).Value;
+
+    /// <summary>Three decides drawn off aim (held), then <paramref name="after"/> for <paramref name="decides"/> decides: the draw's end as the counters put it.</summary>
+    private static TFField Ended(Func<SelfState, SelfState> after, int decides = 2, float drawnFor = 0.6f)
+    {
+        TFField f = Field();
+        var soldier = Target(1000f);
+        AiVector? look = Me0 + new AiVector(0f, 3000f, 0f);
+        for (int n = 0; n < 3; n++)
+        {
+            f.Hud = Kit(drawnFor);
+            f.StepDrawn(Me(look), TFField.Ctf(), soldier);
+        }
+
+        for (int n = 0; n < decides; n++)
+        {
+            f.Hud = Kit(0f);
+            f.StepDrawn(after(Me(look)), TFField.Ctf(), soldier);
+        }
+
+        return f;
+    }
+
+    /// <summary>A draw whose bar empties as the bow's rounds fall is one draw that ended in an arrow.</summary>
+    [Fact]
+    public void ADrawEndingAsTheRoundsFallEndsInAnArrow()
+    {
+        TFField f = Ended(s => s with { Clip = 0 });
+        Assert.Equal((1L, 1L, 0L), (Counter(f, "sniper.draws_seen"), Counter(f, "sniper.draw_end_arrow"), Counter(f, "sniper.draw_end_other")));
+    }
+
+    /// <summary>A draw whose bar empties with the rounds kept, and no lowering asked, ends for no counted cause.</summary>
+    [Fact]
+    public void ADrawEndingWithTheRoundsKeptIsNoArrow()
+    {
+        TFField f = Ended(s => s);
+        Assert.Equal((0L, 1L), (Counter(f, "sniper.draw_end_arrow"), Counter(f, "sniper.draw_end_other")));
+    }
+
+    /// <summary>A draw ending as the bow goes out of hand (the Kukri taken) is counted as put away.</summary>
+    [Fact]
+    public void ADrawEndingWithTheBowPutAwayIsASwitch()
+    {
+        TFField f = Ended(s => s with { ActiveWeapon = TFSniperPlayTests.Kukri });
+        Assert.Equal((1L, 0L), (Counter(f, "sniper.draw_end_switch"), Counter(f, "sniper.draw_end_other")));
+    }
+
+    /// <summary>A draw held past the tired limit is lowered, and its end counted as the lowering.</summary>
+    [Fact]
+    public void ALoweredDrawEndsAsLowered()
+    {
+        TFField f = Ended(s => s, drawnFor: 4.6f);
+        // The rig's bar stays full until it is emptied, so the lowering is asked on each of those decides.
+        Assert.True(Counter(f, "sniper.bow_lowered") >= 1);
+        Assert.Equal((1L, 0L), (Counter(f, "sniper.draw_end_lowered"), Counter(f, "sniper.draw_end_other")));
+    }
+
+    /// <summary>An arrow at 1,000 u whose damage shows two decides later hurt someone; one whose damage shows 2.7 s later (another gun's) did not.</summary>
+    [Fact]
+    public void AnArrowHitIsDamageWithinItsFlight()
+    {
+        long Hits(int lateDecides)
+        {
+            TFField f = Ended(s => s with { Clip = 0 }, decides: 1);
+            for (int n = 1; n <= 32; n++)
+            {
+                AiEvent[] events = n == lateDecides ? [AiEvent.DealtDamage(f.Bot, new Tick(f.Tick + DecideSchedule.Period), Enemy, 60f, 140)] : [];
+                f.Hud = Kit(0f);
+                f.StepHearing(Me(Me0 + new AiVector(0f, 3000f, 0f)) with { Clip = 0 }, TFField.Ctf(), events, Target(1000f));
+            }
+
+            return Counter(f, "sniper.arrow_hits");
+        }
+
+        Assert.Equal((1L, 0L), (Hits(lateDecides: 2), Hits(lateDecides: 30)));
+    }
+
+    // ------------------------------------------------------------------ the mark: the head or the body (the r3 lane's item 2)
+
+    /// <summary>With a 1 deg error the spread is within a head's 10 u at 300 u (the head) and past it at 1,000 u (the body); a 0.3 deg error keeps the head at 1,000 u.</summary>
+    [Fact]
+    public void TheHeadIsAimedWhileTheSpreadThereIsWithinAHead()
+        => Assert.Equal((true, false, true), (TFSniperBowRule.AimsAtHead(300f, 1f), TFSniperBowRule.AimsAtHead(1000f, 1f), TFSniperBowRule.AimsAtHead(1000f, 0.3f)));
+
+    /// <summary>At 1,200 u the head's gate is the 0.6 deg floor and the body's its 16 u radius, 0.76 deg; at 300 u the head's is its own 1.15 deg.</summary>
+    [Fact]
+    public void TheGateIsTheMarksAngularRadius()
+        => Assert.Equal((0.6f, 0.764f, 1.146f), (TFSniperBowRule.OnAimDeg(true, 1200f), MathF.Round(TFSniperBowRule.OnAimDeg(false, 1200f), 3),
+                                                 MathF.Round(TFSniperBowRule.OnAimDeg(true, 300f), 3)));
+
+    private static IntentCommand AimedWith(float errorDeg, float distance)
+    {
+        TFField f = new(seed: TFSniperPlayTests.SeedOf(TFSniperClass.Huntsman), weapons: Weapons, tune: p => p with { AimErrorDeg = errorDeg });
+        return Drawing(f, distance, 0.6f, 4)[^1];
+    }
+
+    /// <summary>Drawn on a Soldier 1,200 u off with a 1 deg error, the look is on his body's middle; 300 u off, on his head.</summary>
+    [Fact]
+    public void AFarTargetsBodyAndANearTargetsHead()
+        => Assert.Equal((AimPoint.Body, AimPoint.Head), (AimedWith(1f, 1200f).Look.Aim, AimedWith(1f, 300f).Look.Aim));
+
+    /// <summary>
+    /// The body's mark is lower than the head's at the same range: drawn on a Soldier 1,200 u off, the look's height averaged
+    /// over 30 decides (the error drawn afresh each decide, so it averages out) is lower with a 1 deg error (the body) than with
+    /// a 0.3 deg one (the head).
+    /// </summary>
+    [Fact]
+    public void TheBodysMarkIsBelowTheHeads()
+    {
+        float MeanZ(float errorDeg)
+        {
+            TFField f = new(seed: TFSniperPlayTests.SeedOf(TFSniperClass.Huntsman), weapons: Weapons, feel: TFFeelSwitches.All with { Aim = false },
+                            tune: p => p with { AimErrorDeg = errorDeg });
+            return Drawing(f, 1200f, 0.6f, 30).Skip(5).Average(i => i.Look.Point.Z);
+        }
+
+        float body = MeanZ(1f), head = MeanZ(0.3f);
+        Assert.True(head - body > 15f, $"head {head} body {body}");
+    }
+
+    /// <summary>A draw lowered past the tired limit is counted as tired; one lowered for a target gone is not.</summary>
+    [Fact]
+    public void ALoweringPastTheTiredLimitIsCountedTired()
+    {
+        TFField tired = Field();
+        Drawing(tired, 1000f, 4.6f, 3, onAim: false);
+        TFField lost = Field();
+        Drawing(lost, 1000f, 0.6f, 3, onAim: false);
+        for (int n = 0; n < 24; n++)
+        {
+            lost.Hud = Kit(0.7f + n * 0.09f);
+            lost.StepDrawn(Me(), TFField.Ctf());
+        }
+
+        Assert.Equal((1L, 0L), (Counter(tired, "sniper.bow_lowered_tired") > 0 ? 1L : 0L, Counter(lost, "sniper.bow_lowered_tired")));
+        Assert.True(Counter(lost, "sniper.bow_lowered") > 0);
+    }
 }

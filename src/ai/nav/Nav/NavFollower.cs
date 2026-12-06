@@ -539,7 +539,7 @@ public sealed class NavFollower
             _linkPhase = LinkPhase.None;
         AiVector end = link >= 0 ? LinkStart(link)
                      : _corridor[^1] == Objective ? Target with { Z = _graph.Cell(Objective).FloorZ } : _graph.Cell(_corridor[^1]).Centre;
-        PathSmoother.Funnel(_graph, _corridor, origin, end, _corners);
+        PathSmoother.Funnel(_graph, _corridor, origin, end, _corners, Class);
         // Routing round a stuck spot, the corners keep to the corridor: a
         // shortcut's straight line knows nothing of the avoided cells.
         if (_avoided.Count == 0)

@@ -40,6 +40,7 @@ public sealed partial class TFDecider
     /// </summary>
     private void RocketJump()
     {
+        Jumps?.Floor(_bot, JumpFloor);
         NoteHealthJump();
         if (JumpUnderWay() || !JumpPays(out Jump.JumpPlan? plan, out JumpPaid paid))
             return;

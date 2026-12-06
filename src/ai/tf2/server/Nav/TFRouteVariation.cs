@@ -95,6 +95,9 @@ public sealed class TFRouteVariation(TFObjectiveFeed objectives)
 
         public int Choice { get; set; } = -1;
 
+        /// <summary>Whether <see cref="Choice"/> was drawn as a flanker's.</summary>
+        public bool DrewFlank { get; set; }
+
         public NavCellHazard? Composed { get; set; }
 
         public NavCellHazard? Team { get; set; }
@@ -141,6 +144,8 @@ public sealed class TFRouteVariation(TFObjectiveFeed objectives)
                 {
                     _numbers[slot] = 0;
                     _lives[slot] = null;
+                    // A new bot in the slot answers for itself: the last one's flank answer is not its.
+                    (_flanks[slot], _flankLife[slot]) = (false, 0);
                     _alive[slot] = false;
                 }
             }
@@ -176,14 +181,23 @@ public sealed class TFRouteVariation(TFObjectiveFeed objectives)
     /// <summary>
     /// Tells the variation <paramref name="slot"/>'s bot's class play has said, in the life it is in now, whether it flanks
     /// (its <c>Flanks</c>: the Demoman's knights): a flanker's life takes a way other than the shortest, the one fewest
-    /// teammates are on (<see cref="Choose"/>). The answer is the life's own: a later life draws on its own answer.
+    /// teammates are on (<see cref="Choose"/>). The answer is the life's own: a later life draws on its own answer, and a
+    /// life that drew before an answer that differs (a kit changed mid-life, or no reads) draws again at its next ask.
     /// </summary>
     public void Flanks(int slot, bool flanks)
     {
         if ((uint)slot >= (uint)_flanks.Length)
             return;
         lock (_gate)
+        {
             (_flanks[slot], _flankLife[slot]) = (flanks, _numbers[slot]);
+            if (_lives[slot] is { Choice: >= 0 } life && life.DrewFlank != flanks)
+            {
+                // Drawn again at the next ask; its old taking is no teammate's to count.
+                life.Set?.Taken.RemoveAll(t => t.Slot == slot && t.Life == life.Number);
+                (life.Choice, life.Composed) = (-1, null);
+            }
+        }
     }
 
     /// <summary>
@@ -241,6 +255,7 @@ public sealed class TFRouteVariation(TFObjectiveFeed objectives)
                 int[] taken = flank ? OnBy(life.Set, slot, corridors) : TakenBy(life.Set, slot, corridors);
                 life.Choice = Choose(corridors, AiRandom.SeedFor(SeedOf(table[slot].SeedIndex, life.Number), goalId), flank ? 0f : table[slot].Teamwork, taken,
                                      flank);
+                life.DrewFlank = flank;
                 life.Set.Taken.Add((slot, life.Number, life.Choice, _now + corridors[life.Choice].Seconds));
                 if (_draws.Count >= DrawsKept)
                     _draws.RemoveAt(0);

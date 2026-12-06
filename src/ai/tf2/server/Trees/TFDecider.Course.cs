@@ -273,7 +273,7 @@ public sealed partial class TFDecider
         if (Feel.JumpHealth && _linkHealthRefusedAt.Value != 0 && _now - _linkHealthRefusedAt <= DecideSchedule.Period + 1)
             _courseNeed = MathF.Max(_courseNeed, _linkHealthRefused);
 
-        if (_courseNeed != 0f && _self.Health - _courseNeed < RocketJumpHealthFloor)
+        if (_courseNeed != 0f && _self.Health - _courseNeed < JumpFloor)
             return CourseHeal();
         _courseNeed = 0f;
 

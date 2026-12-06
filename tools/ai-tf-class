@@ -185,6 +185,9 @@ def run_arm(a, arm, cls, archetype, out, items=""):
         classes = classes if isinstance(classes, dict) else {}
         with open(os.path.join(out, arm + ".classes.json"), "w") as f:
             json.dump(classes, f, indent=1)
+        # The run's stuck lines with their places (the counts above are per bot, not per place).
+        with open(os.path.join(out, arm + ".stuck.log"), "w") as f:
+            f.writelines(line + "\n" for line in game.lines() if "[SourceSharp/Ai] bot " in line and " is stuck at (" in line)
         mine = [b for b in classes.get("bots", []) if b["name"] in pinned]
         summed = {}
         for key in ("kills", "deaths", "damage", "captures", "defenses", "healing", "backstabs", "buildings", "stuck_lines"):
@@ -216,7 +219,9 @@ def pin_words(cls, archetype, items, i):
         parts = words.split(",")
         return parts[i % len(parts)]
     words = ["class=%s" % turn(cls)]
-    if archetype and turn(archetype):
+    # One archetype over a mixed pin is the first listed class's (its other classes draw their own: an Engineer has no "Stock").
+    one = archetype and "," not in archetype and "," in cls
+    if archetype and turn(archetype) and (not one or turn(cls) == cls.split(",")[0]):
         words.append("archetype=%s" % turn(archetype))
     if items:
         words.append("items=%s" % items)
@@ -296,6 +301,8 @@ def self_test():
           == [["class=heavy", "archetype=Standard"], ["class=soldier", "archetype=Stock"], ["class=heavy", "archetype=Standard"]],
           "a comma list of archetypes goes in turn with the classes")
     check(pin_words("heavy,soldier", "Standard,", "", 1) == ["class=soldier"], "an empty archetype in the list is the seed's draw")
+    check([pin_words("soldier,engineer", "Soldierai", "", i) for i in (0, 1)] == [["class=soldier", "archetype=Soldierai"], ["class=engineer"]],
+          "one archetype over a mixed pin is the first listed class's")
     check(control_archetype("soldier", "Roamer") == "Roamer" and control_archetype("scout", "") == "", "a named archetype or another class is left alone")
     for f in fails:
         print("FAIL: " + f)

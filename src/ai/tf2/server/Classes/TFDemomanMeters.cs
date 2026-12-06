@@ -18,9 +18,18 @@ namespace SourceSharp.Ai.TF2.Trees;
 /// reader (<c>As = [typeof(ITFHudMeters)]</c> claims the contract for one type, and the medigun's reader holds that claim).
 /// </summary>
 [SideService(Side.Server)]
-public sealed class TFDemomanMeters(TFStickyTray stickies, ITFPlayerData players) : ITFHudMeters, IOrderedHook
+public sealed class TFDemomanMeters(TFStickyTray stickies, ITFPlayerData players, IEnginePlayers enginePlayers, IEntityDirectory directory,
+                                    IEngineEnvironment environment) : ITFHudMeters, IOrderedHook
 {
-    public const string Stickies = "demoman.stickies", Charge = "demoman.charge", Heads = "demoman.heads";
+    public const string Stickies = "demoman.stickies", Charge = "demoman.charge", Heads = "demoman.heads", LauncherCharge = "demoman.launcher_charge";
+
+    /// <summary>
+    /// How long the launcher in hand has been charging, in seconds, 0 when it is not: the charge bar the HUD draws under the
+    /// crosshair (stock's <c>CHudDemomanChargeMeter</c> over the launcher's <c>m_flChargeBeginTime</c>, sent to its owner;
+    /// here the weapon's <see cref="WeaponNetState.BehaviourMeter"/>, the curtime the charge began). A charge begins only when
+    /// the launcher may fire (its refire, its draw), so the bar knows what a clock of the bot's own does not.
+    /// </summary>
+    public static float ChargeShown(WeaponNetState held, float now) => held.BehaviourMeter > 0f ? MathF.Max(0f, now - held.BehaviourMeter) : 0f;
 
     /// <summary>
     /// Its own place in the readers' chain, which requires each reader's to differ (the medigun's is 0): 100 and the class's
@@ -38,5 +47,8 @@ public sealed class TFDemomanMeters(TFStickyTray stickies, ITFPlayerData players
             return;
         into.Add(new TFMeter(Charge, own.ChargeMeter));
         into.Add(new TFMeter(Heads, own.Decapitations));
+        float now = environment.Globals.IsAvailable ? environment.Globals.CurTime : 0f;
+        WeaponNetState? held = directory.Get(enginePlayers.GetActiveWeaponEntity(bot)) is SsWeapon { State: { } w } ? w : null;
+        into.Add(new TFMeter(LauncherCharge, held is null ? 0f : ChargeShown(held, now)));
     }
 }

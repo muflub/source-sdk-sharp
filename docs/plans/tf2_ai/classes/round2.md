@@ -330,7 +330,13 @@ as batch 11 (`597fd806a`, 120 commits). Open after it:
   in); draws far outnumber arrows; the human-aim core waits on the user's recorded sessions.
 - **S1:** the Market Gardener's air swing shown only in facts (0 live swings); the parachute's live repeat; the
   Thermal Thruster.
-- **S14:** the Survive dither on red's 2fort stairs (a heal-place latch); bridge-end and spawn-door hop hot spots.
+- **S14:** the Survive dither on red's 2fort stairs is fixed at landing (the heal-place latch, `TFDecider.cs`; Survive
+  stands short of goal 3 / 136 s -> 0 in six runs). Wave 3 (r3s14): the hot spots were walls 24 u from the cells' line,
+  which hold a body at their centres with no room to spare (the spawn exits' jambs, the up doors' frames, the block by
+  the red bridge end, the clip in blue's upper hall): a path now moves a portal end with no place beyond it in by
+  `PathSmoother.WallMargin` (12 u), at most to the portal's middle (on 16 u cells: to the edge cells' centre line). At b8eb62b527, six interleaved pairs: stuck lines 351 -> 337 (the upper halls 61 -> 29), first capture 154 -> 136 s.
+  Open: the block by the red bridge end is in the nav at z 53.3 on one 16 u row where its top is 64 over y 796..880
+  (map-tools' nav3d), so its stuck lines stay.
 - **Grenades:** the Scout bot never throws the Flying Guillotine, so no live cleaver hit is shown; the generic
   `ITFProjectileSpawner.Spawn` pipe is unfaced and unspun; the stock-ab render tracer no longer compiles.
 
@@ -353,3 +359,21 @@ as batch 11 (`597fd806a`, 120 commits). Open after it:
   - the Ninjaneer is pin-only at weight 0, the Battle Engie 0.05;
   - grenades that lost their contact with players in the move to physics bodies get stock's ray and contact rules
     now, not a todo row (a regression from the same lane and a divergence from stock).
+- **2026-11-26, user** (round 2 wave 3, batch 12):
+  - "fix grenades like stock tf2";
+  - "a Demoman bot should know where all his own stickies are from when he launched them";
+  - "does bots get feedback on hit damage ... It should use that info if it hit something it didnt expect";
+  - "soliders should try and splash damage the engineer when fighting a sentry";
+  - "direct hit should focus on sentry as it fires fast enough to negate repairs".
+- **2026-11-26/27, coordinator** (batch 12: r3col, r3hvy, r3dem):
+  - collision groups are managed with stock's numbers (TF's 20 to 27); players are in COLLISION_GROUP_PLAYER for
+    every mod; a grenade meets a player by its ray and by the FSOLID_TRIGGER box's touch, as stock's;
+  - the Siege Heavy's CTF defend override is dropped: with one pinned Siege the team reached the enemy flag at a
+    median 50.5 s against Standard's 33.0 s, and stock has no CTF defender;
+  - the flanking-Scout bonus is removed (unreachable);
+  - one shared `ClassPlay.AirborneBonus` for a class's airborne-target priority;
+  - the Demoman's sentry kill is stock's: the muzzle's hull trace, the uncharged shot within 1,500 u, no in-sight
+    condition and no 45 s bar;
+  - r3dem's shared charge-line rule is the one sidestep every class takes;
+  - a lane may make small, named edits in another lane's files;
+  - only r3hit may change the recording format (13).

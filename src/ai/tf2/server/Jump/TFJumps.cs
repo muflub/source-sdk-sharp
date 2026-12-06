@@ -124,7 +124,7 @@ public sealed class TFJumps : IFrameLifecycle, IGameLifecycle, IDebugRouteProvid
         _experience = experience;
         _skip = skip;
         _snapshots = snapshots ?? experience?.Slot;
-        _desk = new JumpDesk(new JumpBook(new JumpBookSettings()), new JumpTally(), ThreadCpuClock.Micros()) { Cue = Cue };
+        _desk = new JumpDesk(new JumpBook(new JumpBookSettings(), _published.Floors), new JumpTally(), ThreadCpuClock.Micros()) { Cue = Cue };
         _program = new RocketJumpProgram(_desk.Book, classes, Flew);
     }
 
@@ -214,11 +214,13 @@ public sealed class TFJumps : IFrameLifecycle, IGameLifecycle, IDebugRouteProvid
             _state = now is null ? "no navigation" : "reading the navigation's free space";
             // The reader is immutable; the columns are read off the game's thread and picked up below.
             _reading = now is null ? null : Task.Run(() => VoxelColumns.FromNav(now.File.Source));
+            _desk.Book.Columns = null;
         }
 
         if (_reading is { IsCompleted: true } read)
         {
             _reading = null;
+            _desk.Book.Columns = read.IsCompletedSuccessfully ? read.Result : null;
             Open(_level!, read);
         }
 

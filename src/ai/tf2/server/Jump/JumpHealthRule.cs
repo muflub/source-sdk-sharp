@@ -97,7 +97,7 @@ public static class JumpHealthRule
     /// <c>cost + fall - k &lt;= health - floor</c> (k the place's pay, or the floor less the hard floor), so the spend is the
     /// cost and the fall less the smaller k, and never more than the cost (the plain rule). It may be under 0 (a cheap jump
     /// by a big pack): the budget it is set against is then under 0 too for a bot under the floor
-    /// (<see cref="Nav.TFNavProfile.LinkHealthOf"/>), and the rule stays exact.
+    /// (<see cref="Nav.TFNavProfile.LinkHealthOf(int)"/>), and the rule stays exact.
     /// </summary>
     public static float Spend(float cost, float fall, float pays, float floor)
         => MathF.Min(cost, cost + fall - MathF.Min(pays, floor - HardFloor));

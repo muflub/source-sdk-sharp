@@ -117,7 +117,7 @@ public sealed class TFNavProfile(ITFActorFacts actors, ITFLevelEntities placed, 
 
     /// <summary>
     /// A player with the blast reach takes the level's links (none while they are being found), spending on one no more
-    /// than its health over the jump's floor as it stands now (<see cref="LinkHealthOf"/>), each costing what its own kit
+    /// than its health over the jump's floor as it stands now (<see cref="LinkHealthOf(int, float)"/>), each costing what its own kit
     /// pays for the blast (round 2's S13, <see cref="TFJumpBudget"/>: the Gunboats' 0.4, nothing for the Rocket Jumper), and none of those the
     /// experience's snapshot leaves out (lane G5e: the routes' <see cref="ExperienceRoutes.LinksShut"/>, when it is over
     /// this set); anyone else none.
@@ -128,7 +128,8 @@ public sealed class TFNavProfile(ITFActorFacts actors, ITFLevelEntities placed, 
             return default;
         NavLinkMask? shut = routes?.Current.LinksShut is { } mask && mask.IsOver(set.Links) ? mask : null;
         float share = actors.TryRead(player.EntryIndex, out TFActorFacts facts) && Own(player.EntryIndex, facts.Class) is { } own ? own.CostShare : 1f;
-        return new NavLinkAllowance(set.Links, LinkHealthOf(entities.GetHealth(player)), shut, SpendsOf(set, share));
+        float floor = links.Floors.Of(player.EntryIndex, TFDecider.RocketJumpHealthFloor);
+        return new NavLinkAllowance(set.Links, LinkHealthOf(entities.GetHealth(player), floor), shut, SpendsOf(set, share));
     }
 
     private JumpLinkSet? _spendsSet;
@@ -190,7 +191,10 @@ public sealed class TFNavProfile(ITFActorFacts actors, ITFLevelEntities placed, 
     /// that lands by a health pack, <see cref="JumpHealthRule.Spend"/>, which may be under 0), so a bot under the floor is
     /// still let onto a link its landing's pack pays for, and onto no other (every blast costs).
     /// </summary>
-    public static float LinkHealthOf(int health) => health - TFDecider.RocketJumpHealthFloor;
+    public static float LinkHealthOf(int health) => LinkHealthOf(health, TFDecider.RocketJumpHealthFloor);
+
+    /// <summary>The health a bot of <paramref name="health"/> whose jumps leave it at <paramref name="floor"/> (its tree's, <see cref="JumpFloors"/>) may spend on a link.</summary>
+    public static float LinkHealthOf(int health, float floor) => health - floor;
 
     /// <summary>
     /// The visualizers' solids, from the map's lump or, when the lump is compressed (every shipped

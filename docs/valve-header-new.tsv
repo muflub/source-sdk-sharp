@@ -1269,3 +1269,4 @@ src/ai/tf2/server/Classes/TFMedicVaccinator.cs	ports CTFBotMedicHeal's MEDIGUN_R
 src/tf2/server/Projectiles/TFGrenadeRay.cs	ports CTFWeaponBaseGrenadeProj::VPhysicsUpdate's ray, filter and bounce (tf_weaponbase_grenadeproj.cpp:667-795)
 src/tf2/shared/Rules/TFCollisionGroups.cs	ports the TF collision groups (tf_shareddefs.h:1315-1329) and CTFGameRules::ShouldCollide (tf_gamerules.cpp:18000-18116)
 src/tf2/server/Buildings/TFObjectCollide.cs	ports CBaseObject::ShouldCollide's player-movement team arm (baseobject_shared.cpp:464-490)
+src/ai/tf2/server/Classes/TFDemomanSentry.cs	ports CTFBotStickybombSentrygun (tf_bot_stickybomb_sentrygun.cpp) and the Demoman arm of CTFBotDestroyEnemySentry with FindStickybombAim and ComputeCornerAttackSpot (tf_bot_destroy_enemy_sentry.cpp)

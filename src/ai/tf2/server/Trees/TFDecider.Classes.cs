@@ -99,9 +99,9 @@ public sealed partial class TFDecider
         public virtual bool AvoidsSentries => true;
 
         /// <summary>
-        /// Whether the bot flanks (round 2 §5, the Demoman's knights: "stay off teammates and hang on flank routes"): its
-        /// life's corridor is a way other than the shortest, the one fewest teammates are on (<see cref="Nav.TFRouteVariation"/>).
-        /// The general play's: no.
+        /// Whether the bot flanks (round 2 §5, the Demoman's knights: "stay off teammates and hang on flank routes"; any class
+        /// may answer it): this life's corridor is a way other than the shortest, the one fewest teammates are on
+        /// (<see cref="Nav.TFRouteVariation"/>). The general play's: no.
         /// </summary>
         public virtual bool Flanks => false;
 
