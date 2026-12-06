@@ -400,6 +400,21 @@ Then the class numbers per archetype, as counters on the decider like `Dodges`/`
 
 The archetypes count as playing differently when at least three of these differ beyond seed noise.
 
+**Measured: the Pyroshark (round 5, lane r5pyr).** At a62560c1a7 (debug; native f6d64fe3, managed 26ce9dfe), ctf_2fort,
+8 bots, two Pyros pinned on red (`tools/ai-tf-class --one-team --pinned 2`), dedicated at the real speed, 300 game s, six
+runs an arm, Pyroshark against Stock:
+
+| Measure | Pyroshark | Stock |
+|---|---|---|
+| Kills (a run) | 12 (2.0 ± 1.7) | 31 (5.2 ± 2.3) |
+| Deaths | 36 | 63 |
+| Damage (a run) | 916 ± 428 | 1529 ± 398 |
+| Captures | 3 | 6 |
+| First on the objective | 3 of 6 runs, median 101 s | 6 of 6, median 156 s |
+
+The 40 s wait cap fired 2 to 4 times a run. The sharks made no kill in the water and no wet strike, and in one run never
+reached the water (3,046 waits, 0 decides in it). The archetype stays pin-only: its draw weight stays 0.
+
 ### 4.7 What the Pyro lane needs from the foundation
 
 - **The kit read** (the foundation's step 2, `OwnKit`): per slot, the catalog kind and the defindex, plus the family

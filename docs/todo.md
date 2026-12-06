@@ -97,10 +97,9 @@ From batch 13's lane reviews (round 2 wave 3), one row each with its change poin
   155 loaded decides and the off arm took 203, two runs of six never entered it, and a run killed a sentry with no direct
   rocket, so most Soldier sentry kills come from outside it. More would need the Soldiers to seek the sentry's scene
   (`TFSoldierSplash.cs`, `Scene`; `TFSoldierPlay.cs`, `Shell`). The default stays 1 (user 2026-11-26).
-- r3pyr: the Pybro's sapper swing is not shown live. Its reach (a teleporter's from the floor at its near top edge) and its 9 s hold are built (r5pyr, `66e030700d`), but at 8dd4768c05 (cp_granary, two Pybros and two Engineers red against two bots and two Spies blue, dedicated, 300 s, six runs; `tools/ai-tf-class --one-team`) the Pybros read 2 sappers, made 10 swing decides and removed none, so neither the swing nor the teleporter half is measured. Next: stage the sap (a cheat that saps a named building for a named Spy, or the Spy's errand to the Engineer's teleporter) and count `pyro.sappers_removed` over 20 saps of a sentry and 20 of a teleporter.
 - r5pyr: a friendly building's swing (the wrench's, the Homewrecker's on a sapper) traces its line ignoring only the swinger, where stock's `CTraceFilterIgnorePlayers` ignores every player (`tf_weapon_wrench.cpp:170-186`): an Engineer hugging his sentry stops a Pybro's swing at the sapper (`TFSapperUse.PickFriendlyBuilding`, the buildings' game side). Next: trace the line on past a struck player from its end, ignoring him, a few times; a hull blocked by a player falls to the reach pick below it; `BuildingsRig` answers `IsPlayer` per handle and honours the ignore handle, with a fact for an Engineer on the line.
-- r5pyr: false lethal pushes on cp_mossrock, cause not established (likely: a hurt zone is its trigger_hurt brush's bounding box, `TFMapKnowledge`, which over-covers a brush that is not a box; the flight's landing is the other suspect): on cp_mossrock east of trigger_hurt model 66, a Heavy at (1400 -712 -128) pushed west from 120 u was read lethal 13 times in 20 trials at a62560c1a7 and died 0 times, landing alive about (980 -1290 -306) (`.scratch/r5pyr-pit-20261205T203003Z`). Next: keep the brush's planes (the BSP's model brushes) in the zone and test a point against them in `TFPyro.Shoves.cs` `InHurt`, with a fact for a sloped brush whose box covers a floor it does not.
 - r5pyr: the airblast's view punch on the pushed player (`ApplyPunchImpulseX( RandomInt( 10, 15 ) )` unless `airblast_pushback_no_viewpunch`, tf_weapon_flamethrower.cpp:1702-1709) is not ported in `TFFlameEffects.DeflectPlayer`: the punch lives in `TFDamageLayer.Flinch`'s private path. Next: a punch seam the damage layer and the airblast share, with a fact.
+- r5pyr: the Pyro's push flight lets an airborne body climb a kerb up to a step over its feet (`TFPyro.Shoves.cs` `Fly`, the wall test `solid > q.Z + StepRise`), where in the air a body steps up nothing (stock's `AirMove` has no step move). Input: `ARailingAtTheRimStopsTheBody`'s layout with the rail 20 u high instead of 32. A level push leaves at 592 u/s flat and 100 u/s up, the feet are 5.8 u up at the rail 54 u on, and 20 is under 23.8, so the body lands on the rail, slides off and reads Lethal; kerbs of about 6 to 23 u read so, 24 u and up are walls. The tolerance cannot go to zero: the free space's floors are quantised to the nav's voxel, and a small one walls the body on its own floor (review r5pyr2, finding 5). Next: an airborne tolerance from the voxel's height, with a fact on the 20 u rail.
 - r5snp: `tools/mutation-lock`'s lows (review r5-snp2 section 4):
   - a harness killed outright leaves its mutant in the file and the lock free, and the next build compiles it: the
     harness writes the mutated path into `bin/mutation.pending` and removes it on restore, and the build refuses while
@@ -938,6 +937,21 @@ leaves, and a same-instance reload the host accepts.
 
 **Owner:** descent and the host. **Next:** none until a hosted mod reloads a
 level; then the two changes above come first.
+
+## A hosted depth 5 level cannot be laid out: the maze is MapGen's, not the rules module's
+
+Added 2026-12-06 from lane d12-hostbake (local-hosted against host sdk-2.10-bake, base 3592632106).
+
+The host now bakes, accepts and assigns depth 5's library (descent_d05: 37 rooms, its arrival, exit and arena
+2x2), but no level of it links: with the rules module laying levels out (`MapPoolLayout:ToolLayout=false`) every
+attempt fails `no layout of library 'descent_d05' at depth 5 ...: the arena arena_a-n0e0s1-h-2x2-j.s2.b1 has no
+west socket for the way in` (`LevelLayout.LargerArenaRow`, src/tf2_descent/rules/Layout/LevelLayout.cs), and the
+tools' generator leaves every larger room out. Level 5's real layout is the maze, `MazeLevel.Plan`
+(src/mapgen/Descent/MazeLevel.cs, over `Shapes/MazeShape.cs`), which `make descent-level DEPTH=5` uses and the
+rules module, the one the host replays, does not have. Depths 1-4 link (3 ready levels each, rules layout).
+**Owner:** descent. **Next:** move the maze's plan (not its brushes) into the rules module so
+`TF2DescentRules.GenerateLayout` lays depth 5 as MapGen does, with a fact that the hosted plan equals
+`MazeLevel.Plan` for a seed.
 
 ## descent-death: P1-P4 on main; P5 and P6 remain the plan's own work
 
