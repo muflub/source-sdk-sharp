@@ -97,6 +97,18 @@ static inline void WriteVec(unsigned char* pBlob, int nOffset, const Vector& vec
 }
 
 #ifndef CLIENT_DLL
+bool SourceSharpPlayerSync_ReadViewOffset(const unsigned char* pBlob, const SourceSharpPlayerFields_t& fields,
+										  unsigned int nGeneration, Vector* pOut)
+{
+	if (!pBlob || !pOut || !fields.IsCurrent(nGeneration) || fields.nViewOffset < 0)
+		return false;
+
+	float xyz[3];
+	memcpy(xyz, pBlob + fields.nViewOffset, sizeof(xyz));
+	pOut->Init(xyz[0], xyz[1], xyz[2]);
+	return true;
+}
+
 void SourceSharpPlayerSync_WriteEngineSide(unsigned char* pBlob, const SourceSharpPlayerFields_t& fields,
 										   unsigned int nGeneration, const Vector& vecOrigin, int nHealth, bool bAlive)
 {

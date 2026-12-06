@@ -212,7 +212,22 @@ void CStandalonePlayer::Spawn()
 	if (pApi)
 		pApi->OnPlayerSpawned(ManagedHandle());
 
+	// The eye managed settled once the spawn hooks wrote the class (SpawnEyeHeight), in place of the
+	// hull's view above, which held until the first command and for good for a player sending none.
+	AdoptPublishedViewOffset();
+
 	SyncToBlob();
+}
+
+void CStandalonePlayer::AdoptPublishedViewOffset()
+{
+	const unsigned int nGeneration = Context().m_nManagedGeneration;
+	if (!PlayerFieldsCurrent(Context().m_Players.m_Fields, nGeneration, Context().m_Managed.m_Areas.m_pNetState))
+		return;
+
+	Vector vecView;
+	if (SourceSharpPlayerSync_ReadViewOffset(DataBlob(), Context().m_Players.m_Fields, nGeneration, &vecView))
+		m_vecViewOffset = vecView;
 }
 
 // The ground, held as a handle because the thing stood on can die first. It may be on

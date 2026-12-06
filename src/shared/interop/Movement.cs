@@ -2881,8 +2881,13 @@ public sealed partial class GameMovement
                 endPosMove = true;
             }
 
+            // The ground is traced with the mover's own mask, as stock TF's
+            // CategorizePosition does (tf_gamemovement.cpp:2387, :2424): TF's
+            // adds the other team's contents, which is all an enemy player's
+            // box answers, so the base's mask saw no ground on his head. The
+            // mask is the base's for a game that changes none.
             MoveTrace pm = _w.Trace(bumpOrigin, point, GetPlayerMins(), GetPlayerMaxs(),
-                                    MaskPlayerSolid, CollisionGroupPlayerMovement);
+                                    PlayerSolidMask(), CollisionGroupPlayerMovement);
 
             // The footing ask (:2392-2418): lost footing's takeoff, the two
             // friction scales, and the restick as the rule's own side effect.
@@ -2898,7 +2903,7 @@ public sealed partial class GameMovement
 
             if (!inAir && (!pm.HasEntity || pm.PlaneNormal.Z < 0.7))
             {
-                TryTouchGroundInQuadrants(bumpOrigin, point, MaskPlayerSolid,
+                TryTouchGroundInQuadrants(bumpOrigin, point, PlayerSolidMask(),
                                           CollisionGroupPlayerMovement, ref pm);
 
                 if (!pm.HasEntity || pm.PlaneNormal.Z < 0.7)

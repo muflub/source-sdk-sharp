@@ -76,6 +76,9 @@ public:
 
 	void SyncToBlob();
 
+	// The view offset managed published, as native's eye (the spawn's end).
+	void AdoptPublishedViewOffset();
+
 	virtual int TakeDamage(const ss::CTakeDamageInfo& info) OVERRIDE;
 
 	// --- IMovementPlayer -------------------------------------------------------

@@ -127,6 +127,11 @@ inline int SourceSharpPlayerSync_EncodeGround(const CBaseHandle& handle)
 }
 
 #ifndef CLIENT_DLL
+// The view offset managed published in the blob, for native's eye: false when
+// the fields are not current or the field is not published.
+bool SourceSharpPlayerSync_ReadViewOffset(const unsigned char* pBlob, const SourceSharpPlayerFields_t& fields,
+										  unsigned int nGeneration, Vector* pOut);
+
 // The server's engine side to the blob: origin, health and alive, the words
 // native holds. The managed command loop publishes the rest.
 void SourceSharpPlayerSync_WriteEngineSide(unsigned char* pBlob, const SourceSharpPlayerFields_t& fields,

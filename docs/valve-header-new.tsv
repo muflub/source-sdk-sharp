@@ -1291,3 +1291,4 @@ src/tf2/client/Player/TFClientHalloweenTiny.cs	ports the client read of OnAddHal
 src/tf2/server/Player/TFPlayerImpulse.cs	ports CTFPlayer::ApplyAbsVelocityImpulse (tf_player.cpp)
 src/tf2/server/Weapons/TFLateTosses.cs	ports CTFJar::FireJar/TossJarThink timing for a toss whose jar has left the hands: launched 0.1 s after the press from the eye then, across a switch or a death (tf_weapon_jar.cpp:133-137, 163-196)
 src/tf2/server/Combat/TFPunchImpulse.cs	ports CTFPlayer::ApplyPunchImpulseX (tf_player.cpp)
+src/server/managed/SpawnEyeHeight.cs	ports CTFPlayer::Spawn's SetViewOffset( GetClassEyeHeight() ) after the class write (tf_player.cpp:3733)
