@@ -122,13 +122,13 @@ public static class ArenaShape
     public const float MagazinePillarRadius = 48;
 
     /// <summary>The Magazine's sockets: the maze's two doors, north and south on opposite cells, and the way down's east (brief p18).</summary>
-    public static (CellFace Face, int Offset) MagazineNorth => (CellFace.North, 0);
+    public static (CellFace Face, int Offset) MagazineNorth => (CellFace.North, TF2.Descent.Rules.Layout.MazeLayout.ArenaNorthDoor);
 
     /// <summary>The maze's south door into the Magazine.</summary>
-    public static (CellFace Face, int Offset) MagazineSouth => (CellFace.South, 1);
+    public static (CellFace Face, int Offset) MagazineSouth => (CellFace.South, TF2.Descent.Rules.Layout.MazeLayout.ArenaSouthDoor);
 
     /// <summary>The Magazine's door to the way down.</summary>
-    public static (CellFace Face, int Offset) MagazineExit => (CellFace.East, 0);
+    public static (CellFace Face, int Offset) MagazineExit => (CellFace.East, TF2.Descent.Rules.Layout.MazeLayout.ArenaExitDoor);
 
     /// <summary>
     /// Level 5, the Powder Magazine, narrowed (brief p18, M35, M36): 2 by 2 cells of the 512 kit, 992 inside and

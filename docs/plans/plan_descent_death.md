@@ -101,7 +101,7 @@ Status: APPROVED by the user 2026-10-03 (with the store plan attached as Appendi
 | P3 | M3: the teleporter entity and placing it, the town exit pads with the arc layout (a fact per pad count, 1-8, with no overlap), the host calls (after the host ships them) | `make check`, `make town` |
 | P4 | M4: own body looted once, others' refused, the fresh-instance notice | `make check` |
 | P6 | M5: (a) spike, a runtime cubemap through `WindowImposter` on a pad; (b) client capture, the native render-to-target bound interface, and facts on the face layout; (c) transport through the store and fastdl; (d) live, where the pad shows the teleporter's view and the perspective shifts as the player moves | `make check`, live. **Landed on branch d12-p6, 2026-12-05** (below) |
-| P5 | Live on k3s with the host session: die on depth 1 (`kill`), place a teleporter, die, see the screen, land in town, take the exit pad, arrive at the teleporter, walk to the body, loot it. Also: the party member stays; a second death works; after a reap the body is lost | gate 2x, k3s run, numbers |
+| P5 | Live on k3s with the host session: die on depth 1 (`kill`), place a teleporter, die, see the screen, land in town, take the exit pad, arrive at the teleporter, walk to the body, loot it. Also: the party member stays; a second death works; after a reap the body is lost | gate 2x, k3s run, numbers. **Run 2026-12-06 on `tools/local-hosted --process`** (the coordinator's accepted stand-in for k3s; below) |
 
 P1 landed on main at bc10ca92. P2 landed on this branch at d56f80d2
 (2026-10-08): the DeathServiceTests facts are the gate sentences above,
@@ -141,6 +141,77 @@ plan_descent_logic WO4 (src/tf2_descent/server/Portal):
   The town reads a missing view again every 5 s, 6 times, rather than on the
   SDK's `StoreChanged`, which the game does not wire. Not run: hosted (k3s),
   `make check`.
+
+P5 ran on 2026-12-06 (lane d12-hostbake, sharp branch d12-hostbake, host branch
+sdk-2.10-bake) against the host's local service, not k3s: the coordinator
+accepted `tools/local-hosted` as the stand-in. One game process per level
+(`--process`), every dedicated server and both clients under a local fake
+Steam client; the client was moved to each new level's port by hand after the
+hop released it (local mode has no gateway, so the SDK's Retry reconnects to
+the old address). Debug build. Evidence is the servers' logs and the host's
+database (`bin/local/host.db`, audit_log and item_events):
+
+- **Death 1:** on depth 1 (a fresh instance of level 6fe1fee65ad19eee) a
+  teleporter was placed (`tf2_descent_portal 1`: host `travel.anchor` at
+  (1764 6848 16); the opener's view went up, 48003 bytes in 14 chunks, kept
+  as `portalview/<character>`), then `kill`: `character.death` (7 items to the
+  corpse at (1700 6848 16)), the hop to the hub 3 s later. The town showed one
+  exit pad with the teleporter's view on it (the client wrote
+  `download/materials/descent/portalview/p1_2498cf885efb.vtf`; P6, hosted).
+  The pad took the hero back to the same running instance (`travel.to_anchor`),
+  where `tf2_descent_loot_corpse 1` recovered 13 item(s) (19 `loot_corpse`
+  item events). On that old process the hero arrived at an arrival point, not
+  the teleporter (the race fixed below); on the fresh instance after the reap
+  he arrived at the teleporter's entrance.
+- **Death 2:** works: `character.death` again 5 minutes later, 13 items.
+- **Reap:** the level process was killed: the instance went Crashed and its
+  sweep moved the 13 corpse items to Lost & Found (`instance.sweep`
+  ToLostAndFound 13); the pad then made a fresh instance of the same level,
+  which re-created the teleporter and set the hero at its entrance.
+- **Party member stays:** with a second client partied with the first on the
+  same depth 1 instance, the first's death sent only him to town; the
+  instance stayed Live with one player, the second's lease on it.
+- **Death screen:** the red stay-out fade over the death cam, health 0, the
+  kill feed's line, shown before the hop. The message of the day stands over
+  the screen's centre on every level (each process is the session's first
+  level), so the "You have died" line was not seen.
+
+Fixed on the way, each with a fact: the hosted horde never started on a pool
+level (`tf2_descent-<d>-<hash>`); a same-process hop was never taken for a hop
+(`ISameProcessHop` unregistered); the client died sending the view's chunks to
+a remote server (the reliable stream overflowed); the town asked for a hero's
+teleporters before his Join answered, and never again after he came back.
+Not done then: k3s; the hosted "your body was lost" notice (a hosted ledger lists no
+lost corpses, so `Corpses` tells nobody); the party's "<name> has died" line
+was not looked for; gate 2x.
+
+The gaps, 2026-12-06 (lane d12-hosted2, sharp branch d12-hosted2, host branch
+sdk-2.10-bake at SDK 2.10.1), on the same stand-in, debug, every server and both
+clients under the local fake Steam client:
+
+- **Your body was lost:** the hub asks the host every 10 s what each hero there
+  holds in its Lost & Found (`HostedLostNotices`, the SDK's `LostAndFound.List`);
+  entries newer than the newest he was told of (his character store's
+  `lost_told`) tell him as unhosted. Live: the depth-5 level process killed after
+  a death, its sweep moved 7 items to Lost & Found at 02:54:19.9 and the hero in
+  town was told 4.6 s later ("Your body was lost with its level..."); after a hub
+  restart a second reaped corpse told him of only its 6 new items.
+- **The message of the day:** a hop marks the leaving hero (character store
+  `hop_arrival`: the time and the target instance); the join on the target reads
+  and clears it, and only a hero without one is greeted (`HostedWelcome`, after the
+  host's join answers). Live: the hub's first join showed it; every hosted arrival
+  logged "arrived by a hop: no message of the day", a party member bounced to the
+  hub by local mode's Retry included.
+- **The death screen's line** never drew, MOTD or not: the HUD hid its messages
+  while the player was dead (stock's CHudMessage does not), and the party's line,
+  sent last, replaced the dead player's own on the one notice channel. Both fixed;
+  live, the dying hero's screen read "You have died / Returning to town…" with no
+  MOTD over it (`.scratch/evidence/hosted2/hosted2-c1-death-1.5s.jpg` in the
+  coordinator's tree).
+- **The party's line:** with two partied heroes on one depth-1 instance, the other
+  client showed "hero-76561199035001489 has died" (`hosted2-c2-party-death-1.5s.jpg`).
+
+Still not done: k3s and the gate 2x.
 
 ## 6. Decisions
 

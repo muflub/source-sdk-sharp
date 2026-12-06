@@ -210,6 +210,30 @@ public sealed class TF2DescentRules : IGameRules
         LootRules.ToContract(SeatRoll(instanceSeed, killSeq, robotTemplate, depth, partySize, SheetCodec.Read(roller)));
 
     /// <summary>
+    /// The potion one seat's roll of a kill gave instead of an item (contract 1.4.1): <see cref="SeatRoll"/>
+    /// by <paramref name="roller"/>, and when it is <see cref="LootOutcome.Potion"/> that potion at the depth's
+    /// item level for the roller's class and level (<see cref="KillPotionItem"/>); null for any other outcome.
+    /// The host replays it to mint a hosted kill's potion (<c>MintDrops</c> at tier -2).
+    /// </summary>
+    public RolledItem? KillPotion(ulong instanceSeed, uint killSeq, string robotTemplate, int depth, int partySize, CharacterSheet roller)
+    {
+        var hero = SheetCodec.Read(roller);
+        var roll = SeatRoll(instanceSeed, killSeq, robotTemplate, depth, partySize, hero);
+        return roll.Outcome == LootOutcome.Potion && roll.Potion is { } potion
+            ? ItemRules.Codec.ToRolled(KillPotionItem(instanceSeed, killSeq, depth, hero.ClassId, hero.Level, potion))
+            : null;
+    }
+
+    /// <summary>
+    /// A kill's potion of <paramref name="potionBase"/> for one seat: rolled as the starting kit's are, at the
+    /// depth's item level, from the instance seed and the seat's kill number, so the host's replay gives the
+    /// same item.
+    /// </summary>
+    public ItemInstance KillPotionItem(ulong instanceSeed, uint killSeq, int depth, string classId, int heroLevel, string potionBase) =>
+        ItemRules.Roller.Roll(new ItemRollContext(classId, heroLevel, depth, LevelTable(depth).ItemLevel, 0,
+            Content.ItemSettings.ForcedBasePrefix + potionBase, "potion"), Hash("kill_potion", instanceSeed, killSeq));
+
+    /// <summary>
     /// The one rule a party seat's roll of a kill is made by, hosted or not (plan X1):
     /// <see cref="LootRules.RollWithFind"/> with the roller's <see cref="ItemDropPct"/> (none for no
     /// sheet) and <see cref="Salt"/>. The game rolls each seat with it and the host replays it
@@ -248,7 +272,8 @@ public sealed class TF2DescentRules : IGameRules
 
     /// <summary>
     /// The level for a layout key: <see cref="LevelLayout"/>'s when the depth's rooms are named
-    /// in the layout codec (<see cref="RoomName"/>, E8), else the three-room row a library of
+    /// in the layout codec (<see cref="RoomName"/>, E8), level 5's maze (<see cref="MazeLayout"/>,
+    /// the plan <c>descent-level</c> lays) at its depth, else the three-room row a library of
     /// free names (the host's fake libraries) has always had. A pool that mixes the two, or one
     /// the generator cannot make a level from, throws naming why.
     /// </summary>
@@ -258,6 +283,13 @@ public sealed class TF2DescentRules : IGameRules
         if (rooms.Count == 0) rooms = [.. key.Rooms];
         if (rooms.Any(r => RoomName.TryParse(r.Name, out _, out _)))
         {
+            if (key.Depth == MazeLayout.Depth)
+            {
+                var maze = MazeLayout.Plan(key.Seed, rooms);
+                return maze.Plan ?? throw new InvalidOperationException(
+                    $"no layout of library '{key.Library}' at depth {key.Depth}, seed {key.Seed}: {maze.Error}");
+            }
+
             var level = _layout.Generate(key.Depth, key.Seed, key.Rooms);
             return level.Plan ?? throw new InvalidOperationException(
                 $"no layout of library '{key.Library}' at depth {key.Depth}, seed {key.Seed}: {level.Error}");

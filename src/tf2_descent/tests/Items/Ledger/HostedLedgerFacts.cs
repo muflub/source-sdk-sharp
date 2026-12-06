@@ -206,15 +206,16 @@ public sealed class HostedLedgerFacts : LedgerFacts
     }
 
     [Fact]
-    public async Task A_potion_drop_is_refused_as_not_supported_by_the_host()
+    public async Task A_potion_drop_is_the_kills_potion_the_host_mints_on_the_floor_for_its_hero()
     {
         await _ledger.Load(A);
-        _host.Calls.Clear();
 
-        var drop = await _ledger.PotionDrop(A, "health_small", 9, 2, default);
+        var drop = await _ledger.PotionDrop(new PotionDrop(A, "health_small", 9, "heavy", 2, new Vector(1, 2, 3), ["B"]));
 
-        Assert.Equal(LedgerRefusals.HostUnsupported, drop.Refusal);
-        Assert.Empty(_host.Calls);
+        Assert.Equal([(A, 9u, "heavy", 2)], _host.PotionMints);
+        var placed = Assert.Single(drop.Items);
+        Assert.Equal(("health_small", A), (placed.Item.BaseId, placed.ForHero));
+        Assert.Contains(_ledger.Floor, f => f.Id == placed.Id);
     }
 
     [Fact]

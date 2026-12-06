@@ -12,7 +12,7 @@ namespace TF2.Descent.Server;
 /// Each checkpoint, the leave's included, carries the hero's sheet as
 /// <see cref="HeroSheets"/> holds it now, with the evidence it drains.
 /// </summary>
-[SideService(Side.Server)]
+[SideService(Side.Server, As = [typeof(IHopArrivals)])]
 public sealed class PlayerService(
     IHostLink link,
     HostService host,
@@ -21,14 +21,18 @@ public sealed class PlayerService(
     IFrameScheduler scheduler,
     ILog log,
     HeroSheets sheets,
-    IHooks<IHeroJoinHook> joins) : IClientLifecycle, IHostBootHook, ILeaseHook, IHostConnectionHook, IOrderedHook
+    IHooks<IHeroJoinHook> joins) : IClientLifecycle, IHostBootHook, ILeaseHook, IHostConnectionHook, IOrderedHook, IHopArrivals
 {
     /// <summary>A joined player: who they are to the engine and to the service.
     /// <paramref name="Name"/> is the character's name as the join answered it —
     /// what the party is told when this player dies (plan_descent_death §4 M2.3).
     /// <paramref name="ReachedDepth"/> is the deepest level the character had
     /// reached when the join answered: what the town's cage may offer them.</summary>
-    public sealed record Entry(int EntIndex, string SteamId, string Peer, string CharacterId, string? Name = null, int ReachedDepth = 0);
+    public sealed record Entry(int EntIndex, string SteamId, string Peer, string CharacterId, string? Name = null, int ReachedDepth = 0,
+                               bool Travelled = false);
+
+    /// <summary>Whether the hero in <paramref name="entIndex"/> arrived by a hop (<see cref="JoinOutcome.Travelled"/>); false for nobody joined.</summary>
+    public bool Travelled(int entIndex) => _byEntity.TryGetValue(entIndex, out var e) && e.Travelled;
 
     private readonly Dictionary<int, Entry> _byEntity = new();
 
@@ -121,7 +125,7 @@ public sealed class PlayerService(
         JoinOutcome outcome;
         try
         {
-            outcome = await link.Join(peer, engineSteamId, boot, NewCharacterClass);
+            outcome = await link.Join(peer, engineSteamId, boot, NewCharacterClass, clients.ClientConVar(entIndex, "name") ?? "");
         }
         catch (Exception e)
         {
@@ -145,7 +149,7 @@ public sealed class PlayerService(
             return;
         }
 
-        _byEntity[entIndex] = new Entry(entIndex, steamId, peer, outcome.CharacterId!, outcome.Name, outcome.ReachedDepth);
+        _byEntity[entIndex] = new Entry(entIndex, steamId, peer, outcome.CharacterId!, outcome.Name, outcome.ReachedDepth, outcome.Travelled);
         link.Players(_byEntity.Count);
         messages.Instance(entIndex, boot.InstanceKind, boot.Depth);
         log.Msg($"[TF2Descent] {steamId} ({outcome.ClientAddr ?? "address unknown"}) joined as {outcome.Name} ({outcome.ClassName}), reached depth {outcome.ReachedDepth}\n");
@@ -290,7 +294,7 @@ public sealed class PlayerService(
         JoinOutcome outcome;
         try
         {
-            outcome = await link.Join(entry.Peer, entry.SteamId, boot, NewCharacterClass);
+            outcome = await link.Join(entry.Peer, entry.SteamId, boot, NewCharacterClass, clients.ClientConVar(entry.EntIndex, "name") ?? "");
         }
         catch (Exception e)
         {

@@ -131,6 +131,32 @@ public sealed class LootRewardsTests
         Assert.True(reward.Rolls[0].Item, "the stimulus: the plain roll gives seat 0 no item, the Scavenger's does");
     }
 
+    private sealed class NoLedgerHooks : IHooks<IItemLedgerHook>
+    {
+        public IReadOnlyList<IItemLedgerHook> All => [];
+        public void Each(string what, Action<IItemLedgerHook> call) { }
+    }
+
+    private sealed class NoLog : ILog
+    {
+        public void Msg(string message) { }
+        public void Warning(string message) { }
+    }
+
+    [Fact]
+    public async Task A_seats_potion_is_asked_of_the_host_with_the_kills_robot_and_party()
+    {
+        var host = new TF2.Descent.Tests.Items.Ledger.FakeHostItems(R);
+        host.AddCharacter(A, R.Heroes.New("soldier", "a"));
+        host.AddCharacter(B, R.Heroes.New("soldier", "b"));
+        var k = Make(new HostedItemLedger(R, new NoLedgerHooks(), host, new NoLog()));
+        uint kill = Find(r => r[0].Potion is not null && r[0].Australium == 0 && !r[1].Item && r[1].Potion is null);
+
+        await k.Rewards.Reward(kill, "soldier", InRoom(0), SlotA, ownTable: false);
+
+        Assert.Equal([(A, R.Loot.KillSeq(kill, 0), "soldier", 2)], host.PotionMints);
+    }
+
     [Fact]
     public async Task The_killer_rolls_seat_0_whoever_else_is_near()
     {

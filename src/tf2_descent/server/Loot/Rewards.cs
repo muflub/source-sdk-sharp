@@ -136,7 +136,7 @@ public sealed class LootRewards(TF2DescentRules rules, ILevelData level, ILootPa
                 if (rolls[s].Item)
                     asked.Add((s, ledger.KillDrop(new KillDrop(m.Hero, rolls[s].Tier, killSeq, robotKey, depth, place, others))));
                 else if (rolls[s].Potion is { } potion)
-                    asked.Add((s, ledger.PotionDrop(m.Hero, potion, killSeq, depth, place)));
+                    asked.Add((s, ledger.PotionDrop(new PotionDrop(m.Hero, potion, killSeq, robotKey, depth, place, others))));
             }
 
             if (ownTable)

@@ -146,12 +146,21 @@ internal sealed class FakeHostItems(TF2DescentRules r) : IHostItems
         return HostResult<RevealOutcome>.Success(new RevealOutcome(moved, 0));
     }
 
+    /// <summary>Every potion mint asked (<c>MintDrops</c> at <see cref="KillTiers.Potion"/>): the hero, the seat's kill, the robot and the party's size.</summary>
+    public List<(string Hero, uint KillSeq, string Robot, int PartySize)> PotionMints { get; } = [];
+
     public Task<HostResult<IReadOnlyList<HostItem>>> MintDrops(string steamId, uint killSeq, string robot, int tier, IReadOnlyList<string> party, Vector position)
     {
         if (Fails("mint", steamId))
             return Task.FromResult(Unreachable<IReadOnlyList<HostItem>>());
         var minted = new List<HostItem>();
-        if (tier >= 0)
+        if (tier == KillTiers.Potion)
+        {
+            // The host replays the seat's roll (KillPotion); this fake mints the small health potion it is told the roll gave.
+            PotionMints.Add((steamId, killSeq, robot, party.Count + 1));
+            minted.Add(Store(Mint(r.KillPotionItem(0, killSeq, 1, Sheets[steamId].ClassId, Sheets[steamId].Level, "health_small"), HostOwnerKind.World, "instance", -1, steamId)));
+        }
+        else if (tier >= 0)
         {
             minted.Add(Store(Mint(r.ItemRules.Roller.Roll(Ctx(steamId, "fallback", tier, 1), ++_seed), HostOwnerKind.World, "instance", -1, steamId)));
         }

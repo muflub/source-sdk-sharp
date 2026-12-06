@@ -27,8 +27,10 @@ public sealed class PartyBook(IHooks<IPartyHook> hooks)
     /// <summary>
     /// Holds <paramref name="now"/> as party <paramref name="id"/> (null: it is gone) and tells each
     /// change from what was held. <paramref name="kicked"/> names a member who left by a kick.
+    /// <paramref name="seen"/>: the party was read, not made by a verb here (a hosted server asking the
+    /// host), so one this book did not hold is told as formed, its members as they were, not as joins.
     /// </summary>
-    public void Commit(string id, PartyInfo? now, string? kicked = null)
+    public void Commit(string id, PartyInfo? now, string? kicked = null, bool seen = false)
     {
         var before = _parties.GetValueOrDefault(id);
         if (now is null)
@@ -49,7 +51,7 @@ public sealed class PartyBook(IHooks<IPartyHook> hooks)
             _list[_list.IndexOf(before)] = now;
         _parties[id] = now;
 
-        foreach (var change in Changes(before, now, kicked))
+        foreach (var change in Changes(before, now, kicked, seen))
             Tell(change.Kind, now, change.Member);
     }
 
@@ -61,10 +63,12 @@ public sealed class PartyBook(IHooks<IPartyHook> hooks)
     }
 
     /// <summary>The changes from <paramref name="before"/> (null: no such party) to <paramref name="now"/>, in the order they are told.</summary>
-    public static IEnumerable<(PartyChangeKind Kind, string Member)> Changes(PartyInfo? before, PartyInfo now, string? kicked)
+    public static IEnumerable<(PartyChangeKind Kind, string Member)> Changes(PartyInfo? before, PartyInfo now, string? kicked, bool seen = false)
     {
         if (before is null)
             yield return (PartyChangeKind.Formed, now.Leader);
+        if (before is null && seen)
+            yield break;
         var had = before?.Members ?? [];
         foreach (string gone in had.Where(m => !now.Has(m)))
             yield return (gone == kicked ? PartyChangeKind.Kicked : PartyChangeKind.Left, gone);

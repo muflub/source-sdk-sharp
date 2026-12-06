@@ -22,7 +22,8 @@ public sealed record JoinOutcome(
     int ReachedDepth = 0,
     string? SteamId = null,
     string? ClientAddr = null,
-    SourceSharp.Host.Contracts.CharacterSheet? Sheet = null);
+    SourceSharp.Host.Contracts.CharacterSheet? Sheet = null,
+    bool Travelled = false);
 
 public sealed partial class HostLink
 {
@@ -42,7 +43,7 @@ public sealed partial class HostLink
     /// <paramref name="engineSteamId"/> is what the engine reports, used only
     /// when the host knows nothing of <paramref name="peer"/> (local mode).
     /// </summary>
-    public Task<JoinOutcome> Join(string peer, string engineSteamId, BootInfo boot, string className)
+    public Task<JoinOutcome> Join(string peer, string engineSteamId, BootInfo boot, string className, string playerName)
     {
         bool hub = string.Equals(boot.InstanceKind, "hub", StringComparison.Ordinal);
 
@@ -78,7 +79,7 @@ public sealed partial class HostLink
                 if (!hub)
                     return new JoinOutcome(false, "no character: create one in town first");
 
-                var created = await sdk.Characters.Create(steamId, className, $"hero-{steamId}");
+                var created = await sdk.Characters.Create(steamId, className, CharacterName(playerName, steamId));
                 if (!created.Ok)
                     return new JoinOutcome(false, $"{created.Refusal!.Error}: {created.Refusal.Reason}");
                 character = created.Value;
@@ -105,10 +106,86 @@ public sealed partial class HostLink
                 }
             }
 
+            bool travelled = await HopArrival(sdk, lease);
             _held[steamId] = new Held(lease, reserve, peer);
             return new JoinOutcome(true, null, character.Id, character.ClassName, character.Name, reached, steamId, clientAddr,
-                                   SheetOf(lease.Character.Sheet));
+                                   SheetOf(lease.Character.Sheet), travelled);
         });
+    }
+
+    /// <summary>
+    /// The character store's key a hop writes before it releases a hero (<see cref="MarkHop"/>): the time and the hop's
+    /// target instance, so the server he arrives on knows he came by travel, not by a first join
+    /// (<see cref="JoinOutcome.Travelled"/>).
+    /// </summary>
+    public const string HopArrivalKey = "hop_arrival";
+
+    /// <summary>How long (ms) a hop's mark stands for an arrival: a hop never reached (the player left) is no travel a day later.</summary>
+    public const long HopArrivalWindowMs = 10 * 60 * 1000;
+
+    /// <summary>Whether a hop's mark made at <paramref name="mark"/> (Unix ms, or null for none) makes a join at <paramref name="nowMs"/> a travel arrival.</summary>
+    public static bool IsHopArrival(long? mark, long nowMs) =>
+        mark is { } at && nowMs >= at && nowMs - at <= HopArrivalWindowMs;
+
+    /// <summary>A hop's mark: the time it was made (Unix ms, 8 bytes little-endian) and the target instance's id (UTF-8).</summary>
+    public static byte[] EncodeHopMark(long atMs, string target)
+    {
+        var value = new byte[8 + System.Text.Encoding.UTF8.GetByteCount(target)];
+        System.Buffers.Binary.BinaryPrimitives.WriteInt64LittleEndian(value, atMs);
+        System.Text.Encoding.UTF8.GetBytes(target, value.AsSpan(8));
+        return value;
+    }
+
+    /// <summary>The time and target of a hop's mark; null for bytes no mark makes.</summary>
+    public static (long At, string Target)? DecodeHopMark(byte[] value) =>
+        value is { Length: >= 8 }
+            ? (System.Buffers.Binary.BinaryPrimitives.ReadInt64LittleEndian(value), System.Text.Encoding.UTF8.GetString(value, 8, value.Length - 8))
+            : null;
+
+    /// <summary>
+    /// Whether a join on <paramref name="instance"/> uses the mark up: only on the hop's target. A join elsewhere (local
+    /// mode's Retry, which reconnects the player to the server he left, before he reaches the target) is a travel too,
+    /// and leaves the mark for the arrival.
+    /// </summary>
+    public static bool UsesHopMark(string target, string instance) =>
+        target.Length == 0 || string.Equals(target, instance, StringComparison.Ordinal);
+
+    /// <summary>Writes the hop's mark into the leaving hero's character store; a refusal is logged and the hop goes on. SDK thread.</summary>
+    private async Task MarkHop(ICharacterLease lease, string target)
+    {
+        if (_sdk is not { } sdk)
+            return;
+        var set = await sdk.Store.Character(lease).Set(HopArrivalKey, EncodeHopMark(DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), target));
+        if (!set.Ok)
+            _log.Warning($"[TF2Descent] the hop's arrival mark of {lease.CharacterId} was refused: {set.Refusal!.Error} ({set.Refusal.Reason})\n");
+    }
+
+    /// <summary>Reads the joining hero's hop mark, clearing it on the hop's target: whether he arrived by travel. SDK thread.</summary>
+    private async Task<bool> HopArrival(HostSdk sdk, ICharacterLease lease)
+    {
+        var store = sdk.Store.Character(lease);
+        var got = await store.Get(HopArrivalKey);
+        if (!got.Ok || got.Value is not { } entry || DecodeHopMark(entry.Value) is not { } mark)
+            return false;
+        if (UsesHopMark(mark.Target, sdk.Endpoint.InstanceId))
+            await store.Delete(HopArrivalKey);
+        return IsHopArrival(mark.At, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
+    }
+
+    /// <summary>The most characters a new character's name keeps of the player's name.</summary>
+    public const int CharacterNameLength = 32;
+
+    /// <summary>
+    /// A new character's name: the player's name as his client gives it (its <c>name</c>), trimmed, its control
+    /// characters dropped, at most <see cref="CharacterNameLength"/> long, so a party member on another server, named
+    /// by the host's card, reads as the player does here; <c>hero-&lt;SteamID&gt;</c> when he gives none.
+    /// </summary>
+    public static string CharacterName(string? playerName, string steamId)
+    {
+        string name = new string([.. (playerName ?? "").Where(c => !char.IsControl(c))]).Trim();
+        if (name.Length > CharacterNameLength)
+            name = name[..CharacterNameLength].TrimEnd();
+        return name.Length > 0 ? name : $"hero-{steamId}";
     }
 
     /// <summary>The refusal for a player nobody can name: no host identity and no engine one.</summary>
@@ -197,6 +274,7 @@ public sealed partial class HostLink
         {
             if (_held.Remove(steamId, out var held) && held.Lease.IsHeld)
             {
+                await MarkHop(held.Lease, hop.TargetInstance);
                 await held.Lease.Checkpoint(held.Lease.Character.Sheet);
                 await held.Lease.Release();
             }

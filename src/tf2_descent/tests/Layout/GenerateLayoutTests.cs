@@ -26,6 +26,26 @@ public sealed class GenerateLayoutTests
         R("vault_a-e-c", "treasure"),
     ];
 
+    // Level 5's library as descent-rooms builds it (descent_d05): the row's rooms, the arena, the way down and the maze cells.
+    private static List<RoomInfo> Maze() =>
+    [
+        R("arrival_cagea-e0-c-2x2", "start"), R("drift_aq-e0w0-l-2x2-q", "corridor"), R("antechamber_a-e0w0-c-2x2"),
+        R("antechamber_b-e0w0-c-2x2"), R("arena_a-n0e0s1-h-2x2-j.s2.b1", "boss_arena"), R("exit_breachw-w0-c-2x2", "stairs"),
+        .. new[] { "stub:n", "stub:e", "stub:s", "stub:w", "drift:ns", "drift:ew", "bend:ne", "bend:es", "bend:sw", "bend:nw", "tee:nes", "tee:esw", "tee:nsw", "tee:new", "cross:nesw" }
+            .SelectMany(cell => new[] { 'a', 'b' }.Select(v => R($"{cell.Split(':')[0]}_maze{v}-{cell.Split(':')[1]}-c", "corridor"))),
+    ];
+
+    [Fact]
+    public void Depth_5_is_laid_as_the_maze()
+    {
+        var plan = new TF2DescentRules().GenerateLayout(new LayoutKey("descent_d05", 5, 0, 7, Maze()));
+
+        var expected = MazeLayout.Plan(7, Maze()).Plan!;
+        Assert.Equal((MazeLayout.Block, MazeLayout.BlockColumn + MazeLayout.Block), (plan.Rows, plan.Columns));
+        Assert.Equal(expected.Placements, plan.Placements);
+        Assert.Contains(plan.Placements, p => p.Role == "arena" && p.Room == "arena_a-n0e0s1-h-2x2-j.s2.b1");
+    }
+
     // The host's fake libraries name rooms freely (Host.FakeRules' Samples).
     private static List<RoomInfo> Free() => [R("start", "start"), R("hall"), R("corner"), R("stairs", "stairs")];
 

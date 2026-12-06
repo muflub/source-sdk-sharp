@@ -121,6 +121,14 @@ public sealed record VendorAnswer(bool Ok, string? Refusal, IReadOnlyList<Vendor
 public sealed record KillDrop(string Hero, int Tier, uint KillSeq, string Robot, int Depth, Vector Position,
                               IReadOnlyList<string>? Party = null);
 
+/// <summary>
+/// A kill's potion for one seat: <paramref name="Base"/> is the potion the seat's roll gave, <paramref name="KillSeq"/>
+/// the seat's kill number, <paramref name="Robot"/> the robot's loot key and <paramref name="Party"/> the other heroes
+/// near (the host replays the roll with the party's size).
+/// </summary>
+public sealed record PotionDrop(string Hero, string Base, uint KillSeq, string Robot, int Depth, Vector Position,
+                                IReadOnlyList<string>? Party = null);
+
 /// <summary>A boss's or champion's own table, rolled for each hero in <paramref name="Heroes"/> (the killer first).</summary>
 public sealed record BossDrop(IReadOnlyList<string> Heroes, uint KillSeq, string Robot, int Depth, Vector Position);
 
@@ -294,12 +302,11 @@ public interface IItemLedger
     Task<DropResult> BossDrop(BossDrop boss);
 
     /// <summary>
-    /// A potion a kill's roll dropped (the rules' <c>LootOutcome.Potion</c>, of base
-    /// <paramref name="potionBase"/>) put on the floor for its hero. Hosted it is refused
-    /// (<see cref="LedgerRefusals.HostUnsupported"/>): a potion is no item to the host's
-    /// <c>KillRoll</c>, and the host has no call that mints one.
+    /// A potion a kill's roll dropped (the rules' <c>LootOutcome.Potion</c>) put on the floor for its
+    /// hero. Hosted the host replays the seat's roll and mints the potion it gave (SDK 2.10.1
+    /// <c>MintDrops</c> at <c>KillTiers.Potion</c>).
     /// </summary>
-    Task<DropResult> PotionDrop(string hero, string potionBase, uint killSeq, int depth, Vector position);
+    Task<DropResult> PotionDrop(PotionDrop drop);
 
     /// <summary>
     /// A container's item or potion for its hero (WO3), rolled as the rules said and put on the

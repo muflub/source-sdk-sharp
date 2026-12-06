@@ -126,7 +126,7 @@ public abstract class ItemLedgerBase : IItemLedger
 
     public abstract Task<DropResult> BossDrop(BossDrop boss);
 
-    public abstract Task<DropResult> PotionDrop(string hero, string potionBase, uint killSeq, int depth, Vector position);
+    public abstract Task<DropResult> PotionDrop(PotionDrop drop);
 
     public abstract Task<DropResult> ContainerDrop(ContainerDrop drop);
 

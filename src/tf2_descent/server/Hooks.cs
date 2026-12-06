@@ -91,6 +91,12 @@ public interface IHeroJoinHook
     void OnHeroJoined(int entIndex, string steamId);
 }
 
+/// <summary>Whether a joined hero arrived by a hosted hop rather than a first join (the hop's mark, <c>HostLink.HopArrivalKey</c>).</summary>
+public interface IHopArrivals
+{
+    bool Travelled(int entIndex);
+}
+
 /// <summary>The SDK's connection to the service came or went.</summary>
 public interface IHostConnectionHook
 {

@@ -2,7 +2,10 @@ using SourceSharp.Abi;
 using SourceSharp.Server;
 using SourceSharp.Shared;
 
+using TF2.Descent.Server;
+using TF2.Descent.Server.Items;
 using TF2.Descent.Server.Mode;
+using TF2.Descent.Tests.Items.Ledger;
 
 using Xunit;
 
@@ -32,12 +35,90 @@ public sealed class HeroWelcomeTests
 
         public HeroWelcome Welcome { get; }
 
-        public Rig(bool active = true)
+        public Rig(bool active = true, bool hosted = false)
         {
             Engine.Returns("Players.GetHandle", new EntityHandle(1u));
             Engine.ReturnsEachCall("Players.GetUserId", () => User);
-            Welcome = new HeroWelcome(new ModeState(active), Engine, new RecordingLog());
+            Welcome = new HeroWelcome(new ModeState(active), Engine, Ledger(hosted), new RecordingLog());
         }
+    }
+
+    private static readonly TF2.Descent.Rules.TF2DescentRules R = new();
+
+    private sealed class NoHooks : IHooks<IItemLedgerHook>
+    {
+        public IReadOnlyList<IItemLedgerHook> All => [];
+        public void Each(string what, Action<IItemLedgerHook> call) { }
+    }
+
+    private static IItemLedger Ledger(bool hosted) => hosted
+        ? new HostedItemLedger(R, new NoHooks(), new FakeHostItems(R), new RecordingLog())
+        : new InMemoryItemLedger(R, new NoHooks(), new StartingKit(R));
+
+    private sealed class Arrivals(bool travelled) : IHopArrivals
+    {
+        public bool Travelled(int entIndex) => travelled;
+    }
+
+    private static (HostedWelcome Welcome, RecordingEngine Engine) Hosted(bool travelled, bool active = true)
+    {
+        var engine = RecordingEngine.Default();
+        var panel = new MotdPanel(engine, DeclaredConVars.Holding<HostnameConVar>("town"), DeclaredConVars.Fresh<MotdUnloadOnDismissalConVar>());
+        return (new HostedWelcome(new ModeState(active), new Arrivals(travelled), panel, new RecordingLog()), engine);
+    }
+
+    private static int InfoPanels(RecordingEngine engine) =>
+        engine.AllOf("UserMessages.Send").Count(c => (string)c.Args[0]! == "VGUIMenu");
+
+    [Fact]
+    public void Hosted_the_activation_shows_no_motd_the_join_decides()
+    {
+        var rig = new Rig(hosted: true);
+
+        Assert.False(rig.Welcome.ShowsMotd(1));
+    }
+
+    [Fact]
+    public void Hosted_a_hero_who_joined_is_shown_the_motd_when_his_join_answers()
+    {
+        var (welcome, engine) = Hosted(travelled: false);
+
+        welcome.OnHeroJoined(1, "76561190000000001");
+
+        Assert.Equal(1, InfoPanels(engine));
+    }
+
+    [Fact]
+    public void Hosted_a_hero_who_arrived_by_a_hop_is_shown_no_motd()
+    {
+        var (welcome, engine) = Hosted(travelled: true);
+
+        welcome.OnHeroJoined(1, "76561190000000001");
+
+        Assert.Equal(0, InfoPanels(engine));
+    }
+
+    [Fact]
+    public void A_hops_mark_reads_back_its_time_and_target()
+    {
+        Assert.Equal((1_765_000_000_000L, "01M95H641HXV02W6D1G3NSX93K"), HostLink.DecodeHopMark(HostLink.EncodeHopMark(1_765_000_000_000, "01M95H641HXV02W6D1G3NSX93K")));
+    }
+
+    [Fact]
+    public void A_join_uses_the_hops_mark_only_on_its_target()
+    {
+        Assert.Equal((true, false, true),
+            (HostLink.UsesHopMark("lvl", "lvl"), HostLink.UsesHopMark("lvl", "hub"), HostLink.UsesHopMark("", "hub")));
+    }
+
+    [Fact]
+    public void A_hops_mark_makes_a_join_a_travel_only_within_its_window()
+    {
+        const long at = 1_765_000_000_000;
+
+        Assert.Equal((false, true, true, false, false),
+            (HostLink.IsHopArrival(null, at), HostLink.IsHopArrival(at, at), HostLink.IsHopArrival(at, at + HostLink.HopArrivalWindowMs),
+             HostLink.IsHopArrival(at, at + HostLink.HopArrivalWindowMs + 1), HostLink.IsHopArrival(at + 1, at)));
     }
 
     [Fact]
@@ -117,6 +198,7 @@ public sealed class HeroWelcomeTests
         services.AddInstance<IDescentModeState>(new ModeState(true));
         services.AddInstance<IEnginePlayers>(RecordingEngine.Default());
         services.AddInstance<ILog>(new RecordingLog());
+        services.AddInstance<IItemLedger>(Ledger(hosted: false));
         SideServices.Register(services, Side.Server, [typeof(HeroWelcome)]);
 
         Assert.IsType<HeroWelcome>(Assert.Single(services.ResolveAll<IMotdGate>()));

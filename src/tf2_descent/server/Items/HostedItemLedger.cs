@@ -577,9 +577,18 @@ public sealed class HostedItemLedger(IGameRules rules, IHooks<IItemLedgerHook> h
         return recovered;
     }
 
-    /// <summary>Refused: a potion is no item to the host's <c>KillRoll</c>, and no host call mints one.</summary>
-    public override Task<DropResult> PotionDrop(string hero, string potionBase, uint killSeq, int depth, Vector position) =>
-        Task.FromResult(DropResult.Refused(LedgerRefusals.HostUnsupported));
+    /// <summary>
+    /// A kill's potion (SDK 2.10.1 <c>MintDrops</c> at <see cref="KillTiers.Potion"/> under the hero's lease): the host
+    /// replays the seat's roll (the rules' <c>KillPotion</c>) and mints the potion it gave, which is put on this floor
+    /// for him as a fallback item is. The game's potion is not sent: the host's answer is the potion.
+    /// </summary>
+    public override async Task<DropResult> PotionDrop(PotionDrop drop)
+    {
+        var minted = await host.MintDrops(drop.Hero, drop.KillSeq, drop.Robot, KillTiers.Potion, drop.Party ?? [], drop.Position);
+        if (!minted.Ok)
+            return DropResult.Refused(Refusal(minted.Refusal!));
+        return new DropResult(true, null, [.. minted.Value.Select(i => OnFloor(i, drop.Hero, drop.Position)).OfType<FloorItem>()]);
+    }
 
     /// <summary>
     /// A container opened by its hero (SDK 2.7 <c>OpenContainer</c>, numbered <see cref="ContainerDrop.Seq"/>):

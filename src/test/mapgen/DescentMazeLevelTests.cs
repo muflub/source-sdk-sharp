@@ -17,9 +17,9 @@ namespace SourceSharp.Tests;
 /// </summary>
 public sealed class DescentMazeLevelTests(DescentLibraries libs) : IClassFixture<DescentLibraries>
 {
-    private (LevelPlan Plan, MazeLevel.Maze Maze) Laid(ulong seed)
+    private (LevelPlan Plan, MazeLayout.Maze Maze) Laid(ulong seed)
     {
-        var (plan, maze, error) = MazeLevel.Plan(seed, libs.Pool(5), Breakables(5));
+        var (plan, maze, error) = MazeLayout.Plan(seed, libs.Pool(5), Breakables(5));
         Assert.True(error is null, error);
         return (plan!, maze!);
     }
@@ -44,14 +44,33 @@ public sealed class DescentMazeLevelTests(DescentLibraries libs) : IClassFixture
     public static TheoryData<ulong> Seeds => [1, 2, 3];
 
     [Theory]
+    [InlineData(1UL)]
+    [InlineData(2UL)]
+    [InlineData(3UL)]
+    [InlineData(41UL)]
+    [InlineData(977UL)]
+    public void The_host_lays_depth_5_as_descent_level_does(ulong seed)
+    {
+        var (expected, _, error) = DescentLevel.Lay(5, seed, libs.Pool(5), Breakables(5));
+        Assert.True(error is null, error);
+
+        var hosted = new TF2.Descent.Rules.TF2DescentRules().GenerateLayout(new LayoutKey("descent_d05", 5, 0, seed, libs.Pool(5)));
+
+        Assert.Equal((expected!.Rows, expected.Columns), (hosted.Rows, hosted.Columns));
+        Assert.Equal(expected.Placements, hosted.Placements);
+        Assert.Equal((expected.UpRoom, expected.DownRoom), (hosted.UpRoom, hosted.DownRoom));
+        Assert.Equal(expected.Placements.Single(p => p.Role == "arena"), hosted.Placements.Single(p => p.Role == "arena"));
+    }
+
+    [Theory]
     [MemberData(nameof(Seeds))]
     public void The_block_is_10_by_10_cells_every_one_covered_once(ulong seed)
     {
         var (plan, _) = Laid(seed);
         var cover = plan.Placements.SelectMany(p => Covered(p).Select(c => (c, p.Room))).GroupBy(x => x.c).ToDictionary(g => g.Key, g => g.Count());
 
-        var block = Enumerable.Range(0, MazeLevel.Block).SelectMany(r => Enumerable.Range(MazeLevel.BlockColumn, MazeLevel.Block).Select(c => (r, c))).ToArray();
-        Assert.Equal(10, MazeLevel.Block);
+        var block = Enumerable.Range(0, MazeLayout.Block).SelectMany(r => Enumerable.Range(MazeLayout.BlockColumn, MazeLayout.Block).Select(c => (r, c))).ToArray();
+        Assert.Equal(10, MazeLayout.Block);
         Assert.Equal(100, block.Length);
         Assert.All(block, c => Assert.True(cover.GetValueOrDefault(c) == 1, $"block cell {c} is covered {cover.GetValueOrDefault(c)} times"));
     }
@@ -64,7 +83,7 @@ public sealed class DescentMazeLevelTests(DescentLibraries libs) : IClassFixture
         var arenas = plan.Placements.Where(p => Shape(p).Family == "arena").ToArray();
 
         var only = Assert.Single(arenas);
-        int c0 = MazeLevel.BlockColumn + MazeLevel.Block / 2 - 1, r0 = MazeLevel.Block / 2 - 1;
+        int c0 = MazeLayout.BlockColumn + MazeLayout.Block / 2 - 1, r0 = MazeLayout.Block / 2 - 1;
         Assert.Equal([(r0, c0), (r0, c0 + 1), (r0 + 1, c0), (r0 + 1, c0 + 1)], Covered(only).Order().ToArray());
     }
 
@@ -75,22 +94,22 @@ public sealed class DescentMazeLevelTests(DescentLibraries libs) : IClassFixture
         var (plan, _) = Laid(seed);
         var count = Breakables(5);
 
-        Assert.InRange(plan.Placements.Count, MazeLevel.MazeCells.Count + 5, MazeLevel.MaxRooms - 1);
+        Assert.InRange(plan.Placements.Count, MazeLayout.MazeCells.Count + 5, MazeLayout.MaxRooms - 1);
         Assert.InRange(plan.Placements.Sum(p => count(p.Room)), 1, MapGen.Descent.Breakables.LevelCap);
     }
 
     [Fact]
     public void The_same_seed_lays_the_same_maze_and_another_seed_another()
     {
-        string Text(MazeLevel.Maze m) => string.Join(",", m.Masks.OrderBy(kv => kv.Key).Select(kv => (int)kv.Value)) + "/" + m.EntryRow;
+        string Text(MazeLayout.Maze m) => string.Join(",", m.Masks.OrderBy(kv => kv.Key).Select(kv => (int)kv.Value)) + "/" + m.EntryRow;
 
-        Assert.Equal(Text(MazeLevel.Lay(1)), Text(MazeLevel.Lay(1)));
-        Assert.NotEqual(Text(MazeLevel.Lay(1)), Text(MazeLevel.Lay(2)));
-        Assert.NotEqual(Text(MazeLevel.Lay(2)), Text(MazeLevel.Lay(3)));
+        Assert.Equal(Text(MazeLayout.Lay(1)), Text(MazeLayout.Lay(1)));
+        Assert.NotEqual(Text(MazeLayout.Lay(1)), Text(MazeLayout.Lay(2)));
+        Assert.NotEqual(Text(MazeLayout.Lay(2)), Text(MazeLayout.Lay(3)));
     }
 
     /// <summary>The maze cells a walk through the doors reaches from the way in's cell.</summary>
-    private static HashSet<(int X, int Y)> Reached(MazeLevel.Maze maze)
+    private static HashSet<(int X, int Y)> Reached(MazeLayout.Maze maze)
     {
         var seen = new HashSet<(int X, int Y)> { (0, maze.EntryRow) };
         var queue = new Queue<(int X, int Y)>(seen);
@@ -109,31 +128,31 @@ public sealed class DescentMazeLevelTests(DescentLibraries libs) : IClassFixture
     [MemberData(nameof(Seeds))]
     public void Every_maze_cell_is_reached_from_the_way_in(ulong seed)
     {
-        var maze = MazeLevel.Lay(seed);
+        var maze = MazeLayout.Lay(seed);
 
         Assert.True((maze.Masks[(0, maze.EntryRow)] & Doors.West) != 0, "the way in's cell has no west door");
-        Assert.Equal(MazeLevel.MazeCells.Count, Reached(maze).Count);
+        Assert.Equal(MazeLayout.MazeCells.Count, Reached(maze).Count);
     }
 
     [Theory]
     [MemberData(nameof(Seeds))]
     public void The_maze_is_a_spanning_tree_with_its_loops_and_dead_ends(ulong seed)
     {
-        var maze = MazeLevel.Lay(seed);
+        var maze = MazeLayout.Lay(seed);
         // Each maze-to-maze door from both its cells; the arena's two and the way in's are counted once.
         int sides = maze.Masks.Values.Sum(DoorSets.Count) - 3;
 
-        Assert.Equal(MazeLevel.MazeCells.Count - 1 + MazeLevel.Loops, sides / 2);
-        Assert.Equal(MazeLevel.Loops, maze.LoopDoors.Count);
-        Assert.InRange(maze.DeadEnds, 1, MazeLevel.MazeCells.Count / 4);
+        Assert.Equal(MazeLayout.MazeCells.Count - 1 + MazeLayout.Loops, sides / 2);
+        Assert.Equal(MazeLayout.Loops, maze.LoopDoors.Count);
+        Assert.InRange(maze.DeadEnds, 1, MazeLayout.MazeCells.Count / 4);
     }
 
     [Theory]
     [MemberData(nameof(Seeds))]
     public void The_arena_is_entered_by_exactly_two_maze_doors_on_opposite_sides(ulong seed)
     {
-        var maze = MazeLevel.Lay(seed);
-        var (ax, ay) = MazeLevel.Arena;
+        var maze = MazeLayout.Lay(seed);
+        var (ax, ay) = MazeLayout.Arena;
         var into = new List<Doors>();
         foreach (var (c, mask) in maze.Masks)
         {
@@ -162,7 +181,7 @@ public sealed class DescentMazeLevelTests(DescentLibraries libs) : IClassFixture
         Assert.Equal(arena.Column + 2, exit.Column);
         Assert.Equal(arena.Row + ArenaShape.MagazineExit.Offset, exit.Row);
         // No maze cell opens toward it.
-        var (ex, ey) = MazeLevel.Exit;
+        var (ex, ey) = MazeLayout.Exit;
         foreach (var (c, mask) in maze.Masks)
         {
             bool beside = (c.X == ex - 1 || c.X == ex + 2) && c.Y >= ey && c.Y < ey + 2 || (c.Y == ey - 1 || c.Y == ey + 2) && c.X >= ex && c.X < ex + 2;
@@ -176,12 +195,12 @@ public sealed class DescentMazeLevelTests(DescentLibraries libs) : IClassFixture
     public void Every_maze_cell_is_the_door_mask_familys_room_for_its_doors_unturned(ulong seed)
     {
         var (plan, maze) = Laid(seed);
-        var cells = plan.Placements.Where(p => p.Column >= MazeLevel.BlockColumn && MazeShape.IsMaze(p.Room)).ToArray();
+        var cells = plan.Placements.Where(p => p.Column >= MazeLayout.BlockColumn && MazeShape.IsMaze(p.Room)).ToArray();
 
-        Assert.Equal(MazeLevel.MazeCells.Count, cells.Length);
+        Assert.Equal(MazeLayout.MazeCells.Count, cells.Length);
         Assert.All(cells, p =>
         {
-            Doors mask = maze.Masks[(p.Column - MazeLevel.BlockColumn, p.Row)];
+            Doors mask = maze.Masks[(p.Column - MazeLayout.BlockColumn, p.Row)];
             Assert.Equal(0, p.Rotation);
             Assert.Equal(mask, Shape(p).Doors);
             Assert.Equal(MazeShape.FamilyOf(mask), Shape(p).Family);
@@ -253,7 +272,7 @@ public sealed class DescentMazeLevelTests(DescentLibraries libs) : IClassFixture
     }
 
     /// <summary>A maze of only the given runs of cells, each run's neighbours joined by a door, the way in on <paramref name="entryRow"/>.</summary>
-    private static MazeLevel.Maze Runs(int entryRow, params (int X, int Y)[][] runs)
+    private static MazeLayout.Maze Runs(int entryRow, params (int X, int Y)[][] runs)
     {
         var masks = new Dictionary<(int X, int Y), Doors>();
         foreach (var run in runs)
@@ -268,7 +287,7 @@ public sealed class DescentMazeLevelTests(DescentLibraries libs) : IClassFixture
                 masks[b] |= DoorSets.Opposite(side);
             }
 
-        return new MazeLevel.Maze(masks, [], entryRow);
+        return new MazeLayout.Maze(masks, [], entryRow);
     }
 
     private static (int X, int Y)[] Line((int X, int Y) from, (int X, int Y) to)
@@ -286,8 +305,8 @@ public sealed class DescentMazeLevelTests(DescentLibraries libs) : IClassFixture
     [Fact]
     public void A_hero_arrives_by_the_south_door_when_the_maze_reaches_it_in_fewer_doors()
     {
-        var south = MazeLevel.SouthDoorCell;
-        var north = MazeLevel.NorthDoorCell;
+        var south = MazeLayout.SouthDoorCell;
+        var north = MazeLayout.NorthDoorCell;
         // Along the south door's row from the way in (5 doors), or up the west side and along the north door's (7).
         var maze = Runs(south.Y, Line((0, south.Y), south), [.. Line((0, south.Y), (0, north.Y)), .. Line((0, north.Y), north).Skip(1)]);
 
@@ -297,8 +316,8 @@ public sealed class DescentMazeLevelTests(DescentLibraries libs) : IClassFixture
     [Fact]
     public void A_hero_arrives_by_the_north_door_when_the_maze_reaches_it_in_fewer_doors()
     {
-        var south = MazeLevel.SouthDoorCell;
-        var north = MazeLevel.NorthDoorCell;
+        var south = MazeLayout.SouthDoorCell;
+        var north = MazeLayout.NorthDoorCell;
         // Along the north door's row from the way in (4 doors), or down the west side and along the south door's (8).
         var maze = Runs(north.Y, Line((0, north.Y), north), [.. Line((0, north.Y), (0, south.Y)), .. Line((0, south.Y), south).Skip(1)]);
 

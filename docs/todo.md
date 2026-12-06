@@ -938,31 +938,14 @@ leaves, and a same-instance reload the host accepts.
 **Owner:** descent and the host. **Next:** none until a hosted mod reloads a
 level; then the two changes above come first.
 
-## A hosted depth 5 level cannot be laid out: the maze is MapGen's, not the rules module's
+## descent-death: P5 ran hosted (local stand-in); the k3s run remains
 
-Added 2026-12-06 from lane d12-hostbake (local-hosted against host sdk-2.10-bake, base 3592632106).
+Added 2026-10-05 at main 8ec65287; re-taken 2026-12-05 at 16c5e752fb; P5 2026-12-06 (lanes d12-hostbake, d12-hosted2).
 
-The host now bakes, accepts and assigns depth 5's library (descent_d05: 37 rooms, its arrival, exit and arena
-2x2), but no level of it links: with the rules module laying levels out (`MapPoolLayout:ToolLayout=false`) every
-attempt fails `no layout of library 'descent_d05' at depth 5 ...: the arena arena_a-n0e0s1-h-2x2-j.s2.b1 has no
-west socket for the way in` (`LevelLayout.LargerArenaRow`, src/tf2_descent/rules/Layout/LevelLayout.cs), and the
-tools' generator leaves every larger room out. Level 5's real layout is the maze, `MazeLevel.Plan`
-(src/mapgen/Descent/MazeLevel.cs, over `Shapes/MazeShape.cs`), which `make descent-level DEPTH=5` uses and the
-rules module, the one the host replays, does not have. Depths 1-4 link (3 ready levels each, rules layout).
-**Owner:** descent. **Next:** move the maze's plan (not its brushes) into the rules module so
-`TF2DescentRules.GenerateLayout` lays depth 5 as MapGen does, with a fact that the hosted plan equals
-`MazeLevel.Plan` for a seed.
-
-## descent-death: P1-P4 on main; P5 and P6 remain the plan's own work
-
-Added 2026-10-05 at main 8ec65287; re-taken 2026-12-05 at 16c5e752fb.
-
-P1 (`bc10ca92`) and P2 (`01e24de3`..`1561f57d`) landed in October. P3 (the teleporter anchors and the town's
-exit pads: `HostLink.Anchors.cs`, `src/tf2_descent/server/Portal/`, 3e2f0e0e42; the pads stand in a row at the
-town marker, not the plan's arc) and P4 (own body looted, another's and hardcore refused: `Corpses.cs`; a fresh
-instance re-created, `TownPortals.cs`) are on main. Open: P5 (the live hosted run of
-`docs/plans/plan_descent_death.md` §5) and P6 (the pad's view of the teleporter: no `WindowImposter` or
-render-to-target code exists). **Owner:** descent (lanes of 2026-12-05).
+P1-P4 are on main and P6 landed on branch d12-p6. P5 ran on `tools/local-hosted --process` (the coordinator's
+stand-in for k3s), recorded in `docs/plans/plan_descent_death.md` §5, with the hosted "your body was lost"
+notice, the message of the day only on a first join, and the death screen's line seen live (lane d12-hosted2).
+Open: the k3s run and the gate 2x. **Owner:** descent.
 
 ## Client port follow-ups (small)
 

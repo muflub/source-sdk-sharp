@@ -49,7 +49,7 @@ public static class Breakables
     public const int RoomCap = 8;
 
     /// <summary>The most breakables one level holds (the server's ask).</summary>
-    public const int LevelCap = 96;
+    public const int LevelCap = MazeLayout.LevelCap;
 
     /// <summary>How far the server lifts a barrel's model above its point (the model's origin is its middle).</summary>
     public const int BarrelLift = 30;

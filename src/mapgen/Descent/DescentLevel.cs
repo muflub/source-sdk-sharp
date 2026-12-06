@@ -424,7 +424,7 @@ public static class DescentLevel
     /// null at every other depth, whose arena faces its one way in.
     /// </summary>
     public static (float X, float Y)? BossFaces(int depth, ulong seed) =>
-        depth == MazeLevel.Depth ? MazeLevel.ArrivalDoorPoint(MazeLevel.Lay(seed), DescentRooms.KitFor(depth).Cell) : null;
+        depth == MazeLevel.Depth ? MazeLevel.ArrivalDoorPoint(MazeLayout.Lay(seed), DescentRooms.KitFor(depth).Cell) : null;
 
     /// <summary>The breakables a level holds: each placed room's <c>breakables</c> in <c>library.json</c> (0 for a room without one).</summary>
     public static int BreakablesIn(LevelPlan plan, string manifestJson)
@@ -473,14 +473,14 @@ public static class DescentLevel
     }
 
     /// <summary>
-    /// A level's plan and the level file's comments from a library's rooms: level 5's maze by <see cref="MazeLevel"/>
+    /// A level's plan and the level file's comments from a library's rooms: level 5's maze by <see cref="MazeLayout"/>
     /// (brief p18), every other depth by the rules module's generator; or why there is none.
     /// </summary>
     public static (LevelPlan? Plan, IReadOnlyList<string> Comments, string? Error) Lay(int depth, ulong seed, IReadOnlyList<RoomInfo> rooms, Func<string, int> breakablesOf)
     {
         if (depth == MazeLevel.Depth)
         {
-            var (maze, laid, error) = MazeLevel.Plan(seed, rooms, breakablesOf);
+            var (maze, laid, error) = MazeLayout.Plan(seed, rooms, breakablesOf);
             return maze is null ? (null, [], error) : (maze, MazeLevel.Comments(seed, maze, laid!), null);
         }
 
