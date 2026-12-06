@@ -105,7 +105,7 @@ From batch 13's lane reviews (round 2 wave 3), one row each with its change poin
   rocket, so most Soldier sentry kills come from outside it. More would need the Soldiers to seek the sentry's scene
   (`TFSoldierSplash.cs`, `Scene`; `TFSoldierPlay.cs`, `Shell`). The default stays 1 (user 2026-11-26).
 - r5pyr: a friendly building's swing (the wrench's, the Homewrecker's on a sapper) traces its line ignoring only the swinger, where stock's `CTraceFilterIgnorePlayers` ignores every player (`tf_weapon_wrench.cpp:170-186`): an Engineer hugging his sentry stops a Pybro's swing at the sapper (`TFSapperUse.PickFriendlyBuilding`, the buildings' game side). Next: trace the line on past a struck player from its end, ignoring him, a few times; a hull blocked by a player falls to the reach pick below it; `BuildingsRig` answers `IsPlayer` per handle and honours the ignore handle, with a fact for an Engineer on the line.
-- r5pyr: the Pyro's push flight lets an airborne body climb a kerb up to a step over its feet (`TFPyro.Shoves.cs` `Fly`, the wall test `solid > q.Z + StepRise`), where in the air a body steps up nothing (stock's `AirMove` has no step move). Input: `ARailingAtTheRimStopsTheBody`'s layout with the rail 20 u high instead of 32. A level push leaves at 592 u/s flat and 100 u/s up, the feet are 5.8 u up at the rail 54 u on, and 20 is under 23.8, so the body lands on the rail, slides off and reads Lethal; kerbs of about 6 to 23 u read so, 24 u and up are walls. The tolerance cannot go to zero: the free space's floors are quantised to the nav's voxel, and a small one walls the body on its own floor (review r5pyr2, finding 5). Next: an airborne tolerance from the voxel's height, with a fact on the 20 u rail.
+- r5pyr: the Pyro's push flight lets an airborne body climb a kerb up to a step over its feet (`TFPyro.Shoves.cs` `Fly`, the wall test `solid > q.Z + StepRise`), where in the air a body steps up nothing (stock's `AirMove` has no step move). Input: `ARailingAtTheRimStopsTheBody`'s layout with the rail 20 u high instead of 32: a level push leaves at 592 u/s flat and 100 u/s up, the feet are 5.8 u up at the rail 54 u on, and 20 is under 23.8, so the body lands on the rail, slides off and reads Lethal. Walling that rail needs an airborne tolerance under 14.2 u. The free space cannot give one: it is the nav's 16 u voxel columns (`VoxelColumns.FromNav`), each with one floor height per span, so over a walkable slope (normal z down to the nav's `FloorNormalZ`, about 45 degrees) a column's floor lies up to 16 u from the floor under the body's point, and an airborne tolerance under that walls a body flying low over a slope. The nav3d reader gives no per-leaf slope (MapFormats 1.0.8). Next: a flat-floor flag or floor normal per leaf in the nav3d (map-tools), then a tolerance of a few units over flat columns and the step over sloped ones, with a fact on the 20 u rail and one on a 45-degree slope (review r5pyr2, finding 5).
 - r5snp: a Sniper's first spot is drawn before it knows of its team's other Snipers: on cp_granary (two Marksmen on
   red, six runs) every Sniper drew its first spot alone and learnt of the other only after (the dropped redraw's
   counters, `sniper.first_redraws` 1 and `sniper.first_snipers` 2 in every run). With slots whose gap is a multiple of
@@ -214,21 +214,6 @@ game on 2026-12-06
 mod's dedicated server has no SteamApps connection. Next step: three soaks a
 side, base 8239232727 against the tip, drive us and late steps. Owner: the nav
 follower (src/ai/core, src/ai/nav).
-
-## A first spawn into a class may read the eye height before the class (2026-11-22)
-
-Every still dev bot reads an eye height of 72 over its feet
-(`cs_sv_model_heights`, lane hb at 238de0835c), TF's VEC_VIEW, not its
-class's (65..75, `TFViewVectors.ClassEyeHeight`); the human Sniper reads 75.
-The spawn asks the class eye height (`ServerModule.SelectSpawnPoint`, after
-stock's `SetViewOffset( GetClassEyeHeight() )`, tf_player.cpp:3733) and
-movement re-applies it each command (`Movement.cs:1376`), so a bot reading 72
-was classless (or had no predicted record) when its spawn asked and has run
-no movement command since: the first spawn into a class likely reads the eye
-height before the class is written (code-read, not run). Any player's eye is
-VEC_VIEW for the first tick in a new class, a commandless bot's for good; it
-does not touch hitboxes, only a still dev bot used as a shooter. Owner: TF2
-player spawn.
 
 ## The horde's smoothing cost is unmeasured since the margin rewrite (2026-12-06)
 
@@ -380,6 +365,18 @@ that fails on PCHs older than an upgraded system header (`tools/build/pch_heal.p
 `tools/build/buildcpptests` builds without it, so a stale PCH met first by `make cpp-test` or
 `farm/<config>/src/buildcpptests NAME` still fails until a `make debug` runs (review r5-flaky5 S6). **Next:** wrap its
 build the same way, or note in its usage that `make debug` heals.
+
+## Windowed launchers that do not wake the displays yet (2026-12-06)
+
+KWin 6.6.7 (commit 578d3ba5) maps no X11 window while the displays are DPMS-off, and SDL2 waits for the map with no
+timeout, so a listen game started with the screens asleep never opens its socket. `tools/displays.py` keeps them
+awake for a run (woken, idle-inhibited, put back as found): the Makefile's headless / run / run-debug / run-release
+/ join launches (and through make headless, `tools/ai-scenario` and `tools/ai-tf-class --listen`),
+`tools/live-gate`, `tools/tf2-gate`, `tools/daily-gate`, `tools/concurrent-start`; `tools/box-ready check|gate`
+wakes them and `tools/kwin-bg-rule --probe` names them as a stall's cause. Still starting windowed games without
+it: `tools/debug-api run`, `tools/stock-ab/stock-ab`, `tools/loadprof/lp`, `tools/client-only-probe`,
+`tools/movemath-gate` and `tools/probes/{c0-session,g0-census}`. **Next:** wrap each launch in
+`python3 tools/displays.py wrap --`, or a scan beside local_launch.py's that fails a windowed launcher without it.
 
 ## Games that still need the Steam client (2026-12-05)
 

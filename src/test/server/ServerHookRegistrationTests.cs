@@ -16,12 +16,14 @@ namespace SourceSharp.Tests;
 /// arsenal and the player were built with no chain, so no mod ever heard a
 /// shot, a reload or a hit live, while their facts (which hand the chain in)
 /// passed. Held over <c>ServerModule.Initialize</c>'s registrations, as
-/// <see cref="ServerModuleWiringOrderTests"/> holds its order.
+/// <see cref="ServerModuleWiringOrderTests"/> holds its order, and over
+/// <c>RegisterSpawnHooks</c>' (the spawn chain, which Initialize hands its
+/// container: <c>services.</c> there).
 /// </summary>
 public class ServerHookRegistrationTests
 {
     private static readonly Regex Registered =
-        new(@"_services\.AddFactory<\s*IHooks<\s*([A-Za-z_][\w.]*)\s*>\s*>", RegexOptions.Compiled);
+        new(@"\b_?services\.AddFactory<\s*IHooks<\s*([A-Za-z_][\w.]*)\s*>\s*>", RegexOptions.Compiled);
 
     private static string Simple(string name)
     {
@@ -59,6 +61,8 @@ public class ServerHookRegistrationTests
         Assert.Contains(taken, x => x.Hook == nameof(IPlayerWeaponEventHook));
         Assert.Contains(taken, x => x.Hook == nameof(IPlayerHurtHook));
         Assert.Contains(nameof(IPlayerDeathHook), registered);
+        // The spawn chain is registered in RegisterSpawnHooks: it counts only while Initialize calls it with its container.
+        Assert.Matches(@"\bRegisterSpawnHooks\(\s*_services\s*,", source);
 
         string[] missing = taken.Where(x => !registered.Contains(x.Hook))
                                 .Select(x => $"{x.Taker} takes IHooks<{x.Hook}>, which ServerModule never registers")
