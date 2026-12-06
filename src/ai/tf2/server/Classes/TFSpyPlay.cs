@@ -277,6 +277,13 @@ public sealed partial class TFDecider
             => D._now < _letGoUntil && (victim == _letGo || at.DistanceTo(_letGoAt) <= StallNear);
 
         /// <summary>
+        /// Whether the Spy let this actor itself go and the time has not run out: no place arm, for a body whose actor does not
+        /// change with a disguise (an Engineer: review r5-spy-2 F3, where the place arm also let go the building's Engineer
+        /// standing where a Heavy the Spy stalled on had stood).
+        /// </summary>
+        private bool LetGoActor(ActorId victim) => D._now < _letGoUntil && victim == _letGo;
+
+        /// <summary>
         /// The fight with a let-go victim weighs next to nothing, so the flag or a retreat takes the bot elsewhere: the Spy's own
         /// fight leaf can answer no, but a chase of the believed victim is the general fight's (the Spy-against-Spy stand).
         /// </summary>

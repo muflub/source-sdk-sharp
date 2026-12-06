@@ -44,8 +44,8 @@ The game is killed by its PID at the end (--keep leaves it up). The tree is buil
 (`make <config>`), and every game launches with NOBUILD=1, so games started together never race one dotnet build (lane
 r5fast: one of 16 concurrent launches died in GenerateRuntimeConfigurationFiles); AI_SCENARIO_BUILD=0 skips the build,
 for a batch of tool runs at once on one frozen build.
-A dedicated game is handed both of its installs (SOURCESHARP_ENGINE_DIR, SOURCESHARP_EXE_DIR: dedicated_installs reads
-them once from the Steam libraries on disk), so it never asks the Steam client; a listen game still needs Steam running.
+A dedicated game runs through `make dedicated`, which names both of its installs to source# (tools/steam_installs.py,
+from the Steam libraries on disk), so it never asks the Steam client; a listen game still needs Steam running.
 
 `tdm` (plan_bots_teams_tf2 B.8) plays ss_ai_tdm under team deathmatch (mp_teamplay 1),
 two bots a side of Teamwork 10, the listen client spectating, brains deciding and
@@ -104,7 +104,6 @@ without it), the building lines, the hits told meanwhile (buildings: the hits on
 the Soldier remembered of sentries before his first rocket, and his own row after (sentries_known, sentries_found).
 """
 import collections
-import functools
 import hashlib
 import json
 import math
@@ -317,75 +316,10 @@ def next_sample_tick(tick0, k):
     return tick0 + int(round(k / TICK_S))
 
 
-# The dedicated role's two installs (mods.yaml's engine.dedicated): the engine directory is app 244310's, srcds_linux64
-# comes from 243750's. A tool names both to source# (SOURCESHARP_ENGINE_DIR, SOURCESHARP_EXE_DIR), so a dedicated game
-# never asks the Steam client for them (SteamAPI_Init) and starts with Steam not running.
-DEDICATED_ENGINE_APP = 244310
-DEDICATED_EXE_APP = 243750
-STEAM_LIBRARY_LISTS = (".steam/steam/steamapps/libraryfolders.vdf", ".local/share/Steam/steamapps/libraryfolders.vdf")
-
-
-def steam_app_dir(home, app):
-    """App APP's install directory, read from the Steam libraries' files on disk (libraryfolders.vdf, then the library's
-    appmanifest_APP.acf installdir), never from the Steam client; None if no library has it installed."""
-    for vdf in STEAM_LIBRARY_LISTS:
-        try:
-            lines = open(os.path.join(home, vdf), errors="replace").read().splitlines()
-        except OSError:
-            continue
-        for line in lines:
-            bits = line.strip().split('"')
-            if len(bits) < 4 or bits[1] != "path":
-                continue
-            apps = os.path.join(bits[3], "steamapps")
-            try:
-                manifest = open(os.path.join(apps, "appmanifest_%d.acf" % app), errors="replace").read()
-            except OSError:
-                continue
-            found = re.search(r'^\s*"installdir"\s+"([^"]+)"', manifest, re.M)
-            if found and os.path.isdir(os.path.join(apps, "common", found.group(1))):
-                return os.path.join(apps, "common", found.group(1))
-    return None
-
-
-def dedicated_role_apps(mods_yaml):
-    """(appid, exe_appid) of mods.yaml's defaults.engine.dedicated, or None when the file or the keys are missing: what
-    DEDICATED_ENGINE_APP and DEDICATED_EXE_APP must equal."""
-    import yaml
-    try:
-        with open(mods_yaml) as f:
-            role = ((yaml.safe_load(f) or {}).get("defaults") or {}).get("engine", {}).get("dedicated") or {}
-    except OSError:
-        return None
-    if "appid" not in role:
-        return None
-    return (role["appid"], role.get("exe_appid", role["appid"]))
-
-
-def dedicated_installs(environ, home):
-    """The variables that name a dedicated game's two installs to source#: those already set are kept, the rest are
-    read from the Steam libraries on disk, and one that cannot be found is left out (source# then asks Steam)."""
-    found = {}
-    for var, app in (("SOURCESHARP_ENGINE_DIR", DEDICATED_ENGINE_APP), ("SOURCESHARP_EXE_DIR", DEDICATED_EXE_APP)):
-        d = environ.get(var) or steam_app_dir(home, app)
-        if d:
-            found[var] = d
-    return found
-
-
-def game_env(environ, api_dir, port, tmp, dedicated=False, installs=None):
-    """A game's environment: the caller's with its dev-API directory, UI port and temp dir; a dedicated game also gets
-    its two installs (installs, else dedicated_installs_once), a listen game none, so it asks Steam as before."""
-    env = dict(environ, DEBUG_API_DIR=api_dir, DEBUG_API_UI_PORT=str(int(port) + 1), TMPDIR=tmp)
-    if dedicated:
-        env.update(dedicated_installs_once() if installs is None else installs)
-    return env
-
-
-@functools.lru_cache(maxsize=None)
-def dedicated_installs_once():
-    """dedicated_installs for this process's environment and home, resolved once however many games a run starts."""
-    return dedicated_installs(os.environ, os.path.expanduser("~"))
+def game_env(environ, api_dir, port, tmp):
+    """A game's environment: the caller's with its dev-API directory, UI port and temp dir. A dedicated game's installs
+    are named by `make dedicated` itself (tools/steam_installs.py), so a tool's dedicated game never asks Steam."""
+    return dict(environ, DEBUG_API_DIR=api_dir, DEBUG_API_UI_PORT=str(int(port) + 1), TMPDIR=tmp)
 
 
 class Game:
@@ -422,7 +356,7 @@ class Game:
     def start(self):
         build_once(self.config)
         before = set(os.listdir(self.api_dir))
-        env = game_env(os.environ, self.api_dir, self.port, self.tmp, self.dedicated)
+        env = game_env(os.environ, self.api_dir, self.port, self.tmp)
         self.log = open(os.path.join(self.tmp, "ai-scenario-%s.log" % self.map), "w")
         self.make = subprocess.Popen(launch_command(ROOT, self.config, self.map, self.port, self.extra, self.mod, self.dedicated, self.logname),
                                      env=env, stdout=self.log, stderr=subprocess.STDOUT)
@@ -1531,6 +1465,23 @@ def hitcorner_report(sha, at, trials, seconds, mode, out, tables, states, labels
     return head + "\n".join(tables) + "\n", 0
 
 
+def userid_of(game, slot):
+    """A player's userid, read from the player resource's networked UserId.<slot> (tf_player_manager, else
+    player_manager); None when no resource or field answers."""
+    for cls in ("tf_player_manager", "player_manager"):
+        try:
+            found = json.loads(game.api("ents", cls)).get("entities", [])
+            if not found:
+                continue
+            fields = {f["name"]: f["value"] for f in json.loads(game.api("payload", str(found[0]["index"]))).get("fields", [])}
+            value = int(fields.get("UserId.%d" % slot, 0))
+        except (ValueError, KeyError, TypeError):
+            continue
+        if value > 0:
+            return value
+    return None
+
+
 def sentrykill(config, keep, dedicated=False, timescale=1.0, fast=False):
     game = Game(HITCORNER_MAP, config, "+maxplayers 8 +mp_disable_respawn_times 1", mod="tf2", dedicated=dedicated, timescale=timescale,
                 fast=fast)
@@ -1573,6 +1524,7 @@ def sentrykill(config, keep, dedicated=False, timescale=1.0, fast=False):
         lines = game.lines()[mark:]
         hits = game.json("/ai/hits")
         out = {**out, "destroyed": not standing(), "seconds": round(game.now() - t0, 1),
+               "soldier_userid": userid_of(game, slots["SentrySoldier"]),
                "object_destroyed": [l for l in lines if "[TF2/Build] object_destroyed:" in l],
                "building_lines": [l for l in lines if "[TF2/Build]" in l][-6:],
                "hits": {k: hits[k] - hits0.get(k, 0) for k in hits if k != "bots" and isinstance(hits[k], int)},
@@ -1710,52 +1662,9 @@ def self_test():
         with open(down_log, "w") as f:
             f.write(down + "\n")
         check(StatusGame(down_log, None).steam(seconds=0.5) == "off", "Game.steam with no answer keeps what the activation line proves: off")
-    import tempfile
-    with tempfile.TemporaryDirectory() as home:
-        check(dedicated_installs({}, home) == {}, "with no Steam library on disk no install is named, so source# asks Steam as before")
-        lib = os.path.join(home, "lib")
-        os.makedirs(os.path.join(home, ".steam/steam/steamapps"))
-        with open(os.path.join(home, STEAM_LIBRARY_LISTS[0]), "w") as f:
-            f.write('"libraryfolders"\n{\n\t"0"\n\t{\n\t\t"path"\t\t"/nowhere"\n\t}\n\t"1"\n\t{\n\t\t"path"\t\t"%s"\n\t}\n}\n' % lib)
-        for app, name in ((DEDICATED_ENGINE_APP, "Ded Server"), (DEDICATED_EXE_APP, "MP Base")):
-            os.makedirs(os.path.join(lib, "steamapps", "common", name))
-            with open(os.path.join(lib, "steamapps", "appmanifest_%d.acf" % app), "w") as f:
-                f.write('"AppState"\n{\n\t"appid"\t\t"%d"\n\t"installdir"\t\t"%s"\n}\n' % (app, name))
-        common = os.path.join(lib, "steamapps", "common")
-        named = dedicated_installs({}, home)
-        check(named == {"SOURCESHARP_ENGINE_DIR": os.path.join(common, "Ded Server"), "SOURCESHARP_EXE_DIR": os.path.join(common, "MP Base")},
-              "a dedicated game's engine (244310) and executable (243750) installs are read from the library's manifests: %r" % (named,))
-        kept = dedicated_installs({"SOURCESHARP_ENGINE_DIR": "/mine"}, home)
-        check(kept == {"SOURCESHARP_ENGINE_DIR": "/mine", "SOURCESHARP_EXE_DIR": os.path.join(common, "MP Base")},
-              "an install the caller named is kept: %r" % (kept,))
-        listen_env = game_env({"PATH": "/bin"}, "/a", "27300", "/t", dedicated=False, installs=named)
-        check(listen_env == {"PATH": "/bin", "DEBUG_API_DIR": "/a", "DEBUG_API_UI_PORT": "27301", "TMPDIR": "/t"},
-              "a listen game's environment names no install, whatever was found: %r" % (listen_env,))
-        ded_env = game_env({"PATH": "/bin"}, "/a", "27300", "/t", dedicated=True, installs=named)
-        check(ded_env.get("SOURCESHARP_ENGINE_DIR") == named["SOURCESHARP_ENGINE_DIR"] and ded_env.get("SOURCESHARP_EXE_DIR") == named["SOURCESHARP_EXE_DIR"],
-              "a dedicated game's environment names both installs: %r" % (ded_env,))
-        os.rmdir(os.path.join(common, "MP Base"))
-        check(dedicated_installs({}, home) == {"SOURCESHARP_ENGINE_DIR": os.path.join(common, "Ded Server")},
-              "a manifest whose directory is gone names nothing for that app")
-    saved = {k: os.environ.get(k) for k in ("SOURCESHARP_ENGINE_DIR", "SOURCESHARP_EXE_DIR")}
-    try:
-        os.environ.update(SOURCESHARP_ENGINE_DIR="/once-e", SOURCESHARP_EXE_DIR="/once-x")
-        dedicated_installs_once.cache_clear()
-        own = game_env({}, "/a", "27300", "/t", dedicated=True)
-        check((own.get("SOURCESHARP_ENGINE_DIR"), own.get("SOURCESHARP_EXE_DIR")) == ("/once-e", "/once-x"),
-              "a dedicated Game's environment, given no installs, takes this process's (dedicated_installs_once): %r" % (own,))
-        check("SOURCESHARP_EXE_DIR" not in game_env({}, "/a", "27300", "/t"), "a listen Game's environment never resolves the installs")
-    finally:
-        for k, v in saved.items():
-            if v is None:
-                os.environ.pop(k, None)
-            else:
-                os.environ[k] = v
-        dedicated_installs_once.cache_clear()
-    ded_role = dedicated_role_apps(os.path.join(ROOT, "game", "mods.yaml"))
-    check(ded_role == (DEDICATED_ENGINE_APP, DEDICATED_EXE_APP),
-          "the installs named are game/mods.yaml's defaults.engine.dedicated appid and exe_appid: %r" % (ded_role,))
-    check(dedicated_role_apps(os.path.join(ROOT, "game", "no-such-mods.yaml")) is None, "a missing mods.yaml is no answer")
+    env = game_env({"PATH": "/bin"}, "/a", "27300", "/t")
+    check(env == {"PATH": "/bin", "DEBUG_API_DIR": "/a", "DEBUG_API_UI_PORT": "27301", "TMPDIR": "/t"},
+          "a game's environment is the caller's with its dev-API directory, UI port and temp dir: %r" % (env,))
     check(launch_command("/r", "debug", "ss_ai_sight", 27300)[-1] == "HEADLESS_ARGS=$(RUN_ARGS) -assertlog -port 27300 +maxplayers 8 +sv_cheats 1",
           "the test mod's listen launch names no mod and no extra")
     ded = launch_command("/r", "debug", "cp_granary", 27300, "+maxplayers 16", "tf2", dedicated=True)

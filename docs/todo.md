@@ -132,8 +132,6 @@ From batch 14's lane reviews and the landing (round 2 wave 3), one row each with
 lane named.
 
 - r3spy: the Engineer's `engineer.sentry_up_s` counts a sapped gun's time as up (`TFEngineer.cs`); skip it while sapped.
-- r3spy: Your Eternal Reward's weight, 0.05 like the Kunai's and the Cloak and Dagger's; the lane recommends 0.10
-  (`TFSpy.cs`, the table of `e2f49e55c0`).
 - r4hit: a sentry is learnt from a hit (`SentriesFoundByHit`) only when the hit's number shows over it while the bot's
   sight line to it is blocked (the number's line is brush-only, tf_hud_account.cpp:622-625; sight's mask stops at
   props and moveables, not players). Building hits are told since the hurt-hook fix (pinned ctf_2fort Demoman/Engineer,
@@ -883,21 +881,6 @@ index-addressed model-name read for the speaker gender.
 
 **Owner:** the client port. **Next:** the serialised ABI pass for the slots.
 
-## The weapon catalogue orders mod sources by raw assembly name, which differs per side
-
-Added 2026-10-25 at tf2 1.9 (branch tf2-wpn).
-
-`HookOrder.Sorted` (`src/shared/managed/WeaponCatalog.cs`, used by
-`WeaponCatalog`, `AmmoCatalog` and `WeaponBehaviours`) sorts sources by
-`Assembly.GetName().Name`, ordinal. A mod's assemblies are named per side, so
-`TF2.Descent.Server` sorts before `TF2.Server` while `TF2.Client` sorts before
-`TF2.Descent.Client`: once a second mod layered on TF2 adds weapon or ammo rows,
-the server and the client number them differently, and the index is the wire
-format (`WeaponTypeId`, the ammo wire index). TF2's `TFWeaponHookChain` sorts by
-the name without its `.Server`/`.Client` suffix (`TFWeaponHookChain.Layer`) for
-this reason. Fix in the core: sort by that layer name, with a fact over two
-emitted assembly pairs. **Owner:** core. **Next:** before Descent adds a weapon row.
-
 ## TF2's convar change callbacks and its waiting-for-players default
 
 Added 2026-10-25 at tf2 1.3 (branch tf2-data).
@@ -985,21 +968,16 @@ leaves, and a same-instance reload the host accepts.
 **Owner:** descent and the host. **Next:** none until a hosted mod reloads a
 level; then the two changes above come first.
 
-## descent-death: P1+P2 on main; P3-P6 remain the plan's own work
+## descent-death: P1-P4 on main; P5 and P6 remain the plan's own work
 
-Added 2026-10-05 at main 8ec65287; status re-taken 2026-10-06 at main 043862af; P2 re-taken 2026-10-08; landed on main with the todo batch 2026-10-09.
+Added 2026-10-05 at main 8ec65287; re-taken 2026-12-05 at 16c5e752fb.
 
-P1 landed as `bc10ca92` (host-side hooks: `IPlayerDeathHook`, `IRespawnGate`, `Corpses.Keep`).
-P2 landed 2026-10-08 on todo-list (`01e24de3`..`1561f57d`, retired to `archive/descent-death-p2`):
-`IHostLink.RecordDeath/LootCorpse/TravelDirection.Corpse` and `DeathService`
-(keep-the-body, death screen, host told, hop-hold + respawn-gate + retry + 60 s kick,
-161 descent-leg facts; the lane's plan §5 note carries the gate record).
-Resume P3-P6 from main's tip following
-`docs/plans/plan_descent_death.md` §5 (P3 needs host SDK 2.5.0's anchor calls; P5 is a k3s live session).
-
-Re-checked 2026-10-20 at 4c808928c: P3 has not started (no teleporter entity
-in src/tf2_descent, no PlaceAnchor call anywhere in src). **Owner:** descent.
-**Next:** P3, once host SDK 2.5.0's anchor calls ship.
+P1 (`bc10ca92`) and P2 (`01e24de3`..`1561f57d`) landed in October. P3 (the teleporter anchors and the town's
+exit pads: `HostLink.Anchors.cs`, `src/tf2_descent/server/Portal/`, 3e2f0e0e42; the pads stand in a row at the
+town marker, not the plan's arc) and P4 (own body looted, another's and hardcore refused: `Corpses.cs`; a fresh
+instance re-created, `TownPortals.cs`) are on main. Open: P5 (the live hosted run of
+`docs/plans/plan_descent_death.md` §5) and P6 (the pad's view of the teleporter: no `WindowImposter` or
+render-to-target code exists). **Owner:** descent (lanes of 2026-12-05).
 
 ## Client port follow-ups (small)
 
@@ -1136,16 +1114,6 @@ Re-checked 2026-10-20 at 4c808928c: RenderOpKind DebugQuad is 111 and
 PopRenderTargetAndViewport 121 (src/client/interop/RenderPlanAbi.cs:704,721).
 **Owner:** the client port, at a later stage (user direction). **Next:** not
 scheduled.
-
-## Pyro vision's facts move to TF2.Tests
-
-Added 2026-10-12 by the C7 lane (client-r-c7), at the integrator's direction.
-
-`src/tf2_descent/tests/PyroVisionTests.cs` holds the facts for TF2.Client's `PyroVision`. The condition this waited on is met: `src/tf2/tests/TF2.Tests.csproj` is on main since TF2 Stage 0 (1c170dac2; re-measured 2026-10-20 at 4c808928c). Next: move the file there, unchanged apart from its namespace and the fixture lookup.
-
-PyroVision's `pyro_*` convars are TF2.Client's own declarations since viewpostprocess.cpp left (`PyroConVars.cs`); it reads them by name.
-
-**Owner:** TF2.
 
 ## One managed input system: ClientInputDevices and the UI's InputSystem
 
@@ -1675,7 +1643,7 @@ Per event:
 - Save and load: `SaveField`, `SaveCustom`, `NetStateTransfer`, `SaveTiers`; on the client `SaveTiers.cs:75` and `:118` rebuild the catalog per entity.
 - `ScriptedVars` and `NetEnums`: enum parsing per enum-typed map key, mostly at map load.
 
-Not resolved: `ServiceContainer.Resolve` builds `Add<T>()` services on first ask (31 registrations, not traced); `UiForm.IsDirty`'s `EqualityComparer<T>.Default` on struct fields without `IEquatable`; reflection-based JSON in `TF2DescentRules` and `InventoryStore`.
+Not resolved: `ServiceContainer.Resolve` builds `Add<T>()` services on first ask (31 registrations, not traced); `UiForm.IsDirty`'s `EqualityComparer<T>.Default` on struct fields without `IEquatable`; reflection-based JSON in TF2's `InventoryStore` (Descent's rules read `JsonDocument`, re-checked 2026-12-05).
 
 Worth adding: the crash fix's material thread marks are proven only live, with no live-gate step (`MaterialConfigConVars`).
 
@@ -1685,9 +1653,7 @@ Worth adding: the crash fix's material thread marks are proven only live, with n
 
 The rule's known false yes (`NavExtraHullStairTests.AHullIsStoodOnASillBesideAPostThatIsNoFloorWhenThePostTopsOutInsideTheVoxel`): a solid that is no floor (not walkable) and tops out inside the voxel over the feet, within the hull's box, is not asked. A sweep of the cells the new fit admits and the old one did not, looking for such a solid in the box (offline, same tip): ctf_2fort 7 of 1,073 such cells for 49 by 83 and 77 of 9,943 for 86 by 145 (45 to 94 for Descent's four hull sizes), overlaps of 0.2 to 10 units, mostly the slopes by the blue base (-3048 -3700); dm_lockdown 13 to 18 per hull size (e.g. -2920 1384, -4088 3176); none on Descent's levels (depth 1 to 5 seed 1 as built in the main checkout's pool, and the depth 1 fixture). Not fixed: a robot pressed against such a slope is what the movement steps over or slides off. **Owner:** the AI coordinator, if a bot is seen stuck at one.
 
-Found on the way: a depth 9 seed 1 built at this tip has no pool room, so `HordeNavDataTests.Every_class_reaches_every_room_of_depth_9_seed_1_pools_included` fails its premise in a tree that builds it (it skips elsewhere); every class reaches its 37 rooms. `SpawnDirectorTests`' comment on `A_robot_is_never_posted_where_its_hulls_floor_does_not_join_the_arrivals` still says depth 1 cuts rooms 6, 16 and 17 off. **Owner:** the Descent lane.
-
-Two more things follow from the fix. The game's own wide hull keeps the one-step rule, so a hull of the game's own size (48 by 82) is admitted in 160,775 cells on ctf_2fort, 9 more than the 160,766 the game stands in. Giving the body the same rule would change TF2's graph hashes and cache names: that needs a ruling. Descent's `DirectorSettings.FloorBoundSizes` (plan 4.7) was written for giants that cannot climb stairs, and the Descent lane should check whether it still holds.
+Two more things follow from the fix. The game's own wide hull keeps the one-step rule, so a hull of the game's own size (48 by 82) is admitted in 160,775 cells on ctf_2fort, 9 more than the 160,766 the game stands in. Giving the body the same rule would change TF2's graph hashes and cache names: that needs a ruling. Descent's `DirectorSettings.FloorBoundSizes` (plan 4.7) was written for giants that cannot climb stairs; checked 2026-12-05: with the level's nav reach the sill rule refuses nothing and stays only for a level with no nav (`SpawnDirector.Holds`, `src/tf2_descent/ai/Director/SpawnDirector.cs:115-129`).
 
 ## TF2 bots: stacked teammates at a later rally (2026-11-21)
 
@@ -1705,10 +1671,6 @@ From lane p6e (main after `694f4f618`). Its runs and notes were in that lane's `
 - **The host's client never loads the next map after `changelevel pl_badwater` with 12 bots.** In one of p6e's `bots-ctf` hand-runs, the server loaded the map but the listen host's client did not repaint within 180 s. The same changelevel with no bots repainted fine. That is one occurrence in three hand-runs. `bots-ctf` will go red on it if it recurs. Find out whether it is the bots' disconnect, the map's size or the client's load.
 - **The flag rooms (±600 ∓3427):** live, bots stand next to the intel dais at (444 -3420 -176) reporting "OffGraph cell -1, next none", 15-22 reports per 6 runs. An offline probe at the same spot finds a cell and a 39 u crouch-jump, so it is not reproduced.
 - **"Dropped flag trace started solid!":** the TF2 mod sometimes leaves a dropped flag in mid-air, and bots gather under it. Seen at (371.5 2339.5 224.6), (168.8 749.1 6.9), (266.1 -2918.9 -151.0), (150.4 -2206.0 -57.5), (-419.2 3401.3 -125.0), (179.7 1516.4 262.5) on ctf_2fort, and at (1055 424) on ss_ai_tf_jump. This is a TF2 game fault (src/tf2), not the AI's.
-
-## Descent: make descent-install then any build is refused as stale (2026-11-11)
-
-Found by the Descent horde spike (`docs/plans/tf2_descent/plan_descent_logic.md` 3.11). `make descent-install` links a linked level into the mod's `pool/maps`; the setup check that `make debug` and `make headless` run then calls those links stale and stops ("remove stale ..."). The spike copied the three files (`.bsp`, `.nav3d`, `.map2d`) into `bin/<config>/mods/tf2_descent/pool/maps/` instead. Either the install copies, or the setup check knows the pool. The map session owns both.
 
 ## gib-ragdoll's budget: the fan debris' friction crossings (2026-11-13)
 
@@ -1728,16 +1690,6 @@ boundary-design task). **Owner:** the live gate / the physics boundary.
 **Next:** check in stock whether those debris settle against the fan (the
 A/B probe technique); if they rub there too, batch Friction natively into
 the event ring rather than one crossing per report.
-
-## TF2: the spawner's generic pipe is born unfaced and unspun (2026-11-24)
-
-From the r2s4 review (lane r2s4, worktree ss-r2-s4). `ITFProjectileSpawner.Spawn` (`TFProjectileSpawner.cs`, the
-pipe arm of its switch), the launch Descent's robots use, creates the pipe with `Born(className, origin)`: facing
-(0, 0, 0) and with no spin. The weapons' own launch (`TFProjectileEffects`) was fixed in `ba5c8d873a` to stock's
-`CreateNoSpawn( class, position, angEyes, owner )` and the doubled `AngularImpulse( 600, rand, 0 )` in the body's
-own axes (`TFProjectileEffects.GrenadeSpin`); without them a pipe thrown along y flies broadside and takes about
-1.6 times stock's air drag. Born it facing the request's velocity (or angles the request carries) and spin it
-through `GrenadeSpin`, with a fact on the spawner's pipe.
 
 ## tools/stock-ab/build-stock: this repo's render tracer no longer compiles in stock's TF client (2026-11-24)
 

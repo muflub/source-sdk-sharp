@@ -6,7 +6,8 @@ using SourceSharp.Ai.Server;
 namespace SourceSharp.Ai.Server.Senses;
 
 /// <summary>One scoreboard row as every client's HUD has it (the player resource's kills and deaths).</summary>
-public readonly record struct ScoreRow(ActorId Actor, int Frags, int Deaths);
+/// <summary>One scoreboard row: its frags and deaths, and its team and class columns (0 where the game shows none).</summary>
+public readonly record struct ScoreRow(ActorId Actor, int Frags, int Deaths, int Team = 0, int Class = 0);
 
 /// <summary>
 /// The bots' kill feed, for a game that builds its own from what its clients' feed shows (TF2's <c>player_death</c>
@@ -64,7 +65,7 @@ public sealed class CombatTap(AiSenses senses, VisionPass vision, AiBots bots, I
 
     private readonly List<AiEvent> _events = new();
     private readonly List<ScoreRow> _rows = new();
-    private readonly Dictionary<ActorId, (int Frags, int Deaths, int Rank)> _shown = new();
+    private readonly Dictionary<(ActorId Bot, ActorId Actor), (int Frags, int Deaths, int Rank, int Team, int Class)> _shown = new();
     private readonly Dictionary<int, bool> _alive = new();
     private readonly Dictionary<int, int> _lastHit = new();
     private readonly Dictionary<(ActorId Bot, ActorId Actor), int> _toldTeam = new();
@@ -332,8 +333,9 @@ public sealed class CombatTap(AiSenses senses, VisionPass vision, AiBots bots, I
             ActorId actor = ActorDirectory.HumanActor(slot, player);
             if (!WatchingChanged(_watching, slot, actor, Spectators.Is(players, player), out bool watching))
                 continue;
-            // Back on the board as anyone new is.
-            _shown.Remove(actor);
+            // Back on the board as anyone new is: every bot is told the row again.
+            foreach ((ActorId Bot, ActorId Actor) key in _shown.Keys.Where(k => k.Actor == actor).ToArray())
+                _shown.Remove(key);
             foreach (AiBot b in bots.Bots)
                 _events.Add(AiEvent.ActorSpectating(b.Id, tick, actor, watching));
         }
@@ -352,7 +354,8 @@ public sealed class CombatTap(AiSenses senses, VisionPass vision, AiBots bots, I
     /// <summary>
     /// The rows of those in the game (§4.1, §5.4): a spectator atop the board is nobody's leader.
     /// </summary>
-    public static void RowsInTheGame(IEnumerable<(EntityHandle Player, PlayerRecord Record)> all, Func<EntityHandle, int> slotOf, Func<int, ActorId> botIn, IEnginePlayers players, List<ScoreRow> into)
+    public static void RowsInTheGame(IEnumerable<(EntityHandle Player, PlayerRecord Record)> all, Func<EntityHandle, int> slotOf, Func<int, ActorId> botIn, IEnginePlayers players, List<ScoreRow> into,
+                                     Func<EntityHandle, int>? teamOf = null, Func<EntityHandle, int>? classOf = null)
     {
         ArgumentNullException.ThrowIfNull(all);
         ArgumentNullException.ThrowIfNull(slotOf);
@@ -365,7 +368,8 @@ public sealed class CombatTap(AiSenses senses, VisionPass vision, AiBots bots, I
             if (slot is < 1 or >= VisionPass.Slots || Spectators.Is(players, player))
                 continue;
             ActorId bot = botIn(slot);
-            into.Add(new ScoreRow(bot.IsValid ? bot : ActorDirectory.HumanActor(slot, player), record.Kills, record.Deaths));
+            into.Add(new ScoreRow(bot.IsValid ? bot : ActorDirectory.HumanActor(slot, player), record.Kills, record.Deaths, teamOf?.Invoke(player) ?? 0,
+                                  classOf?.Invoke(player) ?? 0));
         }
     }
 
@@ -441,16 +445,42 @@ public sealed class CombatTap(AiSenses senses, VisionPass vision, AiBots bots, I
 
     private void Scores(Tick tick)
     {
-        RowsInTheGame(directory.All, entities.GetIndex, BotIn, players, _rows);
-        int[] ranks = Ranks(_rows);
-        for (int i = 0; i < _rows.Count; i++)
+        RowsInTheGame(directory.All, entities.GetIndex, BotIn, players, _rows, teams.TeamOf, game.View.ScoreboardClass);
+        TellRows(_rows, Ranks(_rows), BotIds(), _shown, tick, _events);
+    }
+
+    /// <summary>
+    /// Each bot is told each row when what its scoreboard shows of it differs from what that bot was last told: frags, deaths,
+    /// rank, team, and the class for a row on the bot's own team (0 for another's, whose class the board does not show). Told
+    /// per bot, as <see cref="TellTeams"/> is, so a bot added after a row was sent is told it, and a class change with no score
+    /// change is news.
+    /// </summary>
+    public static void TellRows(IReadOnlyList<ScoreRow> rows, int[] ranks, ReadOnlySpan<ActorId> bots,
+                                Dictionary<(ActorId Bot, ActorId Actor), (int Frags, int Deaths, int Rank, int Team, int Class)> told, Tick tick, List<AiEvent> into)
+    {
+        ArgumentNullException.ThrowIfNull(rows);
+        ArgumentNullException.ThrowIfNull(ranks);
+        ArgumentNullException.ThrowIfNull(told);
+        ArgumentNullException.ThrowIfNull(into);
+        foreach (ActorId b in bots)
         {
-            ScoreRow r = _rows[i];
-            if (_shown.TryGetValue(r.Actor, out var was) && was == (r.Frags, r.Deaths, ranks[i]))
-                continue;
-            _shown[r.Actor] = (r.Frags, r.Deaths, ranks[i]);
-            foreach (AiBot b in bots.Bots)
-                _events.Add(AiEvent.ScoreboardRow(b.Id, tick, r.Actor, r.Frags, r.Deaths, ranks[i]));
+            int own = 0;
+            foreach (ScoreRow r in rows)
+            {
+                if (r.Actor == b)
+                    own = r.Team;
+            }
+
+            for (int i = 0; i < rows.Count; i++)
+            {
+                ScoreRow r = rows[i];
+                int cls = own != 0 && r.Team == own ? r.Class : 0;
+                var shown = (r.Frags, r.Deaths, ranks[i], r.Team, cls);
+                if (told.TryGetValue((b, r.Actor), out var was) && was == shown)
+                    continue;
+                told[(b, r.Actor)] = shown;
+                into.Add(AiEvent.ScoreboardRow(b, tick, r.Actor, r.Frags, r.Deaths, ranks[i], r.Team, cls));
+            }
         }
     }
 }

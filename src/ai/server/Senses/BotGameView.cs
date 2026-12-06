@@ -75,6 +75,12 @@ public interface IBotGameView
     bool Frozen(EntityHandle bot);
 
     /// <summary>
+    /// The class <paramref name="player"/>'s scoreboard row shows, as the game's scoreboard draws it for his own team (TF2's
+    /// class icon: his real class, a disguise or not); 0 for a game without classes. The tap gives it only to his teammates.
+    /// </summary>
+    int ScoreboardClass(EntityHandle player) => 0;
+
+    /// <summary>
     /// What <paramref name="attacker"/>'s client shows of its own hit on the player <paramref name="victim"/>, before where it
     /// shows and whether the attacker could see it there (lane r3hit): TF2's damage number and hit sound skip an enemy Spy
     /// cloaked or dressed in the attacker's team unless his Dead Ringer is out and ready (stock's DisplayDamageFeedback,

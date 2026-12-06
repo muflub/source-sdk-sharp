@@ -325,7 +325,8 @@ public sealed class BotMemory
     public void Apply(in AiEvent e)
     {
         // The bot is not one of the actors it remembers (its own scoreboard
-        // row and kill-feed line are its HUD's, not an opponent's).
+        // row and kill-feed line are its HUD's, not an opponent's). A building
+        // line it scored is still a building the feed shows it destroyed.
         if (e.Kind == AiEventKind.ActorTeam && e.Other == Bot)
         {
             if (e.Code != Team)
@@ -333,7 +334,7 @@ public sealed class BotMemory
             return;
         }
 
-        if (e.Other == Bot && e.Kind is not (AiEventKind.Killed or AiEventKind.Damaged))
+        if (e.Other == Bot && e.Kind is not (AiEventKind.Killed or AiEventKind.Damaged or AiEventKind.BuildingDestroyed))
             return;
 
         if (e.Kind == AiEventKind.ActorSpectating)

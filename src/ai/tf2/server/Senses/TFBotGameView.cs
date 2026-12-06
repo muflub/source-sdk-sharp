@@ -115,6 +115,10 @@ public sealed class TFBotGameView(ITFActorFacts actors, ITFPlayerData players, I
     /// </summary>
     public bool Frozen(EntityHandle bot) => rounds.State == RoundState.Preround && restartFreeze.Value;
 
+    /// <summary>The class icon on <paramref name="player"/>'s scoreboard row, as his teammates' scoreboards draw it: his real class.</summary>
+    public int ScoreboardClass(EntityHandle player)
+        => player != EntityHandle.None && actors.TryRead(player.EntryIndex, out TFActorFacts them) ? (int)them.Class : 0;
+
     public HitFeedback HitShown(EntityHandle attacker, EntityHandle victim, bool critical)
     {
         if (players.Networked(victim.EntryIndex) is not { } state || !actors.TryRead(victim.EntryIndex, out TFActorFacts them))

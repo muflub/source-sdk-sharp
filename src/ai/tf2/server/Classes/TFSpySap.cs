@@ -283,9 +283,11 @@ public sealed partial class TFDecider
         /// <summary>
         /// The building's own Engineer in sight within <see cref="EngineerFirstRange"/>, between the Spy and the building
         /// (stock :70-78): his actor, to stab before the sap. The owner is the name the building's target ID shows. Stock
-        /// suspends the sap into <c>CTFBotSpyAttack</c>, the Spy's fight here; an Engineer that fight let go
-        /// (<see cref="LetGo"/>: facing the Spy, no swing for twice <see cref="StallSeconds"/>) ends it, and the sap goes on as
-        /// stock's resumes after its attack.
+        /// suspends the sap into <c>CTFBotSpyAttack</c>, the Spy's fight here. The port's own stall rule ends the hold: the
+        /// Engineer that fight let go (<see cref="LetGoActor"/>, that actor only: facing the Spy, no swing for twice
+        /// <see cref="StallSeconds"/>) holds the sap no longer, and the sap goes on with him alive. Stock's attack has no stall
+        /// exit and would suspend the sap again (docs/divergences.md; coordinator ruling 2026-12-05: without it the Spy held
+        /// for good where the port's attack stalls).
         /// </summary>
         private bool EngineerFirst(int index, out ActorId engineer)
         {
@@ -295,7 +297,7 @@ public sealed partial class TFDecider
             foreach (ref readonly ActorFacts f in D._view.Sighted)
             {
                 if (f.Class != (int)TFClass.Engineer || TeamRule.Friends(D._self.Team, f.Team) || (b.Owner > 0 && f.NameSlot != b.Owner)
-                    || LetGo(f.Id, f.Origin))
+                    || LetGoActor(f.Id))
                     continue;
                 AiVector toEngineer = f.Origin - D._self.Origin;
                 if (toEngineer.Length > EngineerFirstRange || toEngineer.Length >= toBuilding.Length

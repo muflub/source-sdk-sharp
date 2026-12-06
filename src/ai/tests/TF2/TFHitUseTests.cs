@@ -318,14 +318,19 @@ public sealed class TFHitUseTests
         Assert.Equal((77, 2, 1), (s.Id, s.Level, f.Decider.SentriesFoundByHit));
     }
 
-    /// <summary>Lane r4hit's counter: a sentry a hit found that the kill feed then names destroyed is counted, once.</summary>
-    [Fact]
-    public void ASentryAHitFoundThenDestroyedIsCountedOnce()
+    /// <summary>
+    /// Lane r4hit's counter: a sentry a hit found that the kill feed then names destroyed is counted, once, whoever the line
+    /// names, the bot itself too (review r5-spy-2 F1: the memory dropped a feed line naming the bot).
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ASentryAHitFoundThenDestroyedIsCountedOnce(bool byTheBot)
     {
         TFField f = Sure();
         f.StepHearing(TFField.Self(Mid), null, [SentryHit(f, TFField.Blue)]);
         Assert.Equal(0, f.Decider.HitFoundSentriesDestroyed);
-        f.StepHearing(TFField.Self(Mid), null, [AiEvent.BuildingDestroyed(f.Bot, new Tick(f.Tick + 1), 77, Enemy)]);
+        f.StepHearing(TFField.Self(Mid), null, [AiEvent.BuildingDestroyed(f.Bot, new Tick(f.Tick + 1), 77, byTheBot ? f.Bot : Enemy)]);
         f.StepHearing(TFField.Self(Mid), null, []);
         f.StepHearing(TFField.Self(Mid), null, []);
         Assert.Equal(1, f.Decider.HitFoundSentriesDestroyed);

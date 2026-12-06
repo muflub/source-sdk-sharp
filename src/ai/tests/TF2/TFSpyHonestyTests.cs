@@ -2,6 +2,7 @@ using SourceSharp.Abi;
 using SourceSharp.Shared;
 using SourceSharp.Server;
 using SourceSharp.Ai.TF2.Senses;
+using SourceSharp.Ai.Tests.Senses;
 using TF2.Server.Player;
 using TF2.Shared;
 using Xunit;
@@ -46,6 +47,22 @@ public sealed class TFSpyHonestyTests
     private readonly TFPlayerLives _lives = new();
 
     private static readonly ActorId SpyActor = new(5, 4);
+
+    /// <summary>
+    /// The scoreboard's class icon is the player's real class, a disguise or not (review r5-snp2: the tap had no class
+    /// source, so every row's class was 0); a slot with no player reads 0. The tap gives it only to the row's teammates.
+    /// </summary>
+    [Fact]
+    public void TheScoreboardsClassIsTheRealOne()
+    {
+        var world = new SenseWorld();
+        SenseWorld.Player sniper = world.Add(2, new AiVector(0, 0, 0)), spy = world.Add(5, new AiVector(100, 0, 0));
+        _facts.By[sniper.Handle.EntryIndex] = Player(TFClass.Sniper, TFTeam.Red);
+        _facts.By[spy.Handle.EntryIndex] = Spy();
+        var view = new TFBotGameView(_facts, null!, null!, null!, null!, null!, null!, null!, null!, null!, _lives,
+                                     DeclaredConVars.Fresh<TFAvoidTeammatesConVar>(), null!, null!);
+        Assert.Equal(((int)TFClass.Sniper, (int)TFClass.Spy, 0), (view.ScoreboardClass(sniper.Handle), view.ScoreboardClass(spy.Handle), view.ScoreboardClass(EntityHandle.None)));
+    }
 
     [Fact]
     public void AnAliasesRowIsApartFromTheRealPlayersInItsSlot()

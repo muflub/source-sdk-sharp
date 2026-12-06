@@ -27,9 +27,9 @@ reverse): they are separate baselines (lane r4fast's cp_granary arms differed); 
 Each arm and the report also carry "steam" (loggedon, on, off or unknown: the game server's Steam state, asked with
 cs_sv_steam_status at the end of the run; the report says "mixed" when the arms differ), and the table and --rescore
 refuse arms whose states differ, naming each arm's: a Steam-less game and a Steam-up one are separate baselines too.
-A dedicated game is handed both of its installs (SOURCESHARP_ENGINE_DIR, SOURCESHARP_EXE_DIR, read once from the Steam
-libraries on disk by tools/ai-scenario's dedicated_installs), so a dedicated batch never asks the Steam client and runs
-with Steam stopped; a listen game still needs Steam running. Each game counts console lines from a log of its own, so many runs at once do not see each other's lines. In each arm
+A dedicated game runs through `make dedicated`, which names both of its installs to the launcher (tools/steam_installs.py,
+from the Steam libraries on disk), so a dedicated batch never asks the Steam client and runs with Steam stopped; a
+listen game still needs Steam running. Each game counts console lines from a log of its own, so many runs at once do not see each other's lines. In each arm
 --bots bots are added: the first --pinned of them pinned (`ai_bot_add <name> hard team=2|3 class=<c> archetype=<a>`),
 split between the teams, the rest picked by the composition. The arm pins --class (and --archetype, each a comma list taken
 in turn for a mixed team, and --items:
@@ -497,14 +497,6 @@ def self_test():
         check(where == ("ctf_2fort", "release") and how == {"extra": "+maxplayers 16 +tf_bot_x 1", "mod": "tf2", "dedicated": dedicated,
                                                              "timescale": 4.0, "lockstep": None, "fast": dedicated},
               "an arm's game is the map's on the tf2 mod with room for 16, dedicated, timescaled and locked as asked: %r %r" % (where, how))
-
-    for dedicated in (False, True):
-        _, how = game_args(types.SimpleNamespace(map="cp_granary", config="debug", extra="", dedicated=dedicated, timescale=1.0, lockstep=None,
-                                                 fast=False))
-        env = sc.game_env({}, "/a", "27300", "/t", how["dedicated"], {"SOURCESHARP_ENGINE_DIR": "/e", "SOURCESHARP_EXE_DIR": "/x"})
-        names = (env.get("SOURCESHARP_ENGINE_DIR"), env.get("SOURCESHARP_EXE_DIR"))
-        check(names == (("/e", "/x") if dedicated else (None, None)),
-              "a dedicated arm's game is handed both installs (no Steam lookup), a listen arm's neither: %r" % (names,))
 
     base = {"arm": "arm", "class": "soldier", "archetype": "", "pinned": {"kills": 3}}
     same = [dict(base, steam="off"), dict(base, arm="control", steam="off")]
