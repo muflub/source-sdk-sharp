@@ -5,9 +5,11 @@ namespace SourceSharp.Tests;
 
 /// <summary>
 /// The published source# with a stand-in engine (a shell script that records
-/// its pid and becomes <c>sleep 600</c>), started by a stand-in driver (bash)
-/// the way a tool starts a game. A tool game must go when its driver is
-/// SIGKILLed and when the launcher itself is; a played game must not.
+/// its pid and becomes <c>sleep 600</c>), started by a stand-in tool (bash).
+/// An owned game (<c>SOURCESHARP_OWNER</c>, set by the tool, reaching the
+/// launcher through a shell as make's recipe passes it) must go when its owner
+/// is SIGKILLed and when the launcher itself is; a game that names no owner,
+/// a tool's --keep game included, must stay whatever happens to its starter.
 /// <c>-engine</c> names the engine directory, so Steam is never asked.
 /// </summary>
 [System.Runtime.Versioning.SupportedOSPlatform("linux")]
@@ -35,9 +37,13 @@ public sealed class LauncherDriverTests : IDisposable
     /// <summary>
     /// A game directory holding a copy of the published launcher (it reads the
     /// mods.yaml beside its own binary), and an engine directory holding the
-    /// stand-in hl2_linux64. Starts the driver; returns (driver, launcher, game) pids.
+    /// stand-in hl2_linux64. Starts the tool: with <paramref name="owned"/> it
+    /// names itself the owner, and it starts the launcher under a shell of its
+    /// own (make, sh, source#); with <paramref name="toolWaits"/> false it starts
+    /// the launcher as its direct child and exits a second later (--keep). Every launch is a tool
+    /// game (-toolgame). Returns (tool, launcher, game) pids.
     /// </summary>
-    private (int Driver, int Launcher, int Game) Start(bool toolGame)
+    private (int Tool, int Launcher, int Game) Start(bool owned, bool toolWaits = true)
     {
         string published = RepoLayout.Repo("bin", "debug", "source#");
         Assert.True(File.Exists(published), $"{published} is not built: make debug");
@@ -55,19 +61,27 @@ public sealed class LauncherDriverTests : IDisposable
         File.SetUnixFileMode(launcher, exec);
         File.SetUnixFileMode(standIn, exec);
 
+        // The recipe shell: "; wait" keeps it source#'s parent, as make's
+        // `source# ...; status=$?` does, so a killed tool never reparents source#.
+        string recipe = "bash -c '\"$0\" -engine \"$1\" -toolgame > \"$2.log\" 2>&1 & echo $! > \"$2\"; wait' \"$0\" \"$1\" \"$2\"";
+        // A tool that does not wait starts source# as its own child and exits,
+        // as live-gate --keep does (bash -c "... exec ./source# ..."), so
+        // source# is reparented: the case a parent watch got wrong.
+        string direct = "\"$0\" -engine \"$1\" -toolgame > \"$2.log\" 2>&1 & echo $! > \"$2\"; sleep 1";
+        string tool = (owned ? "export SOURCESHARP_OWNER=$$; " : "") + (toolWaits ? recipe + "; true" : direct);
         var psi = new ProcessStartInfo("/bin/bash") { UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true };
-        foreach (string a in new[] { "-c", "\"$0\" -engine \"$1\" $3 > \"$2.log\" 2>&1 & echo $! > \"$2\"; wait",
-                                     launcher, engine, LauncherPidFile, toolGame ? "-toolgame" : "-novid" })
+        foreach (string a in new[] { "-c", tool, launcher, engine, LauncherPidFile })
             psi.ArgumentList.Add(a);
+        psi.Environment.Remove("SOURCESHARP_OWNER");
         psi.Environment["SS_STANDIN_PIDFILE"] = GamePidFile;
-        using var driver = Process.Start(psi)!;
-        _pids.Add(driver.Id);
+        using var toolProcess = Process.Start(psi)!;
+        _pids.Add(toolProcess.Id);
 
         int launcherPid = ReadPid(LauncherPidFile);
         _pids.Add(launcherPid);
         int gamePid = ReadPid(GamePidFile);
         _pids.Add(gamePid);
-        return (driver.Id, launcherPid, gamePid);
+        return (toolProcess.Id, launcherPid, gamePid);
     }
 
     private int ReadPid(string file)
@@ -117,22 +131,23 @@ public sealed class LauncherDriverTests : IDisposable
     }
 
     [LinuxDebugBuildFact(Why)]
-    public void AToolGameGoesWhenItsDriverIsKilled()
+    public void AnOwnedGameGoesWhenItsOwnerIsKilledThroughTheShellBetween()
     {
-        var (driver, launcher, game) = Start(toolGame: true);
+        var (tool, launcher, game) = Start(owned: true);
         Thread.Sleep(1500);
-        Assert.True(Alive(game), "a tied game runs while its driver does; the tie is not a kill on start");
+        Assert.True(Alive(game), "an owned game runs while its owner does; the tie is not a kill on start");
 
-        Process.GetProcessById(driver).Kill();
+        Process.GetProcessById(tool).Kill();
 
-        Assert.True(GoneWithin(game, Grace), $"the game ({game}) outlived its SIGKILLed driver by {Grace.TotalSeconds} s");
-        Assert.True(GoneWithin(launcher, Grace), $"the launcher ({launcher}) outlived its SIGKILLed driver");
+        Assert.True(GoneWithin(game, Grace),
+            $"the game ({game}) outlived its SIGKILLed owner by {Grace.TotalSeconds} s, the shell between them still up");
+        Assert.True(GoneWithin(launcher, Grace), $"the launcher ({launcher}) outlived its owner too");
     }
 
     [LinuxDebugBuildFact(Why)]
-    public void AToolGameGoesWhenItsLauncherIsKilled()
+    public void AnOwnedGameGoesWhenItsLauncherIsKilled()
     {
-        var (_, launcher, game) = Start(toolGame: true);
+        var (_, launcher, game) = Start(owned: true);
 
         Process.GetProcessById(launcher).Kill();
 
@@ -140,13 +155,23 @@ public sealed class LauncherDriverTests : IDisposable
     }
 
     [LinuxDebugBuildFact(Why)]
-    public void AGameAPersonPlaysOutlivesAKilledDriver()
+    public void AToolGameThatNamesNoOwnerStaysWhenItsToolExitsOnPurpose()
     {
-        var (driver, _, game) = Start(toolGame: false);
+        var (tool, _, game) = Start(owned: false, toolWaits: false);
 
-        Process.GetProcessById(driver).Kill();
+        Assert.True(GoneWithin(tool, Grace), "the --keep tool exits once its game is up");
+        Assert.False(GoneWithin(game, TimeSpan.FromSeconds(3)),
+            "live-gate --keep and concurrent-start --keep-stalled leave their game up on purpose");
+    }
+
+    [LinuxDebugBuildFact(Why)]
+    public void AToolGameThatNamesNoOwnerStaysWhenItsToolIsKilled()
+    {
+        var (tool, _, game) = Start(owned: false);
+
+        Process.GetProcessById(tool).Kill();
 
         Assert.False(GoneWithin(game, TimeSpan.FromSeconds(3)),
-            "a game started without -toolgame is not tied: the same kill leaves it running (the control the other two facts need)");
+            "with no owner named nothing ties the game: the same kill that stops an owned game leaves this one (the control)");
     }
 }

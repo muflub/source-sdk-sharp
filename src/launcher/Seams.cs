@@ -29,11 +29,12 @@ internal interface IProcessRunner
 {
     /// <summary>
     /// Runs to completion with the launcher's stdio; returns how it ended.
-    /// <paramref name="followDriver"/>: the game goes when whatever started the
-    /// launcher dies, and when the launcher itself is killed (a tool's game).
+    /// <paramref name="owner"/>: the pid the game belongs to (-owner); the game
+    /// goes when that process dies and when the launcher itself is killed.
+    /// Null: nothing stops the game but itself.
     /// </summary>
     GameExit Run(string exe, IReadOnlyList<string> args, IReadOnlyDictionary<string, string> env, string workingDir,
-                 bool followDriver);
+                 int? owner);
 }
 
 internal interface IRlimit

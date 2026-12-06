@@ -751,11 +751,6 @@ public class FrameLifecycleTests
         // has to be unique.
         (typeof(WorldSkybox), 900),
 
-        // player-msgs: each player's client-data update, the frame's Damage
-        // message (CHL2_Player::UpdateClientData). At the same point as the fog
-        // and the skybox, after both only because a stage value is unique.
-        (typeof(PlayerClientData), 1000),
-
         // plan_physics_bones_native_zero 2.3: the queued physics impact and
         // break sounds, CPhysicsHook::PreClientUpdate's. Stock ran that row
         // FIRST, before the sound controller, so it is numbered below every

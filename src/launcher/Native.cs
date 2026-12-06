@@ -92,7 +92,7 @@ internal sealed unsafe class NativeSteam : ISteam
 }
 
 /// <summary>Starts the engine with the launcher's own stdio, and waits.</summary>
-internal sealed partial class ProcessRunner : IProcessRunner
+internal sealed class ProcessRunner : IProcessRunner
 {
     /// <summary>
     /// util-linux's setpriv: run as <c>setpriv --pdeathsig KILL -- engine args</c>
@@ -103,25 +103,77 @@ internal sealed partial class ProcessRunner : IProcessRunner
     /// </summary>
     internal const string SetPriv = "/usr/bin/setpriv";
 
-    /// <summary>How often a tied launch asks whether its driver is still there.</summary>
-    private const int DriverPollMs = 500;
-
-    [LibraryImport("libc")]
-    private static partial int getppid();
+    /// <summary>How often an owned launch asks whether its owner is still there.</summary>
+    private const int OwnerPollMs = 500;
 
     /// <summary>
-    /// The command a tied launch runs: the engine under <paramref name="setPriv"/>'s
+    /// The command an owned launch runs: the engine under <paramref name="setPriv"/>'s
     /// --pdeathsig KILL when it is there, else the engine as it is. PURE.
     /// </summary>
     internal static (string Exe, List<string> Args) TiedCommand(string exe, IReadOnlyList<string> args, bool setPriv)
         => setPriv ? (SetPriv, ["--pdeathsig", "KILL", "--", exe, .. args]) : (exe, [.. args]);
 
-    public GameExit Run(string exe, IReadOnlyList<string> args, IReadOnlyDictionary<string, string> env, string workingDir,
-                        bool followDriver)
+    /// <summary>
+    /// A /proc/PID/stat line's start time (clock ticks since boot, which tells
+    /// a reused pid from the process that had it) and whether it is a zombie;
+    /// null if the text is not a stat line. The command name may hold spaces
+    /// and parentheses, so the fields are counted from its last ')'. PURE.
+    /// </summary>
+    internal static (ulong Start, bool Zombie)? ParseStat(string stat)
     {
-        // Linux only: Windows has neither PR_SET_PDEATHSIG nor getppid, and its
-        // tools' games are not left behind by a dead lane.
-        bool tied = followDriver && OperatingSystem.IsLinux();
+        int close = stat.LastIndexOf(')');
+        if (close < 0 || close + 2 > stat.Length)
+            return null;
+        string[] f = stat[(close + 2)..].Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        // f[0] is field 3 (state), f[19] field 22 (starttime).
+        if (f.Length < 20 || !ulong.TryParse(f[19], out ulong start))
+            return null;
+        return (start, f[0] == "Z");
+    }
+
+    /// <summary>
+    /// Whether the owner recorded at launch (<paramref name="start"/> from its
+    /// stat then) is gone now: no stat, a zombie nobody has reaped, or its pid
+    /// taken by another process. <paramref name="stat"/> gives a pid's stat text,
+    /// or null when there is none. PURE.
+    /// </summary>
+    internal static bool OwnerGone(string? stat, ulong start)
+        => stat is null || ParseStat(stat) is not { } s || s.Zombie || s.Start != start;
+
+    private static string? ProcStat(int pid)
+    {
+        try
+        {
+            return File.ReadAllText($"/proc/{pid}/stat");
+        }
+        catch (IOException)
+        {
+            return null;
+        }
+        catch (UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
+
+    public GameExit Run(string exe, IReadOnlyList<string> args, IReadOnlyDictionary<string, string> env, string workingDir,
+                        int? owner)
+    {
+        // Linux only: Windows has no PR_SET_PDEATHSIG and no /proc to watch the
+        // owner through, and its tools' games are not left behind by a dead lane.
+        bool tied = owner is not null && OperatingSystem.IsLinux();
+        ulong ownerStart = 0;
+        if (tied)
+        {
+            // Read before the game starts: an owner already gone (it died while
+            // the launcher started, or between restarts) never gets a game.
+            if (ProcStat(owner!.Value) is not string text || ParseStat(text) is not { Zombie: false } s)
+            {
+                Console.Error.WriteLine($"source#: the game's owner ({owner}) is not running; not starting the game");
+                return new GameExit(1, 0);
+            }
+            ownerStart = s.Start;
+        }
         bool setPriv = tied && File.Exists(SetPriv);
         if (tied && !setPriv)
             Console.Error.WriteLine($"source#: no {SetPriv}: this game outlives the launcher if the launcher is killed");
@@ -139,11 +191,6 @@ internal sealed partial class ProcessRunner : IProcessRunner
         foreach (var (k, v) in env)
             psi.Environment[k] = v;
 
-        // The driver as it was before the game started: a tool game's launcher
-        // is reparented when the tool that started it dies (to init or a
-        // subreaper), and that is when the game goes too.
-        int driver = tied ? getppid() : 0;
-
         using var process = Process.Start(psi)
             ?? throw new InvalidOperationException($"could not start {exe}");
 
@@ -160,13 +207,14 @@ internal sealed partial class ProcessRunner : IProcessRunner
         int pid = process.Id;
         if (tied)
         {
-            while (!process.WaitForExit(DriverPollMs))
+            while (!process.WaitForExit(OwnerPollMs))
             {
-                int parent = getppid();
-                if (parent == driver)
+                if (!OwnerGone(ProcStat(owner!.Value), ownerStart))
                     continue;
-                Console.Error.WriteLine($"source#: the process that started this game ({driver}) is gone; stopping the game ({pid})");
+                // The kill first: stderr may be a pipe nobody reads any more.
                 try { process.Kill(); } catch (InvalidOperationException) { }
+                try { Console.Error.WriteLine($"source#: the game's owner ({owner}) is gone; stopped the game ({pid})"); }
+                catch (IOException) { }
                 break;
             }
         }

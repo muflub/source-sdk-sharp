@@ -147,7 +147,7 @@ static void *const s_FileSystemSlots[] = {
 static const SSForwarderTable s_FileSystemTable = { s_FileSystemSlots, 5 };
 
 //-----------------------------------------------------------------------------
-// EngineServer: 34 forwarder(s) over IVEngineServer.
+// EngineServer: 35 forwarder(s) over IVEngineServer.
 //-----------------------------------------------------------------------------
 // bool IVEngineServer::IsDedicatedServer( void )
 static bool SSFwd_EngineServer_IsDedicatedServer( IVEngineServer *self ) { return self->IsDedicatedServer(); }
@@ -217,6 +217,8 @@ static edict_t * SSFwd_EngineServer_CreateFakeClientEx( IVEngineServer *self, co
 static int SSFwd_EngineServer_IndexOfEdict( IVEngineServer *self, const edict_t * a0 ) { return self->IndexOfEdict( a0 ); }
 // void IVEngineServer::SetFakeClientConVarValue( edict_t *, const char *, const char * )
 static void SSFwd_EngineServer_SetFakeClientConVarValue( IVEngineServer *self, edict_t * a0, const char * a1, const char * a2 ) { self->SetFakeClientConVarValue( a0, a1, a2 ); }
+// void IVEngineServer::SetDedicatedServerBenchmarkMode( bool )
+static void SSFwd_EngineServer_SetDedicatedServerBenchmarkMode( IVEngineServer *self, bool a0 ) { self->SetDedicatedServerBenchmarkMode( a0 ); }
 
 static void *const s_EngineServerSlots[] = {
 	reinterpret_cast< void * >( &SSFwd_EngineServer_IsDedicatedServer ),
@@ -253,9 +255,10 @@ static void *const s_EngineServerSlots[] = {
 	reinterpret_cast< void * >( &SSFwd_EngineServer_CreateFakeClientEx ),
 	reinterpret_cast< void * >( &SSFwd_EngineServer_IndexOfEdict ),
 	reinterpret_cast< void * >( &SSFwd_EngineServer_SetFakeClientConVarValue ),
+	reinterpret_cast< void * >( &SSFwd_EngineServer_SetDedicatedServerBenchmarkMode ),
 };
 
-static const SSForwarderTable s_EngineServerTable = { s_EngineServerSlots, 34 };
+static const SSForwarderTable s_EngineServerTable = { s_EngineServerSlots, 35 };
 
 //-----------------------------------------------------------------------------
 // UniformRandomStream: 2 forwarder(s) over IUniformRandomStream.

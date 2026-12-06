@@ -21,8 +21,13 @@ static IEngineHeap* HeapSeenFrom(const char* pszFile)
 	return ppHeap ? *ppHeap : NULL;
 }
 
+// A dedicated server's engine runs on libtier0_srv.so, with the client
+// install's libtier0.so loaded beside it, whose g_pMemAlloc is another heap:
+// _srv is asked first, as the spew port asks it (tier0_spew_port.cpp).
 IEngineHeap* FindEngineHeap()
 {
+	if (IEngineHeap* pHeap = HeapSeenFrom("libtier0_srv.so"))
+		return pHeap;
 	return HeapSeenFrom("libtier0.so");
 }
 
@@ -40,7 +45,7 @@ void EngineHeapFree(void* pMem)
 	if (!pHeap)
 	{
 		fprintf(stderr,
-				"[SourceSharp] EngineHeapFree(%p): no libtier0.so g_pMemAlloc in "
+				"[SourceSharp] EngineHeapFree(%p): no libtier0_srv.so or libtier0.so g_pMemAlloc in "
 				"this process, so the block cannot be tier0's. Refusing to free "
 				"it into another heap.\n",
 				pMem);

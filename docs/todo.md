@@ -385,6 +385,16 @@ run. Cause not known; the commit only removed a pointer nothing read, and main
 has not been run as a control. Next step, if it recurs: log the view count in
 the step, since the extra crossings look like extra views. Whose: the live gate.
 
+## A game outlives a launcher that names no owner (2026-11-01; owner tie 2026-12-05)
+
+Three ss-tf2-healpred games ran on for 1h20m after their driver died unclean, and a Pyro lane's game for 3 hours
+(2026-12-05). source# now stops a game when the pid named by `-owner <pid>` / `SOURCESHARP_OWNER` dies, and when
+source# itself is killed (`setpriv --pdeathsig KILL`); `tools/ai-scenario` and `tools/ai-tf-class` name themselves
+unless `--keep` (`own_games`). Still unowned, so a SIGKILL of the tool leaves the game: `tools/live-gate`,
+`tools/tf2-gate`, `tools/concurrent-start`, `tools/stock-ab/stock-ab`, `tools/loadprof/lp`, `tools/debug-api run`, and
+a `make headless` run by hand. **Next:** in each, add `SOURCESHARP_OWNER=str(os.getpid())` (bash: `$$`) to the game's
+launch environment unless its keep switch (`--keep`, `--keep-stalled`) is given, with a self-test check of that choice.
+
 ## The particle dev read calls a running system in slots 1-3 released (2026-11-02)
 
 `CParticleSystemsClient::ParticleSystemsRead` works out `Stopped` and `FollowMask`

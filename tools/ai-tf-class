@@ -484,6 +484,7 @@ def main():
     ap.add_argument("--timescale", type=float, default=None, help="host_timescale on the dedicated server (default %g; faster is not proven to play the same)" % DEFAULT_TIMESCALE)
     ap.add_argument("--lockstep", type=int, choices=(0, 1), default=None, help="ai_lockstep (default: on for a dedicated server above timescale 1)")
     a = ap.parse_args()
+    sc.own_games(os.environ, a.keep, os.getpid())
     mode = mode_of(a.listen, a.dedicated, a.timescale)
     if mode is None:
         ap.error("--listen runs at the real speed and is no dedicated server: no --timescale, no --dedicated")

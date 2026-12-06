@@ -234,6 +234,8 @@ public sealed class ServerModule : ISideModule, IServerModule, IConVarHost, IHie
         // the route that answers game code's calls on a player's movement
         // state from those records.
         _playerMoves.Seed = (player, move) => _entities?.Get(player) is SsPlayer p && PlayerMovePublisher.Seed(p.State, move);
+        // The tools' fast mode (ss_benchmark_mode).
+        _services.AddInstance(_services.Create<DedicatedBenchmarkMode>());
         _moveConstants = NewMoveConstants();
         _serverCommands = ServerPlayerCommands.For(_engine, _services.Require<IFwdEngineTrace>(), _surfaceProps,
                                                    _playerMoves, _moveData,
@@ -2625,6 +2627,11 @@ public sealed class ServerModule : ISideModule, IServerModule, IConVarHost, IHie
                 _arsenal.SwitchType(player, cmd.WeaponSelect - 1);
 
             _playerUse.BeforeMove(player, cmd.Buttons);
+
+            // RunPreThink's player->PreThink(), once a command on the
+            // command's clock (player_command.cpp:415): after ItemPreFrame's
+            // use above, the first line of CBasePlayer::PreThink.
+            _playerClientData.OnCommand(player, CommandClock(player));
             return;
         }
 
@@ -2650,6 +2657,10 @@ public sealed class ServerModule : ISideModule, IServerModule, IConVarHost, IHie
 
         // CHL2_Player::ItemPostFrame's tail, after its base's weapons and impulses.
         _playerUse.AfterMove(player);
+
+        // PostThink's m_PlayerAnimState->Update(), after the weapon frame
+        // (tf_player.cpp:2689, hl2mp_player.cpp:622).
+        _playerClientData.AfterCommand(player, CommandClock(player));
     }
 
     /// <summary>

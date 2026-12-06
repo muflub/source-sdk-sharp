@@ -9,14 +9,18 @@ namespace SourceSharp.Tests;
 /// </summary>
 public sealed class LauncherTests : IDisposable
 {
-    private sealed class FakeSteam(SteamAnswer answer) : ISteam
+    private sealed class FakeSteam(Func<uint, SteamAnswer> answerFor) : ISteam
     {
+        public FakeSteam(SteamAnswer answer) : this(_ => answer)
+        {
+        }
+
         public List<(string Lib, uint Mod, uint Engine)> Calls { get; } = [];
 
         public SteamAnswer FindInstallDir(string libraryPath, uint modAppId, uint engineAppId)
         {
             Calls.Add((libraryPath, modAppId, engineAppId));
-            return answer;
+            return answerFor(engineAppId);
         }
     }
 
@@ -27,14 +31,14 @@ public sealed class LauncherTests : IDisposable
         /// <summary>What the game does before it exits, given its pid and environment.</summary>
         public Action<int, IReadOnlyDictionary<string, string>>? OnRun { get; init; }
 
-        /// <summary>Each run's followDriver: whether the game was tied to whatever started the launcher.</summary>
-        public List<bool> Followed { get; } = [];
+        /// <summary>Each run's owner: the pid the game was tied to, or null.</summary>
+        public List<int?> Owners { get; } = [];
 
         public GameExit Run(string exe, IReadOnlyList<string> args, IReadOnlyDictionary<string, string> env, string workingDir,
-                            bool followDriver)
+                            int? owner)
         {
             Runs.Add((exe, [.. args], new Dictionary<string, string>(env), workingDir));
-            Followed.Add(followDriver);
+            Owners.Add(owner);
             int pid = 4000 + Runs.Count;
             OnRun?.Invoke(pid, env);
             return new GameExit(exitCodes[Math.Min(Runs.Count - 1, exitCodes.Length - 1)], pid);
@@ -177,27 +181,40 @@ public sealed class LauncherTests : IDisposable
     }
 
     [Fact]
-    public void AToolGameFollowsWhateverStartedTheLauncher()
+    public void TheOwnerFlagReachesTheRunnerAndNotTheEngine()
     {
         var runner = new FakeRunner(0);
-        Run(Found(), runner, "-toolgame", "+map", "x");
-        Assert.True(runner.Followed.Single(), "a -toolgame launch ties the game to the tool that started it");
+        Run(Found(), runner, "-owner", "4321", "+map", "x");
+        Assert.Equal(4321, runner.Owners.Single());
+        Assert.DoesNotContain("-owner", runner.Runs[0].Args);
+        Assert.DoesNotContain("4321", runner.Runs[0].Args);
     }
 
     [Fact]
-    public void ABackgroundGameIsAToolGameAndFollowsItsDriverToo()
+    public void TheOwnerVariableNamesTheOwnerThroughMakeAndStopsThere()
     {
         var runner = new FakeRunner(0);
-        Run(Found(), runner, "-background", "+map", "x");
-        Assert.True(runner.Followed.Single(), "the launcher adds -toolgame to a -background game, and ties it");
+        Run(Found(), runner, new Dictionary<string, string> { [Launcher.Launcher.OwnerVariable] = "4321" }, "+map", "x");
+        Assert.Equal(4321, runner.Owners.Single());
+        Assert.False(runner.Runs[0].Env.ContainsKey(Launcher.Launcher.OwnerVariable),
+            "the game's own children never inherit the owner");
     }
 
     [Fact]
-    public void AGameAPersonPlaysOutlivesItsLauncherAsBefore()
+    public void AToolGameThatNamesNoOwnerIsNotTied()
     {
         var runner = new FakeRunner(0);
-        Run(Found(), runner, "-novid", "+map", "x");
-        Assert.False(runner.Followed.Single(), "make run's game is not tied to the shell that started it");
+        Run(Found(), runner, "-background", "-toolgame", "+map", "x");
+        Assert.Null(runner.Owners.Single());
+    }
+
+    [Fact]
+    public void AnOwnerThatIsNotAProcessIdIsRefusedBeforeAnythingRuns()
+    {
+        var runner = new FakeRunner(0);
+        Assert.NotEqual(0, Run(Found(), runner, "-owner", "me", "+map", "x"));
+        Assert.Empty(runner.Runs);
+        Assert.Contains("-owner needs the process id of the game's owner, not 'me'", _err.ToString() + string.Join("", _box.Shown));
     }
 
     [Fact]
@@ -206,6 +223,26 @@ public sealed class LauncherTests : IDisposable
         var (exe, args) = ProcessRunner.TiedCommand("/e/hl2_linux64", ["-game", "g", "+map", "x"], setPriv: true);
         Assert.Equal(ProcessRunner.SetPriv, exe);
         Assert.Equal(["--pdeathsig", "KILL", "--", "/e/hl2_linux64", "-game", "g", "+map", "x"], args);
+    }
+
+    private static string Stat(int pid, string comm, char state, ulong start)
+        => $"{pid} ({comm}) {state} 1 1 1 0 -1 4194560 100 0 0 0 5 3 0 0 20 0 1 0 {start} 1000 100";
+
+    [Fact]
+    public void AProcStatLineGivesItsStartTimeAndZombieStateWhateverTheNameHolds()
+    {
+        Assert.Equal((4242ul, false), ProcessRunner.ParseStat(Stat(900, "a) (b c", 'S', 4242)));
+        Assert.Equal((4242ul, true), ProcessRunner.ParseStat(Stat(900, "ai-tf-class", 'Z', 4242)));
+        Assert.Null(ProcessRunner.ParseStat("900 (truncated"));
+    }
+
+    [Fact]
+    public void AnOwnerIsGoneWhenItsStatIsMissingAZombieOrAnotherProcesssAndHereOtherwise()
+    {
+        Assert.False(ProcessRunner.OwnerGone(Stat(30, "python3", 'S', 300), 300));
+        Assert.True(ProcessRunner.OwnerGone(null, 300));
+        Assert.True(ProcessRunner.OwnerGone(Stat(30, "python3", 'Z', 300), 300));
+        Assert.True(ProcessRunner.OwnerGone(Stat(30, "bash", 'S', 999), 300));
     }
 
     [Fact]
@@ -297,6 +334,132 @@ public sealed class LauncherTests : IDisposable
         var steam = Found();
         Run(steam, new FakeRunner(0));
         Assert.Equal((Path.Combine(_game, "bin", "linux64", "libsteam_api.so"), 777u, 243750u), steam.Calls[0]);
+    }
+
+    // A dedicated server whose executable comes from another install (exe_appid), with the engine and the executable in
+    // directories of their own (no spaces, so no engine view between).
+    private (string Engine, string Exe) DedicatedInstalls()
+    {
+        WriteMods("""
+            default_mod: test
+            mods:
+              test:
+                game_dir: mods/test
+                steam_appid: 777
+                engine:
+                  dedicated:
+                    appid: 244310
+                    exe: srcds_linux64
+                    exe_appid: 243750
+            """);
+        string engine = Path.Combine(_root, "ded");
+        string exe = Path.Combine(_root, "mp");
+        Directory.CreateDirectory(engine);
+        Directory.CreateDirectory(exe);
+        File.WriteAllText(Path.Combine(exe, "srcds_linux64"), "");
+        return (engine, exe);
+    }
+
+    [Fact]
+    public void WithTheEngineAndExeDirectoriesNamedADedicatedLaunchNeverAsksSteam()
+    {
+        var (engine, exe) = DedicatedInstalls();
+        var steam = new FakeSteam(SteamAnswer.Failed("SteamAPI_Init failed!"));
+        var runner = new FakeRunner(0);
+        var env = new Dictionary<string, string> { ["SOURCESHARP_ENGINE_DIR"] = engine, [Launcher.Launcher.ExeDirVariable] = exe };
+
+        Assert.Equal(0, Run(steam, runner, env, "-dedicated"));
+
+        Assert.Empty(steam.Calls);
+        Assert.Equal(Path.Combine(exe, "srcds_linux64"), runner.Runs[0].Exe);
+        Assert.Equal(engine, runner.Runs[0].Cwd);
+    }
+
+    [Fact]
+    public void TheExeDirFlagNamesTheExecutablesInstallAndNeverReachesTheEngine()
+    {
+        var (engine, exe) = DedicatedInstalls();
+        var steam = new FakeSteam(SteamAnswer.Failed("SteamAPI_Init failed!"));
+        var runner = new FakeRunner(0);
+
+        Assert.Equal(0, Run(steam, runner, "-dedicated", "-engine", engine, Launcher.Launcher.ExeDirFlag, exe));
+
+        Assert.Empty(steam.Calls);
+        Assert.Equal(Path.Combine(exe, "srcds_linux64"), runner.Runs[0].Exe);
+        Assert.DoesNotContain(Launcher.Launcher.ExeDirFlag, runner.Runs[0].Args);
+        Assert.DoesNotContain(exe, runner.Runs[0].Args);
+    }
+
+    [Fact]
+    public void WithNeitherDirectoryNamedSteamIsAskedForTheEngineAppThenTheExecutablesApp()
+    {
+        var (engine, exe) = DedicatedInstalls();
+        var steam = new FakeSteam(app => SteamAnswer.Found(app == 244310 ? engine : exe));
+        var runner = new FakeRunner(0);
+
+        Assert.Equal(0, Run(steam, runner, "-dedicated"));
+
+        string lib = Path.Combine(_game, "bin", "linux64", "libsteam_api.so");
+        Assert.Equal([(lib, 777u, 244310u), (lib, 777u, 243750u)], steam.Calls);
+        Assert.Equal(Path.Combine(exe, "srcds_linux64"), runner.Runs[0].Exe);
+        Assert.Equal(engine, runner.Runs[0].Cwd);
+    }
+
+    [Fact]
+    public void WithOnlyTheEngineNamedSteamIsStillAskedForTheExecutablesApp()
+    {
+        var (engine, exe) = DedicatedInstalls();
+        var steam = new FakeSteam(SteamAnswer.Found(exe));
+        var runner = new FakeRunner(0);
+
+        Assert.Equal(0, Run(steam, runner, "-dedicated", "-engine", engine));
+
+        Assert.Equal([(Path.Combine(_game, "bin", "linux64", "libsteam_api.so"), 777u, 243750u)], steam.Calls);
+        Assert.Equal(Path.Combine(exe, "srcds_linux64"), runner.Runs[0].Exe);
+    }
+
+    [Fact]
+    public void TheEngineDirectorysOwnExecutableWinsOverTheExeDir()
+    {
+        var (engine, exe) = DedicatedInstalls();
+        File.WriteAllText(Path.Combine(engine, "srcds_linux64"), "");
+        var steam = new FakeSteam(SteamAnswer.Failed("unasked"));
+        var runner = new FakeRunner(0);
+        var env = new Dictionary<string, string> { ["SOURCESHARP_ENGINE_DIR"] = engine, [Launcher.Launcher.ExeDirVariable] = exe };
+
+        Assert.Equal(0, Run(steam, runner, env, "-dedicated"));
+
+        Assert.Empty(steam.Calls);
+        Assert.Equal(Path.Combine(engine, "srcds_linux64"), runner.Runs[0].Exe);
+    }
+
+    [Fact]
+    public void AListenLaunchWithoutItsExecutableIgnoresTheExeDirAndStartsNothing()
+    {
+        string engine = Path.Combine(_root, "noexe");
+        string other = Path.Combine(_root, "other");
+        Directory.CreateDirectory(engine);
+        Directory.CreateDirectory(other);
+        File.WriteAllText(Path.Combine(other, "hl2_linux64"), "");
+        var runner = new FakeRunner(0);
+
+        Assert.Equal(1, Run(new FakeSteam(SteamAnswer.Failed("unasked")), runner, "-engine", engine, "-exedir", other));
+
+        Assert.Contains("Tried to run: " + Path.Combine(engine, "hl2_linux64"), _err.ToString());
+        Assert.Empty(runner.Runs);
+    }
+
+    [Fact]
+    public void AnExeDirWithoutTheExecutableIsReportedAndNothingStarts()
+    {
+        var (engine, exe) = DedicatedInstalls();
+        File.Delete(Path.Combine(exe, "srcds_linux64"));
+        var runner = new FakeRunner(0);
+
+        Assert.Equal(1, Run(new FakeSteam(SteamAnswer.Failed("unasked")), runner, "-dedicated", "-engine", engine, "-exedir", exe));
+
+        Assert.Contains("Tried to run: " + Path.Combine(exe, "srcds_linux64"), _err.ToString());
+        Assert.Empty(runner.Runs);
     }
 
     [Fact]
@@ -446,11 +609,23 @@ public sealed class LauncherTests : IDisposable
         GameExit exit = OperatingSystem.IsWindows()
             ? new ProcessRunner().Run(Path.Combine(Environment.SystemDirectory, "WindowsPowerShell", "v1.0", "powershell.exe"),
                 ["-NoProfile", "-Command", "Set-Content -Path (Join-Path $env:DIR \"assert-$PID.txt\") -Value r; exit 253"],
-                WindowsEnvironmentWith("DIR", _root), _root, followDriver: false)
+                WindowsEnvironmentWith("DIR", _root), _root, owner: null)
             : new ProcessRunner().Run("/bin/sh", ["-c", "echo r > \"$DIR/assert-$$.txt\"; exit 253"],
-                new Dictionary<string, string> { ["DIR"] = _root, ["PATH"] = "/usr/bin:/bin" }, _root, followDriver: false);
+                new Dictionary<string, string> { ["DIR"] = _root, ["PATH"] = "/usr/bin:/bin" }, _root, owner: null);
         Assert.Equal(Launcher.Launcher.FatalExitCode, exit.Code);
         Assert.True(File.Exists(Path.Combine(_root, $"assert-{exit.Pid}.txt")), $"no assert-{exit.Pid}.txt");
+    }
+
+    [LinuxOnlyFact("reads /proc")]
+    public void AnOwnerAlreadyGoneGetsNoGame()
+    {
+        using var gone = System.Diagnostics.Process.Start("/bin/true")!;
+        gone.WaitForExit();
+        string marker = Path.Combine(_root, "ran");
+        GameExit exit = new ProcessRunner().Run("/bin/sh", ["-c", $"touch {marker}"],
+            new Dictionary<string, string> { ["PATH"] = "/usr/bin:/bin" }, _root, owner: gone.Id);
+        Assert.Equal(new GameExit(1, 0), exit);
+        Assert.False(File.Exists(marker), "an owner that died before the launch never gets a game");
     }
 
     [LinuxOnlyFact("setpriv and PR_SET_PDEATHSIG are Linux's")]
@@ -459,7 +634,7 @@ public sealed class LauncherTests : IDisposable
         // setpriv execs the engine rather than forking it, so the pid the
         // assert report is named by is still the one the runner returns.
         GameExit exit = new ProcessRunner().Run("/bin/sh", ["-c", "echo r > \"$DIR/assert-$$.txt\"; exit 253"],
-            new Dictionary<string, string> { ["DIR"] = _root, ["PATH"] = "/usr/bin:/bin" }, _root, followDriver: true);
+            new Dictionary<string, string> { ["DIR"] = _root, ["PATH"] = "/usr/bin:/bin" }, _root, owner: Environment.ProcessId);
         Assert.Equal(Launcher.Launcher.FatalExitCode, exit.Code);
         Assert.True(File.Exists(Path.Combine(_root, $"assert-{exit.Pid}.txt")), $"no assert-{exit.Pid}.txt");
     }

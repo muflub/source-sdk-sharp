@@ -359,7 +359,7 @@ public:
 
 	// This makes the host run 1 tick per frame instead of checking the system timer to see how many ticks to run in a certain frame.
 	// i.e. it does the same thing timedemo does.
-	virtual void unused_SetDedicatedServerBenchmarkMode() = 0;
+	virtual void SetDedicatedServerBenchmarkMode(bool bBenchmarkMode) = 0;
 
 	// Methods to set/get a gamestats data container so client & server running in same process can send combined data
 	virtual void unused_SetGamestatsData() = 0;

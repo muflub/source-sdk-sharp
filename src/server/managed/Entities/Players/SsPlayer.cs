@@ -727,7 +727,7 @@ public sealed class SsPlayer : AnimatingEntity
     public const int TrainNew = 0xc0;
 
     /// <summary>
-    /// The client-data update, once a frame (<see cref="PlayerClientData"/>):
+    /// The client-data update, once a command (<see cref="PlayerClientData"/>):
     /// stock's <c>CHL2_Player::UpdateClientData</c> (the frame's Damage) and then
     /// its base, <c>CBasePlayer::UpdateClientData</c>: ResetHUD after a spawn,
     /// Battery when the armour the client was told is stale, Train when the
@@ -985,19 +985,18 @@ public sealed class SsPlayer : AnimatingEntity
     }
 
     /// <summary>
-    /// The player's per-frame think, in stock's PreThink order: the client data
-    /// (<see cref="UpdateClientData"/>), the time-based damage, then the suit's
-    /// geiger counter — and, where the composition handed this player its
-    /// clock and model table, the shared animation state, last.
+    /// The player's think, in stock's PreThink order: the water, the client
+    /// data (<see cref="UpdateClientData"/>), the time-based damage, then the
+    /// suit's geiger counter.
     ///
     /// <para>
-    /// Run once a frame at OnPreClientUpdate (<c>PlayerClientData.Update</c>),
-    /// after every command and trace of the frame. Stock drives
-    /// <c>m_PlayerAnimState-&gt;Update()</c> from each player's PostThink
-    /// instead (tf_player.cpp:2689, hl2mp_player.cpp:622), inside the tick:
-    /// so a shot here meets hitboxes posed from the previous frame's eyes and
-    /// velocity, one tick behind stock's. The eyes read are the latest
-    /// command's either way.
+    /// Run once a command, before its move, on the command's clock
+    /// (<c>PlayerClientData.OnCommand</c>), as stock's RunPreThink runs
+    /// PreThink. The shared animation state is driven after the command's
+    /// weapon frame instead (<see cref="UpdateAnimState"/>, from
+    /// <c>PlayerClientData.AfterCommand</c>), where stock's PostThink drives
+    /// <c>m_PlayerAnimState-&gt;Update()</c> (tf_player.cpp:2689,
+    /// hl2mp_player.cpp:622).
     /// </para>
     /// </summary>
     public void PreThink(float now)
@@ -1006,7 +1005,6 @@ public sealed class SsPlayer : AnimatingEntity
         UpdateClientData(now);
         CheckTimeBasedDamage(now);
         UpdateGeigerCounter(now);
-        UpdateAnimState(now);
     }
 
     /// <summary>

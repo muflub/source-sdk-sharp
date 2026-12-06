@@ -205,6 +205,16 @@ def lockstep_for(dedicated, timescale, lockstep=None):
     return dedicated and timescale != 1.0 if lockstep is None else bool(lockstep)
 
 
+def own_games(environ, keep, pid):
+    """Names this tool the owner of the games it starts (SOURCESHARP_OWNER, which reaches source# through make): a game
+    then stops when the tool dies, however it dies, where a SIGKILL or a timeout used to skip the stop() that kills it.
+    A --keep run leaves its game up on purpose, so it names no owner (and drops one inherited from a caller)."""
+    if keep:
+        environ.pop("SOURCESHARP_OWNER", None)
+    else:
+        environ["SOURCESHARP_OWNER"] = str(pid)
+
+
 def own_level(counters, map_name):
     """Whether a game's own /ai/counters say its level is up: its navigation is this map's and built. The console log is the
     tree's, appended to by every game started from it, so another game's "the bots know" line is no proof of this one's."""
@@ -1385,6 +1395,12 @@ def self_test():
     check(listen == ["make", "-C", "/r", "headless", "CONFIG=debug", "MAP=cp_granary",
                      "HEADLESS_ARGS=$(RUN_ARGS) -assertlog -port 27300 +maxplayers 8 +sv_cheats 1 +maxplayers 16", "RUN_MOD_ID=tf2"],
           "the listen server's launch is make headless's, as before: %r" % (listen,))
+    owned = {"PATH": "/bin"}
+    own_games(owned, False, 4321)
+    check(owned == {"PATH": "/bin", "SOURCESHARP_OWNER": "4321"}, "a run names itself its games' owner")
+    kept = {"PATH": "/bin", "SOURCESHARP_OWNER": "99"}
+    own_games(kept, True, 4321)
+    check(kept == {"PATH": "/bin"}, "a --keep run names no owner, an inherited one dropped")
     check(launch_command("/r", "debug", "ss_ai_sight", 27300)[-1] == "HEADLESS_ARGS=$(RUN_ARGS) -assertlog -port 27300 +maxplayers 8 +sv_cheats 1",
           "the test mod's listen launch names no mod and no extra")
     ded = launch_command("/r", "debug", "cp_granary", 27300, "+maxplayers 16", "tf2", dedicated=True)
@@ -1566,6 +1582,7 @@ def main(argv):
     which = argv[0]
     config = argv[argv.index("--config") + 1] if "--config" in argv else "debug"
     keep = "--keep" in argv
+    own_games(os.environ, keep, os.getpid())
     mode = scenario_mode(which, "--listen" in argv, "--dedicated" in argv,
                          float(argv[argv.index("--timescale") + 1]) if "--timescale" in argv else None)
     if isinstance(mode, str):

@@ -29,18 +29,21 @@ namespace SourceSharp.Server;
 /// </summary>
 [ConCommand("cs_sv_playercmds",
     Help = "Player command batching: PlayerCommands crossings, commands queued, commands actually "
-         + "run, and commands per crossing. 'reset' zeroes them.")]
+         + "run, commands per crossing, and the players' PreThinks they ran. 'reset' zeroes them.")]
 public sealed class PlayerCommandsReport
 {
     private readonly IEngineConsole _console;
     private readonly PlayerCommandQueue _queue;
+    private readonly PlayerClientData _thinks;
 
     /// <param name="console">Where the report goes.</param>
     /// <param name="queue">This composition's queues and counters (statics to zero).</param>
-    public PlayerCommandsReport(IEngineConsole console, PlayerCommandQueue queue)
+    /// <param name="thinks">The players' PreThinks, one a command run (stock's RunPreThink).</param>
+    public PlayerCommandsReport(IEngineConsole console, PlayerCommandQueue queue, PlayerClientData thinks)
     {
         _console = console;
         _queue = queue;
+        _thinks = thinks;
     }
 
     public void Execute([Complete("reset")] string action = "")
@@ -48,13 +51,14 @@ public sealed class PlayerCommandsReport
         if (action.Equals("reset", StringComparison.OrdinalIgnoreCase))
         {
             _queue.ResetCounters();
+            _thinks.ResetThinks();
             _console.Msg("[playercmds] counters reset\n");
             return;
         }
 
         var (batches, queued, ran) = _queue.Counters();
 
-        _console.Msg(Line(batches, queued, ran));
+        _console.Msg(Line(batches, queued, ran, _thinks.Thinks));
     }
 
     /// <summary>
@@ -67,12 +71,12 @@ public sealed class PlayerCommandsReport
     /// half of.
     /// </para>
     /// </summary>
-    public static string Line(long batches, long queued, long ran)
+    public static string Line(long batches, long queued, long ran, long thinks)
     {
         string perBatch = batches > 0
             ? ((double)ran / batches).ToString("F3", System.Globalization.CultureInfo.InvariantCulture)
             : "0.000";
 
-        return $"[playercmds] batches={batches} queued={queued} ran={ran} ranPerBatch={perBatch}\n";
+        return $"[playercmds] batches={batches} queued={queued} ran={ran} ranPerBatch={perBatch} thinks={thinks}\n";
     }
 }

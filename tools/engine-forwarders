@@ -286,6 +286,10 @@ FORWARD = [
             # client-slot allocator, the slot's entity index, and the fake
             # client's USERINFO convars (name, cl_playermodel, cl_defaultweapon).
             'CreateFakeClientEx', 'IndexOfEdict', 'SetFakeClientConVarValue',
+            # Lane r5fast: the tools' fast mode, one tick a frame and no wait on
+            # a dedicated server (the engine's Host_AccumulateTime and
+            # FilterTime), set by the ss_benchmark_mode cheat.
+            'SetDedicatedServerBenchmarkMode',
         ],
     ),
     dict(

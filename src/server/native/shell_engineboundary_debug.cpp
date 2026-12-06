@@ -25,12 +25,15 @@
 
 // Has the engine fill two vectors over the whole map, reads them and releases
 // them to the engine's allocator. Prints whether FindEngineHeap's heap is
-// engine.so's, the counts, and the allocation checker's foreign/mismatch frees
+// the loaded engine's (engine_srv.so's on a dedicated server, else engine.so's), the counts, and the allocation checker's foreign/mismatch frees
 // across the releases (-1 without the checker). The live gate reads this line.
 SS_NATIVE_COMMAND(cs_sv_engine_vectors)
 {
 	ss::IEngineHeap* pHeap = ss::FindEngineHeap();
 	ss::IEngineHeap* pEngine = ss::EngineHeapSeenBy("engine.so");
+	// A dedicated server's engine is engine_srv.so, on libtier0_srv.so.
+	ss::IEngineHeap* pEngineSrv = ss::EngineHeapSeenBy("engine_srv.so");
+	ss::IEngineHeap* pLoaded = pEngineSrv ? pEngineSrv : pEngine;
 
 #ifdef SOURCESHARP_ALLOC_CHECK
 	const SourceSharpAllocCheckCounts before = SourceSharp_AllocCheckCounts();
@@ -75,7 +78,9 @@ SS_NATIVE_COMMAND(cs_sv_engine_vectors)
 #endif
 
 	Msg("[SourceSharp] engine vectors: heap %s (%p, engine.so %p) brushes %d "
-		"(allocated %d, negative %d) props %d (null %d) foreign %lld mismatch %lld\n",
-		(pHeap && pHeap == pEngine) ? "same" : "DIFFERENT", (void*)pHeap, (void*)pEngine, nBrushes, nBrushAlloc,
-		nNegative, nProps, nNullProps, nForeign, nMismatch);
+		"(allocated %d, negative %d) props %d (null %d) foreign %lld mismatch %lld "
+		"engine_srv.so %p libtier0.so %p libtier0_srv.so %p\n",
+		(pHeap && pHeap == pLoaded) ? "same" : "DIFFERENT", (void*)pHeap, (void*)pEngine, nBrushes, nBrushAlloc,
+		nNegative, nProps, nNullProps, nForeign, nMismatch, (void*)pEngineSrv,
+		(void*)ss::EngineHeapSeenBy("libtier0.so"), (void*)ss::EngineHeapSeenBy("libtier0_srv.so"));
 }

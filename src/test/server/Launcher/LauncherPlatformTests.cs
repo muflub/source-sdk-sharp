@@ -27,7 +27,7 @@ public sealed class LauncherPlatformTests : IDisposable
         public List<(string Exe, List<string> Args, Dictionary<string, string> Env, string Cwd)> Runs { get; } = [];
 
         public GameExit Run(string exe, IReadOnlyList<string> args, IReadOnlyDictionary<string, string> env, string workingDir,
-                            bool followDriver)
+                            int? owner)
         {
             Runs.Add((exe, [.. args], new Dictionary<string, string>(env), workingDir));
             return new GameExit(0, 4001);

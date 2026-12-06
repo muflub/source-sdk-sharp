@@ -11,7 +11,8 @@ namespace SourceSharp.Tests;
 
 /// <summary>
 /// The server's copy of the shared animation machine, as <see cref="SsPlayer"/>
-/// drives it from the tail of its PreThink (phase 0.10).
+/// drives it after each command's weapon frame, stock's PostThink
+/// (<see cref="PlayerClientData.AfterCommand"/>; phase 0.10).
 ///
 /// <para>
 /// The machine's own rules are AnimStateMachineTests'; what is pinned here is
@@ -107,6 +108,38 @@ public class PlayerAnimStateDriveTests
 
     private static List<int> SkeletonWrites(RecordingEngine engine)
         => engine.AllOf("EntityRender.SetSequence").Select(c => c.ArgAs<int>(1)).ToList();
+
+    private sealed class OnePlayer(SsPlayer player) : IEntityDirectory
+    {
+        public ScriptedEntity? Get(EntityHandle handle) => handle == player.Handle ? player : null;
+        public ScriptedEntity? FindByName(string name) => null;
+        public IEnumerable<ScriptedEntity> OfClass(string className) => [];
+        public bool IsRegistered(string className) => false;
+        public IReadOnlyList<ScriptedClassInfo> DescribeClasses() => [];
+    }
+
+    [Fact]
+    public void ACommandsPostThinkDrivesTheMachine()
+    {
+        var (player, engine) = Running();
+
+        new PlayerClientData(new OnePlayer(player)).AfterCommand(player.Handle, 10f);
+
+        Assert.Equal(new[] { RunSequence }, SkeletonWrites(engine));
+    }
+
+    [Fact]
+    public void ThePreThinkDoesNotDriveTheMachine()
+    {
+        var (player, engine) = Running();
+        engine.Returns("Entities.GetHealth", 100).Returns("Entities.GetIndex", 3).Returns("Entities.IsValid", true)
+              .Returns("Entities.GetOrigin", Vector.Zero);
+
+        // Stock's PreThink has no animation drive: its PostThink has (tf_player.cpp:2689).
+        new PlayerClientData(new OnePlayer(player)).OnCommand(player.Handle, 10f);
+
+        Assert.Empty(SkeletonWrites(engine));
+    }
 
     [Fact]
     public void TheServersSkeletonIsHandedAGaitOnceAndNotEveryTick()
