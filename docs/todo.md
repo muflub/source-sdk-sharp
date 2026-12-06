@@ -397,6 +397,14 @@ field of the same server and goes with the reload (ConsoleMirror's docstring). O
 sides, and /console names no file once the engine feed attaches. **Next:** log through `ILog` into a buffer that
 outlives the module (the host's), or have the old server hand its tail to the new one at the swap.
 
+## buildcpptests does not heal stale precompiled headers (2026-12-05)
+
+`tools/build/buildsourcesharp` (and so `make debug` / `make release`) and `tools/daily-gate`'s build step heal a build
+that fails on PCHs older than an upgraded system header (`tools/build/pch_heal.py`, 6dead30890, cce134788c).
+`tools/build/buildcpptests` builds without it, so a stale PCH met first by `make cpp-test` or
+`farm/<config>/src/buildcpptests NAME` still fails until a `make debug` runs (review r5-flaky5 S6). **Next:** wrap its
+build the same way, or note in its usage that `make debug` heals.
+
 ## Games that still need the Steam client (2026-12-05)
 
 Every dedicated game started through `make dedicated` (by hand, by `tools/ai-scenario` and `tools/ai-tf-class`, by

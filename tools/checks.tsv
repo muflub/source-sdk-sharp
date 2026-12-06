@@ -28,8 +28,10 @@ ai-scenario	full	tools/ai-scenario --self-test
 run-checks	full	tools/run-checks --self-test
 debug-api-proxy	full	tools/debug-api-proxy --self-test
 daily-gate	routine	tools/daily-gate --self-test
+pch-heal	routine	python3 tools/build/pch_heal.py --self-test
 gate-budget	routine	tools/gate-budget --self-test && tools/gate-budget
 local-launch	routine	python3 tools/local_launch.py --self-test
+steam-installs	routine	python3 tools/steam_installs.py --self-test
 kwin-bg-rule	routine	tools/kwin-bg-rule --self-test
 slot-census	routine	tools/slot-census --self-test
 concurrent-start	routine	tools/concurrent-start --self-test

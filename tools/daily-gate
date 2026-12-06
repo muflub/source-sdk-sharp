@@ -465,6 +465,50 @@ def run_step(report, name, cmd, cwd, env, log):
     return rc
 
 
+def _pch_heal():
+    """tools/build/pch_heal.py, by path beside this script."""
+    import importlib.util
+    path = os.path.join(os.path.dirname(os.path.realpath(__file__)), "build", "pch_heal.py")
+    spec = importlib.util.spec_from_file_location("pch_heal", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def healing_build(run, log_text, heal):
+    """The build step's exit code: run() once, and once more only when it failed and heal(the failed run's output)
+    healed the cause (pch_heal: PCHs older than an upgraded system header, which ninja never rebuilds). A second
+    failure, or any other, is the step's verdict."""
+    rc = run()
+    if rc != 0 and heal(log_text()):
+        rc = run()
+    return rc
+
+
+# buildsourcesharp's own line when it healed and retried: a failure after it is a real one, so the gate does not
+# heal it again (each heal costs a full PCH rebuild and would report a real error as healed).
+INNER_RETRY = "==> building native again, over rebuilt precompiled headers"
+
+
+def gate_heal(text, heal):
+    """heal(text), unless the build already healed itself (INNER_RETRY) and failed again."""
+    return False if INNER_RETRY in text else heal(text)
+
+
+def build_step(report, wt, env, log):
+    """`make debug`, healed once for stale precompiled headers (healing_build); its output to `log`. Every nightly run
+    from 2026-11-22 to 2026-12-05 stopped here on PCHs older than an apt upgrade's /usr/include."""
+    start = os.path.getsize(log) if os.path.exists(log) else 0
+
+    def since():
+        with open(log, "rb") as f:
+            f.seek(start)
+            return f.read().decode(errors="replace")
+
+    return healing_build(lambda: run_step(report, "debug", ["make", "debug"], wt, env, log), since,
+                         lambda text: gate_heal(text, lambda t: _pch_heal().heal(t, wt, None, report.say)))
+
+
 def setup_stamp(wt, fork):
     h = hashlib.sha256(os.path.realpath(fork).encode())
     for rel in ("valve-sdk.lock", "sdk-root.lock", "tools/setup", "tools/module-map.tsv"):
@@ -620,7 +664,7 @@ def bisect_step(args):
     if ensure_setup(report, wt, fork, env, log) != 0:
         report.say("setup failed: skip")
         return SKIP_EXIT
-    if run_step(report, "debug", ["make", "debug"], wt, env, log) != 0:
+    if build_step(report, wt, env, log) != 0:
         report.say("build failed: skip")
         return SKIP_EXIT
     map_rc = run_step(report, "map", SANDBOX_MAP, wt, env, log)
@@ -681,7 +725,7 @@ def run(args):
                  wt, env, log)
         if ensure_setup(report, wt, fork, env, log) != 0:
             report.say("setup failed: see %s" % log)
-        elif run_step(report, "debug", ["make", "debug"], wt, env, log) != 0:
+        elif build_step(report, wt, env, log) != 0:
             report.say("the build failed: see %s" % log)
         elif run_step(report, "map", SANDBOX_MAP, wt, env, log) != 0:
             report.say("the sandbox map did not build: see %s" % log)
@@ -872,6 +916,63 @@ def self_test():
         return {"steps": list(verdicts), "verdicts": verdicts, "exit": exit_code,
                 "failures": [list(f) for f in failures]}
 
+    # the build step heals stale precompiled headers once
+    stale = "fatal error: file '/usr/include/stdio.h' has been modified since the precompiled header 'x.pch' was built"
+    for text, codes, want_runs, want_heals, want_rc, what in (
+            (stale, [2, 0], 2, 1, 0, "a stale-PCH failure heals once and the retry's green is the step's"),
+            (stale, [2, 2], 2, 1, 2, "a stale-PCH failure whose retry fails is red, with no third run"),
+            ("error: no member named 'x'", [2, 0], 1, 0, 2, "any other build failure is red at once, nothing healed"),
+            (stale, [0], 1, 0, 0, "a green build is never healed, whatever its log says"),
+            (stale + "\n" + INNER_RETRY + "\nerror: no member named 'x'", [2, 0], 1, 0, 2,
+             "a build that healed itself and failed again is red at once, not healed twice")):
+        runs, heals = [], []
+
+        def run(codes=codes, runs=runs):
+            runs.append(1)
+            return codes[len(runs) - 1]
+
+        def heal(t, heals=heals):
+            return gate_heal(t, lambda u: heals.append(u) or _pch_heal().stale_pch(u))
+        rc = healing_build(run, lambda text=text: text, heal)
+        ok((len(runs), sum(1 for t in heals if _pch_heal().stale_pch(t)), rc) == (want_runs, want_heals, want_rc),
+           "%s: %r" % (what, (len(runs), len(heals), rc)))
+    # build_step over a temp tree: the step's own output (from its log offset) decides, and the heal removes the
+    # tree's PCHs and says so in the report.
+    import tempfile
+    with tempfile.TemporaryDirectory() as wt:
+        pch = os.path.join(wt, "farm", "debug", "build", "a", "cmake_pch.hxx.pch")
+        os.makedirs(os.path.dirname(pch))
+        open(pch, "w").close()
+        log = os.path.join(wt, "gate.out")
+        with open(log, "w") as f:
+            f.write(stale + "\n")          # an EARLIER step's stale line: not this step's
+        said, codes = [], []
+
+        class _Report:
+            def say(self, text):
+                said.append(text)
+
+        def fake_run_step(report, name, cmd, cwd, env, path, outputs=[("error: no member named 'x'\n", 2)]):
+            text, rc = outputs[min(len(codes), len(outputs) - 1)]
+            codes.append(rc)
+            with open(path, "a") as f:
+                f.write(text)
+            return rc
+        saved = globals()["run_step"]
+        try:
+            globals()["run_step"] = fake_run_step
+            rc_other = build_step(_Report(), wt, {}, log)
+            ok(rc_other == 2 and codes == [2] and os.path.exists(pch),
+               "build_step reads only its own output: an earlier step's stale line heals nothing (%r)" % codes)
+            codes.clear()
+            outputs = [(stale + "\n", 2), ("ok\n", 0)]
+            globals()["run_step"] = lambda *a: fake_run_step(*a, outputs=outputs)
+            rc_healed = build_step(_Report(), wt, {}, log)
+            ok(rc_healed == 0 and codes == [2, 0] and not os.path.exists(pch) and any("removed 1 .pch" in t for t in said),
+               "build_step heals its own stale-PCH failure in the worktree, says so, and the retry's green is the step's (%r %r)"
+               % (codes, said[-1:]))
+        finally:
+            globals()["run_step"] = saved
     # skip
     ok(decide_skip("abc", "abc"), "main at the last green sha is a skip")
     ok(not decide_skip("abd", "abc"), "main moved: run")

@@ -54,9 +54,9 @@ def run_test(name):
 
 
 if __name__ == '__main__':
-    if os.environ.get('SS_MUTATION_LOCK_HELD') != '1':
+    if os.environ.get('SourceSharpConfig') != 'mutants':
         lock = os.path.join(os.path.dirname(os.path.realpath(__file__)), 'mutation-lock')
-        os.execv(lock, [lock, 'run', '--say', 'tools/mutate-native', '--', sys.executable, os.path.realpath(__file__)] + sys.argv[1:])
+        os.execv(lock, [lock, 'run', '--say', 'tools/mutate-native', '--build-apart', '--', sys.executable, os.path.realpath(__file__)] + sys.argv[1:])
     rel, find, repl, test = sys.argv[1:5]
     path = os.path.join(ROOT, rel)
 

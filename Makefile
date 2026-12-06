@@ -241,8 +241,8 @@ HOST_ROOT ?= $(abspath ../source-sdk-sharp-host)
 SLN := SourceSharp.slnx
 export SS_SLN := $(SLN)
 # What `make setup` must find in $(HOST_ROOT)/bin/nupkg, else it runs host-pack.
-HOST_PACKAGES := $(HOST_ROOT)/bin/nupkg/SourceSharp.Host.Contracts.1.4.0.nupkg \
-                 $(HOST_ROOT)/bin/nupkg/SourceSharp.Host.Sdk.2.10.0.nupkg
+HOST_PACKAGES := $(HOST_ROOT)/bin/nupkg/SourceSharp.Host.Contracts.1.4.1.nupkg \
+                 $(HOST_ROOT)/bin/nupkg/SourceSharp.Host.Sdk.2.10.1.nupkg
 
 PHONY_LOADPROF := loadprof loadprof-probe
 PHONY_TESTS := managed-test managed-legs descent-test tf2-test ai-test ai-jank
@@ -533,12 +533,15 @@ DEDICATED_PORT  ?= 27015
 DEDICATED_ARGS  ?= -debugapi -debugapisocket -condebug -nomessagebox -nocrashdialog -assertlog +maxplayers 8 $(DEDICATED_TIMED_LOG_ARGS)
 HOST_LOCAL_FILE ?= $(HOST_ROOT)/bin/local/local-host.json
 
+# tools/steam_installs.py names the role's two installs to source#
+# (SOURCESHARP_ENGINE_DIR, SOURCESHARP_EXE_DIR) from the Steam libraries on
+# disk, so the launch never asks the Steam client and boots with it stopped.
 dedicated: $(LAUNCH_BUILD)
 	$(call require-setup,$(CONFIG))
 	$(if $(filter 1,$(NOBUILD)),@echo "==> NOBUILD=1: no build first; launching the $(CONFIG) build as it stands")
 	@mkdir -p $(RUN_TMP)
 	@echo "==> dedicated $(DEDICATED_MOD) on $(DEDICATED_MAP), port $(DEDICATED_PORT)$(if $(HOSTED), hosted by $(HOST_LOCAL_FILE), unhosted)"
-	@cd $(GAME) && TMPDIR=$(RUN_TMP) $(LAUNCH) -mod $(DEDICATED_MOD) -dedicated $(DEDICATED_ARGS) -port $(DEDICATED_PORT) \
+	@cd $(GAME) && eval "$$(python3 $(CURDIR)/tools/steam_installs.py --shell --mod $(DEDICATED_MOD))" && TMPDIR=$(RUN_TMP) $(LAUNCH) -mod $(DEDICATED_MOD) -dedicated $(DEDICATED_ARGS) -port $(DEDICATED_PORT) \
 	  $(if $(HOSTED),-hostlocal $(HOST_LOCAL_FILE),-unhosted) +map $(DEDICATED_MAP); \
 	  status=$$?; rm -rf $(RUN_TMP); exit $$status
 

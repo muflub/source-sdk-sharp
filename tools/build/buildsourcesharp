@@ -145,10 +145,27 @@ fi
 echo "==> configuring native ($MODE)"
 "$SS_REPO/tools/build/configure" "$MODE" "${cmake_opts[@]}"
 
-# Not piped or filtered on purpose: set -e stops on the real exit status, and
-# the compiler's own "file:line:col: error:" lines are the output to read.
+# Not filtered on purpose: the compiler's own "file:line:col: error:" lines
+# are the output to read. A copy goes to a log (pipefail keeps cmake's own exit
+# status) only so a failure on precompiled headers older than an upgraded
+# system header can be told apart: ninja does not track system headers, so it
+# never rebuilds such a PCH, and every later build of the tree fails the same
+# way. tools/build/pch_heal.py then removes this config's PCHs and the build
+# runs once more; any other failure, or a second one, is the build's verdict.
+# Accepted cost of the tee: ninja's output is a pipe, so an interactive build
+# prints one line per edge instead of its in-place status line, and clang drops
+# colour unless the preset forces it. The exit status is unchanged.
 echo "==> building native"
-( cd "$SS_REPO" && cmake --build --preset "$MODE" )
+native_log="$(mktemp "${TMPDIR:-/tmp}/ss-native-build.XXXXXX")"
+trap 'rm -f -- "$native_log"' EXIT
+if ! ( cd "$SS_REPO" && cmake --build --preset "$MODE" ) 2>&1 | tee "$native_log"; then
+    if python3 "$SS_REPO/tools/build/pch_heal.py" --log "$native_log" --tree "$SS_REPO" --config "$MODE"; then
+        echo "==> building native again, over rebuilt precompiled headers"
+        ( cd "$SS_REPO" && cmake --build --preset "$MODE" )
+    else
+        exit 1
+    fi
+fi
 
 # --- which source the NATIVE half was built from ---------------------------
 #
