@@ -317,12 +317,13 @@ public sealed class TFSniperRound5Tests
 
     /// <summary>
     /// The first spot onto the middle between the flags, with each of <paramref name="seen"/> drawn in sight beside the spawn on
-    /// the first decide (when the spot is drawn) and then gone: what a game feeds, for the scoreboard sends no class
-    /// (CombatTap.Scores).
+    /// the first decide (when the spot is drawn) and then gone.
     /// </summary>
     private static AiVector? FirstGoal(int slot, params ActorFacts[] seen)
+        => FirstGoal(new TFField(slot: slot, seed: TFSniperPlayTests.SeedOf(TFSniperClass.Marksman), weapons: TFSniperPlayTests.Weapons), seen);
+
+    private static AiVector? FirstGoal(TFField f, params ActorFacts[] seen)
     {
-        TFField f = new(slot: slot, seed: TFSniperPlayTests.SeedOf(TFSniperClass.Marksman), weapons: TFSniperPlayTests.Weapons);
         for (int n = 0; n < 12; n++)
         {
             f.Hud = TFSniperPlayTests.Kit();
@@ -351,6 +352,33 @@ public sealed class TFSniperRound5Tests
         for (int other = 2; other <= 7; other++)
         {
             AiVector? lower = FirstGoal(1, Mate(other, TFClass.Sniper)), higher = FirstGoal(other, Mate(1, TFClass.Sniper));
+            Assert.True(lower is { } a && higher is { } b && a.DistanceTo(b) > 1f, $"slot 1 {lower}, slot {other} {higher}");
+        }
+    }
+
+    /// <summary>
+    /// The first spot onto the middle, with <paramref name="rows"/> on the bot's scoreboard as the tap tells them (each row's
+    /// <c>player_team</c>, then the row with its team and class), nobody in sight.
+    /// </summary>
+    private static AiVector? FirstGoalByBoard(int slot, params (int Slot, TFClass Class)[] rows)
+    {
+        TFField f = new(slot: slot, seed: TFSniperPlayTests.SeedOf(TFSniperClass.Marksman), weapons: TFSniperPlayTests.Weapons,
+                        mates: [.. rows.Select(r => r.Slot)]);
+        foreach ((int row, TFClass cls) in rows)
+            f.Memory.Apply(AiEvent.ScoreboardRow(f.Bot, new Tick(1), new ActorId(row, 1), 0, 0, 0, TFField.Red, (int)cls));
+        return FirstGoal(f);
+    }
+
+    /// <summary>
+    /// Two Snipers of one team at a map's first spawn, neither having seen the other, each told the other's row (team and class)
+    /// by the scoreboard, as the tap now sends it to a teammate: they head for different spots (review r5-snp findings 1).
+    /// </summary>
+    [Fact]
+    public void TwoSnipersToldByTheScoreboardHeadForDifferentSpots()
+    {
+        for (int other = 2; other <= 7; other++)
+        {
+            AiVector? lower = FirstGoalByBoard(1, (other, TFClass.Sniper)), higher = FirstGoalByBoard(other, (1, TFClass.Sniper));
             Assert.True(lower is { } a && higher is { } b && a.DistanceTo(b) > 1f, $"slot 1 {lower}, slot {other} {higher}");
         }
     }

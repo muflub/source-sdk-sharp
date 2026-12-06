@@ -7,6 +7,7 @@
 using SourceSharp.Ai.TF2.Knowledge;
 using TF2.Server.Projectiles;
 using TF2.Shared;
+using TF2.Shared.Movement;
 
 namespace SourceSharp.Ai.TF2.Trees;
 
@@ -50,30 +51,43 @@ public sealed partial class TFDecider
         public const float PointMiddle = 64f;
 
         /// <summary>
-        /// How far an airblast push surely carries a body on the ground: the cray push's 600 u/s (TFAirBlastDefs.AirBlastPower)
-        /// gives about 150 u in the air on its 100 u/s minimum lift (AirBlastGroundMinZ, gravity 800, ~0.25 s); landed, the
-        /// lost footing (0.5 s at a tenth of the friction, TFMovementRules) slides a passive body about 140 u more before
-        /// friction 4 stops it, about 400 u in all. 300 errs short: a body that fights the push travels less.
+        /// A pushed body's flight is followed this long at most (a fall of 2,500 u at gravity 800, ~2.5 s, and more): past it
+        /// the push is no shove.
         /// </summary>
-        public const float PushTravel = 300f;
+        public const float FlightSeconds = 3f;
+
+        /// <summary>The flight's step: a server tick (66.67 ticks a second).</summary>
+        public const float FlightStep = 0.015f;
+
+        /// <summary>
+        /// A pushed body loses its footing this long (<c>tf_airblast_cray_lose_footing_duration</c> 0.5,
+        /// TFAirBlastDefs.LoseFootingDuration) and slides at this share of the ground's friction meanwhile
+        /// (<c>tf_movement_lost_footing_friction</c> 0.1, tf_gamemovement.cpp:77) unless slower than the restick speed
+        /// (<c>tf_movement_lost_footing_restick</c> 50, :75); with its footing back a body that fights the push stops
+        /// itself, so the flight ends there.
+        /// </summary>
+        public const float LostFootingFriction = 0.1f, LostFootingRestick = 50f;
+
+        /// <summary>The flamethrower's attributes that scale the cray push's power and its lift (tf_weapon_flamethrower.cpp:1324-1325).</summary>
+        public const string PushbackScale = "airblast_pushback_scale", VerticalPushbackScale = "airblast_vertical_pushback_scale";
+
+        /// <summary>The push aims at the body this high over his feet (the shove's cone test's point).</summary>
+        public const float PushAimHeight = 40f;
 
         /// <summary>A drop at least this deep behind an enemy is worth a fall-damage shove: past the safe fall speed (650 u/s, TFDamageDefs.PlayerMaxSafeFallSpeed) at gravity 800, 264 u, and more.</summary>
         public const float LedgeDrop = 270f;
 
-        /// <summary>The ledge test's step along the push's way.</summary>
-        public const float LedgeProbeStep = 32f;
-
         /// <summary>
-        /// A lower floor counts as straight past the edge where the walk broke when it begins within this of the edge: at a ledge
-        /// the floor below starts about a hull's half width (16 u) from the face; behind a wall there is the wall too, and the
-        /// near side's clearance (16 u + the wall + 16 u), so a room behind a wall is not a drop.
+        /// Where the flight leaves its cell's footprint with no edge to the next cell, the column this far further on decides
+        /// whether it flies on: at a ledge the floor below starts about a hull's half width (16 u) from the face; behind a
+        /// wall there is the wall too, and the near side's clearance (16 u + the wall + 16 u), so a room behind a wall is a wall.
         /// </summary>
         public const float LedgeGap = 24f;
 
-        /// <summary>A hurt zone below the edge counts as the pit's floor when its top is at most a body's height over his floor, and its bottom within this below it.</summary>
+        /// <summary>A column with a hurt zone at most this far below the body (and no higher than his height over him) is open: a pit.</summary>
         public const float PitDepth = 3000f, BodyHeight = 72f;
 
-        /// <summary>A step from one cell to the next along the walk rises or falls at most this (a stair's step, the step-up height).</summary>
+        /// <summary>A step from one cell to the next along the slide rises or falls at most this (a stair's step, the step-up height).</summary>
         public const float StepRise = 18f;
 
         /// <summary>A charging Demoman is watched from this far (0.33 s of his charge past the push's reach): the view turns to him.</summary>
@@ -265,13 +279,11 @@ public sealed partial class TFDecider
         }
 
         /// <summary>
-        /// Where a push from here sends <paramref name="f"/>, within <see cref="PushTravel"/>: the walk follows the nav graph's
-        /// Walk and Door edges from his cell along the push's way (a stair is walked up, never read through), and a hurt zone
-        /// on the way at his feet is <see cref="LedgeWhy.Lethal"/>. Where the walk breaks (no edge to a cell under the next
-        /// step): a hurt zone in the column past the edge, its top no higher than his body and within <see cref="PitDepth"/>
-        /// below, is <see cref="LedgeWhy.Lethal"/>; a floor <see cref="LedgeDrop"/> or more below that begins within
-        /// <see cref="LedgeGap"/> of the edge is <see cref="LedgeWhy.Fall"/>; anything else (a wall, a room behind it, a gap the
-        /// graph cannot vouch for) is none.
+        /// Where a push from here sends <paramref name="f"/>: stock's cray push (<see cref="PushImpulse"/>) added to his
+        /// velocity, flown under gravity over the nav graph (<see cref="Fly"/>). A hurt zone the body meets on the way is
+        /// <see cref="LedgeWhy.Lethal"/> (a death pit, which kills through an Über); a landing <see cref="LedgeDrop"/> or more
+        /// below his floor is <see cref="LedgeWhy.Fall"/>; anything else (a wall, a room behind it, a gap the graph cannot vouch
+        /// for, the rim he slides along) is none.
         /// </summary>
         private LedgeWhy LedgeAhead(in ActorFacts f)
         {
@@ -280,67 +292,177 @@ public sealed partial class TFDecider
             CellId here = graph.FindCell(f.Origin + new AiVector(0f, 0f, 8f));
             if (!here.IsValid)
                 return LedgeWhy.None;
-            int cur = here.Index;
-            float floor = graph.Cell(cur).FloorZ;
-            AiVector way = PushWay(f.Origin);
-            int steps = (int)MathF.Ceiling(PushTravel / LedgeProbeStep);
-            for (int i = 1; i <= steps; i++)
-            {
-                AiVector p = f.Origin + way * MathF.Min(i * LedgeProbeStep, PushTravel);
-                if (InHurt(p.X, p.Y, floor + 16f, floor + 16f))
-                    return LedgeWhy.Lethal;
-                if (Holds(graph.Cell(cur), p))
-                    continue;
-                int next = WalkOn(graph, cur, p, floor);
-                if (next >= 0)
-                {
-                    (cur, floor) = (next, graph.Cell(next).FloorZ);
-                    continue;
-                }
-
-                // The walk breaks: what lies straight past the cell's edge.
-                AiVector edge = f.Origin + way * ExitAlong(graph.Cell(cur), f.Origin, way);
-                AiVector past = edge + way * LedgeGap;
-                if (InHurt(past.X, past.Y, floor - PitDepth, floor + BodyHeight))
-                    return LedgeWhy.Lethal;
-                CellId under = graph.FindCell(new AiVector(past.X, past.Y, floor + 8f));
-                return under.IsValid && floor - graph.Cell(under).FloorZ >= LedgeDrop ? LedgeWhy.Fall : LedgeWhy.None;
-            }
-
-            return LedgeWhy.None;
+            bool grounded = MathF.Abs(f.Velocity.Z) <= GroundedSpeed;
+            AiVector push = PushImpulse(D.OwnEye, f.Origin, f.Velocity, grounded);
+            return push.LengthSquared < 1f ? LedgeWhy.None : Fly(graph, here.Index, f.Origin, f.Velocity + push);
         }
 
-        /// <summary>The cell a Walk or Door edge from <paramref name="cell"/> leads to that holds <paramref name="p"/>, a step's rise from <paramref name="floor"/>; -1 for none.</summary>
-        private static int WalkOn(NavGraph graph, int cell, AiVector p, float floor)
+        /// <summary>
+        /// The cray push a blast from <paramref name="eye"/> gives a body at <paramref name="feet"/> moving at
+        /// <paramref name="velocity"/> (<c>CTFFlameThrower::ComputeCrayAirBlastForce</c>, tf_weapon_flamethrower.cpp:1306-1590,
+        /// as TFFlameEffects.CrayForce plays it): the push's way is the aim's pitch (at <see cref="PushAimHeight"/> over his feet)
+        /// with the yaw from the Pyro to him (:1724-1731, pitch control off); his momentum into the aim is mirrored at twice its
+        /// size (<c>tf_airblast_cray_reflect_coeff</c> 2), what is left of the power (<c>tf_airblast_cray_power</c> 600 times the
+        /// flamethrower's <see cref="PushbackScale"/>, less half the mirror's size) pushes along the aim; a grounded body's push
+        /// into the floor is mirrored off it and lifted to <c>tf_airblast_cray_ground_minz</c> 100 with speed taken from the push's
+        /// flat part (:1465-1564); the lift wears the flamethrower's <see cref="VerticalPushbackScale"/> last (:1574-1577). The
+        /// victim's own vulnerability attributes are his kit's, which no player sees: 1.
+        /// </summary>
+        private AiVector PushImpulse(AiVector eye, AiVector feet, AiVector velocity, bool grounded)
         {
-            foreach (NavEdge e in graph.EdgesFrom(cell))
+            AiVector way = PushWay(feet);
+            AiVector look = feet + new AiVector(0f, 0f, PushAimHeight) - eye;
+            if (way.LengthSquared < 0.5f || look.LengthSquared < 1f)
+                return default;
+            float up = look.Normalised().Z, flat = MathF.Sqrt(MathF.Max(0f, 1f - up * up));
+            var aim = new AiVector(way.X * flat, way.Y * flat, up);
+            float power = TFAirBlastDefs.AirBlastPower, lift = 1f;
+            if (Flamethrower(out Senses.TFKitItem flame))
+                (power, lift) = (power * flame.Attribute(PushbackScale, 1f), flame.Attribute(VerticalPushbackScale, 1f));
+
+            AiVector result = default;
+            float into = velocity.Dot(aim);
+            if (into < 0f)
+                result += aim * (-TFAirBlastDefs.ReflectCoeff * into);
+            float remaining = power - result.Length * TFAirBlastDefs.ReflectCostCoeff;
+            if (remaining > 0f)
+                result += aim * remaining;
+            if (grounded)
             {
-                if (e.Type is not (NavEdgeType.Walk or NavEdgeType.Door))
-                    continue;
-                NavCell c = graph.Cell(e.To);
-                if (Holds(c, p) && MathF.Abs(c.FloorZ - floor) <= StepRise)
-                    return e.To;
+                // The floor's normal is up (a nav cell is level).
+                float fromGround = velocity.Z + result.Z;
+                if (fromGround < 0f)
+                    result += new AiVector(0f, 0f, -2f * fromGround);
+                float addZ = TFAirBlastDefs.AirBlastGroundMinZ - (velocity.Z + result.Z);
+                if (addZ > 0f)
+                {
+                    float xySquared = result.X * result.X + result.Y * result.Y;
+                    addZ = MathF.Min(addZ, MathF.Sqrt(xySquared));
+                    if (result.LengthSquared < addZ * addZ)
+                        result = new AiVector(0f, 0f, result.Length);
+                    else if (xySquared > 0f)
+                    {
+                        float scale = MathF.Sqrt(MathF.Max(-(addZ * addZ) - 2f * addZ * result.Z + xySquared, 0f)) / MathF.Sqrt(xySquared);
+                        result = new AiVector(result.X * scale, result.Y * scale, result.Z + addZ);
+                    }
+                }
             }
 
-            return -1;
+            return new AiVector(result.X, result.Y, result.Z * lift);
+        }
+
+        /// <summary>
+        /// A pushed body flown from <paramref name="feet"/> in cell <paramref name="cell"/> at <paramref name="velocity"/>, one
+        /// <see cref="FlightStep"/> at a time for <see cref="FlightSeconds"/> at most: in the air under gravity
+        /// (<see cref="TFViewVectors.Params"/>); landed, sliding at the lost footing's friction until
+        /// <see cref="TFAirBlastDefs.LoseFootingDuration"/> from the push (or slower than <see cref="LostFootingRestick"/>), where
+        /// the flight ends. The body moves from cell to cell over Walk, Door and Drop edges (a stair is climbed, never read
+        /// through); where it leaves a cell with none, the column <see cref="LedgeGap"/> on is open when a lower floor or a hurt
+        /// zone lies under it (a ledge, a pit), and the body flies on over it; else it is a wall, and the body stops against it
+        /// and falls where it is. Over open air a column with neither under it is a wall too (a pit's far side).
+        /// </summary>
+        private LedgeWhy Fly(NavGraph graph, int cell, AiVector feet, AiVector velocity)
+        {
+            float g = TFViewVectors.Params.Gravity, friction = TFViewVectors.Params.Friction, stop = TFViewVectors.Params.StopSpeed;
+            float start = graph.Cell(cell).FloorZ;
+            (AiVector p, AiVector v, int cur, bool air, bool fell) = (feet, velocity, cell, true, false);
+            for (float t = FlightStep; t <= FlightSeconds; t += FlightStep)
+            {
+                AiVector q = p + v * FlightStep;
+                if (air)
+                    (q, v) = (q - new AiVector(0f, 0f, 0.5f * g * FlightStep * FlightStep), v - new AiVector(0f, 0f, g * FlightStep));
+                int next = NextCell(graph, cur, p, q, v);
+                if (next == Wall)
+                {
+                    // Against a wall: the flat speed is spent, and the body falls where it was.
+                    (q, v, next) = (new AiVector(p.X, p.Y, q.Z), new AiVector(0f, 0f, v.Z), cur);
+                }
+
+                cur = next;
+                float floor = cur >= 0 ? graph.Cell(cur).FloorZ : float.NegativeInfinity;
+                if (!air && floor < q.Z - StepRise)
+                    air = true;
+                if (air && q.Z <= floor)
+                {
+                    (q, v, air) = (new AiVector(q.X, q.Y, floor), new AiVector(v.X, v.Y, 0f), false);
+                    fell |= start - floor >= LedgeDrop;
+                }
+                else if (!air)
+                {
+                    q = new AiVector(q.X, q.Y, floor);
+                }
+
+                if (InHurt(q.X, q.Y, q.Z, q.Z + BodyHeight))
+                    return LedgeWhy.Lethal;
+                if (air && q.Z < start - PitDepth)
+                    return LedgeWhy.None;
+                if (!air)
+                {
+                    float speed = MathF.Sqrt(v.X * v.X + v.Y * v.Y);
+                    if (t >= TFAirBlastDefs.LoseFootingDuration || speed < LostFootingRestick)
+                        break;
+                    float slower = MathF.Max(speed - MathF.Max(speed, stop) * friction * LostFootingFriction * FlightStep, 0f) / speed;
+                    v = new AiVector(v.X * slower, v.Y * slower, 0f);
+                }
+
+                p = q;
+            }
+
+            return fell ? LedgeWhy.Fall : LedgeWhy.None;
+        }
+
+        /// <summary><see cref="NextCell"/>'s answer for a wall in the way.</summary>
+        private const int Wall = -2;
+
+        /// <summary>
+        /// The cell under <paramref name="q"/>, the flight's next point from <paramref name="p"/> in <paramref name="cur"/> (-1:
+        /// over open air): <paramref name="cur"/> while it holds it; a cell joined to it by a Walk, Door or Drop edge that holds
+        /// it with a floor no higher than a step over the body; <paramref name="cur"/> in a crack between joined cells; past a
+        /// cell's edge with none, -1 when the column <see cref="LedgeGap"/> on is open, else <see cref="Wall"/>; over open air,
+        /// the floor below if any, else -1 while its column or the one <see cref="LedgeGap"/> on is open (a hurt zone under it,
+        /// or the ledge's gap before the lower floor), else <see cref="Wall"/>.
+        /// </summary>
+        private int NextCell(NavGraph graph, int cur, AiVector p, AiVector q, AiVector v)
+        {
+            AiVector way = new AiVector(v.X, v.Y, 0f).Normalised();
+            AiVector past = q + way * LedgeGap;
+            if (cur < 0)
+                return OpenColumn(graph, q, out int below) || OpenColumn(graph, past with { Z = q.Z }, out _) ? below : Wall;
+            if (Holds(graph.Cell(cur), q))
+                return cur;
+            int crack = -1;
+            foreach (NavEdge e in graph.EdgesFrom(cur))
+            {
+                if (e.Type is not (NavEdgeType.Walk or NavEdgeType.Door or NavEdgeType.Drop))
+                    continue;
+                NavCell c = graph.Cell(e.To);
+                if (c.FloorZ > q.Z + StepRise)
+                    continue;
+                if (Holds(c, q))
+                    return e.To;
+                if (e.Type != NavEdgeType.Drop && Holds(c, past))
+                    crack = cur;
+            }
+
+            if (crack >= 0)
+                return crack;
+            float floor = graph.Cell(cur).FloorZ;
+            return OpenColumn(graph, new AiVector(past.X, past.Y, MathF.Min(q.Z, floor)), out int lower) && (lower < 0 || graph.Cell(lower).FloorZ < floor - StepRise)
+                ? -1 : Wall;
+        }
+
+        /// <summary>
+        /// Whether the column under <paramref name="q"/> is open: a floor below it (<paramref name="below"/>, the cell) or a hurt
+        /// zone within <see cref="PitDepth"/> under it (<paramref name="below"/> -1).
+        /// </summary>
+        private bool OpenColumn(NavGraph graph, AiVector q, out int below)
+        {
+            CellId c = graph.FindCell(q + new AiVector(0f, 0f, StepRise));
+            below = c.IsValid ? c.Index : -1;
+            return c.IsValid || InHurt(q.X, q.Y, q.Z - PitDepth, q.Z + BodyHeight);
         }
 
         private static bool Holds(in NavCell c, AiVector p) => p.X >= c.MinX && p.X < c.MaxX && p.Y >= c.MinY && p.Y < c.MaxY;
-
-        /// <summary>How far along <paramref name="way"/> from <paramref name="from"/> the line leaves cell <paramref name="c"/>'s footprint.</summary>
-        private static float ExitAlong(in NavCell c, AiVector from, AiVector way)
-        {
-            float t = float.MaxValue;
-            if (way.X > 1e-4f)
-                t = Math.Min(t, (c.MaxX - from.X) / way.X);
-            else if (way.X < -1e-4f)
-                t = Math.Min(t, (c.MinX - from.X) / way.X);
-            if (way.Y > 1e-4f)
-                t = Math.Min(t, (c.MaxY - from.Y) / way.Y);
-            else if (way.Y < -1e-4f)
-                t = Math.Min(t, (c.MinY - from.Y) / way.Y);
-            return t == float.MaxValue ? 0f : Math.Max(0f, t);
-        }
 
         /// <summary>Whether a hurt zone of the map (<see cref="ZoneKind.Hurt"/>) holds the column at (<paramref name="x"/>, <paramref name="y"/>) anywhere between <paramref name="low"/> and <paramref name="high"/>.</summary>
         private bool InHurt(float x, float y, float low, float high)

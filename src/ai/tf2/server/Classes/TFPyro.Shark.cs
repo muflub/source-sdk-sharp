@@ -13,7 +13,9 @@ public sealed partial class TFDecider
     /// <see cref="SharkWaterReach"/> of it: on ctf_2fort the moat under the bridge, which every crossing passes. A map with
     /// none leaves it the stock Pyro's play. It waits with nothing in sight; a target in sight that is not wet it fights with
     /// fire as every Pyro (it leaves the water to fight when it must); a wet one within <see cref="SharkStrikeReach"/> it
-    /// takes the sign to.
+    /// takes the sign to. A wait with nothing in sight ends after <see cref="SharkWaitSeconds"/>: it then plays the objectives as
+    /// every Pyro for <see cref="SharkAwaySeconds"/> before it may wait again (review r3pyr, question 5: an uncapped wait kept a
+    /// shark off the objective in 5 of 6 runs).
     /// </summary>
     private sealed partial class PyroPlay
     {
@@ -29,14 +31,20 @@ public sealed partial class TFDecider
         /// <summary>A wet target this near gets the Neon Annihilator (its swing's reach and a few steps).</summary>
         public const float SharkStrikeReach = 300f;
 
+        /// <summary>A wait in the water with nothing in sight lasts at most this long.</summary>
+        public const float SharkWaitSeconds = 40f;
+
+        /// <summary>After a wait that ran out, the Pyroshark plays the objectives this long before it waits again.</summary>
+        public const float SharkAwaySeconds = 60f;
+
         /// <summary>The melee item attribute that crits the wet.</summary>
         public const string WetCrits = "crit_vs_wet_players";
 
         private NavGraph? _sharkGraph;
         private int _sharkCell = -1;
         private bool _sharkPicked;
-        private long _waterDecides, _wetStrikes, _waterKills, _sharkWaits;
-        private Tick _sharkKillsSeen;
+        private long _waterDecides, _wetStrikes, _waterKills, _sharkWaits, _sharkWaitCaps;
+        private Tick _sharkKillsSeen, _sharkWaitFrom, _sharkAwayUntil;
 
         private bool IsShark => Archetype == TFPyroClass.Pyroshark;
 
@@ -111,7 +119,11 @@ public sealed partial class TFDecider
             return sign;
         }
 
-        /// <summary>The wait in the water: with nothing in sight, on a map whose objectives have water near their middle.</summary>
+        /// <summary>
+        /// The wait in the water: with nothing in sight, on a map whose objectives have water near their middle, for
+        /// <see cref="SharkWaitSeconds"/> from its start (a target in sight ends it, and the next wait starts afresh), then not
+        /// for <see cref="SharkAwaySeconds"/>.
+        /// </summary>
         private float SharkUtility()
         {
             if (!IsShark)
@@ -119,8 +131,22 @@ public sealed partial class TFDecider
             if (InWater)
                 _waterDecides++;
             NoteWaterKills();
-            return D._targetSighted || SharkWater() < 0 ? 0f : SharkWaitUtility;
+            if (D._targetSighted)
+                _sharkWaitFrom = default;
+            if (D._targetSighted || SharkWater() < 0 || SharkAway)
+                return 0f;
+            if (_sharkWaitFrom.Value != 0 && D.SecondsSince(_sharkWaitFrom) > SharkWaitSeconds)
+            {
+                (_sharkAwayUntil, _sharkWaitFrom) = (D._now + (int)(SharkAwaySeconds / D._tick), default);
+                _sharkWaitCaps++;
+                return 0f;
+            }
+
+            return SharkWaitUtility;
         }
+
+        /// <summary>Whether a wait that ran out keeps the Pyroshark out of the water now.</summary>
+        private bool SharkAway => _sharkAwayUntil.Value != 0 && D._now < _sharkAwayUntil;
 
         /// <summary>To the water and, there, still.</summary>
         private bool GoShark()
@@ -130,6 +156,8 @@ public sealed partial class TFDecider
                 return false;
             AiVector at = graph.Cell(cell).Centre;
             _sharkWaits++;
+            if (_sharkWaitFrom.Value == 0)
+                _sharkWaitFrom = D._now;
             if (D._self.Origin.DistanceTo(at) > ArriveUnits && !(InWater && D._self.Origin.DistanceTo(at) <= SharkWaterNear))
             {
                 D.GoTo(at, MoveSpeed.Run);
@@ -153,8 +181,10 @@ public sealed partial class TFDecider
 
         /// <summary>The objective branches weigh <see cref="NestObjectiveWeight"/> while the Pyroshark has its water and nothing in sight.</summary>
         private float SharkWeigh(string branch)
-            => IsShark && !D._targetSighted && branch is (Fetch or Defend or Escort or PointsBranch or TeamBranch) && SharkWater() >= 0
+            => IsShark && !D._targetSighted && !SharkAway && branch is (Fetch or Defend or Escort or PointsBranch or TeamBranch) && SharkWater() >= 0
                 ? NestObjectiveWeight : 1f;
+
+        private void SharkDied() => (_sharkWaitFrom, _sharkAwayUntil) = (default, default);
 
         private void CountShark(List<KeyValuePair<string, long>> into)
         {
@@ -162,6 +192,7 @@ public sealed partial class TFDecider
             into.Add(new("pyro.water_waits", _sharkWaits));
             into.Add(new("pyro.wet_strikes", _wetStrikes));
             into.Add(new("pyro.water_kills", _waterKills));
+            into.Add(new("pyro.water_wait_caps", _sharkWaitCaps));
         }
     }
 }

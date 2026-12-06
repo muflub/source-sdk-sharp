@@ -1,6 +1,7 @@
 using System.Collections.Immutable;
 using SourceSharp.Ai.TF2.Senses;
 using SourceSharp.Ai.TF2.Trees;
+using TF2.Server.Econ;
 using TF2.Shared;
 using Xunit;
 using static SourceSharp.Ai.Tests.TF2.TFPyroTests;
@@ -124,10 +125,11 @@ public sealed class TFPyroPushTests
     private static readonly AiVector PyroAt = new(2050f, 256f, 0f), HeavyAt = new(2170f, 256f, 0f);
 
     /// <summary>Ten decides of a sure Pyro 120 u behind a Heavy on <paramref name="floor"/> (and <paramref name="zones"/>); its env and fall shove counts.</summary>
-    private static (long Env, long Fall, long Uber) Over(NavGraph floor, TeamZone[]? zones = null, ActorConditions conditions = 0)
+    private static (long Env, long Fall, long Uber) Over(NavGraph floor, TeamZone[]? zones = null, ActorConditions conditions = 0, AiVector velocity = default,
+                                                         TFHud? kit = null)
     {
-        var f = new TFField(seed: SeedOf(TFPyroClass.Stock), weapons: Weapons, tune: Sure, floor: floor, zones: zones) { Hud = Kit() };
-        ActorFacts heavy = Drawn(Enemy, HeavyAt, TFField.Blue, conditions: conditions);
+        var f = new TFField(seed: SeedOf(TFPyroClass.Stock), weapons: Weapons, tune: Sure, floor: floor, zones: zones) { Hud = kit ?? Kit() };
+        ActorFacts heavy = Drawn(Enemy, HeavyAt, TFField.Blue, conditions: conditions, velocity: velocity);
         for (int n = 0; n < 10; n++)
             f.StepDrawn(Pyro(PyroAt), TFField.Ctf(), heavy);
         return (Counter(f, "pyro.env_shoves"), Counter(f, "pyro.fall_shoves"), Counter(f, "pyro.uber_shoves"));
@@ -149,12 +151,59 @@ public sealed class TFPyroPushTests
         Assert.True(Over(Strips((0f, 2240f, 0f), (2256f, 4000f, -280f))).Fall > 0);
     }
 
-    /// <summary>The push's travel bound (300 u): an edge 290 u behind the Heavy is pushed over, one 330 u behind is not.</summary>
+    /// <summary>
+    /// The push's travel: stock's 600 u/s cray push at the aim's 13 degree pitch, mirrored off the floor (584 u/s flat, 136 up),
+    /// flies 0.33 s (201 u) and slides at the lost footing's friction to 0.5 s from the push, about 303 u in all; an edge 270 u
+    /// behind the Heavy is pushed over, one 350 u behind is not.
+    /// </summary>
     [Fact]
     public void AnEdgeOutOfThePushsTravelIsNoShove()
     {
-        Assert.True(Over(Strips((0f, 2460f, 0f), (2476f, 4000f, -600f))).Fall > 0);
-        Assert.Equal(0L, Over(Strips((0f, 2500f, 0f), (2516f, 4000f, -600f))).Fall);
+        Assert.True(Over(Strips((0f, 2440f, 0f), (2456f, 4000f, -600f))).Fall > 0);
+        Assert.Equal(0L, Over(Strips((0f, 2520f, 0f), (2536f, 4000f, -600f))).Fall);
+    }
+
+    /// <summary>
+    /// Stock's push mirrors a body's run into the blast at twice its size and spends half that of its power (tf_airblast_cray_reflect_coeff
+    /// 2, reflect_cost_coeff 0.5): a Heavy running at the Pyro at 230 u/s leaves at the standing body's speed, so an edge 270 u
+    /// behind him is still pushed over (his run plus a bare 600 u/s push would carry him about 140 u).
+    /// </summary>
+    [Fact]
+    public void AHeavyRunningAtThePyroIsPushedAsFarAsAStandingOne()
+        => Assert.True(Over(Strips((0f, 2440f, 0f), (2456f, 4000f, -600f)), velocity: new AiVector(-230f, 0f, 0f)).Fall > 0);
+
+    /// <summary>
+    /// The push's pitch is the aim's, and a grounded body's push into the floor is mirrored off it (tf_weapon_flamethrower.cpp:1465-1505):
+    /// a Pyro on a ledge 150 u up, aiming 56 degrees down at a Heavy 120 u off, lobs him (335 u/s flat, 497 up) about 410 u, so
+    /// an edge 360 u behind him is pushed over; a flat aim, or a push left in the floor, carries him about 300 u.
+    /// </summary>
+    [Fact]
+    public void APyroAboveLobsHimFurtherThanAFlatPush()
+    {
+        var pyroAt = new AiVector(2050f, 256f, 150f);
+        AiVector look = HeavyAt + new AiVector(0f, 0f, 40f) - (pyroAt + new AiVector(0f, 0f, 68f));
+        var view = new AiAngles(-MathF.Atan2(look.Z, look.X) * (180f / MathF.PI), 0f, 0f);
+        NavGraph floor = Strips((0f, 2530f, 0f), (2546f, 4000f, -600f), (1900f, 2100f, 150f));
+        var f = new TFField(seed: SeedOf(TFPyroClass.Stock), weapons: Weapons, tune: Sure, floor: floor) { Hud = Kit() };
+        ActorFacts heavy = Drawn(Enemy, HeavyAt, TFField.Blue);
+        for (int n = 0; n < 10; n++)
+            f.StepDrawn(Pyro(pyroAt) with { Eye = view }, TFField.Ctf(), heavy);
+        Assert.True(Counter(f, "pyro.fall_shoves") > 0);
+    }
+
+    /// <summary>
+    /// The flamethrower's own airblast_pushback_scale and airblast_vertical_pushback_scale scale the push's power and its lift
+    /// (tf_weapon_flamethrower.cpp:1324-1325): with 1.5 on the power, or 3 on the lift, an edge 350 u behind the Heavy, past a
+    /// plain push's 303 u, is pushed over.
+    /// </summary>
+    [Fact]
+    public void TheFlamethrowersPushbackScalesCarryHimFurther()
+    {
+        NavGraph floor = Strips((0f, 2520f, 0f), (2536f, 4000f, -600f));
+        TFHud Scaled(string attribute, float value)
+            => Kit(Item(TFLoadoutSlot.Primary, 21, TFPyroClass.FlamethrowerClass, Flamer, new TFOwnKitAttribute(attribute, value)));
+        Assert.Equal((true, true), (Over(floor, kit: Scaled("airblast_pushback_scale", 1.5f)).Fall > 0,
+                                    Over(floor, kit: Scaled("airblast_vertical_pushback_scale", 3f)).Fall > 0));
     }
 
     /// <summary>A wall 70 u behind the Heavy with a room 300 u lower behind it (its floor starting 48 u past the near floor's edge) is no ledge (review 2, T3 input A).</summary>
@@ -187,6 +236,67 @@ public sealed class TFPyroPushTests
         Assert.True(Over(Strips((0f, 2240f, 0f)), Pit, ActorConditions.Invulnerable).Env > 0);
         (long env, long fall, long uber) = Over(Strips((0f, 2240f, 0f), (2256f, 4000f, -600f)), null, ActorConditions.Invulnerable);
         Assert.Equal((0L, 0L, true), (env, fall, uber > 0));
+    }
+
+    /// <summary>
+    /// A floor along a death pit's rim: the strip y 0-512 from x 0 to 4000, the pit (a hurt zone, no floor) beside it at y below
+    /// 0. The Heavy stands 40 u in from the rim.
+    /// </summary>
+    private static readonly TeamZone[] RimPit = [new TeamZone(0, ZoneKind.Hurt, new AiVector(0f, -600f, -900f), new AiVector(4000f, 0f, -500f))];
+
+    private static readonly AiVector ByTheRim = new(2170f, 40f, 0f);
+
+    /// <summary>Ten decides of a sure Pyro at <paramref name="pyro"/>, looking at a Heavy at <see cref="ByTheRim"/> over <see cref="RimPit"/>; its env shoves.</summary>
+    private static long RimShoves(AiVector pyro, float lookAside = 0f)
+    {
+        AiVector to = ByTheRim - pyro;
+        var view = new AiAngles(0f, MathF.Atan2(to.Y, to.X) * (180f / MathF.PI) + lookAside, 0f);
+        var f = new TFField(seed: SeedOf(TFPyroClass.Stock), weapons: Weapons, tune: Sure, floor: Strips((0f, 4000f, 0f)), zones: RimPit) { Hud = Kit() };
+        ActorFacts heavy = Drawn(Enemy, ByTheRim, TFField.Blue);
+        for (int n = 0; n < 10; n++)
+            f.StepDrawn(Pyro(pyro) with { Eye = view }, TFField.Ctf(), heavy);
+        return Counter(f, "pyro.env_shoves");
+    }
+
+    /// <summary>
+    /// A push along the rim (the Pyro 120 u behind the Heavy on the rim's line) slides him along it, 40 u from the pit, for
+    /// about 300 u: not lethal, no pit shove.
+    /// </summary>
+    [Fact]
+    public void APushAlongAPitsRimIsNotLethal()
+        => Assert.Equal(0L, RimShoves(ByTheRim - new AiVector(120f, 0f, 0f)));
+
+    /// <summary>
+    /// The push goes along the yaw from the Pyro to the Heavy, not the view's (stock's pitch control off): a Pyro on the rim's line
+    /// looking 25 degrees towards the pit, the Heavy still in the blast's cone, pushes him along the rim.
+    /// </summary>
+    [Fact]
+    public void APushAlongTheRimGoesToTheTargetNotWhereTheViewPoints()
+        => Assert.Equal(0L, RimShoves(ByTheRim - new AiVector(120f, 0f, 0f), lookAside: -25f));
+
+    /// <summary>A push square over the rim (the Pyro 120 u from the Heavy on the floor's side) flies him into the pit: the lethal shove.</summary>
+    [Fact]
+    public void APushSquareOverAPitsRimIsLethal()
+        => Assert.True(RimShoves(ByTheRim + new AiVector(0f, 120f, 0f)) > 0);
+
+    /// <summary>
+    /// The push's way is stock's yaw from the Pyro to the target: a Pyro 120 u behind and 60 u in from the Heavy pushes him
+    /// along a line 27 degrees off the rim, over it within 80 u, into the pit; flat along the rim's line he is not.
+    /// </summary>
+    [Fact]
+    public void APushAtAnAngleToTheRimTakesHimOverIt()
+        => Assert.True(RimShoves(ByTheRim + new AiVector(-120f, 60f, 0f)) > 0);
+
+    /// <summary>
+    /// A death pit beneath a solid floor (a hurt zone 300 u under a lower storey the body lands on) is no pit: the landing
+    /// floor stops him first (review r3pyr, question 6's base-code note), so the push is a fall shove.
+    /// </summary>
+    [Fact]
+    public void AHurtZoneUnderASolidLowerFloorIsNoPit()
+    {
+        TeamZone[] under = [new TeamZone(0, ZoneKind.Hurt, new AiVector(2240f, 0f, -1300f), new AiVector(4000f, 512f, -900f))];
+        (long env, long fall, _) = Over(Strips((0f, 2240f, 0f), (2256f, 4000f, -600f)), under);
+        Assert.Equal((0L, true), (env, fall > 0));
     }
 
     private static ThingFacts Rocket(AiVector at, AiVector velocity) => new(950, ThingKind.Projectile, (int)TFThingType.Rocket, at, velocity, TFField.Blue, 0);

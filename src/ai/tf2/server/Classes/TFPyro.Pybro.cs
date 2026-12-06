@@ -67,6 +67,20 @@ public sealed partial class TFDecider
         /// </summary>
         public const float SapperReach = 1000f, SapperSwingReach = 60f, SapperMeleeNear = 300f;
 
+        /// <summary>
+        /// A teleporter's swing reach: it is 12 u tall, and aimed at from 60 u the swing's hull, 18 u under its line's end 48 u
+        /// out of a 68 u eye, passes 15 u over it; from 40 u it reaches (review r3pyr, question 4).
+        /// </summary>
+        public const float TeleporterSwingReach = 40f;
+
+        /// <summary>
+        /// A sapper the Pybro answers is believed on the building this long after the bot last saw it there, unless seen off:
+        /// a sapper drains 25 health a second (<c>obj_sapper_amount</c>, tf_obj_sapper.cpp:43) and no building has more than
+        /// 216, so none stands sapped longer than 8.6 s. The decider's own hold (<see cref="SappedHoldSeconds"/>, 3 s) lets go
+        /// of a building the Pybro is still walking to out of sight.
+        /// </summary>
+        public const float SapperHoldSeconds = 9f;
+
         /// <summary>The sapper answer outweighs everything but the Survive branch.</summary>
         public const float SapperUtility = 0.95f;
 
@@ -197,15 +211,20 @@ public sealed partial class TFDecider
         }
 
         /// <summary>Where on building <paramref name="id"/> the swing aims: 24 u up, a teleporter's 6.</summary>
-        private float SapperAimHeight(int id)
+        private float SapperAimHeight(int id) => IsTeleporter(id) ? 6f : 24f;
+
+        /// <summary>How near building <paramref name="id"/> the swing is pressed: <see cref="SapperSwingReach"/>, a teleporter's <see cref="TeleporterSwingReach"/>.</summary>
+        private float SwingReachOf(int id) => IsTeleporter(id) ? TeleporterSwingReach : SapperSwingReach;
+
+        private bool IsTeleporter(int id)
         {
             foreach (KnownBuilding b in D.FriendlyBuildings)
             {
                 if (b.Id == id)
-                    return b.Type is TFThingType.TeleporterEntrance or TFThingType.TeleporterExit ? 6f : 24f;
+                    return b.Type is TFThingType.TeleporterEntrance or TFThingType.TeleporterExit;
             }
 
-            return 24f;
+            return false;
         }
 
         /// <summary>
@@ -215,9 +234,30 @@ public sealed partial class TFDecider
         /// </summary>
         private bool SappedNear(out int id, out AiVector at)
         {
-            bool found = D.SappedBuilding(out KnownBuilding b) && D._self.Origin.DistanceTo(b.At) < SapperReach;
+            bool found = (D.SappedBuilding(out KnownBuilding b) || HeldSapper(out b)) && D._self.Origin.DistanceTo(b.At) < SapperReach;
             (id, at) = found ? (b.Id, b.At) : (-1, default);
             return found;
+        }
+
+        /// <summary>
+        /// The sapper the Pybro answers, still believed on its building (<paramref name="b"/>): the building last seen with it on,
+        /// <see cref="SapperHoldSeconds"/> ago at most.
+        /// </summary>
+        private bool HeldSapper(out KnownBuilding b)
+        {
+            b = default;
+            if (_sapperId < 0)
+                return false;
+            foreach (KnownBuilding k in D.FriendlyBuildings)
+            {
+                if (k.Id == _sapperId && (k.Flags & (int)TFBuildingFlags.Sapped) != 0 && D.SecondsSince(k.Last) <= SapperHoldSeconds)
+                {
+                    b = k;
+                    return true;
+                }
+            }
+
+            return false;
         }
 
         /// <summary>Whether the kit's melee reaches sappers (the Homewrecker's family).</summary>
@@ -254,7 +294,7 @@ public sealed partial class TFDecider
                 if (id != _sapperId)
                     (_sappersRead, _swungAtSapper) = (_sappersRead + 1, false);
                 (_sapperId, _sapperAt, _sapperWork) = (id, at, true);
-                if (D._self.Origin.DistanceTo(at) > SapperSwingReach)
+                if (D._self.Origin.DistanceTo(at) > SwingReachOf(id))
                 {
                     D.GoTo(at, MoveSpeed.Run);
                     D._verdict = "to the sapper";

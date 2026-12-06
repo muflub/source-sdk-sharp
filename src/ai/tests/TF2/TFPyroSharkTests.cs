@@ -126,6 +126,68 @@ public sealed class TFPyroSharkTests
         Assert.DoesNotContain("water", f.Decider.Doing.Verdict);
     }
 
+    /// <summary>The Pyroshark's wait cap and its time away after one (PyroPlay.SharkWaitSeconds, SharkAwaySeconds).</summary>
+    private const float WaitCap = 40f, AwayTime = 60f;
+
+    /// <summary>Decides in <paramref name="seconds"/> of game time (a decide each <see cref="DecideSchedule.Period"/> ticks).</summary>
+    private static int Decides(float seconds) => (int)MathF.Ceiling(seconds / (DecideSchedule.Period * 0.015f));
+
+    private static long Counter(TFField f, string name) => f.Decider.ClassCounters().Single(c => c.Key == name).Value;
+
+    /// <summary>
+    /// A wait in the water with nothing in sight ends after 40 s (review r3pyr, question 5):
+    /// 36 s in it still waits; at 41 s it has left the water's wait, once.
+    /// </summary>
+    [Fact]
+    public void AWaitWithNothingInSightEndsAtItsCap()
+    {
+        TFField f = Shark();
+        SelfState inWater = Pyro(new AiVector(2048f, 256f, 0f));
+        Steps(f, Decides(WaitCap - 4f), inWater);
+        Assert.Equal(("in the water", 0L), (f.Decider.Doing.Verdict, Counter(f, "pyro.water_wait_caps")));
+        Steps(f, Decides(5f), inWater);
+        Assert.DoesNotContain("water", f.Decider.Doing.Verdict);
+        Assert.Equal(1L, Counter(f, "pyro.water_wait_caps"));
+    }
+
+    /// <summary>After a wait that ran out it plays the objectives for 60 s, then waits again.</summary>
+    [Fact]
+    public void AfterItsTimeAwayItWaitsAgain()
+    {
+        TFField f = Shark();
+        SelfState inWater = Pyro(new AiVector(2048f, 256f, 0f));
+        Steps(f, Decides(WaitCap + 1f), inWater);
+        Steps(f, Decides(AwayTime - 5f), inWater);
+        Assert.DoesNotContain("water", f.Decider.Doing.Verdict);
+        Steps(f, Decides(6f), inWater);
+        Assert.Equal("in the water", f.Decider.Doing.Verdict);
+    }
+
+    /// <summary>A target in sight ends the wait, and the next wait starts afresh: 30 s, a fight, 30 s more and it still waits.</summary>
+    [Fact]
+    public void ATargetInSightStartsTheWaitAfresh()
+    {
+        TFField f = Shark();
+        SelfState inWater = Pyro(new AiVector(2048f, 256f, 0f));
+        ActorFacts dry = Drawn(Enemy, new AiVector(3248f, 256f, 0f), TFField.Blue, TFClass.Soldier);
+        Steps(f, Decides(30f), inWater);
+        Steps(f, 2, inWater, dry);
+        Steps(f, Decides(30f), inWater);
+        Assert.Equal(("in the water", 0L), (f.Decider.Doing.Verdict, Counter(f, "pyro.water_wait_caps")));
+    }
+
+    /// <summary>A death ends the time away: back alive, it goes to the water at once.</summary>
+    [Fact]
+    public void ADeathEndsTheTimeAway()
+    {
+        TFField f = Shark();
+        SelfState inWater = Pyro(new AiVector(2048f, 256f, 0f));
+        Steps(f, Decides(WaitCap + 1f), inWater);
+        Steps(f, 2, inWater with { Flags = SelfFlags.Grounded });
+        Steps(f, 3, inWater);
+        Assert.Equal("in the water", f.Decider.Doing.Verdict);
+    }
+
     /// <summary>The Pyroshark is pin-only (the coordinator, 2026-11-27): no seed draws it, a pin plays it.</summary>
     [Fact]
     public void ThePyrosharkIsPinOnly()

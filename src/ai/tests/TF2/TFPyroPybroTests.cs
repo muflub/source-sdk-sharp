@@ -87,14 +87,43 @@ public sealed class TFPyroPybroTests
         Assert.Equal("to the sapper", f.Decider.Doing.Verdict);
     }
 
-    /// <summary>A sapper not seen for longer than the hold is let go.</summary>
+    /// <summary>Decides in <paramref name="seconds"/> of game time.</summary>
+    private static int Decides(float seconds) => (int)MathF.Ceiling(seconds / (DecideSchedule.Period * 0.015f));
+
+    /// <summary>
+    /// The sapper the Pybro answers is held 9 s out of sight (no building outlives a sapper longer: 216 health at 25 a second),
+    /// past the decider's 3 s: 6 s after it last saw the sapped sentry, 700 u off, it still goes to it.
+    /// </summary>
+    [Fact]
+    public void ASapperOutOfSightIsHeldPastTheDecidersHold()
+    {
+        TFField f = Pybro();
+        AiVector at = Mid + new AiVector(700f, 0f, 0f);
+        Steps(f, 2, Pyro(Mid), [Sentry(at, sapped: true)], TFField.Ctf());
+        Steps(f, Decides(TFDecider.SappedHoldSeconds + 3f), Pyro(Mid), [], TFField.Ctf());
+        Assert.Equal("to the sapper", f.Decider.Doing.Verdict);
+    }
+
+    /// <summary>A sapper not seen for longer than the Pybro's 9 s hold is let go.</summary>
     [Fact]
     public void ASapperNotSeenPastTheHoldIsLetGo()
     {
         TFField f = Pybro();
         AiVector at = Mid + new AiVector(700f, 0f, 0f);
         Steps(f, 2, Pyro(Mid), [Sentry(at, sapped: true)], TFField.Ctf());
-        Steps(f, (int)(TFDecider.SappedHoldSeconds / (DecideSchedule.Period * 0.015f)) + 3, Pyro(Mid), [], TFField.Ctf());
+        Steps(f, Decides(9.5f), Pyro(Mid), [], TFField.Ctf());
+        Assert.NotEqual("to the sapper", f.Decider.Doing.Verdict);
+    }
+
+    /// <summary>A sentry seen with its sapper off is let go at once, whatever the hold.</summary>
+    [Fact]
+    public void ASapperSeenOffIsLetGo()
+    {
+        TFField f = Pybro();
+        AiVector at = Mid + new AiVector(700f, 0f, 0f);
+        Steps(f, 2, Pyro(Mid), [Sentry(at, sapped: true)], TFField.Ctf());
+        Steps(f, 1, Pyro(Mid), [Sentry(at)], TFField.Ctf());
+        Steps(f, 2, Pyro(Mid), [], TFField.Ctf());
         Assert.NotEqual("to the sapper", f.Decider.Doing.Verdict);
     }
 
@@ -167,12 +196,23 @@ public sealed class TFPyroPybroTests
         Assert.Equal("to the sapper", f.Decider.Doing.Verdict);
     }
 
-    /// <summary>A sapped teleporter (12 u tall) gets the swing at its top, not a sentry's 24 u.</summary>
+    /// <summary>A sapped teleporter 50 u off is walked closer: from there the swing's hull passes over its 12 u (it swings from 40 u).</summary>
+    [Fact]
+    public void ASappedTeleporterOutOfItsReachIsWalkedCloser()
+    {
+        TFField f = Pybro();
+        var tele = new ThingFacts(SentryId + 1, ThingKind.Building, (int)TFThingType.TeleporterEntrance, Mid + new AiVector(50f, 0f, 0f), default, TFField.Red,
+                                  Engineer.Slot, 1, Flags: (int)TFBuildingFlags.Sapped);
+        Steps(f, 3, Pyro(Mid, weapon: Homewrecker), [tele], TFField.Ctf());
+        Assert.Equal((0L, "to the sapper"), (Counter(f, "pyro.sapper_swings"), f.Decider.Doing.Verdict));
+    }
+
+    /// <summary>A sapped teleporter (12 u tall) 35 u off gets the swing at its top, not a sentry's 24 u.</summary>
     [Fact]
     public void ASappedTeleporterIsSwungAtLow()
     {
         TFField f = Pybro();
-        AiVector at = Mid + new AiVector(50f, 0f, 0f);
+        AiVector at = Mid + new AiVector(35f, 0f, 0f);
         var tele = new ThingFacts(SentryId + 1, ThingKind.Building, (int)TFThingType.TeleporterEntrance, at, default, TFField.Red, Engineer.Slot, 1,
                                   Flags: (int)TFBuildingFlags.Sapped);
         IntentCommand i = Steps(f, 3, Pyro(Mid, weapon: Homewrecker), [tele], TFField.Ctf());

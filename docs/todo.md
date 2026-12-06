@@ -100,14 +100,6 @@ From batch 13's lane reviews (round 2 wave 3), one row each with its change poin
 - r3pyr: the Pybro's sapper swing, its reach and how long it holds (`TFPyro.Pybro.cs`, `6e59017de2`).
 - r3pyr: a one-team Pyroshark A/B with a cap on its wait (`TFPyro.cs`, the Pyroshark pin-only at `62c829c680`).
 - r3pyr: the build stamp in `tools/ai-tf-class`'s report, so a measure names the DLLs it ran.
-- r5snp: the scoreboard's class column is never sent: `src/ai/server/Senses/CombatTap.cs:453` sends
-  `AiEvent.ScoreboardRow` with no team and no class, so `KnownActor.BoardClass` is 0 in every game and a Sniper counts
-  a teammate Sniper (`TFSniper.cs` `TeamSnipers`) only once it has drawn him. The change (review r5-snp2):
-  `ScoreRow` and `RowsInTheGame` carry the team and the class (a class source the tap does not have yet; HL2MP answers
-  0); rows are told per bot, as `TellTeams` does (`CombatTap.cs:404`), in place of the per-actor `_shown`, with team
-  and class in what is compared (a bot added after its mate's row was sent was never told it, and a class change with
-  no score change sent nothing); the class goes only to bots on the row's team; a fact for a bot added after its
-  mate's row was sent. Then two Snipers who have not seen each other at a map's first spawn stop sharing one spot.
 - r5snp: `tools/mutation-lock`'s lows (review r5-snp2 section 4):
   - a harness killed outright leaves its mutant in the file and the lock free, and the next build compiles it: the
     harness writes the mutated path into `bin/mutation.pending` and removes it on restore, and the build refuses while

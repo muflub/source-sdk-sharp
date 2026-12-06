@@ -624,7 +624,7 @@ public sealed partial class TFDecider
 
         /// <summary>
         /// The bot's rank among its team's Snipers by slot, and how many there are: itself and each teammate it has drawn as a
-        /// Sniper (<see cref="KnownActor.ClassBelieved"/>; the scoreboard's class column is not sent yet, a todo row).
+        /// Sniper or whose scoreboard row shows one (<see cref="KnownActor.ClassBelieved"/>; the tap tells a teammate's class).
         /// </summary>
         private (int Rank, int Snipers) TeamSnipers()
         {

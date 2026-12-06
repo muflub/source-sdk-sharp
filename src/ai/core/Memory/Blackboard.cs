@@ -225,7 +225,7 @@ public sealed class KnownActor
         LastKnownCell = CellId.None;
         TimesEngaged = 0;
         DamageTakenFrom = 0f;
-        Frags = Deaths = Rank = Team = 0;
+        Frags = Deaths = Rank = Team = BoardTeam = BoardClass = 0;
         FoeSince = default;
         Ammo.Reset();
         Where?.Clear();

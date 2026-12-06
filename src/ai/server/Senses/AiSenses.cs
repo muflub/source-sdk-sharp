@@ -550,12 +550,16 @@ public sealed class AiSenses(AiBots bots, ServerAiSession ai, VisionPass vision,
         ai.FollowRooms(_roomActors.AsSpan(0, n));
     }
 
+    /// <summary>How many times every bot's brain was made again (<see cref="RemakeBrains"/>): a brain made again knows nothing a tap told the last.</summary>
+    public int Remakes { get; private set; }
+
     /// <summary>
     /// The brains' world changed (<see cref="ServerAiSession.FollowNav"/>): every bot's brain is made again over it,
     /// with its seed, skills and habits, as removed and added again (the recording holds both, after the NavChange).
     /// </summary>
-    private void RemakeBrains()
+    internal void RemakeBrains()
     {
+        Remakes++;
         foreach ((int slot, ActorId id) in _inSession.ToArray())
         {
             ai.Session.RemoveBot(id);

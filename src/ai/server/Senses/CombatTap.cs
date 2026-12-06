@@ -5,7 +5,6 @@ using SourceSharp.Ai.Server;
 
 namespace SourceSharp.Ai.Server.Senses;
 
-/// <summary>One scoreboard row as every client's HUD has it (the player resource's kills and deaths).</summary>
 /// <summary>One scoreboard row: its frags and deaths, and its team and class columns (0 where the game shows none).</summary>
 public readonly record struct ScoreRow(ActorId Actor, int Frags, int Deaths, int Team = 0, int Class = 0);
 
@@ -72,6 +71,7 @@ public sealed class CombatTap(AiSenses senses, VisionPass vision, AiBots bots, I
     private readonly Dictionary<(ActorId Bot, int Team), int> _toldScores = new();
     private readonly List<(ActorId Actor, int Team)> _teamRows = new();
     private readonly Dictionary<ActorId, bool> _toldFriendlyFire = new();
+    private int _remakesSeen;
 
     public int LastHitTick(int slot) => _lastHit.GetValueOrDefault(slot, -1);
 
@@ -81,14 +81,20 @@ public sealed class CombatTap(AiSenses senses, VisionPass vision, AiBots bots, I
 
     public void OnLevelInitPostEntity(string mapName)
     {
-        _shown.Clear();
+        ForgetTold();
         _alive.Clear();
         _lastHit.Clear();
+        Array.Clear(_watching);
+        hits.Clear();
+    }
+
+    /// <summary>What every bot was told of the board, the teams, the scores and friendly fire: told again from nothing.</summary>
+    private void ForgetTold()
+    {
+        _shown.Clear();
         _toldTeam.Clear();
         _toldScores.Clear();
         _toldFriendlyFire.Clear();
-        Array.Clear(_watching);
-        hits.Clear();
     }
 
     private ActorId ActorOf(EntityHandle p, out int slot)
@@ -293,6 +299,14 @@ public sealed class CombatTap(AiSenses senses, VisionPass vision, AiBots bots, I
     {
         Tick tick = Tick;
         _events.Clear();
+        // Brains made again (a room's navigation installed: AiSenses.RemakeBrains) hold none of what the last were told: the
+        // rows, teams, scores and friendly fire go to them again (review r5-snp3 T3).
+        if (senses.Remakes != _remakesSeen)
+        {
+            _remakesSeen = senses.Remakes;
+            ForgetTold();
+        }
+
         Lives(tick);
         if (tick.Value % SpectatorTicks == 0)
         {
@@ -355,9 +369,11 @@ public sealed class CombatTap(AiSenses senses, VisionPass vision, AiBots bots, I
     /// The rows of those in the game (§4.1, §5.4): a spectator atop the board is nobody's leader.
     /// </summary>
     public static void RowsInTheGame(IEnumerable<(EntityHandle Player, PlayerRecord Record)> all, Func<EntityHandle, int> slotOf, Func<int, ActorId> botIn, IEnginePlayers players, List<ScoreRow> into,
-                                     Func<EntityHandle, int>? teamOf = null, Func<EntityHandle, int>? classOf = null)
+                                     Func<EntityHandle, int> teamOf, Func<EntityHandle, int> classOf)
     {
         ArgumentNullException.ThrowIfNull(all);
+        ArgumentNullException.ThrowIfNull(teamOf);
+        ArgumentNullException.ThrowIfNull(classOf);
         ArgumentNullException.ThrowIfNull(slotOf);
         ArgumentNullException.ThrowIfNull(botIn);
         ArgumentNullException.ThrowIfNull(into);
@@ -368,8 +384,7 @@ public sealed class CombatTap(AiSenses senses, VisionPass vision, AiBots bots, I
             if (slot is < 1 or >= VisionPass.Slots || Spectators.Is(players, player))
                 continue;
             ActorId bot = botIn(slot);
-            into.Add(new ScoreRow(bot.IsValid ? bot : ActorDirectory.HumanActor(slot, player), record.Kills, record.Deaths, teamOf?.Invoke(player) ?? 0,
-                                  classOf?.Invoke(player) ?? 0));
+            into.Add(new ScoreRow(bot.IsValid ? bot : ActorDirectory.HumanActor(slot, player), record.Kills, record.Deaths, teamOf(player), classOf(player)));
         }
     }
 

@@ -315,6 +315,7 @@ public sealed partial class TFDecider
             AirblastDied();
             GuardDied();
             PybroDied();
+            SharkDied();
         }
     }
 }

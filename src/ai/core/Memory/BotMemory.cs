@@ -483,7 +483,12 @@ public sealed class BotMemory
                     row.Deaths = e.Code2;
                     row.Rank = (int)e.Amount;
                     row.BoardTeam = (int)e.Position.X;
-                    row.BoardClass = (int)e.Position.Y;
+                    // A class the board shows changed for a player out of sight: he changed class, so the body drawn earlier
+                    // no longer says what he is (an alias keeps what was drawn of it: the disguise is what the bot sees).
+                    int boardClass = (int)e.Position.Y;
+                    if (boardClass != 0 && boardClass != row.BoardClass && !row.Id.IsAlias && !row.InSight)
+                        row.ClassSeen = 0;
+                    row.BoardClass = boardClass;
                     Board.ScoredName(row.Id.Slot);
                 }
 

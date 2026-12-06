@@ -46,6 +46,64 @@ public sealed class BotMemoryTests
         return m;
     }
 
+    private static readonly ActorId Mate = new(4, 1), NextInSlot = new(4, 2);
+
+    /// <summary>
+    /// A slot's new player is no Sniper because the last one in the slot was: his row starts with the board's team and class
+    /// cleared, so his class reads 0 until his own row is told (review r5-snp3 T1).
+    /// </summary>
+    [Fact]
+    public void ASlotsNewPlayerHasNoClassBeforeHisRowIsTold()
+    {
+        BotMemory m = Memory();
+        m.Apply(AiEvent.ScoreboardRow(Bot, new Tick(1), Mate, 0, 0, 0, team: 2, playerClass: 2));
+        int before = m.Board.Of(Mate, make: false)!.ClassBelieved;
+        m.Apply(AiEvent.ActorTeam(Bot, new Tick(2), NextInSlot, 2, 0));
+        Assert.Equal((2, 0), (before, m.Board.Of(NextInSlot, make: false)!.ClassBelieved));
+    }
+
+    /// <summary>The teammate, drawn as a Sniper at tick 1 and out of sight since; whether he is in sight at tick 3.</summary>
+    private static BotMemory MateDrawnAsSniper(bool inSightAgain)
+    {
+        BotMemory m = Memory();
+        var drawn = new ActorFacts(Mate, new AiVector(300, 0, 0), default, 3, ActorActivity.None, 1f, Team: 2, Class: 2);
+        var v1 = new PerceivedView(4);
+        v1.Reset(Bot, new Tick(1), new SelfState(default, default, default, 100, 0, 3, 45, 90, SelfFlags.Alive));
+        v1.AddSighted(drawn);
+        m.Step(new Tick(1), v1, [AiEvent.SightGained(Bot, new Tick(1), Mate, drawn.Origin, default, 1f)]);
+        m.Apply(AiEvent.ScoreboardRow(Bot, new Tick(1), Mate, 0, 0, 0, team: 2, playerClass: 2));
+        var v2 = new PerceivedView(4);
+        v2.Reset(Bot, new Tick(2), new SelfState(default, default, default, 100, 0, 3, 45, 90, SelfFlags.Alive));
+        if (inSightAgain)
+        {
+            v2.AddSighted(drawn);
+            m.Step(new Tick(2), v2, []);
+        }
+        else
+        {
+            m.Step(new Tick(2), v2, [AiEvent.SightLost(Bot, new Tick(2), Mate, drawn.Origin, default)]);
+        }
+
+        return m;
+    }
+
+    /// <summary>
+    /// A teammate drawn as a Sniper who changes to a Soldier out of sight is read as a Soldier once the board shows it; in
+    /// sight, what the bot sees stays (review r5-snp3 T2: the drawn class hid every later change the board told).
+    /// </summary>
+    [Fact]
+    public void ABoardClassChangeOutOfSightIsRead()
+    {
+        int Believed(bool inSight)
+        {
+            BotMemory m = MateDrawnAsSniper(inSight);
+            m.Apply(AiEvent.ScoreboardRow(Bot, new Tick(3), Mate, 0, 0, 0, team: 2, playerClass: 3));
+            return m.Board.Of(Mate, make: false)!.ClassBelieved;
+        }
+
+        Assert.Equal((3, 2), (Believed(false), Believed(true)));
+    }
+
     [Fact]
     public void AShotTheBotNeitherHeardNorSawChangesNoEstimate()
     {
