@@ -146,6 +146,32 @@ public sealed class TFSpySapTests
         Assert.Equal(TFSpyClass.Sap, AbilityOf(Look(aside, [sentry], Enemy(9, Mid + new AiVector(0f, -120f, 0f), TFClass.Engineer, yaw: 90f))));
     }
 
+    /// <summary>
+    /// Review r3-spy's hold (todo r3spy): stock's Engineer-first is a suspend into <c>CTFBotSpyAttack</c> (tf_bot_spy_sap.cpp:70-78),
+    /// and the attack is the Spy's fight here; once the stall watch lets that Engineer go (facing the Spy, no swing for twice
+    /// <see cref="TFDecider.SpyPlay.StallSeconds"/>), the attack is over and the sap goes on, as stock's sap resumes when its
+    /// attack ends. Before, the hold stood for as long as he stood there. The control: before the let-go, no sap.
+    /// </summary>
+    [Fact]
+    public void TheEngineerFirstHoldEndsWithTheLetGo()
+    {
+        ThingFacts sentry = Building(40, TFThingType.Sentry, Mid + new AiVector(130f, 0f, 0f));
+        ActorFacts engineer = Enemy(9, Mid + new AiVector(60f, 5f, 0f), TFClass.Engineer, yaw: 180f);
+        TFField f = Field(Hud());
+        int sapAt = -1;
+        for (int n = 0; n < 90 && sapAt < 0; n++)
+        {
+            if (AbilityOf(f.StepSeeing(Spy(Mid), TFField.Ctf(), [sentry], null, engineer)) == TFSpyClass.Sap)
+                sapAt = n;
+            if (sapAt < 0 && Counter(f, "spy.let_gos") == 0)
+                Assert.Equal(new ActorId(9, 1), f.Decider.Doing.Target);   // the hold: he is the fight's victim until the let-go
+        }
+
+        Assert.Equal(1, Counter(f, "spy.let_gos"));
+        // The field's decide is DecideSchedule.Period ticks of 0.015 s: the sap comes with the let-go, 4 s in, not before.
+        Assert.InRange(sapAt * DecideSchedule.Period * 0.015f, 2f * TFDecider.SpyPlay.StallSeconds, 2f * TFDecider.SpyPlay.StallSeconds + 1f);
+    }
+
     /// <summary>Round 2's counter: a nest with an enemy Pyro by it is guarded and no Spy saps it; the control: the Pyro far off, the sap goes on.</summary>
     [Fact]
     public void ANestWithAPyroByItIsGuarded()
@@ -482,5 +508,29 @@ public sealed class TFSpySapTests
         f.StepSeeing(Spy(Mid), TFField.Ctf(), [sentry with { Flags = (int)TFBuildingFlags.Sapped }], null, engineer, medic);
         Assert.Equal(sent ? 1 : 0, Counter(f, "spy.sappers_placed"));
         Assert.Equal(sent ? engineer.Id : medic.Id, f.Decider.Doing.Target);
+    }
+
+    /// <summary>
+    /// spy.sapped_fed: a building the Spy sapped that the kill feed then names destroyed (review r3-spy: spy.sapped_gone,
+    /// a sapped building unseen 2 s nearby, is no count of buildings destroyed). Controls: the same building sapped by
+    /// another (no sap sent), and the Spy's sapped building with the feed naming another, count nothing.
+    /// </summary>
+    [Theory]
+    [InlineData(true, 40, 1)]
+    [InlineData(false, 40, 0)]
+    [InlineData(true, 99, 0)]
+    public void ASappedBuildingTheFeedNamesIsTheSpysTally(bool sent, int fedId, int tallied)
+    {
+        ThingFacts sentry = Building(40, TFThingType.Sentry, Mid + new AiVector(100f, 0f, 0f));
+        TFField f = Field(Hud());
+        if (sent)
+            Assert.Equal(TFSpyClass.Sap, AbilityOf(Look(f, [sentry])));
+        f.StepSeeing(Spy(Mid), TFField.Ctf(), [sentry with { Flags = (int)TFBuildingFlags.Sapped }]);
+        Assert.Equal(sent ? 1 : 0, Counter(f, "spy.sappers_placed"));
+        f.StepHearing(Spy(Mid), TFField.Ctf(), [AiEvent.BuildingDestroyed(f.Bot, new Tick(f.Tick + 1), fedId, ActorId.None)]);
+        for (int n = 0; n < 3; n++)
+            f.StepDrawn(Spy(Mid), TFField.Ctf());
+        Assert.Equal(tallied, Counter(f, "spy.sapped_fed"));
+        Assert.Equal(fedId == 40 ? 1 : 0, Counter(f, "spy.feed_gone"));
     }
 }

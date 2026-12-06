@@ -59,6 +59,20 @@ public readonly record struct TFProjectileSpawn(string ClassName, EntityHandle O
     /// own hooks read. Null is <see cref="Weapon"/>'s script name.
     /// </summary>
     public string? WeaponName { get; init; }
+
+    /// <summary>
+    /// The blast's radius, for a caller whose shot bursts wider or narrower
+    /// than the class's own (a Descent spell's <c>radius</c>, as stock's spell
+    /// projectiles each answer <c>GetDamageRadius</c> with a number of their
+    /// own, <c>tf_weapon_spellbook.cpp:1557, :1800, :2806</c>). It stands where
+    /// the class's base radius stands, under the same attribute arms: the
+    /// rocket's and the energy ball's 146 (<c>TF_ROCKET_RADIUS</c>), the pipe's
+    /// <see cref="TFProjectileSpawner.PipeRadius"/>, the flare's — which, given
+    /// one, bursts over it at its touch (<see cref="TFFlare.BurstRadius"/>).
+    /// The ring and the arrow do not explode and ignore it. Null is the
+    /// class's own, as every weapon's and robot's launch fires.
+    /// </summary>
+    public float? Radius { get; init; }
 }
 
 /// <summary>
@@ -170,12 +184,12 @@ public sealed class TFProjectileSpawner(IEngineEntities entities, IEntityDirecto
         switch (born)
         {
             case TFRocket rocket:
-                rocket.ArmedBy(spawn.Damage, weapon, weaponName, spawn.Critical, ownerIndex, team);
+                rocket.ArmedBy(spawn.Damage, weapon, weaponName, spawn.Critical, ownerIndex, team, radius: spawn.Radius);
                 rocket.FiredBy(owner, spawn.Velocity);
                 break;
 
             case TFPipebomb pipe:
-                pipe.ThrownBy(owner, spawn.Velocity, spawn.Damage, PipeRadius, weapon, weaponName,
+                pipe.ThrownBy(owner, spawn.Velocity, spawn.Damage, spawn.Radius ?? PipeRadius, weapon, weaponName,
                               spawn.Critical, TFProjectileDefs.GrenadeModeRegular, team);
                 // FirePipeBomb's spin, AngularImpulse( 600, RandomInt( -1200, 1200 ), 0 ) (tf_weaponbase_gun.cpp:694), given the
                 // body as the Demoman's pipe gets it (TFProjectileEffects.GrenadeSpin).
@@ -187,12 +201,12 @@ public sealed class TFProjectileSpawner(IEngineEntities entities, IEntityDirecto
 
             case TFFlare flare:
                 flare.ArmedBy(spawn.Damage, weapon, weaponName, spawn.Critical, TFProjectileDefs.FlareGravity,
-                              ownerIndex, TFProjectileBehaviour.FlareNormal, team);
+                              ownerIndex, TFProjectileBehaviour.FlareNormal, team, spawn.Radius);
                 flare.FiredBy(owner, spawn.Velocity);
                 break;
 
             case TFProjectileEnergyBall ball:
-                ball.ArmedBy(spawn.Damage, weapon, weaponName, spawn.Critical, charged: false, ownerIndex);
+                ball.ArmedBy(spawn.Damage, weapon, weaponName, spawn.Critical, charged: false, ownerIndex, spawn.Radius);
                 ball.FiredBy(owner, spawn.Velocity);
                 break;
 

@@ -115,7 +115,7 @@ public sealed class TFBuildingKillCreditTests
                                           .Returns("Players.GetActiveWeaponEntity", EntityHandle.None).Returns("GameEvents.EventFire", true);
         var told = new Told();
         var log = new RecordingLog();
-        var announcer = new TFObjectAnnouncer(log, new Stats(), engine, engine, engine, told);
+        var announcer = new TFObjectAnnouncer(log, new Stats(), engine, engine, engine, told, new Combat.CombatRig.HealingSpy(), new Weapons.FakeOwners());
         EntityHandle soldier = new(0x0001_0003), spy = new(0x0001_0005);
         announcer.KilledBy(Kill(soldier, spy));
         Assert.Single(log.Lines, l => l.Text.Contains("object_destroyed:", StringComparison.Ordinal));   // the line a batch counts
@@ -129,7 +129,7 @@ public sealed class TFBuildingKillCreditTests
 
         var quiet = new RecordingEngine().Returns("GameEvents.EventCreate", new IntPtr(42));
         var none = new Told();
-        new TFObjectAnnouncer(new RecordingLog(), new Stats(), quiet, quiet, quiet, none).KilledBy(Kill(EntityHandle.None, spy));
+        new TFObjectAnnouncer(new RecordingLog(), new Stats(), quiet, quiet, quiet, none, new Combat.CombatRig.HealingSpy(), new Weapons.FakeOwners()).KilledBy(Kill(EntityHandle.None, spy));
         Assert.Equal(0, quiet.CountOf("GameEvents.EventCreate"));
         Assert.Empty(none.Kills);
     }
@@ -165,6 +165,17 @@ public sealed class TFBuildingKillCreditTests
         rig.Services.AddInstance<ITFObjectAnnouncer>(announcer);
         Assert.Same(announcer, rig.Services.Resolve<ITFObjectAnnouncer>());
         Assert.NotNull(rig.Spawn<TFSentryGun>(TFSentryGun.MapClass));
+
+        // Review r5-spy-2 F2: the rig serves the healing and the weapon owners itself, so the announcer's TF2 parameters are
+        // also held to the server assembly's own scan (what ServerModule registers), not to the rig's instances.
+        var scan = new ServiceContainer();
+        SideServices.Register(scan, Side.Server, typeof(TFObjectAnnouncer).Assembly.GetTypes());
+        Type[] tf2Parameters = [.. typeof(TFObjectAnnouncer).GetConstructors().Single().GetParameters().Select(p => p.ParameterType)
+                                                           .Where(t => t.Namespace?.StartsWith("TF2", StringComparison.Ordinal) == true
+                                                                       || (t.IsGenericType && t.GetGenericArguments()[0].Namespace?.StartsWith("TF2", StringComparison.Ordinal) == true))];
+        Assert.Equal([typeof(ITFPlayerStats), typeof(IHooks<ITFObjectDestroyedHook>), typeof(TF2.Server.Medigun.ITFPlayerHealing), typeof(ITFWeaponOwners)],
+                     tf2Parameters);
+        Assert.All(tf2Parameters, t => Assert.True(scan.IsRegistered(t), $"{t.Name} is not registered by the server assembly"));
     }
 
     /// <summary>
@@ -183,7 +194,7 @@ public sealed class TFBuildingKillCreditTests
         var told = new Told();
         EntityHandle engineer = new(0x0001_0002);
         TFObjectKill kill = Kill(engineer, EntityHandle.None) with { Type = sapper ? TFObjectType.AttachmentSapper : TFObjectType.Sentrygun };
-        new TFObjectAnnouncer(new RecordingLog(), stats, engine, engine, engine, told).KilledBy(kill);
+        new TFObjectAnnouncer(new RecordingLog(), stats, engine, engine, engine, told, new Combat.CombatRig.HealingSpy(), new Weapons.FakeOwners()).KilledBy(kill);
         Assert.Equal(1, engine.CountOf("GameEvents.EventFire"));
         Assert.Single(told.Kills);
         Assert.Equal(sapper ? 0 : 1, stats.Added.Count);
@@ -208,6 +219,45 @@ public sealed class TFBuildingKillCreditTests
         Assert.Equal(TFWeaponId.None, TFObjectAnnouncer.FeedWeaponId(sapper, soldier, "tf_weapon_rocketlauncher"));
     }
 
+    /// <summary>
+    /// Stock names the scorer's Medic as <c>object_destroyed</c>'s assister when no sapper's owner is (tf_obj.cpp:2357-2366,
+    /// the scorer's <c>GetFirstHealer</c>), with no kill assist stat (only the sapper arm calls Event_AssistDestroyBuilding).
+    /// Controls: the first healer no Medic (a dispenser, or a Medic behind it) names nobody; a sapper's owner wins over the
+    /// Medic. A sentry's blow scores its Engineer, and his Medic is named: stock's comment says no assist for a sentry's
+    /// kill, but its code has no such test (tf_obj.cpp:2360-2365), unlike GetAssister's for a player's death (review
+    /// r5-spy-2 F6). Before, only the sapper's owner was ever named.
+    /// </summary>
+    [Theory]
+    [InlineData(TFClass.Medic, false, true, false)]
+    [InlineData(TFClass.Undefined, false, false, false)]
+    [InlineData(TFClass.Medic, true, false, false)]
+    [InlineData(TFClass.Medic, false, true, true)]
+    public void TheScorersMedicIsTheAssisterWithNoSapper(TFClass firstHealer, bool sapped, bool medicNamed, bool sentryBlow)
+    {
+        EntityHandle soldier = new(0x0001_0003), spy = new(0x0001_0005), medic = new(0x0001_0006);
+        const int Dispenser = 40;
+        var engine = new RecordingEngine().Returns("GameEvents.EventCreate", new IntPtr(42)).Returns("Players.GetUserId", 7)
+                                          .Returns("Players.GetActiveWeaponEntity", EntityHandle.None).Returns("GameEvents.EventFire", true)
+                                          .Returns("Players.GetHandle", medic).Returns("Entities.GetClassName", "obj_sentrygun");
+        var healing = new Combat.CombatRig.HealingSpy();
+        var owners = new Weapons.FakeOwners();
+        // The first healer: the Medic, or a dispenser (no player's class) with the Medic behind it.
+        healing.Healers[soldier.EntryIndex] = firstHealer == TFClass.Medic ? [medic.EntryIndex] : [Dispenser, medic.EntryIndex];
+        owners.Classes[medic.EntryIndex] = TFClass.Medic;
+        var stats = new Stats();
+        EntityHandle sentryGun = new(0x0002_0060);
+        new TFObjectAnnouncer(new RecordingLog(), stats, engine, engine, engine, new Told(), healing, owners)
+            .KilledBy(Kill(soldier, sapped ? spy : EntityHandle.None, sentryBlow ? sentryGun : null));
+        // The Medic's handle is asked by his own index, and only when he is named.
+        Assert.Equal(medicNamed ? [medic.EntryIndex] : [], engine.AllOf("Players.GetHandle").Select(c => c.ArgAs<int>(0)).ToArray());
+        // The assister's userid is asked of the player named: the Medic, the sapper's owner, or nobody.
+        EntityHandle[] asked = [.. engine.AllOf("Players.GetUserId").Select(c => c.ArgAs<EntityHandle>(0))];
+        Assert.Equal(medicNamed, asked.Contains(medic));
+        Assert.Equal(sapped, asked.Contains(spy));
+        Assert.Equal(medicNamed || sapped ? 1 : 0, engine.AllOf("GameEvents.EventSetInt").Count(c => c.ArgAs<string>(1) == "assister"));
+        Assert.DoesNotContain(stats.Added, a => a.Player == medic);
+    }
+
     private sealed class Stats : ITFPlayerStats
     {
         public readonly List<(EntityHandle Player, TFStat Stat, int Amount)> Added = new();
@@ -226,7 +276,7 @@ public sealed class TFBuildingKillCreditTests
     {
         var stats = new Stats();
         var quiet = new RecordingEngine().Returns("GameEvents.EventCreate", IntPtr.Zero).Returns("Players.GetUserId", 0);
-        var announcer = new TFObjectAnnouncer(new RecordingLog(), stats, quiet, quiet, quiet, new Told());
+        var announcer = new TFObjectAnnouncer(new RecordingLog(), stats, quiet, quiet, quiet, new Told(), new Combat.CombatRig.HealingSpy(), new Weapons.FakeOwners());
         EntityHandle scorer = new(0x0001_0003), spy = new(0x0001_0005);
         announcer.KilledBy(Kill(scorer, spy));
         announcer.KilledBy(Kill(scorer, EntityHandle.None));

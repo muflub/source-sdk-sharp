@@ -101,11 +101,15 @@ public sealed partial class TFDecider
         private int _enemyBuildingCount;
         // The enemy Pyros seen, one entry a Pyro (by the actor the Spy saw), the latest sighting each.
         private readonly (ActorId Id, AiVector At, Tick Last)[] _pyros = new (ActorId, AiVector, Tick)[8];
-        private int _sappersPlaced, _sappedGone, _guardedSkips, _engineerFirst, _placedOnceGuarded, _sapsPyroSeenBefore, _sapsPyroNever, _feedGone;
+        private int _sappersPlaced, _sappedGone, _guardedSkips, _engineerFirst, _placedOnceGuarded, _sapsPyroSeenBefore, _sapsPyroNever, _feedGone, _sappedFed;
 
         private bool IsSapped(in EnemyBuilding b) => (b.Flags & (int)TFBuildingFlags.Sapped) != 0;
 
-        /// <summary>Reads this decide's view into the Spy's memory of enemy buildings and of the enemy Pyros it saw. Once a decide, before the sapper.</summary>
+        /// <summary>
+        /// Reads this decide's view into the Spy's memory of enemy buildings and of the enemy Pyros it saw. Once a decide, in
+        /// OneShots, before the sapper; the target choice and the tree run before OneShots, so TargetBonus, PlaceUtility and
+        /// GoPlace read the previous decide's memory (review r3-spy: one decide late, harmless).
+        /// </summary>
         internal void SeeEnemyBuildings()
         {
             foreach (ref readonly ActorFacts f in D._view.Sighted)
@@ -170,6 +174,10 @@ public sealed partial class TFDecider
                 if (fed < 0)
                     continue;
                 _feedGone++;
+                // A building the Spy sapped and the feed names destroyed: the sap's own tally (review r3-spy: spy.sapped_gone
+                // counts a sapped building unseen 2 s nearby, which a Spy turning to its Engineer also is).
+                if (_enemyBuildings[fed].Mine && IsSapped(in _enemyBuildings[fed]))
+                    _sappedFed++;
                 _enemyBuildings[fed] = _enemyBuildings[--_enemyBuildingCount];
             }
 
@@ -274,7 +282,10 @@ public sealed partial class TFDecider
 
         /// <summary>
         /// The building's own Engineer in sight within <see cref="EngineerFirstRange"/>, between the Spy and the building
-        /// (stock :70-78): his actor, to stab before the sap. The owner is the name the building's target ID shows.
+        /// (stock :70-78): his actor, to stab before the sap. The owner is the name the building's target ID shows. Stock
+        /// suspends the sap into <c>CTFBotSpyAttack</c>, the Spy's fight here; an Engineer that fight let go
+        /// (<see cref="LetGo"/>: facing the Spy, no swing for twice <see cref="StallSeconds"/>) ends it, and the sap goes on as
+        /// stock's resumes after its attack.
         /// </summary>
         private bool EngineerFirst(int index, out ActorId engineer)
         {
@@ -283,7 +294,8 @@ public sealed partial class TFDecider
             AiVector toBuilding = b.At - D._self.Origin;
             foreach (ref readonly ActorFacts f in D._view.Sighted)
             {
-                if (f.Class != (int)TFClass.Engineer || TeamRule.Friends(D._self.Team, f.Team) || (b.Owner > 0 && f.NameSlot != b.Owner))
+                if (f.Class != (int)TFClass.Engineer || TeamRule.Friends(D._self.Team, f.Team) || (b.Owner > 0 && f.NameSlot != b.Owner)
+                    || LetGo(f.Id, f.Origin))
                     continue;
                 AiVector toEngineer = f.Origin - D._self.Origin;
                 if (toEngineer.Length > EngineerFirstRange || toEngineer.Length >= toBuilding.Length
@@ -424,6 +436,7 @@ public sealed partial class TFDecider
             into.Add(new("spy.saps_pyro_seen_before", _sapsPyroSeenBefore));
             into.Add(new("spy.saps_pyro_never", _sapsPyroNever));
             into.Add(new("spy.feed_gone", _feedGone));
+            into.Add(new("spy.sapped_fed", _sappedFed));
         }
     }
 }

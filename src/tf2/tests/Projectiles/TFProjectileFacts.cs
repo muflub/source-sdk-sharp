@@ -467,7 +467,10 @@ internal sealed class ProjectileRig
 
         public float CritMult(int playerIndex) => 1f;
         public bool WinsCrits(int playerIndex) => false;
-        public IAttributeProvider? ItemOf(int playerIndex, string weaponName) => Item;
+        /// <summary>A fact's item by owner and weapon name; null asks <see cref="Item"/>.</summary>
+        public Func<int, string, IAttributeProvider?>? ItemBy { get; set; }
+
+        public IAttributeProvider? ItemOf(int playerIndex, string weaponName) => ItemBy is { } by ? by(playerIndex, weaponName) : Item;
         public IAttributeProvider? ActiveItemOf(int playerIndex) => Active;
         public IAttributeProvider? ManagerOf(int playerIndex) => Manager;
         public bool OffGround(int playerIndex) => false;
@@ -2544,6 +2547,49 @@ public class TFProjectileEffectsFacts
         rig.Effects.Projectile(Attack(3), Script("tf_weapon_rocketlauncher"), new ShotDamage(112.5f), 0f);
 
         Assert.Equal(112.5f, rocket.Damage, 0.01f);
+    }
+
+    /// <summary>
+    /// A rocket from the launcher, burst by its shooter: what the rocket carries, what his own pass dealt him (0 for none), and
+    /// how many pushes went out.
+    /// </summary>
+    private static (float Rocket, float Self, int Pushes) BurstByItsShooter(float shot)
+    {
+        var rig = new ProjectileRig();
+        rig.Engine.Returns("Entities.IsPlayer", true);
+        var rocket = rig.Rocket();
+        rig.Directory.Instance = rocket;
+        rig.Effects.Projectile(Attack(3), Script("tf_weapon_rocketlauncher"), new ShotDamage(shot), 0f);
+        rocket.OnTouch(EntityHandle.None);
+        var self = rig.Engine.Calls.Where(c => c.Member == "Damage.TakeDamageAnswered" && ProjectileRig.Player.Equals(c.Args[0])).ToArray();
+        return (rocket.Damage, self.Length == 0 ? 0f : EngineCallFacts.ArgAs<float>(self[^1], 2), rig.Engine.CountOf("Entities.ApplyVelocityImpulse"));
+    }
+
+    /// <summary>
+    /// The launcher hands its rocket the script's damage for the shooter's own pass (stock tf_gamerules.cpp:5669-5671, review
+    /// r5-sol3 finding 3): a 112.5 shot from the stock launcher's script (90) bursting by its shooter hurts him as a 90 shot
+    /// does, though the rocket carries 112.5 (the control).
+    /// </summary>
+    [Fact]
+    public void A_launched_rockets_own_pass_takes_the_launchers_script_damage()
+    {
+        var (rocket90, self90, _) = BurstByItsShooter(90f);
+        var (rocket112, self112, _) = BurstByItsShooter(112.5f);
+        Assert.NotEqual(rocket90, rocket112);
+        Assert.True(self90 > 0f, "the stimulus: the shooter takes his own pass");
+        Assert.Equal(self90, self112, 2);
+    }
+
+    /// <summary>
+    /// A Rocket Jumper's shot is worth 0 (its <c>mult_dmg</c> 0), but its own pass is the script's, so it still throws its
+    /// shooter as stock's does (review r5-sol3 finding 3).
+    /// </summary>
+    [Fact]
+    public void A_launched_rocket_of_no_damage_still_throws_its_shooter()
+    {
+        var (rocket, _, pushes) = BurstByItsShooter(0f);
+        Assert.Equal(0f, rocket);
+        Assert.True(pushes > 0, "a 0 shot still throws its shooter");
     }
 
     /// <summary>

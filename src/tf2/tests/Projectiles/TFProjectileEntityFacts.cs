@@ -775,6 +775,62 @@ public sealed class TFProjectileEntityFacts
     }
 
     [Fact]
+    public void A_deflected_rockets_own_pass_takes_the_original_launchers_script_damage()
+    {
+        // A Pyro sends a Direct Hit rocket back: its own pass now falls on the
+        // Pyro (the deflector is the attacker, tf_projectile_rocket.cpp:165),
+        // but the blast's weapon is still GetOriginalLauncher()
+        // (tf_weaponbase_rocket.cpp:509; CBaseProjectile::SetLauncher keeps
+        // the first launcher, baseprojectile.cpp:105-107), so the pass is worth
+        // the Soldier's launcher script's 90 (tf_gamerules.cpp:5669-5671), not
+        // the 112.5 shot nor anything of the Pyro's flamethrower.
+        float PyroTaken(float shot, float? script)
+        {
+            var rig = VictimAtSixty();
+            var rocket = rig.Rocket();
+            rocket.OnSpawn();
+            rocket.ArmedBy(shot, TFWeaponId.Rocketlauncher, "tf_weapon_rocketlauncher_directhit", critical: false, ownerIndex: 3,
+                           scriptDamage: script);
+            rocket.FiredBy(ProjectileRig.Victim, new Vector(1100f, 0f, 0f));
+            rocket.DeflectBy(ProjectileRig.Player, new Vector(-1100f, 0f, 0f), deflectorCritBoosted: false);
+            rocket.OnTouch(EntityHandle.None);
+            return DamageTo(rig, ProjectileRig.Player);
+        }
+
+        float stock = PyroTaken(90f, null), shot = PyroTaken(112.5f, null), script = PyroTaken(112.5f, 90f);
+        Assert.True(shot > stock, $"the control: the deflector's pass at 112.5 is worth more than at 90 ({shot} against {stock})");
+        Assert.Equal(stock, script, 2);
+    }
+
+    [Fact]
+    public void A_deflected_rockets_blast_reads_the_first_launchers_item()
+    {
+        // The blast's weapon is GetOriginalLauncher() (tf_weaponbase_rocket.cpp:509),
+        // the Soldier's launcher however the rocket was sent back
+        // (baseprojectile.cpp:105-107), so its hooks read his item. A 0.5
+        // mult_dmg_falloff on it (stock's quirk adds it to the half falloff:
+        // no falloff) gives the victim at 60 the full 90; the same on the
+        // Pyro's flamethrower is not read, and the victim keeps 71.5.
+        float VictimTaken(int owner, string weapon)
+        {
+            var rig = VictimAtSixty();
+            IAttributeProvider falloff = rig.AttributeItem("mult_dmg_falloff", AttributeDescriptionFormat.Percentage, 0.5f);
+            rig.Owners.ItemBy = (index, name) => index == owner && name == weapon ? falloff : null;
+            var rocket = rig.Rocket();
+            rocket.OnSpawn();
+            rocket.ArmedBy(90f, TFWeaponId.Rocketlauncher, "tf_weapon_rocketlauncher", critical: false, ownerIndex: 3);
+            rocket.FiredBy(ProjectileRig.Victim, new Vector(1100f, 0f, 0f));
+            rocket.DeflectBy(ProjectileRig.Player, new Vector(-1100f, 0f, 0f), deflectorCritBoosted: false);
+            rocket.OnTouch(EntityHandle.None);
+            return DamageTo(rig, ProjectileRig.Victim);
+        }
+
+        // The rig's Entities.GetIndex answers 1 (the Pyro), its active weapon tf_flamethrower.
+        Assert.Equal(71.5f, VictimTaken(1, "tf_flamethrower"), 1f);
+        Assert.Equal(90f, VictimTaken(3, "tf_weapon_rocketlauncher"), 1f);
+    }
+
+    [Fact]
     public void The_launchers_explosion_radius_attribute_scales_the_blast()
     {
         // GetRadius (tf_weaponbase_rocket.cpp:581-582): mult_explosion_radius

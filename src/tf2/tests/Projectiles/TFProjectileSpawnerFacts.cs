@@ -332,6 +332,128 @@ public class TFProjectileSpawnerFacts
         Assert.Equal(weapon, Read(spawned, spawnedRocket));
     }
 
+    /// <summary>A request's own blast radius, wider than any class's base (a Descent spell's 250).</summary>
+    private const float AskedRadius = 250f;
+
+    /// <summary>The radius of the first blast's sweep (the applier's sphere query; the owner's pass comes after).</summary>
+    private static float SweepRadius(ProjectileRig rig)
+        => rig.Engine.Calls.First(c => c.Member == "WorldQuery.EntitiesInSphere").ArgAs<float>(1);
+
+    /// <summary>The <paramref name="className"/> spawned with <paramref name="radius"/>, over a rig whose directory hands back <paramref name="entity"/>.</summary>
+    private static T Spawned<T>(ProjectileRig rig, T entity, string className, float? radius) where T : ScriptedEntity
+    {
+        entity.Handle = ProjectileRig.ProjectileHandle;
+        rig.Directory.Instance = entity;
+        rig.Spawner.Spawn(RobotShot(className) with { Radius = radius });
+        return entity;
+    }
+
+    [Fact]
+    public void ASpawnedRocketGivenARadiusExplodesOverIt()
+    {
+        var rig = Rig();
+        var rocket = Spawned(rig, rig.Rocket(), TFProjectileEntityNames.Rocket, AskedRadius);
+
+        rocket.OnTouch(World);
+
+        Assert.Equal(AskedRadius, SweepRadius(rig), 0.001f);
+    }
+
+    [Fact]
+    public void ASpawnedRocketWithNoRadiusExplodesOverTheRocketsOwn()
+    {
+        var rig = Rig();
+        var rocket = Spawned(rig, rig.Rocket(), TFProjectileEntityNames.Rocket, radius: null);
+
+        rocket.OnTouch(World);
+
+        Assert.Equal(TFProjectileDefs.RocketRadius, SweepRadius(rig), 0.001f);
+    }
+
+    [Fact]
+    public void ASpawnedPipeGivenARadiusCarriesIt()
+    {
+        var rig = Rig();
+        rig.Engine.Returns("Clock.Now", 10f);
+
+        var pipe = Spawned(rig, rig.Pipebomb(), TFProjectileEntityNames.Pipebomb, AskedRadius);
+
+        Assert.Equal(AskedRadius, pipe.Radius);
+    }
+
+    [Fact]
+    public void ASpawnedPipeWithNoRadiusCarriesTheStockLaunchers()
+    {
+        var rig = Rig();
+        rig.Engine.Returns("Clock.Now", 10f);
+
+        var pipe = Spawned(rig, rig.Pipebomb(), TFProjectileEntityNames.Pipebomb, radius: null);
+
+        Assert.Equal(TFProjectileSpawner.PipeRadius, pipe.Radius);
+    }
+
+    [Fact]
+    public void ASpawnedEnergyBallGivenARadiusExplodesOverIt()
+    {
+        var rig = Rig();
+        rig.Engine.Returns("Precache.ParticleSystemIndex", 7); // the explosion's particle
+        var ball = Spawned(rig, rig.Ball(), TFProjectileEntityNames.EnergyBall, AskedRadius);
+
+        ball.OnTouch(World);
+
+        Assert.Equal(AskedRadius, SweepRadius(rig), 0.001f);
+    }
+
+    [Fact]
+    public void ASpawnedEnergyBallWithNoRadiusExplodesOverTheRocketsOwn()
+    {
+        var rig = Rig();
+        rig.Engine.Returns("Precache.ParticleSystemIndex", 7); // the explosion's particle
+        var ball = Spawned(rig, rig.Ball(), TFProjectileEntityNames.EnergyBall, radius: null);
+
+        ball.OnTouch(World);
+
+        Assert.Equal(TFProjectileDefs.RocketRadius, SweepRadius(rig), 0.001f);
+    }
+
+    [Fact]
+    public void ASpawnedFlareGivenARadiusBurstsOverItOnTheWall()
+    {
+        var rig = Rig();
+        var flare = Spawned(rig, rig.Flare(), TFProjectileEntityNames.Flare, AskedRadius);
+
+        flare.OnTouch(EntityHandle.None); // the wall
+
+        Assert.Equal(AskedRadius, SweepRadius(rig), 0.001f);
+    }
+
+    [Fact]
+    public void ASpawnedFlareGivenARadiusScoresTheStruckOneAtTheCentre()
+    {
+        // The burst's direct victim is scored at distance zero, as a rocket's
+        // is: the request's own 37, though the victim stands 200 out.
+        var rig = Rig();
+        rig.Engine.Returns("Entities.GetWorldSpaceCenter", new Vector(200f, 0f, 0f));
+        rig.Engine.FillsSphere(ProjectileRig.Victim);
+        var flare = Spawned(rig, rig.Flare(), TFProjectileEntityNames.Flare, AskedRadius);
+
+        flare.OnTouch(ProjectileRig.Victim);
+
+        Assert.Equal(Damage, HitOn(rig, ProjectileRig.Victim).ArgAs<float>(2), 0.001f);
+    }
+
+    [Fact]
+    public void ASpawnedFlareWithNoRadiusDoesNotBurst()
+    {
+        // A plain flare sticks in the wall (tf_projectile_flare.cpp:350-359): no blast swept.
+        var rig = Rig();
+        var flare = Spawned(rig, rig.Flare(), TFProjectileEntityNames.Flare, radius: null);
+
+        flare.OnTouch(EntityHandle.None);
+
+        Assert.Equal(0, rig.Engine.CountOf("WorldQuery.EntitiesInSphere"));
+    }
+
     [Fact]
     public void AnUnknownClassIsRefusedByName()
     {

@@ -131,14 +131,7 @@ From batch 13's lane reviews (round 2 wave 3), one row each with its change poin
 From batch 14's lane reviews and the landing (round 2 wave 3), one row each with its change pointer. Owner: the class
 lane named.
 
-- r3spy: the sap's look by recognition time (`TFSpySap.cs`, `SapLookSeconds`: the bot's recognition and 0.1 s, the
-  landing's change for the lane's fixed 0.75 s) is unmeasured live; under the fixed 0.75 s the unguarded-nest arm
-  went from 3.5 to 0.5 saps a run, so re-measure that arm and the guarded one on one build.
-- r3spy: stock names the scorer's Medic as `object_destroyed`'s assister when no sapper is on (`tf_obj.cpp:2357-2366`);
-  the port names only the sapper's owner (`TFObjectAnnouncer.KilledBy`, `TFBaseObject.cs`).
 - r3spy: the Engineer's `engineer.sentry_up_s` counts a sapped gun's time as up (`TFEngineer.cs`); skip it while sapped.
-- r3spy: the Engineer-first hold ignores the let-go (`TFSpySap.cs`, `EngineerFirst`): an Engineer between and facing the
-  Spy holds the sap with no swing while he stands there, where stock suspends into `CTFBotSpyAttack`.
 - r3spy: Your Eternal Reward's weight, 0.05 like the Kunai's and the Cloak and Dagger's; the lane recommends 0.10
   (`TFSpy.cs`, the table of `e2f49e55c0`).
 - r4hit: a sentry is learnt from a hit (`SentriesFoundByHit`) only when the hit's number shows over it while the bot's

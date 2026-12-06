@@ -142,12 +142,16 @@ public sealed class TFBlastApplier
     /// <paramref name="selfBaseDamage"/> arm the attacker's own pass, and
     /// with them the own-pass attribute arm; <paramref name="custom"/> is the
     /// damage custom the hits carry (stock's <c>info.SetDamageCustom</c>,
-    /// the flare explosion's <c>TF_DMG_CUSTOM_FLARE_EXPLOSION</c>).
+    /// the flare explosion's <c>TF_DMG_CUSTOM_FLARE_EXPLOSION</c>);
+    /// <paramref name="launcherOwnerIndex"/> and <paramref name="launcherName"/>
+    /// name the item the hooks read when it is not the attacker's under
+    /// <paramref name="weaponName"/> (a deflected rocket's first launcher,
+    /// stock's <c>GetOriginalLauncher()</c>); -1 and null, the attacker's.
     /// </summary>
     public void Apply(Vector origin, in TFBlast blast, EntityHandle attacker, EntityHandle inflictor,
                       EntityHandle ignored, TFWeaponId weapon, string weaponName, bool critical,
                       EntityHandle directVictim = default, float selfRadius = 0f, float selfBaseDamage = 0f,
-                      TFDamageCustom custom = TFDamageCustom.None)
+                      TFDamageCustom custom = TFDamageCustom.None, int launcherOwnerIndex = -1, string? launcherName = null)
     {
         Vector source = origin + new Vector(0f, 0f, GroundLift);
         EntityHandle passThrough = ignored != EntityHandle.None ? ignored : inflictor;
@@ -155,9 +159,11 @@ public sealed class TFBlastApplier
 
         // The launcher item every hook reads, as stock's
         // CALL_ATTRIB_HOOK_*_ON_OTHER(weapon, ...).
-        IAttributeProvider? item = attacker != EntityHandle.None
-            ? Owners.ItemOf(Entities.GetIndex(attacker), weaponName)
-            : null;
+        IAttributeProvider? item = launcherOwnerIndex >= 0
+            ? Owners.ItemOf(launcherOwnerIndex, launcherName ?? weaponName)
+            : attacker != EntityHandle.None
+                ? Owners.ItemOf(Entities.GetIndex(attacker), weaponName)
+                : null;
 
         // mult_dmg_falloff (CalculateFalloff, :5741-5744), once for both
         // passes: stock's quirk ADDS the whole mod when it is not 1.

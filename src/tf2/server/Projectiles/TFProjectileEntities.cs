@@ -173,21 +173,41 @@ public sealed class TFRocket : FlyingProjectile, ITFOwnedProjectile
     private float _selfBaseDamage;
 
     /// <summary>
+    /// The first launcher, whose item the blast's hooks read after a deflection too: stock's blast carries
+    /// <c>GetOriginalLauncher()</c> (tf_weaponbase_rocket.cpp:509), which <c>SetLauncher</c> sets only once
+    /// (baseprojectile.cpp:105-107); the radius reads the deflector's (<c>m_hLauncher</c>, :582).
+    /// </summary>
+    private int _launcherOwnerIndex;
+
+    private string _launcherName = "";
+
+    /// <summary>
+    /// The blast's base before <see cref="Radius"/>'s arms: stock's
+    /// <c>TF_ROCKET_RADIUS</c>, or the spawner's request's own
+    /// (<see cref="TFProjectileSpawn.Radius"/>), as a stock spell rocket answers
+    /// <c>GetDamageRadius</c> with its own number (<c>tf_weapon_spellbook.cpp:1557</c>).
+    /// </summary>
+    public float BaseRadius { get; private set; } = TFProjectileDefs.RocketRadius;
+
+    /// <summary>
     /// The launcher's deal: what the blast is worth and whose it is. <paramref name="scriptDamage"/> is the weapon script's
     /// own damage, which the shooter's own pass takes in place of the shot's (stock tf_gamerules.cpp:5669-5671: the launcher's
     /// <c>m_nDamage</c>, so a <c>mult_dmg</c> launcher hurts its Soldier as the stock one does); null, a rocket with no
-    /// launcher behind it, keeps the shot's.
+    /// launcher behind it, keeps the shot's. <paramref name="radius"/>, a spawned shot's own blast radius
+    /// (<see cref="TFProjectileSpawn.Radius"/>); null keeps <c>TF_ROCKET_RADIUS</c>.
     /// </summary>
     public void ArmedBy(float damage, TFWeaponId weapon, string weaponName, bool critical, int ownerIndex,
-                        int? team = null, float? scriptDamage = null)
+                        int? team = null, float? scriptDamage = null, float? radius = null)
     {
         Damage = damage;
         _selfBaseDamage = scriptDamage ?? damage;
+        (_launcherOwnerIndex, _launcherName) = (ownerIndex, weaponName);
         Weapon = weapon;
         WeaponName = weaponName;
         Critical = critical;
         _ownerIndex = ownerIndex;
         _team = team;
+        BaseRadius = radius ?? TFProjectileDefs.RocketRadius;
 
         // The client's CreateTrails reads the team off the projectile; here
         // the owner's team rides the row, with the owner and launcher its
@@ -224,7 +244,10 @@ public sealed class TFRocket : FlyingProjectile, ITFOwnedProjectile
         // The retarget is the client's re-create trigger: stock's
         // OnDataChanged sees the deflection and re-runs CreateTrails. The
         // launcher follows the deflector's active weapon, as stock's
-        // Deflected sets it (:154) beside the owner (:165).
+        // Deflected sets it (:154) beside the owner (:165). The own pass
+        // keeps the first launcher's script damage: the blast's weapon is
+        // GetOriginalLauncher() (tf_weaponbase_rocket.cpp:509), which
+        // SetLauncher sets only once (baseprojectile.cpp:105-107).
         WeaponName = Players.GetActiveWeapon(deflector);
         State.TeamNumber = Team();
         State.Critical = Critical;
@@ -298,7 +321,7 @@ public sealed class TFRocket : FlyingProjectile, ITFOwnedProjectile
 
     /// <summary>
     /// CTFBaseRocket::GetRadius (<c>tf_weaponbase_rocket.cpp:579-617</c>):
-    /// the stock 146 under the launcher's mult_explosion_radius, and — for a
+    /// the stock 146 (<see cref="BaseRadius"/>) under the launcher's mult_explosion_radius, and — for a
     /// rocket specialist — a direct hit on an enemy combatant, which widens
     /// the blast by RemapValClamped(level, 1, 4, 1.15, 1.6) and arms the
     /// stun (<c>m_bStunOnImpact</c>, <see cref="StunOnImpact"/>). Stock reads
@@ -312,7 +335,7 @@ public sealed class TFRocket : FlyingProjectile, ITFOwnedProjectile
     private float Radius(EntityHandle directVictim)
     {
         IAttributeProvider? item = Owners.ItemOf(_ownerIndex, WeaponName);
-        float radius = Attributes.Float(TFProjectileDefs.RocketRadius, "mult_explosion_radius", item);
+        float radius = Attributes.Float(BaseRadius, "mult_explosion_radius", item);
 
         int specialist = Attributes.Int(0, "rocket_specialist", item);
         if (specialist != 0 && IsDirectHitOnAnEnemy(directVictim))
@@ -355,7 +378,7 @@ public sealed class TFRocket : FlyingProjectile, ITFOwnedProjectile
         // blast falls off by half.
         Blast.Apply(at, TFBlast.Of(fullDamage, radius, TFWeaponDamageTypes.Of(Weapon)), Attribution, Handle,
                     ignored: Handle, Weapon, WeaponName, Critical, directVictim,
-                    selfRadius, selfBaseDamage);
+                    selfRadius, selfBaseDamage, launcherOwnerIndex: _launcherOwnerIndex, launcherName: _launcherName);
         Log.Msg($"[TF2/Projectiles] {TFProjectileEntityNames.Rocket} exploded at {at}\n");
         // The removal is the touch's (FlyingProjectile.OnTouch removes after
         // Impact): an explosion of its own would remove the shell twice.
@@ -2197,8 +2220,16 @@ public sealed class TFProjectileEnergyBall : FlyingProjectile, ITFOwnedProjectil
 
     private int _ownerIndex;
 
-    /// <summary>Arms the ball with the launcher's stored hit and whether the shot was charged.</summary>
-    public void ArmedBy(float damage, TFWeaponId weapon, string weaponName, bool critical, bool charged, int ownerIndex)
+    /// <summary>
+    /// The blast's base before the launcher's <c>mult_explosion_radius</c>: the
+    /// rocket's 146 stock's <c>Explode</c> reads (:306), or the spawner's
+    /// request's own (<see cref="TFProjectileSpawn.Radius"/>).
+    /// </summary>
+    public float BaseRadius { get; private set; } = TFProjectileDefs.RocketRadius;
+
+    /// <summary>Arms the ball with the launcher's stored hit and whether the shot was charged (and, spawned, its radius).</summary>
+    public void ArmedBy(float damage, TFWeaponId weapon, string weaponName, bool critical, bool charged, int ownerIndex,
+                        float? radius = null)
     {
         ShotDamage = damage;
         Weapon = weapon;
@@ -2206,6 +2237,7 @@ public sealed class TFProjectileEnergyBall : FlyingProjectile, ITFOwnedProjectil
         Critical = critical;
         Charged = charged;
         _ownerIndex = ownerIndex;
+        BaseRadius = radius ?? TFProjectileDefs.RocketRadius;
     }
 
     /// <summary>The ball keeps the launcher's index beside the shot (stock's
@@ -2266,7 +2298,7 @@ public sealed class TFProjectileEnergyBall : FlyingProjectile, ITFOwnedProjectil
         // — 1.33 times it charged (:323). The hit carries the ball's own
         // bits and plasma custom (:365-390).
         IAttributeProvider? item = Owners.ItemOf(_ownerIndex, WeaponName);
-        float radius = Hooks.Float(TFProjectileDefs.RocketRadius, "mult_explosion_radius", item);
+        float radius = Hooks.Float(BaseRadius, "mult_explosion_radius", item);
         Blast.Apply(at, TFBlast.Of(ShotDamage, radius, BlastBits()), Attribution, Handle,
                     ignored: Handle, Weapon, WeaponName, Charged ? false : Critical, hit,
                     TFProjectileDefs.RocketRadiusForRocketJumps * (Charged ? 1.33f : 1f), ShotDamage,
@@ -2841,8 +2873,17 @@ public sealed class TFFlare : FlyingProjectile, ITFOwnedProjectile
     /// <summary>The shot the launcher dealt, what the touch is worth.</summary>
     public float ShotDamage { get; private set; }
 
+    /// <summary>
+    /// A spawned flare's blast radius (<see cref="TFProjectileSpawn.Radius"/>), null for every gun's. Given one, the
+    /// flare bursts over it at its touch, whatever it touched, the struck one scored first — not a flare gun's arm: the
+    /// shape of the stock spell fireball's <c>Explode</c> (<c>CTFProjectile_SpellFireball</c>, a rocket that ignites
+    /// what its radius reaches, <c>tf_weapon_spellbook.cpp:1550-1700</c>), a ball of fire Descent flies as a flare. It
+    /// is also the detonating modes' base in <see cref="GetRadius"/>.
+    /// </summary>
+    public float? BurstRadius { get; private set; }
+
     public void ArmedBy(float damage, TFWeaponId weapon, string weaponName, bool critical, float gravity,
-                        int ownerIndex, int flareMode, int? team = null)
+                        int ownerIndex, int flareMode, int? team = null, float? burstRadius = null)
     {
         ShotDamage = damage;
         Weapon = weapon;
@@ -2852,6 +2893,7 @@ public sealed class TFFlare : FlyingProjectile, ITFOwnedProjectile
         OwnerIndex = ownerIndex;
         _gravity = gravity;
         _team = team;
+        BurstRadius = burstRadius;
 
         // The trail's pair, as the rocket's ArmedBy writes its own: the
         // owner's team and the crit the shot carries.
@@ -2886,6 +2928,7 @@ public sealed class TFFlare : FlyingProjectile, ITFOwnedProjectile
         // Stock re-points the launcher to the deflector's flamethrower (:596), and Explode reads the gun's mode through
         // dynamic_cast<CTFFlareGun*>(GetLauncher()) (:225), null then: a reflected flare is a plain flare.
         FlareMode = TFProjectileBehaviour.FlareNormal;
+        BurstRadius = null; // a spawned burst flare sent back is as plain
         Deflected = true;
         if (deflectorCritBoosted)
             Critical = true;
@@ -2935,8 +2978,22 @@ public sealed class TFFlare : FlyingProjectile, ITFOwnedProjectile
 
     /// <summary>The blast's reach (<c>GetRadius</c>, <c>tf_projectile_flare.cpp:452-457</c>).</summary>
     private float GetRadius() =>
-        Attributes.Float(TFProjectileDefs.FlareDetRadius, "mult_explosion_radius",
+        Attributes.Float(BurstRadius ?? TFProjectileDefs.FlareDetRadius, "mult_explosion_radius",
                          Owners.ItemOf(OwnerIndex, WeaponName));
+
+    /// <summary>
+    /// <see cref="BurstRadius"/>'s touch: the shot over <see cref="GetRadius"/> with the gun's own bits (the ignite
+    /// among them) under half falloff, the struck one scored at the centre, the owner's own pass at the flare-jump
+    /// radius as every flare blast's, the burning-flare custom of the flare's hit.
+    /// </summary>
+    private void Burst(EntityHandle hit)
+    {
+        Blast.Apply(Origin, TFBlast.Of(ShotDamage, GetRadius(), TFWeaponDamageTypes.Of(Weapon) | TFDamageBits.HalfFalloff),
+                    Attribution, Handle, ignored: Handle, Weapon, WeaponName, Critical, directVictim: hit,
+                    selfRadius: TFProjectileDefs.FlareJumpRadius, selfBaseDamage: ShotDamage,
+                    custom: TFDamageCustom.BurningFlare);
+        Log.Msg($"[TF2/Projectiles] {TFProjectileEntityNames.Flare} burst at {Origin}\n");
+    }
 
     /// <summary>Stock's teammate window: see <see cref="TFProjectileDefs.OwnTeamWithinPass"/>.</summary>
     protected override bool FliesThrough(EntityHandle toucher)
@@ -2945,6 +3002,13 @@ public sealed class TFFlare : FlyingProjectile, ITFOwnedProjectile
 
     protected override void Impact(EntityHandle hit)
     {
+        // A spawned burst flare's touch is its blast and its end, the shell's removal after it.
+        if (BurstRadius is not null)
+        {
+            Burst(hit);
+            return;
+        }
+
         if (hit != EntityHandle.None)
         {
             // The Scorch Shot's player arm (:228-296) ends in a return of its

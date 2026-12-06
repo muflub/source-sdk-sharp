@@ -10,6 +10,7 @@ using SourceSharp.Server;
 using SourceSharp.Shared;
 using TF2.Server.Combat;
 using TF2.Server.Entities.Items;
+using TF2.Server.Medigun;
 using TF2.Server.Player;
 using TF2.Server.Voice;
 using TF2.Shared;
@@ -61,14 +62,16 @@ public interface ITFObjectDestroyedHook
 /// <summary>The console voice of the buildings: one line per turn of the story.</summary>
 [SideService(Side.Server, As = [typeof(ITFObjectAnnouncer)])]
 public sealed class TFObjectAnnouncer(ILog log, ITFPlayerStats stats, IEngineGameEvents events, IEnginePlayers players,
-                                      IEngineEntities entities, IHooks<ITFObjectDestroyedHook> destroyedHooks) : ITFObjectAnnouncer
+                                      IEngineEntities entities, IHooks<ITFObjectDestroyedHook> destroyedHooks,
+                                      ITFPlayerHealing healing, ITFWeaponOwners owners) : ITFObjectAnnouncer
 {
     /// <summary>
     /// <c>CTFGameStats::Event_PlayerDestroyedBuilding</c> (tf_gamestats.cpp:845-858) for the scorer, and
     /// <c>Event_AssistDestroyBuilding</c> (:864-871) for the sapper's owner: the scoreboard's destroyed buildings and assists.
     /// With a scorer, the <c>object_destroyed</c> event as stock fires it (tf_obj.cpp:2369-2402): the builder's userid, the
     /// scorer's as attacker, the assister's when he is not the scorer, the killing weapon, the object's type and index,
-    /// whether it was building, its team; then the hooks (the bots' feed).
+    /// whether it was building, its team; then the hooks (the bots' feed). The assister is the sapper's owner, else the
+    /// scorer's Medic (<see cref="MedicHealer"/>), who takes the event's name and no stat.
     /// </summary>
     public void KilledBy(in TFObjectKill kill)
     {
@@ -85,8 +88,9 @@ public sealed class TFObjectAnnouncer(ILog log, ITFPlayerStats stats, IEngineGam
         if (e != IntPtr.Zero)
         {
             events.EventSetInt(e, "userid", kill.Builder != EntityHandle.None ? players.GetUserId(kill.Builder) : 0);
-            if (kill.SapperAssist != EntityHandle.None && kill.SapperAssist != kill.Scorer)
-                events.EventSetInt(e, "assister", players.GetUserId(kill.SapperAssist));
+            EntityHandle assister = kill.SapperAssist != EntityHandle.None ? kill.SapperAssist : MedicHealer(kill.Scorer);
+            if (assister != EntityHandle.None && assister != kill.Scorer)
+                events.EventSetInt(e, "assister", players.GetUserId(assister));
             events.EventSetInt(e, "attacker", players.GetUserId(kill.Scorer));
             string held = HeldClass(kill.Scorer);
             string weapon = FeedWeapon(kill.Attacker, kill.Scorer, entities.GetClassName, _ => held);
@@ -108,6 +112,19 @@ public sealed class TFObjectAnnouncer(ILog log, ITFPlayerStats stats, IEngineGam
 
     /// <summary>Stock's event name (resource/modevents.res).</summary>
     public const string ObjectDestroyedEvent = "object_destroyed";
+
+    /// <summary>
+    /// With no sapper's owner to credit, the scorer's first healer when he is a Medic (tf_obj.cpp:2357-2366,
+    /// <c>GetFirstHealer</c>): a dispenser healing the scorer is no Medic, and only the first healer is asked. The port's
+    /// sapper assist is none exactly when stock's sapper arm did not run (a sapper always has its owner: a Spy's objects go
+    /// with him), so this is stock's <c>else if ( pScorer )</c>.
+    /// </summary>
+    private EntityHandle MedicHealer(EntityHandle scorer)
+    {
+        foreach (int healerIndex in healing.HealerIndexes(scorer.EntryIndex))
+            return owners.ClassOf(healerIndex) == TFClass.Medic ? players.GetHandle(healerIndex) : EntityHandle.None;
+        return EntityHandle.None;
+    }
 
     private string HeldClass(EntityHandle scorer)
         => scorer != EntityHandle.None && players.GetActiveWeaponEntity(scorer) is var w && w != EntityHandle.None ? entities.GetClassName(w) : "";
