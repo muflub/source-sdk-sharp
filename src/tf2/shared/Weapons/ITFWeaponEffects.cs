@@ -38,6 +38,17 @@ public interface ITFWeaponEffects
     void Shove(in WeaponAttackContext attack, TFWeaponScript script);
 
     /// <summary>
+    /// A jar's toss whose weapon has left the hands before its time
+    /// (<c>CTFJar::TossJarThink</c>, tf_weapon_jar.cpp:136, :163-196: the
+    /// think outlives a switch or a death): launch it as <see cref="Projectile"/>
+    /// at <paramref name="at"/> on the game's clock, from the thrower's eye
+    /// then, with the shot's sound through <paramref name="attack"/>'s arms,
+    /// if the thrower still holds the slot. The server holds the clock; a side
+    /// that spawns no projectile answers nothing.
+    /// </summary>
+    void TossLater(in WeaponAttackContext attack, TFWeaponScript script, ShotDamage shot, float at);
+
+    /// <summary>
     /// The Short Circuit's shock attack (<c>CTFMechanicalArm::SecondaryAttack</c>'s
     /// <c>ShockAttack</c> arm plus its spawn,
     /// <c>tf_weapon_mechanical_arm.cpp:246-287</c>): the orb out at the eye's
@@ -244,6 +255,7 @@ public sealed class NoTFWeaponEffects : ITFWeaponEffects
     public void Detonate(in WeaponAttackContext attack, TFWeaponScript script) { }
 
     public void Shove(in WeaponAttackContext attack, TFWeaponScript script) { }
+    public void TossLater(in WeaponAttackContext attack, TFWeaponScript script, ShotDamage shot, float at) { }
     public void ShockAttack(in WeaponAttackContext attack, TFWeaponScript script) { }
     public void Flames(in WeaponAttackContext attack, TFWeaponScript script, ShotDamage shot) { }
     public void AirBlast(in WeaponAttackContext attack, TFWeaponScript script) { }

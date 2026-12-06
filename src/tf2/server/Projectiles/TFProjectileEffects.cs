@@ -240,7 +240,7 @@ public sealed class TFProjectileEffects(IEngineEntities entities, ITFProjectileS
                         return;
                     pipe.ThrownBy(owner, Lob(forward, speed, right, up),
                                   shot.Damage, script.DamageRadius, script.Id, script.Name, shot.Critical,
-                                  grenadeMode);
+                                  grenadeMode, scriptDamage: script.Primary.Damage);
                     Spin(pipe, item, aimed);
 
                     // FireProjectileInternal's charged fuse
@@ -286,7 +286,7 @@ public sealed class TFProjectileEffects(IEngineEntities entities, ITFProjectileS
                     // damage-type arms reading it.
                     sticky.ThrownBy(owner, Lob(forward, speed, right, up),
                                     shot.Damage, script.DamageRadius, script.Id, script.Name, shot.Critical,
-                                    TFProjectileDefs.PipebombMode(mode.Projectile));
+                                    TFProjectileDefs.PipebombMode(mode.Projectile), scriptDamage: script.Primary.Damage);
                     Spin(sticky, item, aimed);
 
                     // FireProjectile's cap (tf_weapon_pipebomblauncher.cpp:381-392):

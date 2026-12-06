@@ -212,7 +212,7 @@ public sealed class TFFlameEffects(IEngineEntities entities, IEnginePlayers play
             else if (directory.Get(target) is TFPipebomb pipe)
             {
                 if (NotOwnTeam(pipe.State.TeamNumber, owner))
-                    Deflect(pipe, owner, eye, forward, targetCenter);
+                    Deflect(pipe, owner, eye, forward, targetCenter, script.Primary.Damage);
             }
             else if (directory.Get(target) is TFStickybomb bomb)
             {
@@ -285,13 +285,15 @@ public sealed class TFFlameEffects(IEngineEntities entities, IEnginePlayers play
     /// above, then the pipe's own <c>Deflected</c> (:6086) — and the facing to
     /// match the direction it leaves on (:6088-6090).
     /// </summary>
-    private void Deflect(TFPipebomb pipe, EntityHandle owner, Vector eye, Vector forward, Vector pipeCenter)
+    private void Deflect(TFPipebomb pipe, EntityHandle owner, Vector eye, Vector forward, Vector pipeCenter, float scriptDamage)
     {
         Vector direction = Arc(pipe.Handle, owner, eye, forward, pipeCenter);
+        // The pipe's launcher is the deflector's weapon now (tf_weapon_grenade_pipebomb.cpp:1249): its script damage is
+        // what the deflector's own pass in the pipe's blast takes (tf_weaponbase_grenadeproj.cpp:387).
         pipe.DeflectedBy(owner, conditions.InCond(owner, TFCond.Critboosted),
-                         players.GetActiveWeapon(owner));
+                         players.GetActiveWeapon(owner), scriptDamage);
         entities.SetAngles(pipe.Handle, Angles.FromVector(direction));
-        log.Msg($"[TF2/Flames] {TFProjectileEntityNames.Pipebomb} deflected by {owner}\n");
+        log.Msg($"[TF2/Flames] {TFProjectileEntityNames.Pipebomb} deflected by {owner}, its own pass worth {pipe.SelfBaseDamage}\n");
     }
 
     /// <summary>

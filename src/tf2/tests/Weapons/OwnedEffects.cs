@@ -21,7 +21,7 @@ internal static class OwnedEffects
     /// <summary>The silent stand behind every seam a fact leaves out.</summary>
     private sealed class SilentSeams : ITFProjectileEffects, ITFFlameEffects, ITFShoveEffects, ITFHealEffects,
                                        ITFZoomEffects, ITFClassSkillEffects, ITFItemSwitchEffects, ITFMeleeEffects,
-                                       ITFMinigunEffects, ITFTracerEffects, ITFLunchboxEffects, ITFBuffEffects
+                                       ITFMinigunEffects, ITFTracerEffects, ITFLunchboxEffects, ITFBuffEffects, ITFLateTossEffects
     {
         public void Projectile(in WeaponAttackContext attack, TFWeaponScript script, ShotDamage shot, float charge) { }
         public void Detonate(in WeaponAttackContext attack, TFWeaponScript script) { }
@@ -30,6 +30,7 @@ internal static class OwnedEffects
         public void AirBlast(in WeaponAttackContext attack, TFWeaponScript script) { }
         public bool ExtinguishBeam(in WeaponAttackContext attack, TFWeaponScript script) => false;
         public void Shove(in WeaponAttackContext attack, TFWeaponScript script) { }
+        public void TossLater(in WeaponAttackContext attack, TFWeaponScript script, ShotDamage shot, float at) { }
         public void Heal(in WeaponAttackContext attack, TFWeaponScript script, bool held) { }
         public void Zoom(in WeaponAttackContext attack, TFWeaponScript script, bool zoomed) { }
         public bool DoSpecialSkill(int ownerIndex) => false;
@@ -71,12 +72,12 @@ internal static class OwnedEffects
                                      ITFMeleeEffects? melee = null, ITFMinigunEffects? minigun = null,
                                      ITFTracerEffects? tracer = null, ITFLunchboxEffects? lunchbox = null,
                                      ITFBuffEffects? buffs = null, ITFShoveEffects? shove = null,
-                                     TFConceptSpeech? speech = null)
+                                     TFConceptSpeech? speech = null, ITFLateTossEffects? tosses = null)
     {
         var silent = new SilentSeams();
         return new TFWeaponEffects(projectiles ?? silent, flames ?? silent, heal ?? silent, zoom ?? silent,
                                    skills ?? silent, itemSwitch ?? silent, melee ?? silent, minigun ?? silent,
                                    tracer ?? silent, lunchbox ?? silent, buffs ?? silent, shove ?? silent,
-                                   speech ?? Speech.Value);
+                                   speech ?? Speech.Value, tosses ?? silent);
     }
 }

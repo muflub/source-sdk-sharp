@@ -470,6 +470,19 @@ public sealed class TFScoutStyleTests
     }
 
     /// <summary>
+    /// The game tosses the cleaver 0.1 s after the press (7 ticks, FireJar's toss think), reading the eye then: the decide after
+    /// the press, its bar spent, still sends the throw's look at its mark, so the view holds it through ticks 6 to 11.
+    /// </summary>
+    [Fact]
+    public void TheThrowsLookStandsThroughTheToss()
+    {
+        var (f, foe) = Thrown();
+        f.Hud = Harasser(0f);
+        IntentCommand after = Aimed(f, foe);
+        Assert.Equal((LookKind.Point, foe.Id), (after.Look.Kind, after.Look.Actor));
+    }
+
+    /// <summary>
     /// One throw, then 3 s before the next: with the bar spent and the Scattergun back, a bar full again at once draws no
     /// cleaver for 2.9 s, and does within a second after.
     /// </summary>

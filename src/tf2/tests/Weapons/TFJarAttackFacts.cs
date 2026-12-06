@@ -68,13 +68,15 @@ public sealed class TFJarAttackFacts
         w.ItemMeter = 1f;
 
         world.Run(w, vm, Attack, 10f, NoCrit);
+        Assert.Equal(0f, w.ItemMeter);
+        world.Run(w, vm, 0, 10.1f, NoCrit);
 
         // The jar's lob, asked of the effects under its own name; the pool
-        // spent to empty and the bar with it (FireJar's StartEffectBarRegen).
+        // spent to empty and the bar with it at the press (FireJar's
+        // StartEffectBarRegen), the toss 0.1 s behind it.
         var launch = Assert.Single(world.Effects.Projectiles);
         Assert.Equal("tf_weapon_jar", launch.Weapon);
         Assert.Equal(0, w.Reserve);
-        Assert.Equal(0f, w.ItemMeter);
         Assert.Equal(10.8f, w.NextPrimaryAttack, 2);
         Assert.Empty(world.Arms.Bullets);
     }
@@ -87,6 +89,7 @@ public sealed class TFJarAttackFacts
         w.ItemMeter = 1f;
 
         world.Run(w, vm, Attack, 10f, NoCrit);
+        world.Run(w, vm, 0, 10.1f, NoCrit);
 
         Assert.Equal("tf_weapon_jar_milk", Assert.Single(world.Effects.Projectiles).Weapon);
         Assert.Equal(0, w.Reserve);
@@ -110,6 +113,133 @@ public sealed class TFJarAttackFacts
         Assert.Equal(1f, w.ItemMeter);
 
         world.Run(w, vm, Attack, 33f, NoCrit);
+        world.Run(w, vm, 0, 33.1f, NoCrit);
         Assert.Equal("tf_weapon_jar", Assert.Single(world.Effects.Projectiles).Weapon);
+    }
+
+    /// <summary>
+    /// The Flying Guillotine is a jar (<c>CTFCleaver : CTFJar</c>): its press
+    /// spends the bar to empty with the round, FireJar's StartEffectBarRegen;
+    /// and a bar short of its regen gives no round to throw.
+    /// </summary>
+    [Fact]
+    public void The_cleavers_press_spends_its_bar_and_a_short_bar_refuses()
+    {
+        var world = new TFWeaponWorld(extras: true);
+        var (w, vm) = world.Armed("tf_weapon_cleaver", clip: 0, reserve: 1);
+        w.ItemMeter = 1f;
+        world.Run(w, vm, Attack, 10f, NoCrit);
+        Assert.Equal((0f, 0), (w.ItemMeter, w.Reserve));
+
+        var (s, svm) = world.Armed("tf_weapon_cleaver", clip: 0, reserve: 1);
+        s.ItemMeter = 0.5f;
+        world.Run(s, svm, Attack, 10f, NoCrit);
+        world.Run(s, svm, 0, 10.2f, NoCrit);
+        Assert.Empty(world.Effects.Projectiles);
+    }
+
+    /// <summary>
+    /// FireJar's toss think (<c>tf_weapon_jar.cpp:133-137</c>, :163-196): the
+    /// press spends the bar and the toss waits 0.1 s — nothing thrown at the
+    /// press nor at 10.05, the projectile asked on the command at 10.1 (the
+    /// eye the server's launch reads is that command's), and once. The jars
+    /// and the cleaver alike.
+    /// </summary>
+    [Theory]
+    [InlineData("tf_weapon_jar")]
+    [InlineData("tf_weapon_jar_milk")]
+    [InlineData("tf_weapon_cleaver")]
+    public void The_toss_leaves_a_tenth_after_the_press(string weapon)
+    {
+        var world = new TFWeaponWorld(extras: true);
+        var (w, vm) = world.Armed(weapon, clip: 0, reserve: 1);
+        w.ItemMeter = 1f;
+
+        world.Run(w, vm, Attack, 10f, NoCrit);
+        Assert.Empty(world.Effects.Projectiles);
+        world.Run(w, vm, 0, 10.05f, NoCrit);
+        Assert.Empty(world.Effects.Projectiles);
+
+        world.Run(w, vm, 0, 10.1f, NoCrit);
+        Assert.Equal(weapon, Assert.Single(world.Effects.Projectiles).Weapon);
+        Assert.Equal(10.1f, Assert.Single(world.Effects.ProjectileTimes), 3);
+
+        world.Run(w, vm, 0, 10.5f, NoCrit);
+        Assert.Single(world.Effects.Projectiles);
+    }
+
+    /// <summary>
+    /// A switch or the death's strip inside the 0.1 s (the arsenal's holster,
+    /// which runs on no command) does not swallow the toss nor throw it early:
+    /// stock's think outlives the holster, so the toss is handed to the
+    /// server's clock for the press's 10.1, owned by the weapon's carrier,
+    /// and the shell throws nothing of it after (its latch went with it). A
+    /// holster after the toss hands nothing.
+    /// </summary>
+    [Fact]
+    public void A_holster_inside_the_tenth_hands_the_toss_to_the_clock()
+    {
+        var world = new TFWeaponWorld(extras: true);
+        var (w, vm) = world.Armed("tf_weapon_jar", clip: 0, reserve: 1);
+        w.ItemMeter = 1f;
+
+        world.Run(w, vm, Attack, 10f, NoCrit);
+        world.Behaviour("tf_weapon_jar").Holster(world.Attack(w, vm, 10.05f) with { Command = default });
+
+        Assert.Empty(world.Effects.Projectiles);
+        var (weapon, at, owner, _) = Assert.Single(world.Effects.LateTosses);
+        Assert.Equal(("tf_weapon_jar", TFWeaponWorld.Owner), (weapon, owner));
+        Assert.Equal(10.1f, at, 3);
+        world.Run(w, vm, 0, 10.1f, NoCrit);
+        world.Run(w, vm, 0, 10.2f, NoCrit);
+        Assert.Empty(world.Effects.Projectiles);
+
+        var (late, lvm) = world.Armed("tf_weapon_jar", clip: 0, reserve: 1);
+        late.ItemMeter = 1f;
+        world.Run(late, lvm, Attack, 20f, NoCrit);
+        world.Run(late, lvm, 0, 20.1f, NoCrit);
+        world.Behaviour("tf_weapon_jar").Holster(world.Attack(late, lvm, 20.2f) with { Command = default });
+        Assert.Single(world.Effects.LateTosses);
+    }
+
+    /// <summary>
+    /// A handed-off toss plays its sound at the clock's launch, not at the
+    /// hand-off: a critting press (the jar's scripted "burst") holstered
+    /// inside the tenth leaves the hands silent, and the toss handed carries
+    /// the press's crit.
+    /// </summary>
+    [Fact]
+    public void A_handed_toss_plays_no_sound_at_the_hand_off()
+    {
+        var world = new TFWeaponWorld(extras: true);
+        var (w, vm) = world.Armed("tf_weapon_jar", clip: 0, reserve: 1);
+        w.ItemMeter = 1f;
+
+        world.Run(w, vm, Attack, 10f, TFWeaponWorld.GunSeed(0, 1));
+        world.Behaviour("tf_weapon_jar").Holster(world.Attack(w, vm, 10.05f) with { Command = default });
+
+        Assert.True(Assert.Single(world.Effects.LateTosses).Shot.Critical);
+        Assert.DoesNotContain("Weapon_Machete.MissCrit", world.Arms.Sounds);
+    }
+
+    /// <summary>
+    /// The crit is rolled at the press and carried to the toss: a critting
+    /// press throws a critical jar, with no second roll; its sound (the
+    /// jar's scripted "burst") plays at the toss, not at the press
+    /// (PlayWeaponShootSound in TossJarThink, tf_weapon_jar.cpp:172).
+    /// </summary>
+    [Fact]
+    public void The_presss_crit_is_the_tosss()
+    {
+        var world = new TFWeaponWorld(extras: true);
+        var (w, vm) = world.Armed("tf_weapon_jar", clip: 0, reserve: 1);
+        w.ItemMeter = 1f;
+
+        world.Run(w, vm, Attack, 10f, TFWeaponWorld.GunSeed(0, 1));
+        Assert.DoesNotContain("Weapon_Machete.MissCrit", world.Arms.Sounds);
+        world.Run(w, vm, 0, 10.1f, NoCrit);
+
+        Assert.True(Assert.Single(world.Effects.Projectiles).Shot.Critical);
+        Assert.Contains("Weapon_Machete.MissCrit", world.Arms.Sounds);
     }
 }

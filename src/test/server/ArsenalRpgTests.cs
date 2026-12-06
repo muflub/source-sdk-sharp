@@ -154,6 +154,24 @@ public class ArsenalRpgTests
     }
 
     /// <summary>
+    /// The death's strip (PlayerDeaths' RemoveAllItems, ArsenalPlayers) puts the held
+    /// weapon away through its Holster as a switch does: the RPG's dot goes. A held
+    /// jar's waiting toss is handed to the server's clock on the same call.
+    /// </summary>
+    [Fact]
+    public void TheDeathsStripPutsTheHeldWeaponAwayThroughItsHolster()
+    {
+        var rig = Armed();
+        Command(rig, 0, 30f);
+        var dot = TheDot(rig)!;
+
+        rig.Arsenal.Strip(Player);
+
+        Assert.Contains(rig.Engine.Calls, c => c.Member == "Entities.Remove" && c.ArgAs<EntityHandle>(0) == dot.Handle);
+        Assert.False(dot.IsOn);
+    }
+
+    /// <summary>
     /// UpdateLaserPosition traces MASK_SHOT less CONTENTS_WINDOW: the dot lands
     /// on what is behind glass. Found against stock (docs/divergences.md, the
     /// RPG laser trace row, 2026-10-25): this mod's stopped on the pane.

@@ -270,6 +270,21 @@ public sealed class TFWeaponCompositionTests
     }
 
     [Fact]
+    public void The_server_composes_the_late_toss_clock_behind_the_effects()
+    {
+        // A jar's toss handed off at the holster rides the clock's seam: a side
+        // without its owner would fail the effects' composition, not a throw.
+        var c = Server();
+
+        ((RecordingEngine)c.Resolve(typeof(IEnginePlayers))!).Returns("Players.GetHandle", EntityHandle.None);
+        var tosses = Assert.IsType<TFLateTosses>(c.Resolve(typeof(ITFLateTossEffects)));
+        var effects = (TFWeaponEffects)c.Resolve(typeof(TFWeaponEffects))!;
+        var jar = new TFWeaponScripts(new RecordingLog(), WeaponFixtures.WithExtras(WeaponFixtures.ShippedWithClasses())).Get("tf_weapon_jar")!;
+        effects.TossLater(default, jar, default, 1f);
+        Assert.Equal(1, tosses.Count);
+    }
+
+    [Fact]
     public void The_flag_rules_compose_over_the_scan_without_a_healing_cycle()
     {
         // The healing's flag-rule ask is the leaf seam (IFlagCarriers, over the

@@ -511,6 +511,7 @@ public sealed class TFBannerTests
             => effects.Projectile(in attack, script, shot, charge);
         public void Detonate(in WeaponAttackContext attack, TFWeaponScript script) => effects.Detonate(in attack, script);
         public void Shove(in WeaponAttackContext attack, TFWeaponScript script) => effects.Shove(in attack, script);
+        public void TossLater(in WeaponAttackContext attack, TFWeaponScript script, ShotDamage shot, float at) => effects.TossLater(in attack, script, shot, at);
 
         public void ShockAttack(in WeaponAttackContext attack, TFWeaponScript script)
             => effects.ShockAttack(in attack, script);

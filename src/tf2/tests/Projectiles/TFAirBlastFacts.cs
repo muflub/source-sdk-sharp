@@ -141,6 +141,23 @@ public class TFAirBlastFacts
         Assert.Equal("tf_flamethrower", rig.Pipebomb.WeaponName);
     }
 
+    /// <summary>
+    /// The deflection hands the pipe the deflector's weapon's script damage for his own pass in its blast
+    /// (tf_weapon_grenade_pipebomb.cpp:1249, tf_weaponbase_grenadeproj.cpp:387; review r5-dem round 2, finding 5).
+    /// </summary>
+    [Fact]
+    public void A_deflected_pipes_own_pass_is_the_deflectors_weapons_script_damage()
+    {
+        var rig = new FlameRig();
+        GrenadeRig(rig, rig.Pipebomb, FlameRig.PipebombHandle);
+
+        rig.Effects.AirBlast(Attack(), Script());
+
+        float damage = Script().Primary.Damage;
+        Assert.True(damage > 0f, "the flame thrower's script has a damage");
+        Assert.Contains(rig.Log.Messages(), m => m.Contains($"deflected by", StringComparison.Ordinal) && m.EndsWith($"its own pass worth {damage}\n", StringComparison.Ordinal));
+    }
+
     [Fact]
     public void A_deflected_pipe_wears_the_new_teams_skin()
     {

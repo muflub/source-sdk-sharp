@@ -207,4 +207,7 @@ public static class TFPlayerOrders
 
     /// <summary>The player impulse rule (<see cref="TFPlayerImpulse"/>): its place in the core's fold.</summary>
     public const int Impulse = Band + 151;
+
+    /// <summary>A jar's toss after its weapon left the hands (<see cref="TF2.Server.Weapons.TFLateTosses"/>): its frame slot and its level stage.</summary>
+    public const int LateTosses = Band + 152;
 }

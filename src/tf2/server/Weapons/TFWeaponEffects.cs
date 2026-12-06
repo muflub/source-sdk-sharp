@@ -35,6 +35,13 @@ public interface ITFFlameEffects
     bool ExtinguishBeam(in WeaponAttackContext attack, TFWeaponScript script);
 }
 
+/// <summary>A jar's toss after its weapon left the hands (<c>CTFJar::TossJarThink</c>). One owner, <c>As = [typeof(ITFLateTossEffects)]</c>.</summary>
+public interface ITFLateTossEffects
+{
+    /// <inheritdoc cref="ITFWeaponEffects.TossLater"/>
+    void TossLater(in WeaponAttackContext attack, TFWeaponScript script, ShotDamage shot, float at);
+}
+
 /// <summary>The Shortstop's shove (<c>CTFPistol_ScoutPrimary::Push</c>). One owner, <c>As = [typeof(ITFShoveEffects)]</c>.</summary>
 public interface ITFShoveEffects
 {
@@ -179,8 +186,10 @@ public sealed class TFWeaponEffects(ITFProjectileEffects projectiles, ITFFlameEf
                                     ITFMeleeEffects melee, ITFMinigunEffects minigun,
                                     ITFTracerEffects tracer, ITFLunchboxEffects lunchbox,
                                     ITFBuffEffects buffs, ITFShoveEffects shove,
-                                    TFConceptSpeech speech) : ITFWeaponEffects
+                                    TFConceptSpeech speech, ITFLateTossEffects tosses) : ITFWeaponEffects
 {
+    private readonly ITFLateTossEffects _tosses = tosses;
+
     private readonly TFConceptSpeech _speech = speech;
 
     private readonly ITFShoveEffects _shove = shove;
@@ -195,6 +204,9 @@ public sealed class TFWeaponEffects(ITFProjectileEffects projectiles, ITFFlameEf
 
     public void Shove(in WeaponAttackContext attack, TFWeaponScript script)
         => _shove.Shove(in attack, script);
+
+    public void TossLater(in WeaponAttackContext attack, TFWeaponScript script, ShotDamage shot, float at)
+        => _tosses.TossLater(in attack, script, shot, at);
 
     public void ShockAttack(in WeaponAttackContext attack, TFWeaponScript script)
         => projectiles.ShockAttack(in attack, script);

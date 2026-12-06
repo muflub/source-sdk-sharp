@@ -2869,6 +2869,74 @@ public class TFProjectileEffectsFacts
         Assert.Equal(72f, pipe.FullDamage, 0.01f);
     }
 
+    /// <summary>A rig whose victim stands 60 u off where the blast goes off, its shooter in the blast too (his own pass).</summary>
+    private static ProjectileRig SelfPassRig()
+    {
+        var rig = new ProjectileRig();
+        rig.Engine.FillsSphere(ProjectileRig.Victim);
+        rig.Engine.Returns("Entities.GetWorldSpaceCenter", new Vector(60f, 0f, 0f));
+        rig.Engine.Returns("Entities.GetOrigin", default(Vector));
+        rig.Engine.Returns("WorldQuery.TraceLine", new TraceResult(true, 1f, new Vector(60f, 0f, 0f), default, EntityHandle.None));
+        return rig;
+    }
+
+    private static float SelfTaken(ProjectileRig rig)
+        => EngineCallFacts.ArgAs<float>(rig.Engine.Calls.Last(c => c.Member == "Damage.TakeDamageAnswered" && ProjectileRig.Player.Equals(c.Args[0])), 2);
+
+    /// <summary>
+    /// The launcher hands its pipe and its sticky the script's damage for the thrower's own pass (stock tf_gamerules.cpp:5669-5671,
+    /// review r5-dem finding A): a Loch-n-Load's 120 shot from the script's 100 and a Sticky Jumper's 0 from the script's 120 hurt
+    /// their thrower as the script's own shot does.
+    /// </summary>
+    [Fact]
+    public void The_launcher_hands_its_pipe_and_sticky_the_scripts_damage_for_the_throwers_own_pass()
+    {
+        float PipeSelf(float? fired)
+        {
+            ProjectileRig rig = SelfPassRig();
+            TFPipebomb pipe = rig.Pipebomb();
+            pipe.OnSpawn();
+            if (fired is { } shot)
+            {
+                rig.Directory.Instance = pipe;
+                rig.Effects.Projectile(Attack(3), Script("tf_weapon_grenadelauncher"), new ShotDamage(shot), 0f);
+            }
+            else
+            {
+                pipe.ThrownBy(ProjectileRig.Player, new Vector(1200f, 0f, 0f), Script("tf_weapon_grenadelauncher").Primary.Damage, 146f,
+                              TFWeaponId.Grenadelauncher, "tf_weapon_grenadelauncher", critical: false);
+            }
+
+            rig.Engine.Returns("Clock.Now", pipe.DetonateAt + 0.05f);
+            pipe.OnThink();
+            return SelfTaken(rig);
+        }
+
+        float StickySelf(float? fired)
+        {
+            ProjectileRig rig = SelfPassRig();
+            TFStickybomb sticky = rig.Sticky();
+            sticky.OnSpawn();
+            if (fired is { } shot)
+            {
+                rig.Directory.Instance = sticky;
+                rig.Effects.Projectile(Attack(3), Script("tf_weapon_pipebomblauncher"), new ShotDamage(shot), 0f);
+            }
+            else
+            {
+                sticky.ThrownBy(ProjectileRig.Player, new Vector(900f, 0f, 0f), Script("tf_weapon_pipebomblauncher").Primary.Damage, 146f,
+                                TFWeaponId.Pipebomblauncher, "tf_weapon_pipebomblauncher", critical: false);
+            }
+
+            sticky.OnThink();
+            sticky.Detonate();
+            return SelfTaken(rig);
+        }
+
+        Assert.Equal(PipeSelf(null), PipeSelf(120f), 2);
+        Assert.Equal(StickySelf(null), StickySelf(0f), 2);
+    }
+
     [Fact]
     public void TheRocketLauncherArmsItsRocketAtTheLaunchSpeed()
     {
