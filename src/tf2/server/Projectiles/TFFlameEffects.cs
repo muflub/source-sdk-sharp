@@ -183,10 +183,13 @@ public sealed class TFFlameEffects(IEngineEntities entities, IEnginePlayers play
 
         Vector forward = Angles.Forward(entities.GetEyeAngles(owner));
         Vector eye = entities.GetEyePosition(owner);
-        Vector center = eye + forward * TFAirBlastDefs.DeflectionRadius;
+        // CTFFlameThrower::GetDeflectionRadius (tf_weapon_flamethrower.cpp:1231-1250): the
+        // base radius under the item's deflection_size_multiplier (:1247).
+        float radius = DeflectionRadius(item);
+        Vector center = eye + forward * radius;
 
         Span<EntityHandle> nearby = stackalloc EntityHandle[MaxDeflected];
-        int count = world.EntitiesInSphere(center, TFAirBlastDefs.DeflectionRadius, nearby);
+        int count = world.EntitiesInSphere(center, radius, nearby);
 
         for (int i = 0; i < count; i++)
         {
@@ -410,9 +413,10 @@ public sealed class TFFlameEffects(IEngineEntities entities, IEnginePlayers play
         // against a cone twice the deflection radius long, :1685-1699).
         (Vector mins, Vector maxs) = entities.GetBounds(target);
         Vector targetOrigin = entities.GetOrigin(target);
+        // The cone's half-angle wears the item's mult_airblast_cone_scale (:1682-1690).
         if (!TFAirBlastCone.BoxIntersects(targetOrigin + mins, targetOrigin + maxs,
-                                          eye, forward, 2f * TFAirBlastDefs.DeflectionRadius,
-                                          TFAirBlastDefs.AirBlastConeAngle))
+                                          eye, forward, 2f * DeflectionRadius(item),
+                                          hooks.Float(1f, "mult_airblast_cone_scale", item) * TFAirBlastDefs.AirBlastConeAngle))
             return;
 
         // The push direction is the aim with the direction to the target's
@@ -430,11 +434,11 @@ public sealed class TFFlameEffects(IEngineEntities entities, IEnginePlayers play
             conditions.Add(target, TFCond.AirCurrent);
             conditions.Add(target, TFCond.KnockedIntoAir);
             conditions.Add(target, TFCond.LostFooting, duration: TFAirBlastDefs.LoseFootingDuration);
-            entities.ApplyVelocityImpulse(target, CrayForce(target, pushDirection), clearGround: true);
+            entities.ApplyVelocityImpulse(target, CrayForce(item, target, pushDirection), clearGround: true);
         }
         else
         {
-            BlastPlayerTheOldWay(target, owner, toTarget);
+            BlastPlayerTheOldWay(item, target, owner, toTarget);
         }
 
         // The push's after-effects (:1833-1849): the Pyro joins the victim's damager history, so a push to his death
@@ -563,11 +567,13 @@ public sealed class TFFlameEffects(IEngineEntities entities, IEnginePlayers play
     /// velocity stomped first (:1826), the push through the generic impulse
     /// (<c>tf_player.cpp:3369</c>) — its ground floor the flag answers, its
     /// vulnerability attributes and reverse blast arms waits, as the cray
-    /// arm's own do.
+    /// arm's own do. The blaster's item answers <c>airblast_pushback_no_stun</c>
+    /// (:1773-1774), <c>airblast_pushback_scale</c> on the force (:1786) and
+    /// <c>airblast_vertical_pushback_scale</c> on the lift (:1805-1806).
     /// </summary>
-    private void BlastPlayerTheOldWay(EntityHandle target, EntityHandle owner, Vector toTarget)
+    private void BlastPlayerTheOldWay(IAttributeProvider? item, EntityHandle target, EntityHandle owner, Vector toTarget)
     {
-        if (!conditions.InCond(target, TFCond.KnockedIntoAir))
+        if (hooks.Int(0, "airblast_pushback_no_stun", item) == 0 && !conditions.InCond(target, TFCond.KnockedIntoAir))
             _carriers.Part<TFStunStack>(target.EntryIndex)?.Stun(target, TFAirBlastDefs.OldAirblastStunDuration,
                                                                   TFAirBlastDefs.OldAirblastStunAmount,
                                                                   TFStunFlags.Movement, owner);
@@ -576,10 +582,10 @@ public sealed class TFFlameEffects(IEngineEntities entities, IEnginePlayers play
         // The debug scales ride the power and the lift (:1789, :1811) — the
         // push is the force under tf_pushbackscalescale, the Z the burst
         // velocity under tf_pushbackscalescale_vertical.
-        Vector push = toTarget * (DeflectionForce(maxs - mins, TFAirBlastDefs.OldAirblastDamage,
-                                                  TFAirBlastDefs.OldAirblastPushScale)
-                                  * _pushbackScale.Value)
-                    + new Vector(0f, 0f, _burstZvelocity.Value * _pushbackVertical.Value);
+        float force = hooks.Float(DeflectionForce(maxs - mins, TFAirBlastDefs.OldAirblastDamage, TFAirBlastDefs.OldAirblastPushScale),
+                                  "airblast_pushback_scale", item);
+        float lift = hooks.Float(_burstZvelocity.Value, "airblast_vertical_pushback_scale", item);
+        Vector push = toTarget * (force * _pushbackScale.Value) + new Vector(0f, 0f, lift * _pushbackVertical.Value);
 
         // The pushed player's own vulnerability rides the whole push
         // (tf_player.cpp:3384's hook over the player, so the whole walk:
@@ -606,11 +612,16 @@ public sealed class TFFlameEffects(IEngineEntities entities, IEnginePlayers play
     /// (:1465-1505, traced over the player hull — stock's MASK_PLAYERSOLID,
     /// which the seam's solid mask stands in for), and a grounded target is
     /// lifted to <c>tf_airblast_cray_ground_minz</c> by power stolen from the
-    /// push's XY (:1513-1564).
+    /// push's XY (:1513-1564). The power and the final Z wear the blaster's
+    /// item's <c>airblast_pushback_scale</c> and
+    /// <c>airblast_vertical_pushback_scale</c> and the target's
+    /// <c>airblast_vulnerability_multiplier</c> and
+    /// <c>airblast_vertical_vulnerability_multiplier</c> (:1323-1327).
     /// </summary>
-    private Vector CrayForce(EntityHandle target, Vector aim)
+    private Vector CrayForce(IAttributeProvider? item, EntityHandle target, Vector aim)
     {
         Vector targetVelocity = entities.GetVelocity(target);
+        IAttributeProvider? victim = owners.ManagerOf(target.EntryIndex);
         bool onGround = networking.EntityGetState(target, out _).HasFlag(EntityState.OnGround);
 
         Vector result = Vector.Zero;
@@ -619,13 +630,12 @@ public sealed class TFFlameEffects(IEngineEntities entities, IEnginePlayers play
         if (momentumAlongAim < 0f)
             result += aim * (-TFAirBlastDefs.ReflectCoeff * momentumAlongAim);
 
-        // The debug scale lands in the power the push spends, and the
-        // target's airblast vulnerability rides the power with it
-        // (tf_weapon_flamethrower.cpp:1330-1331, CALL_ATTRIB_HOOK_FLOAT_ON_OTHER :1326).
-        float remainingPush = TFAirBlastDefs.AirBlastPower * _pushbackScale.Value
-                              * hooks.Float(1f, "airblast_vulnerability_multiplier",
-                                            owners.ManagerOf(target.EntryIndex))
-                              - result.Length * TFAirBlastDefs.ReflectCostCoeff;
+        // The blaster's item's pushback scale (CALL_ATTRIB_HOOK_FLOAT, :1324), the
+        // target's airblast vulnerability (CALL_ATTRIB_HOOK_FLOAT_ON_OTHER :1326)
+        // and the debug scale (:1330-1331) land in the power the push spends.
+        float power = hooks.Float(TFAirBlastDefs.AirBlastPower, "airblast_pushback_scale", item);
+        power = hooks.Float(power, "airblast_vulnerability_multiplier", victim);
+        float remainingPush = power * _pushbackScale.Value - result.Length * TFAirBlastDefs.ReflectCostCoeff;
         if (remainingPush > 0f)
             result += aim * remainingPush;
 
@@ -678,13 +688,21 @@ public sealed class TFFlameEffects(IEngineEntities entities, IEnginePlayers play
         }
 
         // The vertical scale lands once the ground work is done, on the
-        // result's Z (:1574-1577) — the multipliers stock starts at 1 and the
-        // attributes raise.
-        if (_pushbackVertical.Value != 1f)
-            result = new Vector(result.X, result.Y, result.Z * _pushbackVertical.Value);
+        // result's Z (:1574-1577) — the multiplier stock starts at 1 and the
+        // blaster's item's airblast_vertical_pushback_scale (:1325), the target's
+        // airblast_vertical_vulnerability_multiplier (:1327) and the debug
+        // scale (:1332) raise.
+        float vertical = hooks.Float(1f, "airblast_vertical_pushback_scale", item);
+        vertical = hooks.Float(vertical, "airblast_vertical_vulnerability_multiplier", victim) * _pushbackVertical.Value;
+        if (vertical != 1f)
+            result = new Vector(result.X, result.Y, result.Z * vertical);
 
         return result;
     }
+
+    /// <summary>The blast's reach: <see cref="TFAirBlastDefs.DeflectionRadius"/> under the item's <c>deflection_size_multiplier</c> (tf_weapon_flamethrower.cpp:1247).</summary>
+    private float DeflectionRadius(IAttributeProvider? item)
+        => hooks.Float(1f, "deflection_size_multiplier", item) * TFAirBlastDefs.DeflectionRadius;
 
     /// <summary>The blaster's eyes under the water: the movement state's water level at WL_Eyes.</summary>
     private bool Underwater(EntityHandle owner)

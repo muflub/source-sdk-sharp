@@ -142,7 +142,14 @@ public sealed class TFDeathNotice(IEnginePlayers players, IEngineEntities entiti
                 scorer = credit;
         }
 
-        var (weapon, weaponId) = KillingWeapon(hit?.Custom ?? TFDamageCustom.None, scorer, death.Inflictor, death.Victim,
+        // A killer shrunk by the spellbook's Minify names the kill the spell's (Event_Killed, tf_player.cpp:12552-12555):
+        // the original attacker in TF_COND_HALLOWEEN_TINY, not in the kart, sets TF_DMG_CUSTOM_SPELL_TINY over whatever
+        // custom the kill carried, after every re-pointing above. Its achievement is Doomsday's.
+        bool tinyKiller = given.Attacker != EntityHandle.None && entities.IsValid(given.Attacker)
+                          && conditions.InCond(given.Attacker, TFCond.HalloweenTiny)
+                          && !conditions.InCond(given.Attacker, TFCond.HalloweenKart);
+        var (weapon, weaponId) = KillingWeapon(tinyKiller ? TFDamageCustom.SpellTiny : hit?.Custom ?? TFDamageCustom.None,
+                                               scorer, death.Inflictor, death.Victim,
                                                hit?.WeaponName ?? "", hit?.Weapon ?? TFWeaponId.None);
         string logName = weapon;
         if (ItemNames(scorer, weaponId, ProjectileShot(death.Inflictor)?.Row ?? hit?.WeaponName ?? "")
@@ -174,6 +181,8 @@ public sealed class TFDeathNotice(IEnginePlayers players, IEngineEntities entiti
             && (death.Attacker == EntityHandle.None || death.Attacker == death.Victim)
             && (death.Inflictor == EntityHandle.None || death.Inflictor == death.Victim))
             custom = TFDamageCustom.Suicide;
+        if (tinyKiller)
+            custom = TFDamageCustom.SpellTiny;
         fields.SetInt("customkill", (int)custom);
         fields.SetInt("inflictor_entindex", death.Inflictor != EntityHandle.None ? entities.GetIndex(death.Inflictor) : -1);
         // A silent killer causes no death notices (Silent); everything else keeps silent_kill false.
@@ -226,6 +235,9 @@ public sealed class TFDeathNotice(IEnginePlayers players, IEngineEntities entiti
                 break;
             case TFDamageCustom.BurningFlare:
                 (name, id) = ("tf_weapon_flaregun", TFWeaponId.Flaregun);
+                break;
+            case TFDamageCustom.SpellTiny:                     // tf_gamerules.cpp:12400-12403
+                name = "spellbook_athletic";
                 break;
             case TFDamageCustom.TauntatkHadouken:              // :12209-12211
                 name = "tf_weapon_taunt_pyro";

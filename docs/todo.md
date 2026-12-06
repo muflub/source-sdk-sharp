@@ -375,15 +375,19 @@ unless `--keep` (`own_games`). Still unowned, so a SIGKILL of the tool leaves th
 a `make headless` run by hand. **Next:** in each, add `SOURCESHARP_OWNER=str(os.getpid())` (bash: `$$`) to the game's
 launch environment unless its keep switch (`--keep`, `--keep-stalled`) is given, with a self-test check of that choice.
 
-## live-gate's trigger step: a plain setpos's shadow caught up "in None command(s)" (2026-12-05)
+## live-gate's trigger step: a plain setpos's player is put back where it was (2026-12-05)
 
-Once in 3 passes of the full order up to gib-ragdoll at c5e4161747 (`tools/live-gate --steps join,...,gib-ragdoll
---passes 3`, the second pass): "and a plain setpos's shadow caught up too: in None command(s)"; the other two passes
-passed. Not looked into. (The daily gate's gib-ragdoll budget flake of 2026-12-05 is closed: the step is held to its
-28.728 ceiling net of the background the earlier steps leave, NET_OF_BACKGROUND, and in that run it added 1.2, 0.0
-and 2.3 crossings per frame over backgrounds of 22.9, 24.7 and 34.9; its raw 37.2 in the third pass would have failed
-the old check.) **Next:** run `--steps trigger` in the full order until it reproduces and read which command count is
-None.
+"and a plain setpos's shadow caught up too: in None command(s)" fails about 1 pass in 8: 1 of 3 and 1 of 6 at
+c5e4161747 and e4bd8e474a, 0 of 8 at faa81b1ba6 (`tools/live-gate --steps join,...,trigger`, the full order up to it,
+debug, one player: `status` 1 humans, 0 bots). shadow_catch_up's diagnostic in the failing pass: 204 plan lines in
+its 3 s; the first three at the trigger's `outside` ([-3843, 2894, 0], where setpos_exact had just put the player),
+ONE at the setpos target ([-3395, 5838, 12.9]), and every line after it back at `outside`, origin and shadow
+together. So the measurement was taken: the player went to the target for one command and was then returned to
+its shadow's old place, rather than the shadow being teleported to the player (vphysics teleports a shadow more than
+24 units from its target: plan_physics_managed A18). That is the game's (the player shadow's reconcile racing the
+vphysics teleport), not the gate's. **Owner:** the physics boundary. **Next:** check stock with the A/B probe
+technique (a plain setpos across dm_lockdown, ~3,000 units, repeated), and if stock never snaps back, read the
+order of VPhysicsShadowUpdate against the shadow's teleport in PlayerShadow.
 
 ## live-gate's step log: the lines around a managed reload's swap go unread (2026-12-05)
 

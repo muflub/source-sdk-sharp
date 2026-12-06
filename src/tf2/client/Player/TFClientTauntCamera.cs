@@ -64,9 +64,29 @@ public sealed class TFClientTauntCamera(ITauntCamera camera, IEngineHud hud, ICl
 
     public int HookOrder => TFClientConditionOrders.TauntCamera;
 
+    /// <summary>
+    /// The local player's conditions of <see cref="HoldsCamera"/> now standing: stock's arm asks the whole list each
+    /// frame, so the camera stays out while any one of them does and comes back when the last goes (:5714-5726).
+    /// </summary>
+    private readonly HashSet<TFCond> _holding = [];
+
+    /// <summary>
+    /// The conditions besides the taunt whose start takes the camera out (:5686-5700) that this build sets:
+    /// <c>TF_COND_HALLOWEEN_TINY</c> (:5693, the spellbook's Minify). The list's others (the stun, the loser, the bomb
+    /// head, the giant, the ghost, the kart, the melee-only, the swimming curse) have no setter here.
+    /// </summary>
+    public static bool HoldsCamera(TFCond cond) => cond is TFCond.Taunting or TFCond.HalloweenTiny;
+
     public void OnAdded(EntityHandle player, TFCond cond)
     {
-        if (cond != TFCond.Taunting || player.EntryIndex != hud.LocalPlayerIndex || !_own.Add(player))
+        if (!HoldsCamera(cond) || player.EntryIndex != hud.LocalPlayerIndex)
+            return;
+
+        _holding.Add(cond);
+        if (cond == TFCond.Taunting)
+            Gesture(player);
+
+        if (!_own.Add(player))
             return;
 
         camera.ToThirdPerson();
@@ -75,25 +95,34 @@ public sealed class TFClientTauntCamera(ITauntCamera camera, IEngineHud hud, ICl
         // orbit, the distance the convar answers (default 150, :5533), lag
         // one — the input's chase moves the camera out on it.
         camera.SetCameraThirdData(new CameraThirdData(0f, 0f, tauntCamDist.Value, 1f));
+    }
 
-        // The gesture, like stock's AddVCDSequenceToGestureSlot of the taunt's
-        // sequence into the gesture slot (:4356-4357): one cycle of the held
-        // pose, landing on the gesture's own slot so the gait keeps its answer.
+    /// <summary>
+    /// The gesture, like stock's AddVCDSequenceToGestureSlot of the taunt's
+    /// sequence into the gesture slot (:4356-4357): one cycle of the held
+    /// pose, landing on the gesture's own slot so the gait keeps its answer.
+    /// </summary>
+    private void Gesture(EntityHandle player)
+    {
         var machine = Machine(player);
         machine?.DoAnimationEvent(PlayerAnimEvent.CustomGesture, activity: TFAnimActivities.StandPrimary);
     }
 
     public void OnRemoved(EntityHandle player, TFCond cond)
     {
-        if (cond != TFCond.Taunting)
-            return;
-
-        if (!_own.Remove(player))
+        if (!HoldsCamera(cond) || !_own.Contains(player))
             return;
 
         // Stock's removal resets the gesture slot before releasing the camera
         // (:5729, then :5734): the pose stops at the door, not on the timer.
-        Machine(player)?.ResetGestureSlot(GestureSlot.Custom);
+        if (cond == TFCond.Taunting)
+            Machine(player)?.ResetGestureSlot(GestureSlot.Custom);
+
+        _holding.Remove(cond);
+        if (_holding.Count > 0)
+            return;
+
+        _own.Remove(player);
         camera.ToFirstPerson();
 
         // Stock's finish hands the camera back to the convars with a null

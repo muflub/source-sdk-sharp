@@ -1481,12 +1481,11 @@ public sealed class TFDamageLayerTests
     }
 
     [Fact]
-    public void An_aiming_sniper_takes_the_shove_through_the_items_scale()
+    public void An_aiming_snipers_shove_leaves_the_brace_to_the_impulse_rule()
     {
-        // The brace arm (tf_player.cpp:3339-3363): a sniper holding their aim
-        // takes every impulse through the held item's
-        // mult_aiming_knockback_resistance (:3344-3346), the whole shove landing
-        // scaled (:3363) — here half its bite on both axes.
+        // The brace (tf_player.cpp:3344-3346) is CTFPlayer::ApplyAbsVelocityImpulse's, which every
+        // impulse on a player passes (TFPlayerImpulse, the core's impulse rule): the shove itself is
+        // handed over whole, so a braced sniper is not scaled twice.
         var rig = ShoveReady(new CombatRig { AttackerWeapon = "tf_weapon_scattergun",
                                              AttackerAt = new Vector(100f, 0f, 0f) });
         rig.VictimState.PlayerClass = (int)TFClass.Sniper;
@@ -1496,36 +1495,10 @@ public sealed class TFDamageLayerTests
         float dealt = rig.Hit(60f, DamageType.Bullet);
         rig.ShoveFlush.Tick(1f);
 
-        var pushed = rig.Engine.Last("Entities.ApplyVelocityImpulse");
-        Assert.NotNull(pushed);
-        Vector impulse = pushed!.ArgAs<Vector>(1);
-        Vector scaled = ShovedImpulse(rig, dealt, 0.5f);
-        Assert.Equal(scaled.X, impulse.X, 3f);
-        Assert.Equal(scaled.Z, impulse.Z, 3f);
-    }
-
-    [Fact]
-    public void The_brace_needs_the_class_and_the_aim()
-    {
-        // Both gates, stock's pair at :3344: no class match leaves the shove
-        // whole, and so does aiming without matching the class.
-        var wrongClass = ShoveReady(new CombatRig { AttackerWeapon = "tf_weapon_scattergun",
-                                                    AttackerAt = new Vector(100f, 0f, 0f) });
-        wrongClass.VictimState.SetConditions(TFCondMask.Of(TFCond.Aiming));
-        wrongClass.Owners.Managers[CombatRig.Victim.EntryIndex] = Worn(9103, "mult_aiming_knockback_resistance", AttributeDescriptionFormat.Percentage, 0.5f);
-        float wrongDealt = wrongClass.Hit(60f, DamageType.Bullet);
-        wrongClass.ShoveFlush.Tick(1f);
-        Vector plain = ShovedImpulse(wrongClass, wrongDealt, 1f);
-        Assert.Equal(plain.X, wrongClass.Engine.Last("Entities.ApplyVelocityImpulse")!.ArgAs<Vector>(1).X, 3f);
-
-        var unaimed = ShoveReady(new CombatRig { AttackerWeapon = "tf_weapon_scattergun",
-                                                 AttackerAt = new Vector(100f, 0f, 0f) });
-        unaimed.VictimState.PlayerClass = (int)TFClass.Sniper;
-        unaimed.Owners.Managers[CombatRig.Victim.EntryIndex] = Worn(9103, "mult_aiming_knockback_resistance", AttributeDescriptionFormat.Percentage, 0.5f);
-        float unaimedDealt = unaimed.Hit(60f, DamageType.Bullet);
-        unaimed.ShoveFlush.Tick(1f);
-        Vector plainAgain = ShovedImpulse(unaimed, unaimedDealt, 1f);
-        Assert.Equal(plainAgain.X, unaimed.Engine.Last("Entities.ApplyVelocityImpulse")!.ArgAs<Vector>(1).X, 3f);
+        Vector impulse = rig.Engine.Last("Entities.ApplyVelocityImpulse")!.ArgAs<Vector>(1);
+        Vector whole = ShovedImpulse(rig, dealt, 1f);
+        Assert.Equal(whole.X, impulse.X, 3f);
+        Assert.Equal(whole.Z, impulse.Z, 3f);
     }
 
     [Fact]

@@ -95,6 +95,32 @@ public sealed class TFDeathNoticeTests
         Assert.Equal(("sniperrifle", (int)TFDamageCustom.Headshot), ((string)f["weapon"], (int)f["customkill"]));
     }
 
+    /// <summary>
+    /// A killer shrunk by Minify (Event_Killed, tf_player.cpp:12552-12555): the kill is
+    /// TF_DMG_CUSTOM_SPELL_TINY, named <c>spellbook_athletic</c> (tf_gamerules.cpp:12400-12403).
+    /// </summary>
+    [Fact]
+    public void A_tiny_killers_kill_is_the_spellbooks_athletic()
+    {
+        var rig = new CombatRig { AttackerWeapon = "tf_weapon_scattergun" };
+        rig.Hit(6f, DamageType.Bullet | TFDamageBits.UseDistanceMod);
+        rig.AttackerState.SetConditions(TFCondMask.Of(TFCond.HalloweenTiny));
+
+        var f = Fill(rig, CombatRig.Attacker);
+
+        Assert.Equal(("spellbook_athletic", (int)TFDamageCustom.SpellTiny), ((string)f["weapon"], (int)f["customkill"]));
+    }
+
+    [Fact]
+    public void A_tiny_killer_in_the_kart_keeps_his_weapons_name()
+    {
+        var rig = new CombatRig { AttackerWeapon = "tf_weapon_scattergun" };
+        rig.Hit(6f, DamageType.Bullet | TFDamageBits.UseDistanceMod);
+        rig.AttackerState.SetConditions(TFCondMask.Of(TFCond.HalloweenTiny) | TFCondMask.Of(TFCond.HalloweenKart));
+
+        Assert.Equal("scattergun", Fill(rig, CombatRig.Attacker)["weapon"]);
+    }
+
     /// <summary>The recorder's death (tf_gamerules.cpp:12333-12336): a kill carrying
     /// the sapper-recorder kind is named for its recorder, the kind the sapper's
     /// drain stamps when the builder's item degenerates.</summary>

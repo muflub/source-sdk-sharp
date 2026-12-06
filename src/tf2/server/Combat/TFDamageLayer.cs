@@ -1724,18 +1724,10 @@ public sealed class TFDamageLayer(ITFPlayerData players, IEnginePlayers enginePl
 
         conditions.Add(victim, TFCond.KnockedIntoAir);
 
-        // The aim's brace on the shove (<c>CTFPlayer::ApplyAbsVelocityImpulse</c>,
-        // tf_player.cpp:3339-3363): a sniper holding their aim takes every
-        // impulse through its <c>mult_aiming_knockback_resistance</c>
-        // (:3344-3346), the whole shove landing scaled (:3363). Stock's hook
-        // walks the aiming player, so the brace reads the player's own manager:
-        // the Cozy Camper is worn, never the held rifle.
-        float brace = 1f;
-        if (players.Predicted(victimIndex) is { } steady && steady.Class() == TFClass.Sniper
-            && conditions.InCond(victim, TFCond.Aiming))
-            brace = attributes.Float(brace, "mult_aiming_knockback_resistance", owners.ManagerOf(victimIndex));
-
-        entities.ApplyVelocityImpulse(victim, shove * brace, clearGround: true);
+        // The shove lands as stock's ApplyAbsVelocityImpulse (tf_player.cpp:3339-3363):
+        // the aiming Sniper's brace, a tiny player's double push and the rest are the
+        // player impulse rule's (TFPlayerImpulse), which every impulse on a player passes.
+        entities.ApplyVelocityImpulse(victim, shove, clearGround: true);
         carriers.Part<TFStunStack>(victimIndex)?.Stun(victim, TFScattergunBehaviour.StunTime, 1f,
             TFStunFlags.Movement | TFStunFlags.MovementForwardOnly, attacker);
     }

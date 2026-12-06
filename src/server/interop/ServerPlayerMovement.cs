@@ -36,6 +36,13 @@ public sealed class ServerPlayerMovement : IServerPlayerMovementRoute
         return new ServerPlayerMovement(engine.Api, engine.Log, engine.Attachment.Areas.Require<IEntitiesServerArea>(), moves, commands);
     }
 
+    /// <summary>
+    /// The mod's player impulse rules (<see cref="IPlayerImpulseRule"/>), folded over every impulse a player takes
+    /// (<see cref="ApplyVelocityImpulse"/>); none for the core's game. Set by the composition root, as the command
+    /// loop's observers are.
+    /// </summary>
+    public IHooks<IPlayerImpulseRule>? ImpulseRules { get; set; }
+
     /// <summary>The lift off the floor an upward push gives (standalone_basevelocity.h's SOURCESHARP_BASEVELOCITY_UNSTICK, until T4g).</summary>
     public const float Unstick = 1.0f;
 
@@ -147,7 +154,8 @@ public sealed class ServerPlayerMovement : IServerPlayerMovementRoute
     /// physics-object arm would write, is overwritten by the next move.
     ///
     /// <para>
-    /// The impulse passes stock's safety check first: a zero impulse adds
+    /// The mod's player impulse rules (<see cref="ImpulseRules"/>) scale it first, as a stock
+    /// player's override of the call does. Then it passes stock's safety check: a zero impulse adds
     /// nothing, <c>CheckEntityVelocity</c> clamps a fast one and discards an
     /// absurd one, with stock's warning. <paramref name="clearGround"/> is the
     /// caller's <c>SetGroundEntity( NULL )</c> after it (CTriggerPush's
@@ -163,6 +171,7 @@ public sealed class ServerPlayerMovement : IServerPlayerMovementRoute
             return false;
 
         MoveState s = m.Move;
+        impulse = Ruled(entity, impulse);
 
         if (impulse.X != 0f || impulse.Y != 0f || impulse.Z != 0f)
         {
@@ -180,6 +189,26 @@ public sealed class ServerPlayerMovement : IServerPlayerMovementRoute
         }
 
         return true;
+    }
+
+    /// <summary>The impulse after the mod's rules (<see cref="ImpulseRules"/>), each in its order; one that throws is named and skipped.</summary>
+    private Vector Ruled(EntityHandle player, Vector impulse)
+    {
+        if (ImpulseRules is not { } rules)
+            return impulse;
+        foreach (var rule in rules.All)
+        {
+            try
+            {
+                impulse = rule.Impulse(player, impulse);
+            }
+            catch (Exception e)
+            {
+                _log.Warning($"[SourceSharp/Movement] player impulse rule {rule.GetType().FullName} threw: {e.Message}\n");
+            }
+        }
+
+        return impulse;
     }
 
     public bool Velocity(EntityHandle entity, out Vector velocity)

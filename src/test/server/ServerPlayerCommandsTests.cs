@@ -739,6 +739,49 @@ public sealed unsafe class ServerPlayerCommandsTests : IDisposable
                     $"taken {taken}, velocity {m.Move.Velocity}");
     }
 
+    /// <summary>A mod's impulse rule that multiplies what a player takes, or throws.</summary>
+    private sealed class ScaleRule(float scale, bool throws = false) : IPlayerImpulseRule
+    {
+        public Vector Impulse(EntityHandle player, Vector impulse) => throws ? throw new InvalidOperationException("broken") : impulse * scale;
+    }
+
+    private sealed class RuleHooks(params IPlayerImpulseRule[] all) : IHooks<IPlayerImpulseRule>
+    {
+        public IReadOnlyList<IPlayerImpulseRule> All => all;
+
+        public void Each(string what, Action<IPlayerImpulseRule> call)
+        {
+            foreach (var hook in all)
+                call(hook);
+        }
+    }
+
+    [Fact]
+    public void AnImpulseLandsAsTheModsRulesFoldIt()
+    {
+        // A stock player's ApplyAbsVelocityImpulse override (CTFPlayer's, tf_player.cpp:3339-3363) is the
+        // mod's impulse rules here: each scales the running impulse in its order.
+        ServerPlayerMove m = Standing(Vector.Zero);
+        var route = PlayerRoute();
+        route.ImpulseRules = new RuleHooks(new ScaleRule(2f), new ScaleRule(1.5f));
+
+        route.ApplyVelocityImpulse(Player, new Vector(10f, 0f, 20f), clearGround: false);
+
+        Assert.True(m.Move.Velocity.Equals(new Vector(30f, 0f, 60f)), $"{m.Move.Velocity}");
+    }
+
+    [Fact]
+    public void ARuleThatThrowsIsSkipped()
+    {
+        ServerPlayerMove m = Standing(Vector.Zero);
+        var route = PlayerRoute();
+        route.ImpulseRules = new RuleHooks(new ScaleRule(2f, throws: true), new ScaleRule(3f));
+
+        route.ApplyVelocityImpulse(Player, new Vector(10f, 0f, 0f), clearGround: false);
+
+        Assert.True(m.Move.Velocity.Equals(new Vector(30f, 0f, 0f)), $"{m.Move.Velocity}");
+    }
+
     [Fact]
     public void AnImpulseThatClearsTheGroundLetsGoOfIt()
     {

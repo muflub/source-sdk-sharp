@@ -423,6 +423,62 @@ public class TFAirBlastFacts
     }
 
     [Fact]
+    public void The_blasters_airblast_pushback_scale_rides_the_cray_power()
+    {
+        // CALL_ATTRIB_HOOK_FLOAT on the power (tf_weapon_flamethrower.cpp:1324),
+        // the blaster's own item: 1.5 sends a standing target 900 along the aim.
+        var rig = new FlameRig();
+        rig.Directory.Instance = null;
+        rig.Engine.FillsSphere(FlameRig.Victim);
+        rig.Engine.Returns("Entities.IsPlayer", true);
+        InsideCone(rig);
+        Teams(rig, targetTeam: 3, blasterTeam: 2);
+        Centers(rig, targetCenter: new Vector(0f, 512f, 64f), blasterCenter: new Vector(0f, 0f, 64f));
+        rig.Owners.Items[3] = rig.AttributeItem("airblast_pushback_scale", AttributeDescriptionFormat.Percentage, 1.5f);
+
+        rig.Effects.AirBlast(Attack(), Script());
+
+        var pushed = rig.Engine.Last("Entities.ApplyVelocityImpulse");
+        Assert.NotNull(pushed);
+        Vector impulse = pushed!.ArgAs<Vector>(1);
+        Assert.Equal(0f, impulse.X, 2f);
+        Assert.Equal(900f, impulse.Y, 2f);
+        Assert.Equal(0f, impulse.Z, 2f);
+    }
+
+    [Fact]
+    public void The_cray_result_z_wears_the_vertical_pushback_and_vulnerability_attributes()
+    {
+        // The vertical multiplier starts at 1 and takes the blaster's item's
+        // airblast_vertical_pushback_scale (:1325) and the target's
+        // airblast_vertical_vulnerability_multiplier (:1327): 1.5 x 2 sends the
+        // mirrored 300 of Z out as 900, the across-push untouched.
+        var rig = new FlameRig();
+        rig.Directory.Instance = null;
+        rig.Engine.FillsSphere(FlameRig.Victim);
+        rig.Engine.Returns("Entities.IsPlayer", true);
+        InsideCone(rig);
+        rig.Engine.Returns("Entities.GetEyeAngles", new Vector(30f, 0f, 0f));
+        rig.Engine.Returns("Networking.EntityGetState", EntityState.OnGround);
+        rig.Engine.Returns("WorldQuery.TraceBox",
+                           new SurfaceTraceResult(true, 1f, default, new Vector(0f, 0f, 1f), FlameRig.Victim, 0, 0));
+        Teams(rig, targetTeam: 3, blasterTeam: 2);
+        Centers(rig, targetCenter: new Vector(128f, 0f, 64f), blasterCenter: new Vector(0f, 0f, 64f));
+        rig.Owners.Items[3] = rig.AttributeItem("airblast_vertical_pushback_scale", AttributeDescriptionFormat.Percentage, 1.5f);
+        rig.Owners.Managers[FlameRig.Victim.EntryIndex] =
+            rig.AttributeItem("airblast_vertical_vulnerability_multiplier", AttributeDescriptionFormat.Percentage, 2f);
+
+        rig.Effects.AirBlast(Attack(), Script());
+
+        var pushed = rig.Engine.Last("Entities.ApplyVelocityImpulse");
+        Assert.NotNull(pushed);
+        Vector impulse = pushed!.ArgAs<Vector>(1);
+        Assert.Equal(519.6f, impulse.X, 1f);
+        Assert.Equal(0f, impulse.Y, 1f);
+        Assert.Equal(900f, impulse.Z, 1f);
+    }
+
+    [Fact]
     public void A_player_in_the_sphere_but_outside_the_cone_is_not_pushed()
     {
         // The blaster eyes (0, 0, 64) down +X: the cone reaches 256 ahead with
@@ -442,6 +498,42 @@ public class TFAirBlastFacts
 
         Assert.Null(rig.Engine.Last("Entities.ApplyVelocityImpulse"));
         Assert.Empty(rig.Conditions.Added);
+    }
+
+    [Fact]
+    public void The_cone_widens_under_mult_airblast_cone_scale()
+    {
+        // The same hull outside the 35° cone is inside it at 1.5 × 35 = 52.5°
+        // (tf_weapon_flamethrower.cpp:1682-1690): 112 · tan 52.5° ≈ 146 > 104, so
+        // the push lands.
+        var rig = new FlameRig();
+        rig.Directory.Instance = null;
+        rig.Engine.FillsSphere(FlameRig.Victim);
+        rig.Engine.Returns("Entities.IsPlayer", true);
+        rig.Engine.Returns("Entities.GetOrigin", new Vector(128f, 120f, 0f));
+        rig.Engine.Returns("Entities.GetBounds", (new Vector(-16f, -16f, 0f), new Vector(16f, 16f, 72f)));
+        Teams(rig, targetTeam: 3, blasterTeam: 2);
+        rig.Owners.Items[3] = rig.AttributeItem("mult_airblast_cone_scale", AttributeDescriptionFormat.Percentage, 1.5f);
+
+        rig.Effects.AirBlast(Attack(), Script());
+
+        Assert.NotNull(rig.Engine.Last("Entities.ApplyVelocityImpulse"));
+    }
+
+    [Fact]
+    public void The_blast_sphere_wears_deflection_size_multiplier()
+    {
+        // GetDeflectionRadius (:1231-1250): 1.5 × 128 = 192, the sphere's radius
+        // and its centre's reach down the aim.
+        var rig = new FlameRig();
+        rig.Directory.Instance = null;
+        rig.Owners.Items[3] = rig.AttributeItem("deflection_size_multiplier", AttributeDescriptionFormat.Percentage, 1.5f);
+
+        rig.Effects.AirBlast(Attack(), Script());
+
+        var sphere = rig.Engine.Last("WorldQuery.EntitiesInSphere");
+        Assert.NotNull(sphere);
+        Assert.Equal(192f, sphere!.ArgAs<float>(1), 2f);
     }
 
     [Fact]
@@ -689,6 +781,69 @@ public class TFAirBlastFacts
         Assert.Equal(0f, impulse.X, 2f);
         Assert.Equal(1845f, impulse.Y, 2f);
         Assert.Equal(700f, impulse.Z, 2f);
+    }
+
+    [Fact]
+    public void The_old_push_and_lift_wear_the_blasters_pushback_scales()
+    {
+        // The blaster's item's airblast_pushback_scale on the force (:1786) and
+        // airblast_vertical_pushback_scale on the lift (:1805-1806): 1.5 sends
+        // 1.5 · 922.5 = 1383.75 across, and 2 lifts 2 · 350 = 700.
+        var rig = new FlameRig();
+        rig.Convars.Declared<TFAirBlastCrayConVar>().Bind(-1, "tf_airblast_cray", "0");
+        rig.AttachStun(FlameRig.Victim);
+        rig.Directory.Instance = null;
+        rig.Engine.FillsSphere(FlameRig.Victim);
+        rig.Engine.Returns("Entities.IsPlayer", true);
+        InsideCone(rig);
+        Teams(rig, targetTeam: 3, blasterTeam: 2);
+        Centers(rig, targetCenter: new Vector(0f, 512f, 64f), blasterCenter: new Vector(0f, 0f, 64f));
+        rig.Owners.Items[3] = rig.AttributeItem("airblast_pushback_scale", AttributeDescriptionFormat.Percentage, 1.5f);
+
+        rig.Effects.AirBlast(Attack(), Script());
+
+        var pushed = rig.Engine.Last("Entities.ApplyVelocityImpulse");
+        Assert.NotNull(pushed);
+        Assert.Equal(1383.75f, pushed!.ArgAs<Vector>(1).Y, 2f);
+
+        var lifted = new FlameRig();
+        lifted.Convars.Declared<TFAirBlastCrayConVar>().Bind(-1, "tf_airblast_cray", "0");
+        lifted.AttachStun(FlameRig.Victim);
+        lifted.Directory.Instance = null;
+        lifted.Engine.FillsSphere(FlameRig.Victim);
+        lifted.Engine.Returns("Entities.IsPlayer", true);
+        InsideCone(lifted);
+        Teams(lifted, targetTeam: 3, blasterTeam: 2);
+        Centers(lifted, targetCenter: new Vector(0f, 512f, 64f), blasterCenter: new Vector(0f, 0f, 64f));
+        lifted.Owners.Items[3] = lifted.AttributeItem("airblast_vertical_pushback_scale", AttributeDescriptionFormat.Percentage, 2f);
+
+        lifted.Effects.AirBlast(Attack(), Script());
+
+        var up = lifted.Engine.Last("Entities.ApplyVelocityImpulse");
+        Assert.NotNull(up);
+        Assert.Equal(700f, up!.ArgAs<Vector>(1).Z, 2f);
+    }
+
+    [Fact]
+    public void The_old_push_does_not_stun_under_airblast_pushback_no_stun()
+    {
+        // CALL_ATTRIB_HOOK_INT( nNoStun, airblast_pushback_no_stun ) (:1773-1774):
+        // the blaster's item set to 1 leaves the push without its stun.
+        var rig = new FlameRig();
+        rig.Convars.Declared<TFAirBlastCrayConVar>().Bind(-1, "tf_airblast_cray", "0");
+        var stun = rig.AttachStun(FlameRig.Victim);
+        rig.Directory.Instance = null;
+        rig.Engine.FillsSphere(FlameRig.Victim);
+        rig.Engine.Returns("Entities.IsPlayer", true);
+        InsideCone(rig);
+        Teams(rig, targetTeam: 3, blasterTeam: 2);
+        Centers(rig, targetCenter: new Vector(0f, 512f, 64f), blasterCenter: new Vector(0f, 0f, 64f));
+        rig.Owners.Items[3] = rig.AttributeItem("airblast_pushback_no_stun", AttributeDescriptionFormat.Additive, 1f);
+
+        rig.Effects.AirBlast(Attack(), Script());
+
+        Assert.NotNull(rig.Engine.Last("Entities.ApplyVelocityImpulse"));
+        Assert.Empty(stun.Stuns);
     }
 
     [Fact]

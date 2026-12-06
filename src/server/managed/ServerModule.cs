@@ -253,7 +253,12 @@ public sealed class ServerModule : ISideModule, IServerModule, IConVarHost, IHie
         var commandTouches = new PlayerCommandTouches(h => _entities?.Get(h), _playerMoves);
         _serverCommands.Impacts = commandTouches;
         _services.AddInstance(commandTouches);
-        ServerPlayerMovementRouting.Route(_services, ServerPlayerMovement.For(_engine, _playerMoves, _serverCommands));
+        // Every impulse a player takes goes through the mod's player impulse rules (stock's players override
+        // ApplyAbsVelocityImpulse: CTFPlayer's scales a tiny player's push, an aiming Sniper's).
+        _services.AddFactory<IHooks<IPlayerImpulseRule>>(locator => new Hooks<IPlayerImpulseRule>(locator, locator.Require<ILog>()));
+        var playerMovement = ServerPlayerMovement.For(_engine, _playerMoves, _serverCommands);
+        playerMovement.ImpulseRules = _services.Require<IHooks<IPlayerImpulseRule>>();
+        ServerPlayerMovementRouting.Route(_services, playerMovement);
 
         // And its player command queues and shadow run (statics to zero), for
         // the binding the root builds, the player's removal and the two
