@@ -63,7 +63,11 @@ Entries by owner (the file keeps its order; this is the index):
 Measured at 3e782abf80 (debug), cp_granary and ctf_2fort, 8 bots, `tools/ai-tf-class --class soldier`, six runs an arm
 (`.scratch/r4eq2` in the lane's worktree). A dedicated server in lockstep plays as the listen server does at the real
 speed on ctf_2fort (stuck lines 23±6 against 25±5, kills 13.5±3.3 against 11.7±3.5); at host_timescale 8 (5.6-6.4 times
-the real speed) ctf_2fort's bots were stuck 43±21 times. Owner: whoever takes bot-game speed next.
+the real speed) ctf_2fort's bots were stuck 43±21 times. That ts 8 arm ran before d76516a590: the jump desk's lockstep
+settle (3a7c5ddd22) was not registered then and never ran, so the desk still answered by the wall clock, and the two
+causes below are not shown to be the whole of the 43±21. Measured again with the settle wired (117cc312cb, six runs,
+the same arm): 33.7±21.2 pinned stuck lines (47.2±27.2 for every bot), still above the real speed's 23-25, so the desk
+was not the cause. Owner: whoever takes bot-game speed next.
 
 - The engine runs several ticks a frame once a dedicated server is behind its timescale: `ai.budget.frames` against
   ticks was 399/400 at 1, 786/802 at 2, 774/1603 at 4 and 40/2002 at 8 (the engine's `numticks`, up to
@@ -83,9 +87,11 @@ the real speed) ctf_2fort's bots were stuck 43±21 times. Owner: whoever takes b
   one dotnet build: one of 16 concurrent dedicated games died in `GenerateRuntimeConfigurationFiles` (IOException),
   and after a commit every launch rebuilds (the build stamp). **Next:** a launch target with no build prerequisite for
   the tools, which build once before a batch.
-- Concurrent games of one tree append to one `mods/<id>/console.log`, so a run's line counts (`object_destroyed_lines`,
-  `<arm>.stuck.log`) include the other games' lines; the per-bot counts of `/ai/classes` are each game's own.
-  **Next:** an instance's console log of its own, read by `Game.lines`.
+- `src/shared/native/engine_heap.cpp:26` `FindEngineHeap` finds `g_pMemAlloc` in `libtier0.so` by name, the lookup
+  the spew port had (baae953e5e): a dedicated server also loads the client install's `libtier0.so` beside the engine's
+  `libtier0_srv.so`, so the heap it answers there is the client install's tier0's, not the engine's (review r4-fast 7).
+  **Next:** ask `libtier0_srv.so` first, as the spew port does, with a gtest in the dedicated layout
+  (`tier0_spew_dedicated_test`'s fakes), after checking what each library's `g_pMemAlloc` is in a live srcds.
 
 ## TF2 bots: batch 13's open items (2026-11-27)
 
@@ -441,15 +447,6 @@ weapon-selection and icon-atlas commits (4ff041332 makes the atlas a power of
 two tall). **Owner:** the HUD lane. **Next:** bisect the step over those 13
 commits (`tools/3f-gatebisect --steps kill-feed`).
 
-## DebugChannelSessionTests.DisposingTheListenerGivesThePortBack races for its port
-
-The fact closes a listener on an ephemeral port and binds a new one to the same
-number; anything else on the box may take the port in between. It failed once
-in `make test` at 24f9226b9 plus the console conversion (2026-10-27,
-SocketException "Address already in use") and passed 17 of 17 alone right
-after. **Owner:** the managed tests. **Next:** rebind with SO_REUSEADDR in the
-fact's second listener, or assert the first socket is closed by probing it.
-
 ## live-gate's second-client step fails when its pass runs slow
 
 "the newcomer's own input moved its player 0.0 units on the server" (2026-10-27,
@@ -462,15 +459,6 @@ failed, both at 21.9 s / 1480-1535 ticks; the 6 at 13.8-15.4 s passed. Main
 4544b0f1e passed 8 of 8 at 13.9-19.7 s.
 **Owner:** the live gate. **Next:** wait for the newcomer's first usercmd
 before timing its movement, and print the pass's tick count beside the verdict.
-
-## tools/leg-floor's self-test failed once inside make check
-
-The runner leg's `tools/leg-floor --self-test` failed its "nofloor: reports NO
-FLOOR" arm in 1 of 2 `make check` runs on 2026-11-01 (t6-client b420f3ca4,
-debug; every other arm, including "nofloor: exits non-zero", passed) and in 0
-of 3 runs alone. The arm reads the tool's output, so a lost or interleaved line
-under load would explain it. **Next:** run the self-test under load (e.g. beside
-`make cpp-test`) until it fails, and read what the arm saw.
 
 ## live-gate's damage step depends on the spawn point
 

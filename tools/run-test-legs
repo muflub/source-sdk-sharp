@@ -393,7 +393,12 @@ _st_ok() {              # _st_ok <label> <what> <ok|no>
 
 _st_has()  { case "$1" in *"$2"*) echo ok ;; *) echo no ;; esac; }
 _st_hasnt() { case "$1" in *"$2"*) echo no ;; *) echo ok ;; esac; }
-_st_re()   { printf '%s\n' "$1" | grep -qE "$2" && echo ok || echo no; }
+# A here-string, never `printf | grep -q`: under this file's pipefail, grep -q
+# leaving at its match takes printf's next write with SIGPIPE (bash writes a
+# pipe one line at a time), and the pipeline reads as no match. A summary line
+# matched with lines after it lost that race once inside make check (nofloor's
+# "reports NO FLOOR", 2026-11-01).
+_st_re()   { grep -qE "$2" <<< "$1" && echo ok || echo no; }
 _st_rc()   { [ "$1" -eq "$2" ] && echo ok || echo no; }
 _st_rcne() { [ "$1" -ne "$2" ] && echo ok || echo no; }
 
@@ -426,6 +431,12 @@ self_test() {
     export SS_TEST_LEG_LOGS="$tmp/logs"
 
     echo "==> run-test-legs self-test"
+
+    # 0. _st_re sees a match with more text after it than a pipe holds: the
+    #    shape of every summary-line check below, made certain to lose the
+    #    race a pipe into grep -q has (see _st_re).
+    out="$(printf '  early  NO FLOOR\n'; seq 1 30000)"
+    _st_ok st-re "finds a match with 64 KiB after it" "$(_st_re "$out" 'early +NO FLOOR')"
 
     # 1. Every leg passes: the happy path has to be reachable, or every check
     #    below passes for the wrong reason.
