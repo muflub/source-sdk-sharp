@@ -341,16 +341,6 @@ server does. Next step: put the owner handle on the wire (stock sends
 m_hOwnerEntity in DT_BaseEntity), then widen the clip to SOLID_BBOX with the
 owner clause. Owner: the client port.
 
-## ModImageTests races another leg for bin/debug/bin/linux64 (2026-11-09)
-
-`ModImageTests.The_image_carries_the_mod_its_resolved_settings_and_the_core_and_nothing_mounted`
-failed once in a landing's `make test` (managed-server leg, 1 of 9765, at the F172 landing over
-`de4f2a056`) with `tar: ./bin/linux64: file changed as we read it`; the rerun passed. Its
-`PlantedGame` symlinks into the real `bin/debug`, and `tools/mod-image --dry-run` tars through the
-links with `tar -ch` (tools/mod-image:74), so a leg that writes `bin/debug/bin/linux64` while it runs
-fails it. Which leg writes there was not found. **Next:** find the writer, or plant a copy of
-`bin/linux64` (or a listing) instead of a link to the live directory.
-
 ## The daily gate's rope and overlay flake follows knock-loose (2026-11-08)
 
 `rope-settle` and `debug-overlay` came back FLAKY (2 of 3) in the daily gate. Lanes F143 and
@@ -394,29 +384,6 @@ and 0 in 2 at a19c7d1bc (78 per frame). Load average was about 50 during the
 run. Cause not known; the commit only removed a pointer nothing read, and main
 has not been run as a control. Next step, if it recurs: log the view count in
 the step, since the extra crossings look like extra views. Whose: the live gate.
-
-## tools/box-ready does not gate on GPU memory (2026-11-01)
-
-`tools/box-ready gate` said "ready" (36.9 GiB RAM, 24.5 cores idle) while
-the 8 GB GPU held 7,801 MiB across ten games (`nvidia-smi`), and the live
-gate's next game died in DXVK device creation ("Failed to create device",
-SIGTRAP in shaderapivk.so, before client.so or server.so loaded). A running
-game holds 0.6-1.9 GB, flat over time. **Next:** read free GPU memory
-(`nvidia-smi --query-gpu=memory.used,memory.total`) and wait for about 2 GB
-per game the run starts.
-
-## A game outlives whatever launched it when that dies unclean (2026-11-01)
-
-Three ss-tf2-healpred games (2.6 GB of GPU between them) ran on for 1h20m
-with nothing driving them: their `source#` reparented to systemd --user, its
-binary deleted by a later rebuild, nothing connected but their own loopback
-and the Steam client. The user had them killed by PID. What launched them is
-gone, so the driver is unknown: `tools/tf2-gate` and `tools/live-gate` kill
-their games in a `finally`, which a SIGKILL or a tool timeout of the driver
-skips, and a backgrounded `make headless` has no owner at all. **Next:**
-`source#` asks for `PR_SET_PDEATHSIG` on Linux (or watches its parent) when
-started by a tool, so the game goes when its launcher's driver does; a
-self-test kills a driver with SIGKILL and finds no game left.
 
 ## The particle dev read calls a running system in slots 1-3 released (2026-11-02)
 

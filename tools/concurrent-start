@@ -164,26 +164,17 @@ def _game_api(lg, g):
     return lg.Api(sock_pid(g["sdir"]))
 
 
-def _paint_seen(lg, api, seconds):
-    """Until the game's OWN console log carries the first-paint line.
+def _paint_seen(lg, api, seconds, floor=30.0):
+    """Until the game's OWN console carries the first-paint line, read through /console's lines (live-gate's
+    ConsoleMirror over this game's socket).
 
-    The path comes from /console, never from a guess at
-    bin/<config>/mods/test/console.log: with -instance every game writes its
-    own instance's log, and a shared path would let one game's paint satisfy
-    another game's check.
+    Never from a file: once the engine feed attaches, /console serves the in-process ring and names no file (its
+    "path" is empty, DebugApiServer.TryAttachConsoleFeed), so a reader that asked /console for a path found none and
+    reported every joined game NOT JOINED; and a guess at bin/<config>/mods/test/console.log would let one game's paint
+    satisfy another game's check, since every game of the tree writes that file.
     """
-    box = {}
-
-    def path_or_none():
-        try:
-            box["path"] = lg.console_file(api)
-            return box.get("path")
-        except Exception:
-            return None
-
-    if not api.wait_for(path_or_none, seconds, 1.0):
-        return False
-    return bool(api.wait_for(lambda: lg.count_in(box["path"], PAINT) > 0, 30.0, 1.0))
+    mirror = lg.ConsoleMirror(api)
+    return bool(api.wait_for(lambda: mirror.count(PAINT) > 0, max(seconds, floor), 1.0))
 
 
 def assert_join(lg, scen, g, wait):
@@ -303,13 +294,23 @@ def assert_second_client(lg, scen, g, wait):
         client.kill()
 
 
+def round_ports(free_udp_port, low, high, n):
+    """N distinct server ports nothing on the box holds, drawn as live-gate draws its own (free_udp_port over
+    GATE_PORT_RANGE). Never fixed ports: server_launch passes -strictportbind, so a game whose port another lane's game
+    already holds exits during start-up (27900 + 3i did, with a dedicated server on 27900)."""
+    ports = []
+    for _ in range(n):
+        ports.append(free_udp_port(low, high, exclude=tuple(ports)))
+    return ports
+
+
 def one_round(lg, scen, base, n, wait, join_wait, second_client, keep_stalled):
     games = []
-    for i in range(n):
+    for i, port in enumerate(round_ports(lg.free_udp_port, *lg.GATE_PORT_RANGE, n)):
         d = os.path.join(base, "g%d" % i)
         os.makedirs(os.path.join(d, "tmp"))
         os.makedirs(os.path.join(d, "s"))
-        args = lg.server_launch(27900 + i * 3, "dm_lockdown")
+        args = lg.server_launch(port, "dm_lockdown")
         quoted = " ".join("'%s'" % a.replace("'", "'\\''") for a in args)
         line = ". '%s/tools/gpu-offload'; cd '%s' && exec %s %s" % (ROOT, lg.GAME_DIR, lg.launch_command(lg.MOD_DIR), quoted)
         env = dict(os.environ, TMPDIR=os.path.join(d, "tmp"), DEBUG_API_DIR=os.path.join(d, "s"))
@@ -379,6 +380,42 @@ def self_test():
           "the server holding the entity is NOT the client loading the level")
     check("built only" in second_client_decision(dict(sgood, standalone=1))[1],
           "and building the world from the server is required too")
+
+    class FedConsole:
+        """A game's dev API once the engine feed attached: /console serves the ring's lines and names no file."""
+        def __init__(self, texts):
+            self.texts = texts
+
+        def get(self, what, since=0, count=0):
+            assert what == "console"
+            lines = [{"seq": i, "text": t} for i, t in enumerate(self.texts)][since:since + count]
+            return {"epoch": 1, "lines": lines, "next": len(self.texts), "path": "", "feed": "display-func"}
+
+        def wait_for(self, fn, seconds, step):
+            deadline = time.time() + seconds
+            while True:
+                if fn():
+                    return True
+                if time.time() >= deadline:
+                    return False
+                time.sleep(min(step, 0.05))
+
+    lg = live_gate()
+    painted = FedConsole(["] map dm_lockdown", PAINT + " after 3 frames"])
+    check(_paint_seen(lg, painted, 0.2, floor=0.2) is True,
+          "the paint is seen in /console's lines when the feed attached and /console names no file")
+    check(_paint_seen(lg, FedConsole(["] map dm_lockdown", "client 1 active"]), 0.2, floor=0.2) is False,
+          "a game whose console never printed the paint is not seen to paint")
+
+    held = {27900}
+
+    def free(low, high, exclude=()):
+        return next(p for p in range(low, high) if p not in held and p not in exclude)
+    ports = round_ports(free, 27899, 27999, 3)
+    check(ports == [27899, 27901, 27902], "a round's server ports are free ones, distinct, never a port another game holds: %r" % (ports,))
+    real = round_ports(lg.free_udp_port, *lg.GATE_PORT_RANGE, 2)
+    check(len(set(real)) == 2 and all(lg.GATE_PORT_RANGE[0] <= p < lg.GATE_PORT_RANGE[1] for p in real),
+          "live-gate's own draw gives a round distinct ports in its range: %r" % (real,))
 
     check(pid_from_stem("1234") == 1234, "the socket file names the engine pid")
     check(pid_from_stem("notapid") is None, "a sock file that names no pid is None, never a guess")

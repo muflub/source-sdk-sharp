@@ -676,7 +676,9 @@ def run(args):
     try:
         ensure_worktree(wt, sha)
         report.say("worktree at %s" % git(wt, "rev-parse", "HEAD"))
-        run_step(report, "box-ready", [os.path.join(wt, "tools", "box-ready"), "gate", "--wait"], wt, env, log)
+        # --games 2: live-gate's second-client step runs a second listen game beside the first.
+        run_step(report, "box-ready", [os.path.join(wt, "tools", "box-ready"), "gate", "--wait", "--games", "2"],
+                 wt, env, log)
         if ensure_setup(report, wt, fork, env, log) != 0:
             report.say("setup failed: see %s" % log)
         elif run_step(report, "debug", ["make", "debug"], wt, env, log) != 0:

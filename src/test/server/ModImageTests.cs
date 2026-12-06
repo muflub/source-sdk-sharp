@@ -10,6 +10,16 @@ namespace SourceSharp.Tests;
 /// touching the tree's bin/, where a game may be running and where an earlier
 /// run's pool/, cache/ and cfg/config.cfg are left behind. tools/mod-image
 /// reads it through --game. The .bsp is a stand-in: the tool only lists it.
+///
+/// <para>
+/// bin/linux64 and bin/managed are planted as directories of their own whose
+/// FILES are links: the tool tars them with <c>tar -ch</c>, and a link to the
+/// live directory failed "./bin/linux64: file changed as we read it" when an
+/// entry came or went there mid-read (a landing's make test, 2026-11-09). A
+/// build deploys by copy-then-rename, so a linked file is never rewritten
+/// under the reader, and its in-flight <c>.new</c> copy is not planted; only
+/// the planted directory's own entries could change, and nothing writes them.
+/// </para>
 /// </summary>
 [System.Runtime.Versioning.SupportedOSPlatform("linux")]
 internal sealed class PlantedGame : IDisposable
@@ -24,8 +34,16 @@ internal sealed class PlantedGame : IDisposable
             throw new DirectoryNotFoundException($"{realMod} is missing: make setup and make debug first");
         Directory.CreateDirectory(Path.Combine(Root, "mods"));
         foreach (string e in Directory.EnumerateFileSystemEntries(real))
-            if (Path.GetFileName(e) != "mods")
+            if (Path.GetFileName(e) is not ("mods" or "bin"))
                 File.CreateSymbolicLink(Path.Combine(Root, Path.GetFileName(e)), e);
+        foreach (string e in Directory.EnumerateFileSystemEntries(Path.Combine(real, "bin")))
+        {
+            string planted = Path.Combine(Root, "bin", Path.GetFileName(e));
+            if (Path.GetFileName(e) is "linux64" or "managed")
+                MirrorWithLinkedFiles(e, planted);
+            else
+                LinkInto(planted, e);   // bin/dotnet: the runtime, never written after setup
+        }
         foreach (string m in Directory.EnumerateFileSystemEntries(Path.Combine(real, "mods")))
             if (Path.GetFileName(m) != "tf2_descent")
                 File.CreateSymbolicLink(Path.Combine(Root, "mods", Path.GetFileName(m)), m);
@@ -46,6 +64,31 @@ internal sealed class PlantedGame : IDisposable
                     File.Copy(f, Mod("cfg", Path.GetFileName(f)));
         Directory.CreateDirectory(Mod("maps"));
         File.WriteAllText(Mod("maps", "tf2_descent_town.bsp"), "stand-in: tools/mod-image only lists it");
+    }
+
+    private static void LinkInto(string link, string target)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(link)!);
+        File.CreateSymbolicLink(link, target);
+    }
+
+    /// <summary>
+    /// <paramref name="real"/>'s tree as real directories, each file a link to
+    /// the real one (a link in <paramref name="real"/> is linked as it stands).
+    /// </summary>
+    internal static void MirrorWithLinkedFiles(string real, string planted)
+    {
+        Directory.CreateDirectory(planted);
+        foreach (string e in Directory.EnumerateFileSystemEntries(real))
+        {
+            if (e.EndsWith(".new", StringComparison.Ordinal))
+                continue;   // a deploy's copy in flight (cmake/deploy.cmake), renamed away at any moment
+            string to = Path.Combine(planted, Path.GetFileName(e));
+            if (Directory.Exists(e) && new DirectoryInfo(e).LinkTarget is null)
+                MirrorWithLinkedFiles(e, to);
+            else
+                File.CreateSymbolicLink(to, e);
+        }
     }
 
     /// <summary>A path under the planted mods/tf2_descent.</summary>
@@ -102,6 +145,48 @@ public sealed class ModImageTests
                                           || l.StartsWith("game/engines", StringComparison.Ordinal));
         Assert.Contains("fd_limit: 4096", lines);
         Assert.Contains("  - -console", lines);
+    }
+
+    [LinuxDebugBuildFact("plants links into bin/debug, Unix file modes")]
+    public void The_planted_games_libraries_and_managed_files_are_directories_of_its_own_not_links_to_the_live_ones()
+    {
+        using var game = new PlantedGame();
+        foreach (string dir in new[] { "linux64", "managed" })
+        {
+            var planted = new DirectoryInfo(Path.Combine(game.Root, "bin", dir));
+            Assert.True(planted.Exists && planted.LinkTarget is null,
+                $"bin/{dir} is a link, so tar -ch reads the live directory a build or a game may change mid-read");
+            if (dir == "linux64")
+                Assert.True(new FileInfo(Path.Combine(planted.FullName, "server.so")).LinkTarget
+                            == RepoLayout.Repo("bin", "debug", "bin", "linux64", "server.so"),
+                    "and its files are links to the live ones, so nothing is copied");
+        }
+    }
+
+    [LinuxOnlyFact("symbolic links")]
+    public void The_mirror_links_each_file_recreates_each_directory_and_leaves_a_deploys_new_copy_out()
+    {
+        string root = Directory.CreateTempSubdirectory("mod-image-mirror").FullName;
+        try
+        {
+            string real = Path.Combine(root, "real"), planted = Path.Combine(root, "planted");
+            Directory.CreateDirectory(Path.Combine(real, "sub"));
+            File.WriteAllText(Path.Combine(real, "a.so"), "a");
+            File.WriteAllText(Path.Combine(real, "a.so.new"), "in flight");
+            File.WriteAllText(Path.Combine(real, "sub", "b.dll"), "b");
+
+            PlantedGame.MirrorWithLinkedFiles(real, planted);
+
+            Assert.Equal(Path.Combine(real, "a.so"), new FileInfo(Path.Combine(planted, "a.so")).LinkTarget);
+            Assert.True(new DirectoryInfo(Path.Combine(planted, "sub")).LinkTarget is null, "a directory is recreated, not linked");
+            Assert.Equal(Path.Combine(real, "sub", "b.dll"), new FileInfo(Path.Combine(planted, "sub", "b.dll")).LinkTarget);
+            Assert.False(File.Exists(Path.Combine(planted, "a.so.new")) || new FileInfo(Path.Combine(planted, "a.so.new")).LinkTarget is not null,
+                "a deploy's .new copy is renamed away at any moment: a link to it would dangle under tar");
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
     }
 
     /// <summary>

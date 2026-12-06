@@ -354,12 +354,18 @@ internal sealed class Launcher(
 
         (string runExe, List<string> runArgs) = WithDebugger(environment, exe, args);
 
+        // A tool's game goes with the tool: a lane or gate that dies unclean
+        // (SIGKILL, a timeout) skips the finally that kills its games, and three
+        // such games ran on for 1h20m holding 2.6 GB of GPU (2026-11-01). A game
+        // a person plays is left alone.
+        bool followDriver = ours.Contains(ToolGameFlag, StringComparer.OrdinalIgnoreCase);
+
         GameExit exit;
         try
         {
             do
             {
-                exit = runner.Run(runExe, runArgs, env, install);
+                exit = runner.Run(runExe, runArgs, env, install, followDriver);
             }
             while (exit.Code == role.RestartExitCode);
         }
@@ -1193,7 +1199,8 @@ internal sealed class Launcher(
         stdout.WriteLine("with one +exec; those the engine reads by name (+map, +connect, ...) stay.");
         stdout.WriteLine("-toolgame says a tool started the game, not a player (-background and");
         stdout.WriteLine("-instance imply it): the bots' experience store (ai_experience_db) stays");
-        stdout.WriteLine("off unless the launch names a path for it.");
+        stdout.WriteLine("off unless the launch names a path for it, and on Linux the game stops when");
+        stdout.WriteLine("whatever started source# dies, or when source# itself is killed.");
         stdout.WriteLine("SourceSharp's own flags (-debugapi, -assertlog, -debuguiport <n>, ...)");
         stdout.WriteLine("reach the game through SOURCESHARP_ARGS, not the engine's command line,");
         stdout.WriteLine("which the engine refuses past 512 bytes.");

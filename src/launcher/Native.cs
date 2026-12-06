@@ -92,21 +92,57 @@ internal sealed unsafe class NativeSteam : ISteam
 }
 
 /// <summary>Starts the engine with the launcher's own stdio, and waits.</summary>
-internal sealed class ProcessRunner : IProcessRunner
+internal sealed partial class ProcessRunner : IProcessRunner
 {
-    public GameExit Run(string exe, IReadOnlyList<string> args, IReadOnlyDictionary<string, string> env, string workingDir)
+    /// <summary>
+    /// util-linux's setpriv: run as <c>setpriv --pdeathsig KILL -- engine args</c>
+    /// it sets PR_SET_PDEATHSIG in the forked child and execs the engine, which
+    /// keeps the setting across exec (same pid, same argv). .NET's Process has
+    /// no hook between fork and exec, and nothing in the launcher runs once it
+    /// is SIGKILLed, so the engine has to be the one that asked.
+    /// </summary>
+    internal const string SetPriv = "/usr/bin/setpriv";
+
+    /// <summary>How often a tied launch asks whether its driver is still there.</summary>
+    private const int DriverPollMs = 500;
+
+    [LibraryImport("libc")]
+    private static partial int getppid();
+
+    /// <summary>
+    /// The command a tied launch runs: the engine under <paramref name="setPriv"/>'s
+    /// --pdeathsig KILL when it is there, else the engine as it is. PURE.
+    /// </summary>
+    internal static (string Exe, List<string> Args) TiedCommand(string exe, IReadOnlyList<string> args, bool setPriv)
+        => setPriv ? (SetPriv, ["--pdeathsig", "KILL", "--", exe, .. args]) : (exe, [.. args]);
+
+    public GameExit Run(string exe, IReadOnlyList<string> args, IReadOnlyDictionary<string, string> env, string workingDir,
+                        bool followDriver)
     {
-        var psi = new ProcessStartInfo(exe)
+        // Linux only: Windows has neither PR_SET_PDEATHSIG nor getppid, and its
+        // tools' games are not left behind by a dead lane.
+        bool tied = followDriver && OperatingSystem.IsLinux();
+        bool setPriv = tied && File.Exists(SetPriv);
+        if (tied && !setPriv)
+            Console.Error.WriteLine($"source#: no {SetPriv}: this game outlives the launcher if the launcher is killed");
+        (string runExe, List<string> runArgs) = tied ? TiedCommand(exe, args, setPriv) : (exe, [.. args]);
+
+        var psi = new ProcessStartInfo(runExe)
         {
             UseShellExecute = false,
             WorkingDirectory = workingDir,
         };
-        foreach (string a in args)
+        foreach (string a in runArgs)
             psi.ArgumentList.Add(a);
 
         psi.Environment.Clear();
         foreach (var (k, v) in env)
             psi.Environment[k] = v;
+
+        // The driver as it was before the game started: a tool game's launcher
+        // is reparented when the tool that started it dies (to init or a
+        // subreaper), and that is when the game goes too.
+        int driver = tied ? getppid() : 0;
 
         using var process = Process.Start(psi)
             ?? throw new InvalidOperationException($"could not start {exe}");
@@ -122,6 +158,19 @@ internal sealed class ProcessRunner : IProcessRunner
         });
 
         int pid = process.Id;
+        if (tied)
+        {
+            while (!process.WaitForExit(DriverPollMs))
+            {
+                int parent = getppid();
+                if (parent == driver)
+                    continue;
+                Console.Error.WriteLine($"source#: the process that started this game ({driver}) is gone; stopping the game ({pid})");
+                try { process.Kill(); } catch (InvalidOperationException) { }
+                break;
+            }
+        }
+
         process.WaitForExit();
         return new GameExit(process.ExitCode, pid);
     }

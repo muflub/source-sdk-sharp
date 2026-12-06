@@ -27,9 +27,14 @@ public sealed class LauncherTests : IDisposable
         /// <summary>What the game does before it exits, given its pid and environment.</summary>
         public Action<int, IReadOnlyDictionary<string, string>>? OnRun { get; init; }
 
-        public GameExit Run(string exe, IReadOnlyList<string> args, IReadOnlyDictionary<string, string> env, string workingDir)
+        /// <summary>Each run's followDriver: whether the game was tied to whatever started the launcher.</summary>
+        public List<bool> Followed { get; } = [];
+
+        public GameExit Run(string exe, IReadOnlyList<string> args, IReadOnlyDictionary<string, string> env, string workingDir,
+                            bool followDriver)
         {
             Runs.Add((exe, [.. args], new Dictionary<string, string>(env), workingDir));
+            Followed.Add(followDriver);
             int pid = 4000 + Runs.Count;
             OnRun?.Invoke(pid, env);
             return new GameExit(exitCodes[Math.Min(Runs.Count - 1, exitCodes.Length - 1)], pid);
@@ -169,6 +174,46 @@ public sealed class LauncherTests : IDisposable
         Run(Found(), runner, "-novid");
         Assert.False(runner.Runs[0].Env.ContainsKey("SDL_VIDEO_X11_WMCLASS"));
         Assert.Equal(["-game", Path.Combine(_game, "mods", "test"), "-mod-arg", "-novid"], runner.Runs[0].Args);
+    }
+
+    [Fact]
+    public void AToolGameFollowsWhateverStartedTheLauncher()
+    {
+        var runner = new FakeRunner(0);
+        Run(Found(), runner, "-toolgame", "+map", "x");
+        Assert.True(runner.Followed.Single(), "a -toolgame launch ties the game to the tool that started it");
+    }
+
+    [Fact]
+    public void ABackgroundGameIsAToolGameAndFollowsItsDriverToo()
+    {
+        var runner = new FakeRunner(0);
+        Run(Found(), runner, "-background", "+map", "x");
+        Assert.True(runner.Followed.Single(), "the launcher adds -toolgame to a -background game, and ties it");
+    }
+
+    [Fact]
+    public void AGameAPersonPlaysOutlivesItsLauncherAsBefore()
+    {
+        var runner = new FakeRunner(0);
+        Run(Found(), runner, "-novid", "+map", "x");
+        Assert.False(runner.Followed.Single(), "make run's game is not tied to the shell that started it");
+    }
+
+    [Fact]
+    public void ATiedLaunchRunsTheEngineUnderSetprivsPdeathsigWithItsArgumentsUnchanged()
+    {
+        var (exe, args) = ProcessRunner.TiedCommand("/e/hl2_linux64", ["-game", "g", "+map", "x"], setPriv: true);
+        Assert.Equal(ProcessRunner.SetPriv, exe);
+        Assert.Equal(["--pdeathsig", "KILL", "--", "/e/hl2_linux64", "-game", "g", "+map", "x"], args);
+    }
+
+    [Fact]
+    public void WithoutSetprivATiedLaunchRunsTheEngineItself()
+    {
+        var (exe, args) = ProcessRunner.TiedCommand("/e/hl2_linux64", ["-game", "g"], setPriv: false);
+        Assert.Equal("/e/hl2_linux64", exe);
+        Assert.Equal(["-game", "g"], args);
     }
 
     [Fact]
@@ -401,9 +446,20 @@ public sealed class LauncherTests : IDisposable
         GameExit exit = OperatingSystem.IsWindows()
             ? new ProcessRunner().Run(Path.Combine(Environment.SystemDirectory, "WindowsPowerShell", "v1.0", "powershell.exe"),
                 ["-NoProfile", "-Command", "Set-Content -Path (Join-Path $env:DIR \"assert-$PID.txt\") -Value r; exit 253"],
-                WindowsEnvironmentWith("DIR", _root), _root)
+                WindowsEnvironmentWith("DIR", _root), _root, followDriver: false)
             : new ProcessRunner().Run("/bin/sh", ["-c", "echo r > \"$DIR/assert-$$.txt\"; exit 253"],
-                new Dictionary<string, string> { ["DIR"] = _root, ["PATH"] = "/usr/bin:/bin" }, _root);
+                new Dictionary<string, string> { ["DIR"] = _root, ["PATH"] = "/usr/bin:/bin" }, _root, followDriver: false);
+        Assert.Equal(Launcher.Launcher.FatalExitCode, exit.Code);
+        Assert.True(File.Exists(Path.Combine(_root, $"assert-{exit.Pid}.txt")), $"no assert-{exit.Pid}.txt");
+    }
+
+    [LinuxOnlyFact("setpriv and PR_SET_PDEATHSIG are Linux's")]
+    public void ATiedRunStillReportsTheEnginesOwnPidAndCode()
+    {
+        // setpriv execs the engine rather than forking it, so the pid the
+        // assert report is named by is still the one the runner returns.
+        GameExit exit = new ProcessRunner().Run("/bin/sh", ["-c", "echo r > \"$DIR/assert-$$.txt\"; exit 253"],
+            new Dictionary<string, string> { ["DIR"] = _root, ["PATH"] = "/usr/bin:/bin" }, _root, followDriver: true);
         Assert.Equal(Launcher.Launcher.FatalExitCode, exit.Code);
         Assert.True(File.Exists(Path.Combine(_root, $"assert-{exit.Pid}.txt")), $"no assert-{exit.Pid}.txt");
     }

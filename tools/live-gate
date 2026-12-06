@@ -11796,19 +11796,6 @@ def attach_console(g, api):
     return mirror
 
 
-def console_file(api):
-    """The file this game's console is written to, as /console follows it.
-
-    For a reader that needs byte offsets rather than lines. A game whose
-    /console names no file has no console to read: that is an error, never
-    a guess at bin/<config>/mods/test/console.log.
-    """
-    path = api.get("console", 0, 1).get("path") or ""
-    if not path:
-        raise ApiError("/console names no console file")
-    return path
-
-
 def count_in(path, needle):
     """How many lines of `path` carry `needle`.
 
@@ -12557,14 +12544,6 @@ def self_test():
        "boneprobe_rows reads the game's console through /console, the last row of its kind")
     ok("os.path.join(MOD_DIR, \"console.log\")" not in src,
        "no reader guesses bin/<config>/mods/test/console.log: it asks /console")
-    ok(console_file(capi) == "/tmp/ssi-u/1/test/mine.log",
-       "console_file answers the file /console follows")
-    try:
-        console_file(_FakeConsoleApi([], ""))
-        refused = False
-    except ApiError:
-        refused = True
-    ok(refused, "console_file refuses a /console that names no file, rather than guessing one")
 
     # `status` is the third of step 3c's readouts and the only ENGINE-side one.
     # What can be checked with no game is that the step still asks for it and
