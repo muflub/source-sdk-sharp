@@ -71,7 +71,7 @@ public sealed class TFDeathDrops(ILog log, Arsenal arsenal, TFWeaponScripts scri
         AddKillRage(death);        // Event_Killed's sniper rage (:11364-11376), before the killed-other call at :11693
         AddKillCritBoost(death);   // Event_KilledOther, asked of the recent damager (:11693)
         DropAmmoPack(death);       // :12161, in Event_Killed's own order
-        DropHealthPack(death, death.Attacker);   // :12307, the killer's held item answering
+        DropHealthPack(death, death.FromEngine);   // :12307, the killer's held item answering (the engine's attacker, :11580)
         GrowClipOnKill(death);     // GetMaxClip1's blast arm (:594-600), folded onto the kill
     }
 
@@ -247,7 +247,7 @@ public sealed class TFDeathDrops(ILog log, Arsenal arsenal, TFWeaponScripts scri
     /// </summary>
     private void DropHealthPack(PlayerDeath death, EntityHandle subject)
     {
-        if (death.Attacker == EntityHandle.None) // :12307 `if (pPlayerAttacker)`
+        if (death.FromEngine == EntityHandle.None) // :12307 `if (pPlayerAttacker)`, the engine's attacker (:11580)
             return;
 
         if (hooks.Int(0, "drop_health_pack_on_kill", owners.ActiveItemOf(subject.EntryIndex)) != 1)
@@ -287,15 +287,17 @@ public sealed class TFDeathDrops(ILog log, Arsenal arsenal, TFWeaponScripts scri
 
     private void GrowClipOnKill(PlayerDeath death)
     {
-        if (death.Attacker == EntityHandle.None)   // :416's weapon-owner guard
+        // The engine's attacker: a credited fall carries no weapon (:11136's info.GetWeapon() is null there).
+        EntityHandle attacker = death.FromEngine;
+        if (attacker == EntityHandle.None)   // :416's weapon-owner guard
             return;
 
         // Stock's override lives on the Air Strike's class alone: any other
         // launcher's kill must leave the count the swords share alone.
-        if (arsenal.ActiveWeaponName(death.Attacker) != AirStrikeClass)
+        if (arsenal.ActiveWeaponName(attacker) != AirStrikeClass)
             return;
 
-        if (carriers.Predicted(death.Attacker.EntryIndex) is not { } killer)   // :415's GetOwner
+        if (carriers.Predicted(attacker.EntryIndex) is not { } killer)   // :415's GetOwner
             return;
 
         killer.Decapitations += (carriers.Predicted(death.Player.EntryIndex)?.Decapitations ?? 0) + 1;   // :419-424

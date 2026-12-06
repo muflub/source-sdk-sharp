@@ -38,7 +38,7 @@ public sealed class TFDeathNoticeTests
             new EntityHandle((uint)(0x0001_0000u + (uint)rig.Engine.Calls[^1].ArgAs<int>(0))));
         return new TFDeathNotice(rig.Engine, rig.Engine, rig.Records, rig.Clock, rig.Carriers, rig.Level,
                                  new TFDominations(rig.Carriers), rig.Owners, new AttributeHooks(),
-                                 rig.Healing, rig.Conditions, rig.Entities, rig.Stats);
+                                 rig.Healing, rig.Conditions, rig.Entities, rig.Stats, rig.Environment);
     }
 
     private static Dictionary<string, object> Fill(CombatRig rig, EntityHandle attacker, EntityHandle? inflictor = null,

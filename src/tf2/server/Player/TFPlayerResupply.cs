@@ -43,7 +43,8 @@ public sealed class TFPlayerResupply(TFPlayerCarriers carriers, TFClassTable cla
                                      TFWeaponScripts scripts, WeaponCatalog catalog,
                                      Arsenal arsenal, TFMaxHealthDrainHpMinConVar hpMin,
                                      TFMaxHealthDrainDeployCostConVar deployCost,
-                                     IGameClock clock, IHooks<ITFWeaponEquipHook> equipHooks)
+                                     IGameClock clock, IHooks<ITFWeaponEquipHook> equipHooks,
+                                     TF2.Server.Weapons.TFHonorBound? honour = null)
     : ITFPlayerResupply, ITFFreshWeapons, IPlayerSpawnHook, IOrderedHook
 {
     private readonly TFPlayerItems _items = items;
@@ -140,6 +141,9 @@ public sealed class TFPlayerResupply(TFPlayerCarriers carriers, TFClassTable cla
             state.EnergyDrinkMeter = 100f;
             state.ChargeMeter = 100f;
         }
+
+        // The honourbound blade's grace: a second in which it may be put away free (tf_player.cpp:4116-4118).
+        honour?.Regenerated(player.EntryIndex, _clock.Now);
 
         if (refillHealthAndAmmo)
         {

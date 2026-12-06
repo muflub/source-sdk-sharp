@@ -54,7 +54,8 @@ public sealed class TFFlameEffects(IEngineEntities entities, IEnginePlayers play
                                    TFPushbackScaleVerticalConVar pushbackScaleVertical,
                                    TFPlayerCarriers carriers,
                                    AttributeHooks hooks, ITFPlayerResupply health, IEngineGameEvents events,
-                                   ILagCompensation lagCompensation, TFAfterburns afterburns)
+                                   ILagCompensation lagCompensation, TFAfterburns afterburns,
+                                   TFDamageRecords records, IGameClock clock, ITFPlayerStats stats)
     : ITFFlameEffects, IOrderedHook
 {
     /// <summary>Stage 2.11's band (+960..+979 of TF2's thousand).</summary>
@@ -400,6 +401,11 @@ public sealed class TFFlameEffects(IEngineEntities entities, IEnginePlayers play
             return;
         }
 
+        // Stock's IsImmuneToPushback (:1661-1662; tf_player_shared.cpp:8135-8152): a
+        // Quick-Fix Über, the immune condition, or a spun-up Heavy whose kit grants it.
+        if (ImmuneToPushback(target))
+            return;
+
         // The cone retest (stock's is over GetAbsOrigin + WorldAlignMins/Maxs,
         // against a cone twice the deflection radius long, :1685-1699).
         (Vector mins, Vector maxs) = entities.GetBounds(target);
@@ -431,8 +437,38 @@ public sealed class TFFlameEffects(IEngineEntities entities, IEnginePlayers play
             BlastPlayerTheOldWay(target, owner, toTarget);
         }
 
+        // The push's after-effects (:1833-1849): the Pyro joins the victim's damager history, so a push to his death
+        // is the Pyro's kill (TFEnvironmentalDeathCredit); a shield charge ends where it is (InterruptCharge,
+        // tf_player_shared.cpp:6209-6215: the condition's time zeroed, the meter kept); and a push of an Über earns the
+        // Pyro 5 bonus points (stock's minibosses' 10 have no port).
+        records.NoteDamager(target.EntryIndex, owner, clock.Now);
+        if (conditions.InCond(target, TFCond.ShieldCharge))
+            _carriers.ConditionsOf(target.EntryIndex)?.SetDuration(TFCond.ShieldCharge, 0f);
+        if (Invulnerable(target))
+            stats.Increment(owner, TFStat.BonusPoints, UberPushBonus);
+
         log.Msg($"[TF2/Flames] airblast pushed {target}\n");
     }
+
+    /// <summary>The bonus points for pushing an invulnerable player (tf_weapon_flamethrower.cpp:1845-1849, a non-miniboss's 5).</summary>
+    public const int UberPushBonus = 5;
+
+    /// <summary>
+    /// <c>CTFPlayerShared::IsImmuneToPushback</c> (tf_player_shared.cpp:8135-8152): the Quick-Fix's Megaheal, the
+    /// immune-to-pushback condition, or a Heavy aiming (spun up) whose items grant <c>spunup_push_force_immunity</c>.
+    /// </summary>
+    private bool ImmuneToPushback(EntityHandle target)
+    {
+        if (conditions.InCond(target, TFCond.Megaheal) || conditions.InCond(target, TFCond.ImmuneToPushback))
+            return true;
+        return conditions.InCond(target, TFCond.Aiming) && owners.ClassOf(target.EntryIndex) == TFClass.HeavyWeapons
+               && hooks.Int(0, "spunup_push_force_immunity", owners.ManagerOf(target.EntryIndex)) != 0;
+    }
+
+    /// <summary><c>CTFPlayerShared::IsInvulnerable</c> (tf_player_shared.cpp:8099): any of the four invulnerable conditions.</summary>
+    private bool Invulnerable(EntityHandle target)
+        => conditions.InCond(target, TFCond.Invulnerable) || conditions.InCond(target, TFCond.InvulnerableUserBuff)
+           || conditions.InCond(target, TFCond.InvulnerableHideUnlessDamaged) || conditions.InCond(target, TFCond.InvulnerableCardEffect);
 
     /// <summary>
     /// The extinguish heal (<c>tf_weapon_flamethrower.cpp:1624-1643</c>):

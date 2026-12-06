@@ -202,8 +202,10 @@ public sealed class TFRocket : FlyingProjectile, ITFOwnedProjectile
     /// </summary>
     public void DeflectBy(EntityHandle deflector, Vector velocity, bool deflectorCritBoosted)
     {
-        Steer(velocity, GravityScale);
+        // The new owner first: Steer hands the mover its owner, and the sweep skips whatever that names, so the shooter
+        // the rocket is sent back at is struck (TFDeflectOrderFacts).
         Retarget(deflector);
+        Steer(velocity, GravityScale);
         _ownerIndex = Entities.GetIndex(deflector);
         _team = null; // the deflector's now, through its owner (:165)
         Deflected = true;
@@ -2218,8 +2220,9 @@ public sealed class TFProjectileEnergyBall : FlyingProjectile, ITFOwnedProjectil
     /// </summary>
     public void DeflectBy(EntityHandle deflector, Vector velocity, bool deflectorCritBoosted, string launcherName)
     {
-        Steer(velocity, GravityScale);
+        // The new owner first, as the rocket's (TFDeflectOrderFacts).
         Retarget(deflector);
+        Steer(velocity, GravityScale);
         _ownerIndex = Entities.GetIndex(deflector);
         WeaponName = launcherName;
         if (deflectorCritBoosted)

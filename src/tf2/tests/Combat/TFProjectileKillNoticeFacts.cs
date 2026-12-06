@@ -61,7 +61,7 @@ public sealed class TFProjectileKillNoticeFacts
             new EntityHandle((uint)(0x0001_0000u + (uint)rig.Engine.Calls[^1].ArgAs<int>(0))));
         var notice = new TFDeathNotice(rig.Engine, rig.Engine, rig.Records, rig.Clock, rig.Carriers, rig.Level,
                                        new TFDominations(rig.Carriers), rig.Owners, new AttributeHooks(),
-                                       rig.Healing, rig.Conditions, rig.Entities, rig.Stats);
+                                       rig.Healing, rig.Conditions, rig.Entities, rig.Stats, rig.Environment);
         var fields = new TFDeathNoticeTests.Fields();
         notice.Fill(new DeathNoticeFacts(CombatRig.Victim, CombatRig.Attacker, CombatRig.Attacker, inflictor, ""), fields);
         return fields.Set;

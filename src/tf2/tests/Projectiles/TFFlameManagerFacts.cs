@@ -40,6 +40,12 @@ internal sealed class ManagerRig
     public ConVarRegistry Convars { get; } = new(new StoredConVarBackend());
     public TFPlayerCarriers Carriers { get; } = new();
 
+    /// <summary>The damager history the airblast's push writes (the environmental death's credit).</summary>
+    public TFDamageRecords Records { get; } = new();
+
+    /// <summary>The scoreboard the push of an Über pays bonus points into.</summary>
+    public TF2.Server.Player.TFPlayerStats Stats { get; } = new();
+
     public TFFlameManager Manager { get; }
     public TF2.Shared.TFFlameThrowerBoxSizeConVar BoxSize { get; }
     public TFFlameEffects Effects { get; }
@@ -67,7 +73,8 @@ internal sealed class ManagerRig
                                      Convars.Declared<TFPushbackScaleConVar>(),
                                      Convars.Declared<TFPushbackScaleVerticalConVar>(), Carriers,
                                      new TF2.Shared.Econ.AttributeHooks(), new ProjectileRig.Resupply(), Engine,
-                                     new TF2.Tests.Player.ComposedComponents.IdleLag(), Afterburns);
+                                     new TF2.Tests.Player.ComposedComponents.IdleLag(), Afterburns,
+                                     Records, Engine, Stats);
 
         Engine.Returns("Entities.Create", ManagerHandle);
         Engine.Returns("Players.GetHandle", Attacker);

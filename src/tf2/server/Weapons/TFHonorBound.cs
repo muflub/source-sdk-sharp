@@ -22,11 +22,14 @@ namespace TF2.Server.Weapons;
 /// player's kills since the weapon in his hands was deployed (<c>m_iKillCountSinceLastDeploy</c>): set to none at the
 /// deploy (tf_weaponbase.cpp:1323), one more for a kill by the weapon in his hands (<c>IncrementKillCountSinceLastDeploy</c>,
 /// tf_player.cpp:21897-21907, from <c>CTFGameRules::PlayerKilled</c>, tf_gamerules.cpp:11583); and the deploy's next
-/// attack (<c>m_flFirstPrimaryAttack</c>, :1324), before which a quick switch goes free. The server's arm: the client
-/// predicts the switch and the server's refusal corrects it (stock networks the count; this port does not yet).
+/// attack (<c>m_flFirstPrimaryAttack</c>, :1324), before which a quick switch goes free, put off a second by a resupply
+/// (<see cref="Regenerated"/>). A Dead Ringer's feign counts as a kill too (<see cref="KillScored"/>). The server's arm: the
+/// client predicts the switch and the server's refusal corrects it (stock networks the count; docs/divergences.md's row).
+/// The tables alone, with nothing to resolve, so the resupply, the spy and the chain may all hold it (the kills come in through
+/// <see cref="TFHonorBoundKills"/>).
 /// </summary>
 [SideService(Side.Server)]
-public sealed class TFHonorBound(ITFWeaponOwners owners, TFDamageRecords records) : IPlayerDeathHook, IOrderedHook
+public sealed class TFHonorBound
 {
     private readonly int[] _kills = new int[Slots];
     private readonly float[] _firstAttack = new float[Slots];
@@ -36,9 +39,6 @@ public sealed class TFHonorBound(ITFWeaponOwners owners, TFDamageRecords records
 
     /// <summary>Stock's toll and its floor: holstering costs this, and with no more health than this the blade stays (tf_weaponbase.cpp:1172, :1210).</summary>
     public const float Toll = 50f;
-
-    /// <summary>After the player band's kill stats (+109) and the CTF objective source's +110: a kill counted once the death's own walk has read it.</summary>
-    public int HookOrder => TFPlayerOrders.KillStats + 2;
 
     /// <summary>The player's kills by the weapon in his hands since it was deployed.</summary>
     public int KillsSinceDeploy(int player) => (uint)player < Slots ? _kills[player] : 0;
@@ -55,16 +55,47 @@ public sealed class TFHonorBound(ITFWeaponOwners owners, TFDamageRecords records
     /// <summary>Whether the honourbound weapon in <paramref name="player"/>'s hands is past its quick switch at <paramref name="now"/> with no kill (stock's first gate and the count).</summary>
     public bool Owes(int player, float now) => (uint)player < Slots && _kills[player] == 0 && now >= _firstAttack[player];
 
+    /// <summary>
+    /// <paramref name="attacker"/> scored a kill with the weapon named <paramref name="weaponName"/>: a real death's
+    /// (<see cref="TFHonorBoundKills"/>) or a Dead Ringer's feign (stock counts it too, <c>OnTakeDamage</c>, tf_player.cpp:9685; the
+    /// Spy's <c>FeignDeathHit</c> tells it). Only a kill by the weapon in the hands counts (a rocket landing after the switch does not:
+    /// <c>IncrementKillCountSinceLastDeploy</c>), as <paramref name="owners"/> say.
+    /// </summary>
+    public void KillScored(ITFWeaponOwners owners, int attacker, string weaponName)
+    {
+        ArgumentNullException.ThrowIfNull(owners);
+        if ((uint)attacker >= Slots || owners.ItemOf(attacker, weaponName) is not { } weapon || !ReferenceEquals(weapon, owners.ActiveItemOf(attacker)))
+            return;
+        _kills[attacker]++;
+    }
+
+    /// <summary>
+    /// A resupply (<c>CTFPlayer::Regenerate</c>, tf_player.cpp:4116-4118): the first allowed attack is put off a second, so for a
+    /// second after a locker the honourbound blade may be put away free.
+    /// </summary>
+    public void Regenerated(int player, float now)
+    {
+        if ((uint)player < Slots)
+            _firstAttack[player] = MathF.Max(_firstAttack[player], now + RegenerateGraceSeconds);
+    }
+
+    /// <summary>Stock's grace after a resupply (<c>curtime + 1.0f</c>).</summary>
+    public const float RegenerateGraceSeconds = 1f;
+}
+
+/// <summary>A death's kill for the honourbound count (<c>CTFGameRules::PlayerKilled</c>, tf_gamerules.cpp:11583): the death walk's hook.</summary>
+[SideService(Side.Server)]
+public sealed class TFHonorBoundKills(TFHonorBound honour, ITFWeaponOwners owners, TFDamageRecords records) : IPlayerDeathHook, IOrderedHook
+{
+    /// <summary>After the player band's kill stats (+109) and the CTF objective source's +110: a kill counted once the death's own walk has read it.</summary>
+    public int HookOrder => TFPlayerOrders.KillStats + 2;
+
     public void OnPlayerDied(PlayerDeath death)
     {
         if (death.Attacker == EntityHandle.None || death.Attacker == death.Player)
             return;
-        int attacker = death.Attacker.EntryIndex;
-        // Only a kill by the weapon in the hands counts (a rocket landing after the switch does not).
-        if (records.LastHit(death.Player.EntryIndex) is not { } hit || hit.Attacker != death.Attacker || (uint)attacker >= Slots
-            || owners.ItemOf(attacker, hit.WeaponName) is not { } weapon || !ReferenceEquals(weapon, owners.ActiveItemOf(attacker)))
-            return;
-        _kills[attacker]++;
+        if (records.LastHit(death.Player.EntryIndex) is { } hit && hit.Attacker == death.Attacker)
+            honour.KillScored(owners, death.Attacker.EntryIndex, hit.WeaponName);
     }
 }
 

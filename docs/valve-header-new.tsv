@@ -1272,3 +1272,6 @@ src/tf2/server/Buildings/TFObjectCollide.cs	ports CBaseObject::ShouldCollide's p
 src/ai/tf2/server/Classes/TFDemomanSentry.cs	ports CTFBotStickybombSentrygun (tf_bot_stickybomb_sentrygun.cpp) and the Demoman arm of CTFBotDestroyEnemySentry with FindStickybombAim and ComputeCornerAttackSpot (tf_bot_destroy_enemy_sentry.cpp)
 src/ai/tf2/server/Classes/TFSoldierSplash.cs	ports CTFRadiusDamageInfo::CalculateFalloff and ApplyToEntity distance (tf_gamerules.cpp), sentry and dispenser bounds (tf_obj_sentrygun.cpp, tf_obj_dispenser.cpp)
 src/tf2/server/Weapons/TFHonorBound.cs	ports CTFWeaponBase::CanHolster, Holster and Deploy honourbound arms (tf_weaponbase.cpp), IncrementKillCountSinceLastDeploy (tf_player.cpp)
+src/tf2/server/Combat/TFEnvironmentalDeathCredit.cs	ports CTFPlayer::Event_Killed's environmental-death credit to the last damager (tf_player.cpp:12512-12538)
+src/tf2/server/Weapons/TFMarkOnAttackHook.cs	ports CTFPlayerShared::OnAttack: the mark for death on an attack under the energy buff (tf_player_shared.cpp:4644-4655)
+src/tf2/server/Projectiles/TFStunBall.cs	ports CTFStunBall: the Sandman ball's stun by its time aloft and its love tap (tf_weapon_bat.cpp:600-980)

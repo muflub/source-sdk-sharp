@@ -147,6 +147,24 @@ public sealed class TFProjectileEffects(IEngineEntities entities, ITFProjectileS
             return;
         }
 
+        // The Sandman's ball: CTFBat_Wood::CreateBall spawns its entity
+        // directly (tf_weapon_bat.cpp:503) with the ornament's lob, and its
+        // tap is the ball's own 15 (sv_proj_stunball_damage), not the bat's.
+        if (script.Id == TFWeaponId.BatWood)
+        {
+            if (Born(TFStunBallDefs.EntityName, owner, forward, right, up,
+                     TFProjectileDefs.OrnamentMuzzleForward, 0f,
+                     TFProjectileDefs.OrnamentMuzzleUp) is not TFStunBall stun)
+                return;
+
+            stun.ArmedBy(script.Id, script.Name, shot.Critical);
+            stun.FiredBy(owner, (forward * TFProjectileDefs.OrnamentAimForward
+                                 + up * TFProjectileDefs.OrnamentAimUp).Normalized
+                               * TFProjectileDefs.OrnamentSpeed);
+            log.Msg($"[TF2/Projectiles] {TFStunBallDefs.EntityName} created by {owner}\n");
+            return;
+        }
+
         switch (mode.Projectile)
         {
             case TFProjectile.Rocket:

@@ -310,7 +310,7 @@ internal sealed class SpyRig
     public void Deploy() => Armory.Deploy();
 
     public SpyRig(TFClass playerClass = TFClass.Spy, ICtfRules? ctf = null, ILagCompensation? lag = null,
-                  bool withWeapon = true)
+                  bool withWeapon = true, TF2.Server.Weapons.TFHonorBound? honour = null)
     {
         // The slice now takes every seam required: the rig answers a fact's
         // silence with the inert holder production would bind for these two.
@@ -393,12 +393,12 @@ internal sealed class SpyRig
                           ConVars.Declared<TFSpyInvisTimeConVar>(), ConVars.Declared<TFSpyInvisUnstealthTimeConVar>(),
                           ConVars.Declared<TFSpyCloakNoAttackTimeConVar>(),
                           Winners, Rooms, Hooks, Owners, Engine, DisguiseWeapons, ctf, lag, Resupply,
-                          Notices, Corpses, Drops, FeignRagdoll);
+                          Notices, Corpses, Drops, FeignRagdoll, honour);
         Conditions.Spies = Spies;   // the rig's chain: removals run the disguise arms
         var component = new TFSpyComponent(_states, Conditions, Engine, Engine, Engine, Damage, HitGroups, Scopes, Random,
                                            Classes, Spies,
                                            Winners, Rooms, Hooks, Owners, Engine, DisguiseWeapons, ctf, lag, Resupply,
-                          Notices, Corpses, Drops, FeignRagdoll);
+                          Notices, Corpses, Drops, FeignRagdoll, honour);
         component.Attach(Spy);
         Slice = component;
     }

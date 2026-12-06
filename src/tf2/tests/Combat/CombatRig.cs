@@ -253,6 +253,11 @@ internal sealed class CombatRig
     public LevelInfo Level { get; } = new();
     public BandRandom Random { get; }
     public TFDamageRecords Records { get; } = new();
+
+    /// <summary>The environmental death's credit over the rig's history, clock and inflictor scope.</summary>
+    public TFEnvironmentalDeathCredit Environment => _environment ??= new TFEnvironmentalDeathCredit(Engine, Engine, Engine, Records, Clock, Inflictors, Log);
+
+    private TFEnvironmentalDeathCredit? _environment;
     public TFDamageScopes Scopes { get; } = new();
     public DamageInflictors Inflictors { get; } = new();
     public TFSentryDamages SentryDamages { get; } = new();

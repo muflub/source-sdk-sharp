@@ -67,7 +67,7 @@ public static class TFItemMeter
     /// The recharge the effect-bar weapons answer in stock's own override
     /// (<c>InternalGetEffectBarRechargeTime</c>): the jar's 20.1 s
     /// (<c>tf_weapon_jar.h:59</c>), the cleaver's 5.1 (<c>:120</c>) and the
-    /// Wrap Assassin's ball bat's 10 (<c>tf_weapon_bat.h:91</c>) — the
+    /// Sandman's ball bat's 10 (<c>tf_weapon_bat.h:91</c>, the Wrap Assassin's by inheritance) — the
     /// seconds a weapon charges by when its item names no
     /// <see cref="ChargeRateAttribute"/>, which the jars' never do.
     /// </summary>
@@ -75,7 +75,7 @@ public static class TFItemMeter
     {
         TFWeaponId.Jar or TFWeaponId.JarMilk => 20.1f,
         TFWeaponId.Cleaver => 5.1f,
-        TFWeaponId.BatGiftwrap => 10f,
+        TFWeaponId.BatGiftwrap or TFWeaponId.BatWood => 10f,
         _ => 0f,
     };
 

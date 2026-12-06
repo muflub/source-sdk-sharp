@@ -182,9 +182,10 @@ public class TFMeleeBehaviour(TFWeaponParts parts) : TFWeaponBehaviour(parts)
             return;
         }
 
-        // The Wrap Assassin's ball (its own arm below) before the fist's
-        // second mitt: the bat's right click is never a class skill.
-        if (script.Id == TFWeaponId.BatGiftwrap)
+        // The Sandman's and the Wrap Assassin's ball (its own arm below)
+        // before the fist's second mitt: the bat's right click is never a
+        // class skill.
+        if (script.Id is TFWeaponId.BatGiftwrap or TFWeaponId.BatWood)
         {
             GiftwrapBall(in attack, script);
             return;
@@ -205,7 +206,14 @@ public class TFMeleeBehaviour(TFWeaponParts parts) : TFWeaponBehaviour(parts)
     }
 
     /// <summary>
-    /// The Wrap Assassin's ball (<c>CTFBat_Wood::SecondaryAttack</c>,
+    /// The weapon mode the Sandman's ball needs (<c>CanCreateBall</c>,
+    /// <c>tf_weapon_bat.cpp:426-429</c>): a <c>tf_weapon_bat_wood</c> whose
+    /// item names none throws nothing.
+    /// </summary>
+    public const string BallModeAttribute = "set_weapon_mode";
+
+    /// <summary>
+    /// The Sandman's and the Wrap Assassin's ball (<c>CTFBat_Wood::SecondaryAttack</c>,
     /// <c>tf_weapon_bat.cpp:255-287</c>): the PRIMARY clock gates the throw
     /// (:264-265) — both triggers read it, the swing's 0.25 s tail is the
     /// next ball's too (:276) — and the ball is the effect bar, the regen's
@@ -218,8 +226,13 @@ public class TFMeleeBehaviour(TFWeaponParts parts) : TFWeaponBehaviour(parts)
     /// <para>
     /// Stock launches a <c>tf_scout_bat_launch_delay</c> (0.1 s) think later
     /// (:274); ours throws at once — the wait is the swing's own frames, the
-    /// anim's. Not here: the spy's unstealth and <c>OnAttack</c> (:278-285) —
-    /// the bat never leaves the scout's hands, and the scout wears no cloak.
+    /// anim's. <c>CanCreateBall</c>'s gates (:422-454): no ball with the eyes
+    /// under water, and none from a Sandman's class whose item names no weapon
+    /// mode (the Wrap Assassin's items all name one; its facts' bare row
+    /// throws); its 32 u hull trace against a wall or a door is not here.
+    /// <c>OnAttack</c> (:285) is the chain's <see cref="ITFWeaponHook.AfterFire"/>,
+    /// as every attack's: Crit-a-Cola's mark lands on a ball thrown under its buff.
+    /// The spy's unstealth (:278-283) has no player here: the bat is the scout's.
     /// </para>
     /// </summary>
     private void GiftwrapBall(in WeaponAttackContext attack, TFWeaponScript script)
@@ -235,6 +248,12 @@ public class TFMeleeBehaviour(TFWeaponParts parts) : TFWeaponBehaviour(parts)
         if (!CanAttack(in attack, in context))
             return;
 
+        int owner = attack.Command.OwnerIndex;
+        if (owner > 0 && Parts.Owners.EyesUnderwater(owner))
+            return;
+        if (script.Id == TFWeaponId.BatWood && (int)_attributes.Float(0f, BallModeAttribute, context.Item) == 0)
+            return;
+
         bool crit = RollCrit(in attack, script, in context);
 
         weapon.NextPrimaryAttack = attack.Now + GiftwrapRefire;
@@ -246,6 +265,7 @@ public class TFMeleeBehaviour(TFWeaponParts parts) : TFWeaponBehaviour(parts)
             Parts.Effects.Projectile(in attack, script, new ShotDamage(script.Primary.Damage, Critical: crit), charge: 0f);
 
         TFItemMeter.Use(weapon);
+        Parts.Hooks.AfterFire(in context, in attack);
     }
 
     private void Swing(in WeaponAttackContext attack, TFWeaponScript script, in TFWeaponHookContext context,

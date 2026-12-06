@@ -851,6 +851,8 @@ public sealed class ServerModule : ISideModule, IServerModule, IConVarHost, IHie
         _services.AddFactory<IHooks<IDamageModifier>>(locator => new Hooks<IDamageModifier>(locator, log));
         // The mods' player_death keys (tf2 stage 2.7), filled after the core's.
         _services.AddFactory<IHooks<IDeathNoticeHook>>(locator => new Hooks<IDeathNoticeHook>(locator, log));
+        // Whom a death is credited to (CTFPlayer::Event_Killed's re-pointed attacker), before the notice and the record.
+        _services.AddFactory<IHooks<IDeathCreditHook>>(locator => new Hooks<IDeathCreditHook>(locator, log));
         // The mods' spawn kit (tf2 stage 0.7 part C): a chain — the last
         // provider that names a column owns it, so a class mod and a fun-mod
         // override can coexist without editing each other (the directions
@@ -1286,7 +1288,7 @@ public sealed class ServerModule : ISideModule, IServerModule, IConVarHost, IHie
         _deaths = new PlayerDeaths(_log, _services.Require<IEngineEntities>(), _corpses, _players,
                                    _services.Require<IGameClock>(), _services.Require<IHooks<IPlayerDeathHook>>(),
                                    _services.Require<DeathNotice>(), _services.Require<IEnginePlayers>(),
-                                   _flashlight);
+                                   _flashlight, _services.Require<IHooks<IDeathCreditHook>>());
 
         // plan_gamedll_after.md Phase A3 -- the two "C" game systems that became
         // managed. Both are IGameLifecycle participants in the PRE-ENTITY half,

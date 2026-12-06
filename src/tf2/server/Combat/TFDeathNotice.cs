@@ -85,7 +85,8 @@ public sealed class TFDeathNotice(IEnginePlayers players, IEngineEntities entiti
                                   TFDominations dominations,
                                   ITFWeaponOwners owners, AttributeHooks attributes,
                                   ITFPlayerHealing healing, ITFPlayerConditions conditions,
-                                  IEntityDirectory directory, ITFPlayerStats stats)
+                                  IEntityDirectory directory, ITFPlayerStats stats,
+                                  TFEnvironmentalDeathCredit environment)
     : IDeathNoticeHook, IOrderedHook
 {
     /// <summary>Stage 2.7's band (+700..+799 of TF2's thousand).</summary>
@@ -117,11 +118,16 @@ public sealed class TFDeathNotice(IEnginePlayers players, IEngineEntities entiti
         => scorer != EntityHandle.None && entities.IsValid(scorer) && custom == TFDamageCustom.Backstab
            && attributes.Int(0, "set_silent_killer", owners.ItemOf(scorer.EntryIndex, players.GetActiveWeapon(scorer))) == 1;   // :6188
 
-    public void Fill(in DeathNoticeFacts death, IDeathNoticeFields fields)
+    public void Fill(in DeathNoticeFacts given, IDeathNoticeFields fields)
     {
-        int victimIndex = death.Victim.EntryIndex;
+        int victimIndex = given.Victim.EntryIndex;
         float now = clock.Now;
-        TFHitRecord? last = records.LastHit(victimIndex);
+        // An environmental death credited to the enemy who sent the victim there (TFEnvironmentalDeathCredit): stock's
+        // re-pointed info carries the suicide custom kind, generic damage, and no weapon or inflictor
+        // (tf_player.cpp:12530-12538), so its notice names no killing hit.
+        bool environmental = environment.TakeCredited(victimIndex);
+        DeathNoticeFacts death = environmental ? given with { Inflictor = EntityHandle.None } : given;
+        TFHitRecord? last = environmental ? null : records.LastHit(victimIndex);
         // The record is the killing hit's when it came from the same attacker
         // (the layer records an attacker that is no entity as none).
         EntityHandle attacker = death.Attacker != EntityHandle.None && entities.IsValid(death.Attacker)
@@ -146,7 +152,7 @@ public sealed class TFDeathNotice(IEnginePlayers players, IEngineEntities entiti
             logName = itemLog ?? logName;
         }
 
-        EntityHandle assister = Assister(death, scorer, now);
+        EntityHandle assister = Assister(death, scorer, now, environmental);
         if (assister == scorer || (assister != EntityHandle.None && !entities.IsValid(assister)))
             assister = EntityHandle.None;
 
@@ -163,7 +169,7 @@ public sealed class TFDeathNotice(IEnginePlayers players, IEngineEntities entiti
         // player.cpp:5448-5458), and the event's customkill is what the
         // client's info text reads. A fall keeps its own phrase by the
         // client's precedence.
-        var custom = hit?.Custom ?? TFDamageCustom.None;
+        var custom = environmental ? TFDamageCustom.Suicide : hit?.Custom ?? TFDamageCustom.None;
         if (custom == TFDamageCustom.None
             && (death.Attacker == EntityHandle.None || death.Attacker == death.Victim)
             && (death.Inflictor == EntityHandle.None || death.Inflictor == death.Victim))
@@ -383,7 +389,7 @@ public sealed class TFDeathNotice(IEnginePlayers players, IEngineEntities entiti
     /// second recent damager when it is not the scorer, and for a sentry
     /// inflictor the gun's last teammate helper. Nobody for a suicide.
     /// </summary>
-    private EntityHandle Assister(in DeathNoticeFacts death, EntityHandle scorer, float now)
+    private EntityHandle Assister(in DeathNoticeFacts death, EntityHandle scorer, float now, bool environmental)
     {
         // Nobody else for a suicide (:12697-12698).
         if (scorer == EntityHandle.None || scorer == death.Victim)
@@ -422,8 +428,10 @@ public sealed class TFDeathNotice(IEnginePlayers players, IEngineEntities entiti
             }
         }
 
-        // The second recent damager, when it is not the scorer (:12720-12724).
-        EntityHandle recent = records.RecentDamager(death.Victim.EntryIndex, 1, TFCombatDefs.TimeAssistKill, now);
+        // The second recent damager, when it is not the scorer (:12720-12724). Stock's history holds the hazard of an
+        // environmental death first, so its second there is the credited scorer himself: no assister by this arm.
+        EntityHandle recent = environmental ? EntityHandle.None
+            : records.RecentDamager(death.Victim.EntryIndex, 1, TFCombatDefs.TimeAssistKill, now);
         if (recent != EntityHandle.None && recent != scorer)
             return recent;
 

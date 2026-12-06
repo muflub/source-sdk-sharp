@@ -93,6 +93,89 @@ public class PlayerDeathTests
                                  engine, flashlight), players, hook);
     }
 
+    // ---- IDeathCreditHook ----------------------------------------------------
+
+    /// <summary>A credit hook that hands every death to one player.</summary>
+    private sealed class CreditTo(EntityHandle to) : IDeathCreditHook
+    {
+        public EntityHandle Asked = EntityHandle.None;
+        public EntityHandle Credit(EntityHandle player, EntityHandle attacker)
+        {
+            Asked = attacker;
+            return to;
+        }
+    }
+
+    /// <summary>A credit hook that throws.</summary>
+    private sealed class Throws : IDeathCreditHook
+    {
+        public EntityHandle Credit(EntityHandle player, EntityHandle attacker) => throw new InvalidOperationException("broken mod");
+    }
+
+    private static readonly EntityHandle Third = new(9u);
+
+    private static (PlayerDeaths Deaths, Players Players, Heard Hook) Credited(RecordingEngine engine, params IDeathCreditHook[] credits)
+    {
+        var corpses = new Corpses(new RecordingLog(), engine, engine, new Bodies(Ragdoll(engine, Body)));
+        var players = new Players(new RecordingLog(), engine, engine, engine, NoButtons) { DropWeaponOnDeath = false };
+        var hook = new Heard();
+        var deaths = new PlayerDeaths(new RecordingLog(), engine, corpses, players, engine, new ListHooks<IPlayerDeathHook>(hook),
+                                      new DeathNotice(engine, engine, engine, new DamageInflictors()), engine, null,
+                                      new ListHooks<IDeathCreditHook>(credits));
+        return (deaths, players, hook);
+    }
+
+    /// <summary>
+    /// A credit hook's answer is the death's attacker for the frag, the notice and the death hooks; the death keeps the
+    /// engine's attacker beside it (stock re-points only the scored copy, tf_player.cpp:11580).
+    /// </summary>
+    [Fact]
+    public void A_credit_hooks_answer_is_the_frag_the_notice_and_the_death_hooks_attacker()
+    {
+        var engine = Dying();
+        engine.Returns("GameEvents.EventCreate", new IntPtr(5))
+              .Returns("GameEvents.EventFire", true)
+              .ReturnsEachCall("Players.GetUserId", () => engine.Calls[^1].ArgAs<EntityHandle>(0) == Attacker ? 81 : 71);
+        var credit = new CreditTo(Attacker);
+        var (deaths, players, hook) = Credited(engine, credit);
+
+        deaths.OnKilled(Player, EntityHandle.None);
+
+        Assert.Equal(EntityHandle.None, credit.Asked);
+        Assert.Equal(Attacker, hook.Death?.Attacker);
+        Assert.Equal(EntityHandle.None, hook.Death?.FromEngine);
+        Assert.Equal(1, players[Attacker].Kills);
+        Assert.Contains(engine.AllOf("GameEvents.EventSetInt"), c => c.ArgAs<string>(1) == "attacker" && c.ArgAs<int>(2) == 81);
+    }
+
+    /// <summary>Two credit hooks compose in order: the second is handed the first's answer.</summary>
+    [Fact]
+    public void Two_credit_hooks_compose_in_order()
+    {
+        var first = new CreditTo(Third);
+        var second = new CreditTo(Attacker);
+        var (deaths, _, hook) = Credited(Dying(), first, second);
+
+        deaths.OnKilled(Player, EntityHandle.None);
+
+        Assert.Equal(Third, second.Asked);
+        Assert.Equal(Attacker, hook.Death?.Attacker);
+    }
+
+    /// <summary>A credit hook that throws is passed over (as the rules' damage chain): the death goes on, the next hook answers.</summary>
+    [Fact]
+    public void A_throwing_credit_hook_does_not_stop_the_death()
+    {
+        var next = new CreditTo(Attacker);
+        var (deaths, players, hook) = Credited(Dying(), new Throws(), next);
+
+        deaths.OnKilled(Player, EntityHandle.None);
+
+        Assert.Equal(EntityHandle.None, next.Asked);
+        Assert.Equal(Attacker, hook.Death?.Attacker);
+        Assert.Equal(1, players[Player].Deaths);
+    }
+
     // ---- the flashlight ------------------------------------------------------
 
     /// <summary>A flashlight that is lit or not, recording what it was told and when.</summary>

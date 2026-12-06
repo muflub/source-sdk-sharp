@@ -48,9 +48,11 @@ public sealed class FlagCarrierDrops(ICtfRules rules, ICtfPlayers players, ICtfE
             return;
 
         // If the player has a capture flag and was killed by another player, award that player a defense
-        if (death.Attacker != EntityHandle.None && death.Attacker != death.Player && players.IsPlayer(death.Attacker))
+        // The engine's attacker (stock's pPlayerAttacker, tf_player.cpp:11580, :12326): a carrier pushed to his death pays no defence.
+        EntityHandle killer = death.FromEngine;
+        if (killer != EntityHandle.None && killer != death.Player && players.IsPlayer(killer))
         {
-            events.FlagEvent(TFFlagEvent.Defend, players.Index(death.Attacker), flag.Team, priority: 8,
+            events.FlagEvent(TFFlagEvent.Defend, players.Index(killer), flag.Team, priority: 8,
                              carrier: death.EntIndex);
         }
 

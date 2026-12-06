@@ -116,6 +116,108 @@ public sealed class TFScoutStyleTests
         Assert.True(fired.Look.Point.Z < foe.Origin.Z, $"aimed at z {fired.Look.Point.Z} for a body standing at {foe.Origin.Z}");
     }
 
+    /// <summary>The Harasser with its cleaver just taken out at a target 1,000 u off: the first decide, and the field.</summary>
+    private static (TFField F, ActorFacts Foe) TakenOut()
+    {
+        TFField f = Scout(Harasser(1f), TFScoutClass.Harasser);
+        ActorFacts foe = Foe(Enemy, new(1000f, 0f, 0f));
+        Assert.True(Selects(f.StepDrawn(Self(Scattergun), TFField.Ctf(), foe), Cleaver), "the cleaver was not taken out");
+        return (f, foe);
+    }
+
+    /// <summary>Seconds since <paramref name="tick"/> on the field's clock (a step is a decide, several ticks).</summary>
+    private static float Since(TFField f, int tick) => (f.Tick - tick) * 0.015f;
+
+    /// <summary>Until the cleaver is in the hands nothing is pressed: a second (under the 1.5 s give-up) with the Scattergun still out, no fire.</summary>
+    [Fact]
+    public void TheCleaverWaitsToBeInHand()
+    {
+        var (f, foe) = TakenOut();
+        int start = f.Tick, fires = 0;
+        while (Since(f, start) < 1f)
+            fires += f.StepDrawn(Self(Scattergun), TFField.Ctf(), foe).Action.Kind == ActionKind.Fire ? 1 : 0;
+        Assert.Equal(0, fires);
+    }
+
+    /// <summary>In hand, the aim settles 0.2 s before the press: the fire comes no sooner than 0.2 s after the first decide with it held.</summary>
+    [Fact]
+    public void TheAimSettlesBeforeThePress()
+    {
+        var (f, foe) = TakenOut();
+        f.StepDrawn(Self(Cleaver), TFField.Ctf(), foe);
+        int inHand = f.Tick;
+        for (int i = 0; f.StepDrawn(Self(Cleaver), TFField.Ctf(), foe).Action.Kind != ActionKind.Fire; i++)
+            Assert.True(i < 100, "never thrown");
+        Assert.True(Since(f, inHand) >= ScoutThrowSettle - 0.001f, $"thrown {Since(f, inHand):F3} s after it came to hand");
+    }
+
+    /// <summary>The settle as the play states it (TFScoutThrows' ThrowAimSeconds).</summary>
+    private const float ScoutThrowSettle = 0.2f;
+
+    /// <summary>Throws the cleaver: taken out, in hand, the press; answers the field with the bar then emptied (the throw spent it).</summary>
+    private static (TFField F, ActorFacts Foe) Thrown()
+    {
+        var (f, foe) = TakenOut();
+        for (int i = 0; f.StepDrawn(Self(Cleaver), TFField.Ctf(), foe).Action.Kind != ActionKind.Fire; i++)
+            Assert.True(i < 100, "never thrown");
+        return (f, foe);
+    }
+
+    /// <summary>
+    /// One throw, then 3 s before the next: with the bar spent and the Scattergun back, a bar full again at once draws no
+    /// cleaver for 2.9 s, and does within a second after.
+    /// </summary>
+    [Fact]
+    public void AThrowIsOneThenThreeSecondsApart()
+    {
+        var (f, foe) = Thrown();
+        f.Hud = Harasser(0f);
+        f.StepDrawn(Self(Cleaver), TFField.Ctf(), foe);
+        int ended = f.Tick;
+        f.Hud = Harasser(1f);
+        int soon = 0;
+        bool later = false;
+        while (Since(f, ended) < 4f)
+        {
+            bool took = Selects(f.StepDrawn(Self(Scattergun), TFField.Ctf(), foe), Cleaver);
+            if (Since(f, ended) < 2.9f)
+                soon += took ? 1 : 0;
+            else
+                later |= took;
+        }
+
+        Assert.Equal((0, true), (soon, later));
+        Assert.Equal(1, Counter(f, "scout.cleaver_throws"));
+    }
+
+    /// <summary>Pressed and still in hand with the bar full (the throw did not go): the press is held again, and the throw gives up after 1.5 s.</summary>
+    [Fact]
+    public void AThrowThatDidNotGoIsPressedAgainThenGivenUp()
+    {
+        var (f, foe) = Thrown();
+        int pressed = f.Tick, early = 0, decides = 0;
+        while (Since(f, pressed) < 1.4f)
+        {
+            decides++;
+            early += f.StepDrawn(Self(Cleaver), TFField.Ctf(), foe).Action.Kind == ActionKind.Fire ? 1 : 0;
+        }
+
+        Assert.True(early == decides && decides > 5, $"{early} of {decides} decides in the first 1.4 s pressed again");
+        while (Since(f, pressed) < 1.7f)
+            f.StepDrawn(Self(Cleaver), TFField.Ctf(), foe);
+        Assert.NotEqual("cleaver", f.Decider.Doing.Verdict);
+    }
+
+    /// <summary>The hands back on the Scattergun after the press end the throw at once: the next decide's verdict is no longer the throw's.</summary>
+    [Fact]
+    public void TheHandsBackEndTheThrow()
+    {
+        var (f, foe) = Thrown();
+        f.StepDrawn(Self(Scattergun), TFField.Ctf(), foe);
+        f.StepDrawn(Self(Scattergun), TFField.Ctf(), foe);
+        Assert.NotEqual("cleaver", f.Decider.Doing.Verdict);
+    }
+
     // ------------------------------------------------------------------ the milk
 
     /// <summary>Two enemies within the milk's 200 u splash at 600 u: the milk comes out.</summary>
