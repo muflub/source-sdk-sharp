@@ -4,6 +4,7 @@ using SourceSharp.Server;
 using TF2.Server.Entities;
 using TF2.Server.Entities.Items;
 using TF2.Server.Entities.Rooms;
+using TF2.Shared;
 
 namespace SourceSharp.Ai.TF2.Knowledge;
 
@@ -85,8 +86,9 @@ public sealed class TFPlacedEntities(IEntityDirectory directory, IEngineEntities
             });
         }
 
-        // The hurt triggers, with the keys TFMapKnowledge.Kills reads (their damage a second and whether they start off): a lethal
-        // one is a death pit (S12's hurt zones). Read once at the level's start, as the no-build areas are.
+        // The hurt triggers, with the keys TFMapKnowledge.Kills reads (their damage a second, whether they start off, whether they
+        // ride a parent and whom their filter lets them hurt): a lethal one is a death pit (S12's hurt zones). Read once at the
+        // level's start, as the no-build areas are.
         foreach (TriggerHurt hurt in directory.OfClass(TFMapKnowledge.TriggerHurtClass).OfType<TriggerHurt>())
         {
             all.Add(Brush(TFMapKnowledge.TriggerHurtClass, hurt.Handle, 0) with
@@ -95,6 +97,8 @@ public sealed class TFPlacedEntities(IEntityDirectory directory, IEngineEntities
                 [
                     new(TFMapKnowledge.DamageKey, hurt.TriggerHurtVars.Damage.ToString(System.Globalization.CultureInfo.InvariantCulture)),
                     Key("StartDisabled", hurt.Vars.StartDisabled ? 1 : 0),
+                    Key(TFMapKnowledge.ParentedKey, entities.GetParent(hurt.Handle) != EntityHandle.None ? 1 : 0),
+                    Key(TFMapKnowledge.HurtTeamKey, HurtTeam(hurt.Vars.FilterName)),
                 ],
             });
         }
@@ -106,6 +110,30 @@ public sealed class TFPlacedEntities(IEntityDirectory directory, IEngineEntities
         foreach (TeamControlPoint point in directory.OfClass(TeamControlPoint.MapClass).OfType<TeamControlPoint>())
             all.Add(Point(TeamControlPoint.MapClass, point.Handle, 0) with { Name = entities.GetName(point.Handle) });
         return new MapEntities(all, null);
+    }
+
+    /// <summary>
+    /// Whom a hurt trigger's filter lets it hurt (TriggerVolume.PassesFilter): 0 for every team (no filter, or one the map named
+    /// but did not create, which the trigger ignores); a game team for a team filter (TF2's <c>filter_activator_tfteam</c> or
+    /// <c>filter_activator_team</c>), the other game team when it is negated; -1 for one that passes no player of a game team, or
+    /// a filter of another kind (whom it hurts is not a team's to know).
+    /// </summary>
+    private int HurtTeam(string filterName)
+    {
+        if (string.IsNullOrEmpty(filterName) || directory.FindByName<FilterBase>(filterName) is not { } filter)
+            return 0;
+        int team = filter switch
+        {
+            FilterActivatorTFTeam tf => tf.FilterActivatorTFTeamVars.TeamNum,
+            FilterActivatorTeam hl => hl.FilterActivatorTeamVars.Team,
+            _ => -2,
+        };
+        bool game = team is (int)TFTeam.Red or (int)TFTeam.Blue;
+        if (team == -2)
+            return -1;
+        if (filter.Vars.Negated)
+            return game ? (int)TFTeam.Red + (int)TFTeam.Blue - team : 0;
+        return game ? team : -1;
     }
 
     private static KeyValuePair<string, string> Key(string key, int value) => new(key, value.ToString(System.Globalization.CultureInfo.InvariantCulture));

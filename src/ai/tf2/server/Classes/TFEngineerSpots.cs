@@ -210,9 +210,12 @@ public static class TFEngineerSpots
     /// his box clear of every building's in <paramref name="boxes"/> by <see cref="WorkClearUnits"/> on an axis, on floor at the
     /// building's height, within <see cref="NestFeedUnits"/> of <paramref name="feeder"/> (his dispenser) when there is one and
     /// some place allows it; the most behind the building along <paramref name="back"/> (away from the point it covers), then
-    /// the nearest him.
+    /// the nearest him. A place within <see cref="GivenUpUnits"/> of one in <paramref name="givenUp"/> (a stand he never reached) is none.
+    /// With no place left, the last fallback (<see cref="WorkClearUnits"/> behind the building) is answered whether or not it was given
+    /// up: he walks at it, gives it up each patience and gets it again, bounded by the patience (the second review's A6).
     /// </summary>
-    public static AiVector WorkStand(NavGraph? graph, AiVector target, AiVector? feeder, ReadOnlySpan<AiVector> boxes, AiVector back, AiVector self)
+    public static AiVector WorkStand(NavGraph? graph, AiVector target, AiVector? feeder, ReadOnlySpan<AiVector> boxes, AiVector back, AiVector self,
+                                     IReadOnlyList<AiVector>? givenUp = null)
     {
         back = new AiVector(back.X, back.Y, 0f);
         AiVector behind = back.Length < 1f ? new AiVector(1f, 0f, 0f) : back.Normalised();
@@ -238,6 +241,8 @@ public static class TFEngineerSpots
                         at = new AiVector(at.X, at.Y, graph.Cell(c).FloorZ);
                     }
 
+                    if (GivenUp(at, givenUp))
+                        continue;
                     float score = Flat(at, self) * 0.25f - (off.X * behind.X + off.Y * behind.Y) / r * 64f;
                     if (score < best)
                         (best, pick) = (score, at);
@@ -269,9 +274,11 @@ public static class TFEngineerSpots
     /// respawn room, on flat floor with room either side, not in a no-build area of his team, within
     /// <see cref="EntranceWalkUnits"/> of the walk. The place the most walks cross wins (his own walk's earliest on a tie):
     /// live on cp_granary his own walk left by one door and his team by another, and none of them ever saw his entrance.
-    /// It faces on along the walk. Null when no walk finds one.
+    /// It faces on along the walk. Null when no walk finds one. A place within <see cref="GivenUpUnits"/> of one in
+    /// <paramref name="givenUp"/> (a pad he gave up) is none.
     /// </summary>
-    public static TFSentrySpot? EntranceSpot(NavGraph graph, ReadOnlySpan<AiVector> homes, AiVector toward, int team, ImmutableArray<TeamZone> zones)
+    public static TFSentrySpot? EntranceSpot(NavGraph graph, ReadOnlySpan<AiVector> homes, AiVector toward, int team, ImmutableArray<TeamZone> zones,
+                                             IReadOnlyList<AiVector>? givenUp = null)
     {
         CellId to = PointCell(graph, toward);
         if (!to.IsValid || homes.Length == 0)
@@ -310,7 +317,7 @@ public static class TFEngineerSpots
                     continue;
                 }
 
-                if (walked - doorAt < PastDoorUnits || InNoBuild(at, team, zones) || i == 0 || i + 2 >= walk.Count)
+                if (walked - doorAt < PastDoorUnits || InNoBuild(at, team, zones) || i == 0 || i + 2 >= walk.Count || GivenUp(at, givenUp))
                     continue;
                 AiVector ahead = graph.Cell(walk[i + 2]).Centre;
                 float yaw = YawTo(at, ahead);
@@ -344,16 +351,18 @@ public static class TFEngineerSpots
     /// the first place behind the gun from the point (<paramref name="sentryYaw"/> faces it) at <see cref="ExitBehind"/>, then to
     /// its sides, on the gun's floor with room for a body by it and floor where he stands to put it down, clear of the nest's
     /// boxes; it faces the point, so his team
-    /// comes out facing the front. Null for none.
+    /// comes out facing the front. Null for none. A place within <see cref="GivenUpUnits"/> of one in <paramref name="givenUp"/>
+    /// is none (the review's item 7: the finder is fixed, so a given-up place came back after each retry, for the life).
     /// </summary>
-    public static TFSentrySpot? NestExitSpot(NavGraph graph, AiVector sentry, float sentryYaw, ReadOnlySpan<AiVector> boxes, int team, ImmutableArray<TeamZone> zones)
+    public static TFSentrySpot? NestExitSpot(NavGraph graph, AiVector sentry, float sentryYaw, ReadOnlySpan<AiVector> boxes, int team, ImmutableArray<TeamZone> zones,
+                                             IReadOnlyList<AiVector>? givenUp = null)
     {
         AiVector fwd = Forward(sentryYaw), side = new(-fwd.Y, fwd.X, 0f);
         foreach (float back in ExitBehind)
         {
             foreach (float off in ExitAside)
             {
-                if (PadAt(graph, sentry - fwd * back + side * off, sentry.Z, fwd, sentryYaw, boxes, team, zones) is { } pad)
+                if (PadAt(graph, sentry - fwd * back + side * off, sentry.Z, fwd, sentryYaw, boxes, team, zones, givenUp) is { } pad)
                     return pad;
             }
         }
@@ -367,7 +376,7 @@ public static class TFEngineerSpots
                 AiVector dir = Forward(sentryYaw + 180f + sign * k * 22.5f);
                 foreach (float reach in ExitBehind)
                 {
-                    if (PadAt(graph, sentry + dir * reach, sentry.Z, fwd, sentryYaw, boxes, team, zones) is { } pad)
+                    if (PadAt(graph, sentry + dir * reach, sentry.Z, fwd, sentryYaw, boxes, team, zones, givenUp) is { } pad)
                         return pad;
                 }
             }
@@ -376,15 +385,47 @@ public static class TFEngineerSpots
         return null;
     }
 
+    /// <summary>Stock drops the nest's exit where he stands only within this of his sentry (tf_bot_engineer_building.cpp:459).</summary>
+    public const float StockExitNearSentryUnits = 300f;
+
+    /// <summary>
+    /// Stock's own exit, the finder's fallback (r5eng: 3 of 10 cp_granary runs built no exit, the finder answering none by guns on
+    /// narrow floor): with no hint stock builds the exit right where he stands within <see cref="StockExitNearSentryUnits"/> of his
+    /// sentry (tf_bot_engineer_build_teleport_exit.cpp:46-50; tf_bot_engineer_building.cpp:459-463). The blueprint lands
+    /// <paramref name="distance"/> ahead of him, so the pad is that far from <paramref name="self"/> along the first of eight
+    /// headings (facing the point first, <paramref name="sentryYaw"/>) with floor at his height, clear of the nest's boxes, out of a
+    /// respawn room and his team's no-build areas, and not given up; no room to its sides is asked (stock asks none). Null beyond
+    /// the reach or with no heading.
+    /// </summary>
+    public static TFSentrySpot? ExitWhereHeStands(NavGraph graph, AiVector self, AiVector sentry, float sentryYaw, float distance, ReadOnlySpan<AiVector> boxes,
+                                                  int team, ImmutableArray<TeamZone> zones, IReadOnlyList<AiVector>? givenUp = null)
+    {
+        if (Flat(self, sentry) > StockExitNearSentryUnits)
+            return null;
+        for (int k = 0; k < 8; k++)
+        {
+            float yaw = sentryYaw + (k % 2 == 0 ? 1 : -1) * ((k + 1) / 2) * 45f;
+            AiVector at = self + Forward(yaw) * distance;
+            CellId c = graph.FindCell(at + new AiVector(0f, 0f, 8f));
+            if (!c.IsValid || MathF.Abs(graph.Cell(c).FloorZ - self.Z) > 24f)
+                continue;
+            at = new AiVector(at.X, at.Y, graph.Cell(c).FloorZ);
+            if (PadClearOf(at, boxes) && !GivenUp(at, givenUp) && !InRespawnRoom(at, zones) && !InNoBuild(at, team, zones))
+                return new TFSentrySpot(c.Index, at, 0f, yaw);
+        }
+
+        return null;
+    }
+
     /// <summary>A pad at <paramref name="at"/> on the gun's floor, clear of the nest, with room by it and floor where he stands to put it down; null when not.</summary>
     private static TFSentrySpot? PadAt(NavGraph graph, AiVector at, float height, AiVector fwd, float yaw, ReadOnlySpan<AiVector> boxes, int team,
-                                       ImmutableArray<TeamZone> zones)
+                                       ImmutableArray<TeamZone> zones, IReadOnlyList<AiVector>? givenUp)
     {
         CellId c = graph.FindCell(at + new AiVector(0f, 0f, 8f));
         if (!c.IsValid || MathF.Abs(graph.Cell(c).FloorZ - height) > 24f)
             return null;
         at = new AiVector(at.X, at.Y, graph.Cell(c).FloorZ);
-        if (!PadClearOf(at, boxes) || InRespawnRoom(at, zones) || InNoBuild(at, team, zones) || !Roomy(graph, at, yaw)
+        if (!PadClearOf(at, boxes) || GivenUp(at, givenUp) || InRespawnRoom(at, zones) || InNoBuild(at, team, zones) || !Roomy(graph, at, yaw)
             || FloorAt(graph, at - fwd * PadStandUnits, at.Z) is null)
             return null;
         return new TFSentrySpot(c.Index, at, 0f, yaw);
@@ -404,10 +445,10 @@ public static class TFEngineerSpots
     /// <see cref="MinTeleportTravel"/> farther from his spawn by the walk than his <paramref name="entrance"/>, not in a respawn room
     /// or a no-build area of his team, on floor with room for a body by the pad; the least exposed (the sight table's share of
     /// places that see it: stock retreats to cover to build it), then the nearest <see cref="FrontExitBest"/>. It faces the point.
-    /// Null when none is.
+    /// Null when none is. A cell within <see cref="GivenUpUnits"/> of a place in <paramref name="givenUp"/> is none.
     /// </summary>
     public static TFSentrySpot? FrontExitSpot(NavGraph graph, ICellSight? sight, AiVector point, int team, ImmutableArray<TeamZone> zones,
-                                              AiVector ownSpawn, AiVector enemySpawn, AiVector entrance)
+                                              AiVector ownSpawn, AiVector enemySpawn, AiVector entrance, IReadOnlyList<AiVector>? givenUp = null)
     {
         FlowField? own = Field(graph, ownSpawn), enemy = Field(graph, enemySpawn);
         CellId e = PointCell(graph, entrance);
@@ -423,7 +464,7 @@ public static class TFEngineerSpots
                 continue;
             AiVector at = cell.Centre;
             float flat = Flat(at, point);
-            if (flat > FrontExitFar || flat < FrontExitNear || InRespawnRoom(at, zones) || InNoBuild(at, team, zones))
+            if (flat > FrontExitFar || flat < FrontExitNear || InRespawnRoom(at, zones) || InNoBuild(at, team, zones) || GivenUp(at, givenUp))
                 continue;
             // A cell with no walk to his spawn is no exit (the review's fix 5: a nav island near the point, least seen, would hold
             // him walking at it for the life); with no field at all the straight line stands in.
@@ -443,6 +484,23 @@ public static class TFEngineerSpots
         }
 
         return pick;
+    }
+
+    /// <summary>A pad place this near one he gave up is that place: under half the gap between two of the nest exit's places (72 u).</summary>
+    public const float GivenUpUnits = 32f;
+
+    /// <summary>Whether <paramref name="at"/> lies within <see cref="GivenUpUnits"/> of a place in <paramref name="givenUp"/>.</summary>
+    public static bool GivenUp(AiVector at, IReadOnlyList<AiVector>? givenUp)
+    {
+        if (givenUp is null)
+            return false;
+        foreach (AiVector g in givenUp)
+        {
+            if (Flat(at, g) < GivenUpUnits && MathF.Abs(at.Z - g.Z) <= StandHeightUnits)
+                return true;
+        }
+
+        return false;
     }
 
     /// <summary>The nest exit's places behind the gun, and aside of that line, tried in order.</summary>
@@ -493,21 +551,34 @@ public static class TFEngineerSpots
     /// <paramref name="sentryYaw"/>): <paramref name="side"/> units or more to its <paramref name="sideSign"/> side, far enough
     /// that his box clears the gun's (<see cref="WorkClearUnits"/>), facing back, so the blueprint lands
     /// <paramref name="ahead"/> behind the gun; the other side next. Both his stand and the blueprint's spot must lie on floor
-    /// at the gun's height: live on cp_granary's mid ledge a stand over the drop sent him to the floor below for 66 s.
+    /// at the gun's height: live on cp_granary's mid ledge a stand over the drop sent him to the floor below for 66 s. Neither side
+    /// on floor (a ledge that runs toward the point), stock's own stand last: behind the gun (tf_bot_engineer_build_dispenser.cpp:
+    /// 128-129, 75 u behind it), his box clear of the gun's, the blueprint landing <paramref name="ahead"/> farther back. A stand
+    /// within <see cref="GivenUpUnits"/> of one in <paramref name="givenUp"/> is none (the review: on a ledge with floor on one side,
+    /// flipping the side gave the same stand again, for the game).
     /// </summary>
-    public static AiVector? DispenserStand(NavGraph graph, AiVector sentry, float sentryYaw, float sideSign, float side, float ahead)
+    public static AiVector? DispenserStand(NavGraph graph, AiVector sentry, float sentryYaw, float sideSign, float side, float ahead,
+                                           IReadOnlyList<AiVector>? givenUp = null)
     {
         AiVector fwd = Forward(sentryYaw), across = new AiVector(-fwd.Y, fwd.X, 0f) * sideSign;
         float off = MathF.Max(side, WorkClearUnits / MathF.Max(MathF.Abs(across.X), MathF.Abs(across.Y)));
         foreach (float sign in (ReadOnlySpan<float>)[1f, -1f])
         {
             AiVector at = sentry + across * (off * sign), lands = at - fwd * ahead;
-            if (FloorAt(graph, at, sentry.Z) is { } z && FloorAt(graph, lands, sentry.Z) is not null)
+            if (FloorAt(graph, at, sentry.Z) is { } z && FloorAt(graph, lands, sentry.Z) is not null && !GivenUp(new AiVector(at.X, at.Y, z), givenUp))
                 return new AiVector(at.X, at.Y, z);
         }
 
+        float back = MathF.Max(StockDispenserBehindUnits, WorkClearUnits / MathF.Max(MathF.Abs(fwd.X), MathF.Abs(fwd.Y)));
+        AiVector behind = sentry - fwd * back;
+        if (FloorAt(graph, behind, sentry.Z) is { } bz && FloorAt(graph, behind - fwd * ahead, sentry.Z) is not null
+            && !GivenUp(new AiVector(behind.X, behind.Y, bz), givenUp))
+            return new AiVector(behind.X, behind.Y, bz);
         return null;
     }
+
+    /// <summary>Stock's dispenser stand behind the gun (tf_bot_engineer_build_dispenser.cpp:129, <c>75.0f * BodyDirection2D()</c>).</summary>
+    public const float StockDispenserBehindUnits = 75f;
 
     /// <summary>The floor's height under <paramref name="at"/> when a cell there lies within 24 u of <paramref name="height"/>, else null.</summary>
     public static float? FloorAt(NavGraph graph, AiVector at, float height)

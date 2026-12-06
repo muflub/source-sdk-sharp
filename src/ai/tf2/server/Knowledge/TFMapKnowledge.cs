@@ -43,7 +43,7 @@ public static class TFMapKnowledge
             else if (ZoneOf(e.ClassName) is { } zone && e.Mins is { } mins && e.Maxs is { } maxs)
                 zones.Add(new TeamZone(e.Team, zone, mins, maxs));
             else if (Kills(in e) && e.Mins is { } hurtMins && e.Maxs is { } hurtMaxs)
-                zones.Add(new TeamZone(0, ZoneKind.Hurt, hurtMins, hurtMaxs));
+                zones.Add(new TeamZone(e.Int(HurtTeamKey), ZoneKind.Hurt, hurtMins, hurtMaxs));
             else if (DeniesBuilding(in e) && e.Mins is { } noMins && e.Maxs is { } noMaxs)
                 zones.Add(new TeamZone(e.Team, ZoneKind.NoBuild, noMins, noMaxs));
         }
@@ -61,10 +61,24 @@ public static class TFMapKnowledge
     /// <summary>The trigger's classname and keys as the map's lump holds them (TriggerHurtVars: "damage", 20 by default).</summary>
     public const string TriggerHurtClass = "trigger_hurt", DamageKey = "damage";
 
-    /// <summary>Whether <paramref name="e"/> is a <c>trigger_hurt</c> that kills (<see cref="LethalHurtPerSecond"/>) and starts enabled.</summary>
+    /// <summary>
+    /// The level reader's keys on a <c>trigger_hurt</c> (<see cref="TFPlacedEntities"/>): 1 when it rides a parent; whom its filter
+    /// lets it hurt (0 every team, a game team, -1 no team's to know).
+    /// </summary>
+    public const string ParentedKey = "parented", HurtTeamKey = "hurt_team";
+
+    /// <summary>
+    /// Whether <paramref name="e"/> is a <c>trigger_hurt</c> that kills (<see cref="LethalHurtPerSecond"/>), starts enabled, stays
+    /// where it starts and hurts every team or one (the review of round 2 wave 2: one parented to a train or a blade is no fixed
+    /// pit, and a filtered one is not everyone's). A pit of one team is that team's zone (<see cref="HurtTeamKey"/>); a lump's
+    /// trigger with a filter the reader did not resolve is none.
+    /// </summary>
     public static bool Kills(in MapEntity e)
     {
         if (e.ClassName != TriggerHurtClass || e.Int("StartDisabled") != 0 || e.Int("startdisabled") != 0)
+            return false;
+        if (e.Int(ParentedKey) != 0 || !string.IsNullOrEmpty(e.Get("parentname")) || e.Int(HurtTeamKey) < 0
+            || (e.Get(HurtTeamKey) is null && !string.IsNullOrEmpty(e.Get("filtername"))))
             return false;
         float damage = float.TryParse(e.Get(DamageKey), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float d) ? d : 20f;
         return damage >= LethalHurtPerSecond;

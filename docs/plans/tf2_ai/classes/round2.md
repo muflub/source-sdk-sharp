@@ -324,7 +324,21 @@ as batch 11 (`597fd806a`, 120 commits). Open after it:
 - **Engineer** (Ready): the dispenser stand's stall under a ledge (no patience starts outside 96 u); the granary
   teleporter entrance off the Soldiers' walks (they pass 369-377 u from it); a stand's hold surviving decides that
   are not the stand's; the pad clock running through a repair; no list of given-up pad spots; a parented or
-  team-filtered `trigger_hurt` read as everyone's fixed pit; the sentry covering flank routes.
+  team-filtered `trigger_hurt` read as everyone's fixed pit; the sentry covering flank routes. Wave 5 (r5eng,
+  `8f404e7598`..`cd2443607e`): the first six landed with facts, and `engineer.sentry_up_s` skips sapped time; the
+  flank term was built, measured and dropped (`cd2443607e`: no way in found on ctf_2fort, worse spots on cp_granary).
+  Live at `6b346bd839` against base `8239232727` (dedicated, the Nest among seven Stock Soldiers, 300 s, six runs
+  each): cp_granary dispensers built 3 of 6 runs (base 1), sentry up 185-214 s (base 157-214), first on objective
+  37-41 s (base 37-39); both hold the middle in 6 of 6 (the Soldier control loses it in 4 of 6); but red's push
+  won no round in 6 (base 3 of 6): red took blue's second point in 5 and blue retook it in 4. ctf_2fort dispensers 6 of 6
+  both, sentry up 234 s in 5 of 6 both, first on objective 50-189 s (base 84-129), blue flag pickups 1 (base 3,
+  control 6). Then with no metal he goes for it unless a level 3 dispenser feeds him, and short of the exit's metal at
+  the gun's top level too, as stock's (`0dd1cfcb9a`, `debdb75b2f`). At `debdb75b2f`, ten interleaved pairs on cp_granary:
+  red round wins 1 and 1 (at `c1b0bcdb59` 1 and 1 too; base's own fell from 4 of 11 in the first batches on the same
+  build), swings with no metal 92-97 a dispenser run (base 506-843), dispensers 6 of 10 (base 2). The second review's
+  fixes (`40fd3a70d9`..`1e686032d4`): work stands keep their own clock; the exit finder's empty answer, the cause of
+  the runs with no exit (3 of 10 at `6013f0831b`, each with the finder empty 3-7 times), falls back to stock's exit
+  where he stands; at `1e686032d4` an exit stood in 10 of 10 runs.
 - **Medic** (not Ready: granary's blue captures fell outside the control's spread): the Pocket; the class keep. Both
   landed in batch 14: the keep is inert without a spawn-room class re-evaluation, the Pocket is pin-only, and the Medic
   stays not Ready.

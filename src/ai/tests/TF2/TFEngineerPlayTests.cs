@@ -33,10 +33,12 @@ public sealed class TFEngineerPlayTests
     ];
 
     /// <summary>A panel row's meters, as <see cref="TFEngineerMeters"/> writes them.</summary>
-    private static IEnumerable<TFMeter> Row(int kind, AiVector at, int health = 150, int max = 150, int level = 1, int ammo = 100, bool building = false)
+    private static IEnumerable<TFMeter> Row(int kind, AiVector at, int health = 150, int max = 150, int level = 1, int ammo = 100, bool building = false,
+                                            bool sapped = false)
     {
         string k = TFEngineerPanel.NameOf(kind);
-        yield return new(k + TFEngineerPanel.Flags, TFEngineerPanel.Present | (building ? TFEngineerPanel.Building : TFEngineerPanel.Built));
+        yield return new(k + TFEngineerPanel.Flags, TFEngineerPanel.Present | (building ? TFEngineerPanel.Building : TFEngineerPanel.Built)
+                                                    | (sapped ? TFEngineerPanel.Sapped : 0));
         yield return new(k + TFEngineerPanel.Level, level);
         yield return new(k + TFEngineerPanel.Health, health);
         yield return new(k + TFEngineerPanel.MaxHealth, max);
@@ -567,7 +569,8 @@ public sealed class TFEngineerPlayTests
     {
         AiVector sentry = new(700f, 256f, 0f), dispenser = new(840f, 256f, 0f);
         var f = Field(Hud(0, Row(TFEngineerPanel.Sentry, sentry, level: 1, health: 150, max: 150), Row(TFEngineerPanel.Dispenser, dispenser)));
-        f.Step(Engineer(new AiVector(760f, 400f, 0f), weapon: Wrench, metal: 0), TFField.Ctf());
+        // Some metal in hand: with none, a level 1 dispenser is no metal source to stock's Engineer and he goes for ammo.
+        f.Step(Engineer(new AiVector(760f, 400f, 0f), weapon: Wrench, metal: 50), TFField.Ctf());
         Assert.True(f.Decider.Doing.HasGoal);
         Assert.True(f.Decider.Doing.Goal.DistanceTo(dispenser) <= TFEngineerSpots.NestFeedUnits, $"{f.Decider.Doing.Goal}");
         Assert.True(f.Decider.Doing.Goal.DistanceTo(sentry) <= TFEngineerSpots.WorkReachUnits, $"{f.Decider.Doing.Goal}");
@@ -1272,4 +1275,404 @@ public sealed class TFEngineerPlayTests
         new Objective(1, ObjectiveKind.Capture, TFField.Red, ownOpen ? 1 << TFField.Blue : 0, ownOpen ? ObjectiveState.Open : ObjectiveState.Locked, OwnPoint),
         new Objective(2, ObjectiveKind.Capture, TFField.Blue, 1 << TFField.Red, theirLocked ? ObjectiveState.Locked : ObjectiveState.Open, TheirPoint),
     ]);
+
+    private static long Counter(TFField f, string name) => f.Decider.ClassCounters().Single(c => c.Key == name).Value;
+
+    /// <summary>
+    /// The r3spy review: <c>engineer.sentry_up_s</c> counted a sapped gun's time as up. Ten seconds of a sapped gun add none; the
+    /// same ten seconds unsapped add them all.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ASappedGunsTimeIsNotCountedAsUp(bool sapped)
+    {
+        AiVector sentry = new(700f, 256f, 0f);
+        var f = Field(Hud(0, Row(TFEngineerPanel.Sentry, sentry, level: 3, health: 216, max: 216, sapped: sapped)));
+        float step = DecideSchedule.Period * 0.015f;
+        for (int n = 0; n < (int)(10f / step); n++)
+            f.Step(Engineer(sentry + new AiVector(-64f, -64f, 0f), weapon: Wrench), TFField.Ctf());
+        long up = Counter(f, "engineer.sentry_up_s");
+        if (sapped)
+            Assert.Equal(0L, up);
+        else
+            Assert.InRange(up, 9L, 10L);
+    }
+
+    /// <summary>
+    /// The teleporter's time up fell with a dispenser built (47-74 s against 143-175 s on cp_granary at 6b346bd839): the harness counts
+    /// which end he lost. His gun, entrance and exit stand; the exit goes, then the entrance: one of each.
+    /// </summary>
+    [Fact]
+    public void TheEndsHisTeleporterLosesAreCounted()
+    {
+        AiVector sentry = new(700f, 256f, 0f), entrance = new(400f, 256f, 0f), exit = new(640f, 256f, 0f);
+        IEnumerable<TFMeter> Gun() => Row(TFEngineerPanel.Sentry, sentry, level: 3, health: 216, max: 216);
+        var f = Field(Hud(0, Gun(), Row(TFEngineerPanel.Entrance, entrance), Row(TFEngineerPanel.Exit, exit)));
+        AiVector at = sentry + new AiVector(-64f, -64f, 0f);
+        f.Step(Engineer(at, weapon: Wrench), TFField.Ctf());
+        Assert.Equal((0L, 0L), (Counter(f, "engineer.entrances_lost"), Counter(f, "engineer.exits_lost")));
+        f.Hud = Hud(0, Gun(), Row(TFEngineerPanel.Entrance, entrance));
+        f.Step(Engineer(at, weapon: Wrench), TFField.Ctf());
+        Assert.Equal((0L, 1L), (Counter(f, "engineer.entrances_lost"), Counter(f, "engineer.exits_lost")));
+        f.Hud = Hud(0, Gun());
+        f.Step(Engineer(at, weapon: Wrench), TFField.Ctf());
+        Assert.Equal((1L, 1L), (Counter(f, "engineer.entrances_lost"), Counter(f, "engineer.exits_lost")));
+    }
+
+    /// <summary>
+    /// Why no exit stood (3 of 10 cp_granary runs built none at debdb75b2f): the decides the exit was due, and the nest exit finder's
+    /// empty answers. His gun and entrance up and no exit: due at once; a gun past the floor gives the finder no place.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void TheExitsDueDecidesAndEmptyFindsAreCounted(bool offTheFloor)
+    {
+        AiVector gun = offTheFloor ? new AiVector(2600f, 4000f, 0f) : NestGun;
+        var f = Field(Hud(0, Row(TFEngineerPanel.Sentry, gun, level: 3, health: 216, max: 216), Row(TFEngineerPanel.Entrance, new AiVector(400f, 256f, 0f)),
+                          Row(TFEngineerPanel.Dispenser, gun + new AiVector(-72f, 64f, 0f), level: 3, health: 216, max: 216)));
+        f.Step(Engineer(gun + new AiVector(-200f, 0f, 0f), metal: 200), PointPair(ownOpen: false));
+        Assert.True(Counter(f, "engineer.exit_ready_decides") >= 1, "the exit was never due");
+        Assert.Equal(offTheFloor ? 1L : 0L, Counter(f, "engineer.exit_no_spot"));
+    }
+
+    /// <summary>
+    /// The no-exit runs' fix in play: in a corridor the finder has no place by his gun, so he walks to put the exit down where he
+    /// stands, and the harness counts it.
+    /// </summary>
+    [Fact]
+    public void InACorridorHeBuildsTheExitWhereHeStands()
+    {
+        NavGraph g = TFEngineerSpotsTests.Corridor(64);
+        AiVector gun = new(2600f, 32f, 0f), self = new(2400f, 32f, 0f);
+        var f = new TFField(weapons: Weapons, seed: SeedOf(TFEngineerClass.Nest), floor: g)
+        {
+            Hud = Hud(0, Row(TFEngineerPanel.Sentry, gun, level: 3, health: 216, max: 216), Row(TFEngineerPanel.Entrance, new AiVector(400f, 32f, 0f)),
+                      Row(TFEngineerPanel.Dispenser, gun + new AiVector(-72f, 0f, 0f), level: 3, health: 216, max: 216)),
+        };
+        PinIfUndrawn(f, TFEngineerClass.Nest);
+        f.Step(Engineer(self, metal: 200), PointPair(ownOpen: false));
+        Assert.Equal("to the exit spot", f.Decider.Doing.Verdict);
+        Assert.Equal((1L, 1L), (Counter(f, "engineer.exit_no_spot"), Counter(f, "engineer.exit_where_he_stood")));
+    }
+
+    /// <summary>
+    /// The review's item 4: a stand's hold outlived the decides that were not the stand's. Held 50 u short of his dispenser stand
+    /// past the patience, he orders the blueprint; a trip for metal takes him off it; back at the same place he walks the last
+    /// stretch again, where the old hold had him order at once.
+    /// </summary>
+    [Fact]
+    public void AStandsHoldEndsWithATripAway()
+    {
+        AiVector sentry = new(700f, 256f, 0f), held = sentry + new AiVector(0f, 64f + 50f, 0f);
+        var pack = new ItemSpawn(0, "item_ammopack_medium", ItemKind.AmmoMedium, new AiVector(1200f, 64f, 0f), 10f);
+        var f = Field(Hud(0, Row(TFEngineerPanel.Sentry, sentry, level: 3, health: 216, max: 216)), packs: [pack]);
+        float step = DecideSchedule.Period * 0.015f;
+        bool ordered = false;
+        for (int n = 0; n < (int)(9f / step) && !ordered; n++)
+            ordered = IsRow(f, f.Step(Engineer(held, metal: 200), TFField.Ctf()), "build_dispenser");
+        Assert.True(ordered, "never ordered the dispenser 50 u short of its stand");
+        for (int n = 0; n < (int)(2f / step); n++)
+        {
+            f.Step(Engineer(held, metal: 0), TFField.Ctf());
+            Assert.Equal("fetching metal", f.Decider.Doing.Verdict);
+        }
+
+        IntentCommand back = f.Step(Engineer(held, metal: 200), TFField.Ctf());
+        Assert.False(IsRow(f, back, "build_dispenser"), "the hold from before the trip stopped him short of the stand");
+        Assert.True(f.Decider.Doing.HasGoal);
+    }
+
+    private static TFHud NestHudHurt()
+        => Hud(0, [.. Row(TFEngineerPanel.Sentry, NestGun, level: 3, health: 100, max: 216), .. Row(TFEngineerPanel.Entrance, new AiVector(400f, 256f, 0f)),
+                   .. Row(TFEngineerPanel.Dispenser, NestGun + new AiVector(-72f, 64f, 0f), level: 3, health: 216, max: 216)]);
+
+    /// <summary>
+    /// The review's item 5: the pad clock ran through a repair. 20 s into an exit stand he never reaches, 20 s repairing his hurt
+    /// gun, then back on the exit job from 2,200 u off: the clock stood still while he repaired and the walk allowed is the longer
+    /// set-off's (30 s and 14.7 s), so he walks at the stand for 20 s more, where the clock that ran on gave the exit up on the
+    /// first decide back (and the first set-off's 34.7 s, 14.7 s in). The second review's A1: the repair's own stand must not
+    /// start the exit's clock again either, so he is off the exit's walk by 26 s back (44.7 s allowed, 20 s spent), where a
+    /// fresh clock walks on to 44.7 s.
+    /// </summary>
+    [Fact]
+    public void ThePadClockStandsStillThroughARepair()
+    {
+        AiVector held = NestGun + new AiVector(-700f, 0f, 0f);
+        var f = Field(NestHud());
+        float step = DecideSchedule.Period * 0.015f;
+        for (int n = 0; n < (int)(20f / step); n++)
+        {
+            f.Step(Engineer(held, metal: 200), PointPair(ownOpen: false));
+            Assert.Equal("to the exit spot", f.Decider.Doing.Verdict);
+        }
+
+        f.Hud = NestHudHurt();
+        for (int n = 0; n < (int)(20f / step); n++)
+        {
+            f.Step(Engineer(held, metal: 200), PointPair(ownOpen: false));
+            Assert.Equal("working the nest", f.Decider.Doing.Verdict);
+        }
+
+        f.Hud = NestHud();
+        AiVector farther = NestGun + new AiVector(-2200f, 0f, 0f);
+        float offAt = -1f;
+        for (int n = 0; n < (int)(40f / step) && offAt < 0f; n++)
+        {
+            f.Step(Engineer(farther, metal: 200), PointPair(ownOpen: false));
+            if (f.Decider.Doing.Verdict != "to the exit spot")
+                offAt = (n + 1) * step;
+        }
+
+        Assert.InRange(offAt, 20f, 26f);
+    }
+
+    /// <summary>
+    /// The r2eng hand-back's open item: a dispenser stand he never comes within 96 u of (live, under a ledge for 59 s) had no
+    /// patience. Held 300 u off it, he gives it up after the sentry spot's patience, waits stock's 10 s retry off it, and walks to
+    /// the gun's other side after.
+    /// </summary>
+    [Fact]
+    public void ADispenserStandNeverReachedIsGivenUpForTheOtherSide()
+    {
+        AiVector sentry = new(700f, 256f, 0f), held = sentry + new AiVector(-300f, 0f, 0f);
+        var f = Field(Hud(0, Row(TFEngineerPanel.Sentry, sentry, level: 3, health: 216, max: 216)));
+        float step = DecideSchedule.Period * 0.015f;
+        f.Step(Engineer(held, metal: 200), TFField.Ctf());
+        Assert.Equal("to the dispenser spot", f.Decider.Doing.Verdict);
+        AiVector first = f.Decider.Doing.Goal;
+        int gaveUpAt = -1;
+        for (int n = 0; n < (int)(45f / step) && gaveUpAt < 0; n++)
+        {
+            f.Step(Engineer(held, metal: 200), TFField.Ctf());
+            if (f.Decider.Doing.Verdict != "to the dispenser spot")
+                gaveUpAt = n;
+        }
+
+        Assert.True(gaveUpAt >= 0, "still walking at the dispenser's stand after 45 s");
+        Assert.True(gaveUpAt * step >= TFEngineerPatienceSeconds - 1f, $"given up at {gaveUpAt * step} s, before the patience");
+        for (int k = 0; k < (int)(9f / step); k++)
+        {
+            f.Step(Engineer(held, metal: 200), TFField.Ctf());
+            Assert.NotEqual("to the dispenser spot", f.Decider.Doing.Verdict);
+        }
+
+        bool again = false;
+        for (int k = 0; k < (int)(4f / step) && !again; k++)
+        {
+            f.Step(Engineer(held, metal: 200), TFField.Ctf());
+            again = f.Decider.Doing.Verdict == "to the dispenser spot";
+        }
+
+        Assert.True(again, "never walked to a dispenser stand again after stock's 10 s retry");
+        Assert.True(f.Decider.Doing.Goal.DistanceTo(first) > 64f, $"the same side again: {f.Decider.Doing.Goal} against {first}");
+    }
+
+    /// <summary>
+    /// The review's item 7: an exit stand given up was walked at again after stock's 30 s retry, for the life (the finder is fixed).
+    /// After the retry he walks to another stand.
+    /// </summary>
+    [Fact]
+    public void AfterStocksRetryAGivenUpExitIsNotWalkedAtAgain()
+    {
+        AiVector held = NestGun + new AiVector(-700f, 0f, 0f);
+        var f = Field(NestHud());
+        float step = DecideSchedule.Period * 0.015f;
+        f.Step(Engineer(held, metal: 200), PointPair(ownOpen: false));
+        Assert.Equal("to the exit spot", f.Decider.Doing.Verdict);
+        AiVector first = f.Decider.Doing.Goal;
+        bool gaveUp = false, again = false;
+        for (int n = 0; n < (int)(80f / step) && !again; n++)
+        {
+            f.Step(Engineer(held, metal: 200), PointPair(ownOpen: false));
+            bool walking = f.Decider.Doing.Verdict == "to the exit spot";
+            gaveUp |= !walking;
+            again = gaveUp && walking;
+        }
+
+        Assert.True(again, "never walked to an exit again");
+        Assert.True(f.Decider.Doing.Goal.DistanceTo(first) >= TFEngineerSpots.GivenUpUnits, $"the same stand again: {f.Decider.Doing.Goal}");
+    }
+
+    /// <summary>
+    /// Stock heads for the control point and puts the entrance down as soon as he can: his walk out is toward his point, not his
+    /// sentry's spot (live on cp_granary the Soldiers' walks toward the point passed 369-377 u from an entrance put down on the
+    /// walk to a ledge's spot). In a room with two doors, his point to the south-east: the stand is the one on the walk to it.
+    /// </summary>
+    [Fact]
+    public void TheEntranceGoesOnHisWalkTowardHisPoint()
+    {
+        NavGraph g = TFEngineerSpotsTests.TwoDoors();
+        var room = new TeamZone(TFField.Red, ZoneKind.RespawnRoom, new AiVector(0f, 0f, -16f), new AiVector(191f, 1024f, 200f));
+        AiVector home = new(96f, 992f, 0f), point = new(1400f, 96f, 0f);
+        var objectives = new ObjectiveKnowledge([new Objective(1, ObjectiveKind.Capture, TFField.Blue, 1 << TFField.Red, ObjectiveState.Open, point)]);
+        var f = new TFField(weapons: Weapons, seed: SeedOf(TFEngineerClass.Nest), zones: [room], floor: g) { Hud = Hud() };
+        // A first life out of the room: no leg out of it, so he walks to his sentry spot and holds it (into the next life).
+        f.Step(Engineer(new AiVector(900f, 512f, 0f)), objectives);
+        Assert.Equal("to the sentry spot", f.Decider.Doing.Verdict);
+        AiVector spotStand = f.Decider.Doing.Goal;
+        f.Step(Engineer(home) with { Flags = SelfFlags.None }, objectives);
+        f.Step(Engineer(home), objectives);
+        Assert.Equal("to the entrance spot", f.Decider.Doing.Verdict);
+        TFSentrySpot way = TFEngineerSpots.EntranceSpot(g, home, point, TFField.Red, [room])!.Value;
+        AiVector stand = way.At - TFEngineerSpots.Forward(way.Yaw) * 78f;
+        Assert.True(Flat(f.Decider.Doing.Goal, stand) < 1f, $"{f.Decider.Doing.Goal} against {stand} (his spot's stand {spotStand})");
+    }
+
+    /// <summary>
+    /// The review of round 2 wave 2: work stands had the dispenser stand's gap (no patience when he never comes within 96 u). Held
+    /// 300 u off his hurt gun, he walks at one work stand for the patience, then at another in the wrench's reach.
+    /// </summary>
+    [Fact]
+    public void AWorkStandNeverReachedIsGivenUpForAnother()
+    {
+        AiVector sentry = new(700f, 256f, 0f), held = sentry + new AiVector(-300f, 0f, 0f);
+        var f = Field(Hud(0, Row(TFEngineerPanel.Sentry, sentry, health: 60)));
+        float step = DecideSchedule.Period * 0.015f;
+        f.Step(Engineer(held, weapon: Wrench), TFField.Ctf());
+        Assert.Equal("working the nest", f.Decider.Doing.Verdict);
+        AiVector first = f.Decider.Doing.Goal;
+        int movedAt = -1;
+        for (int n = 0; n < (int)(45f / step) && movedAt < 0; n++)
+        {
+            f.Step(Engineer(held, weapon: Wrench), TFField.Ctf());
+            if (f.Decider.Doing.Verdict == "working the nest" && f.Decider.Doing.Goal.DistanceTo(first) >= TFEngineerSpots.GivenUpUnits)
+                movedAt = n;
+        }
+
+        Assert.True(movedAt >= 0, "still walking at the first work stand after 45 s");
+        Assert.True(movedAt * step >= TFEngineerPatienceSeconds - 1f, $"another stand at {movedAt * step} s, before the patience");
+        Assert.InRange(f.Decider.Doing.Goal.DistanceTo(sentry), 0f, TFEngineerSpots.WorkReachUnits + 1f);
+    }
+
+    /// <summary>At his work stand the clock stops: swinging at his gun for 45 s, his stand is not given up.</summary>
+    [Fact]
+    public void AtHisWorkStandTheStandIsKeptWhileHeWorks()
+    {
+        AiVector sentry = new(700f, 256f, 0f);
+        var f = Field(Hud(0, Row(TFEngineerPanel.Sentry, sentry, health: 60)));
+        float step = DecideSchedule.Period * 0.015f;
+        f.Step(Engineer(sentry + new AiVector(-200f, 0f, 0f), weapon: Wrench), TFField.Ctf());
+        AiVector stand = f.Decider.Doing.Goal;
+        for (int n = 0; n < (int)(45f / step); n++)
+        {
+            f.Step(Engineer(stand, weapon: Wrench), TFField.Ctf());
+            Assert.Equal("working the nest", f.Decider.Doing.Verdict);
+        }
+    }
+
+    /// <summary>
+    /// The review's finding 4: the pad clock ran on while he stood at the stand, so a long walk that arrived was given up there (and,
+    /// with the given-up list, banned for the level). 25 s walking at the exit's stand, then 20 s at it with the blueprint ordered:
+    /// still on the exit's job, past the 34.7 s that would have given it up.
+    /// </summary>
+    [Fact]
+    public void AtThePadsStandTheClockStops()
+    {
+        AiVector held = NestGun + new AiVector(-700f, 0f, 0f);
+        var f = Field(NestHud());
+        float step = DecideSchedule.Period * 0.015f;
+        f.Step(Engineer(held, metal: 200), PointPair(ownOpen: false));
+        AiVector stand = f.Decider.Doing.Goal;
+        for (int n = 0; n < (int)(25f / step); n++)
+            f.Step(Engineer(held, metal: 200), PointPair(ownOpen: false));
+        bool ordered = false;
+        for (int n = 0; n < (int)(20f / step); n++)
+        {
+            IntentCommand i = f.Step(Engineer(stand, metal: 200), PointPair(ownOpen: false));
+            ordered |= IsRow(f, i, "build_teleporter_exit");
+            Assert.Equal("to the exit spot", f.Decider.Doing.Verdict);
+        }
+
+        Assert.True(ordered, "never ordered the exit at its stand");
+    }
+
+    /// <summary>
+    /// The dispenser's build ends its walk's clock: 25 s walking at a stand he never reaches, the dispenser stands (a teammate's
+    /// wrench, a lucky click) and is lost while he fights a Spy (no stand of his runs the clock meanwhile), and the next walk has its
+    /// whole patience, not the 7 s the old clock had left.
+    /// </summary>
+    [Fact]
+    public void ADispenserBuiltEndsItsStandsClock()
+    {
+        AiVector sentry = new(700f, 256f, 0f), held = sentry + new AiVector(-300f, 0f, 0f);
+        IEnumerable<TFMeter> gun = Row(TFEngineerPanel.Sentry, sentry, level: 3, health: 216, max: 216);
+        var f = Field(Hud(0, gun));
+        float step = DecideSchedule.Period * 0.015f;
+        for (int n = 0; n < (int)(25f / step); n++)
+            f.Step(Engineer(held, metal: 200), TFField.Ctf());
+        var spy = new ActorFacts(Enemy, held + new AiVector(-300f, 0f, 0f), default, Shotgun, ActorActivity.None, 1f, TFField.Blue, Class: (int)TFClass.Spy);
+        f.Hud = Hud(0, [.. gun, .. Row(TFEngineerPanel.Dispenser, sentry + new AiVector(-72f, 64f, 0f))]);
+        f.StepDrawn(Engineer(held, metal: 200), TFField.Ctf(), spy);
+        f.Hud = Hud(0, gun);
+        for (int n = 0; n < (int)(12f / step); n++)
+        {
+            f.StepDrawn(Engineer(held, metal: 200), TFField.Ctf(), spy);
+            Assert.NotEqual("working the nest", f.Decider.Doing.Verdict);
+        }
+
+        // Back on the dispenser's walk once the Spy is out of mind (he backs off from where he saw him first).
+        bool back = false;
+        for (int n = 0; n < (int)(30f / step) && !back; n++)
+        {
+            f.Step(Engineer(held, metal: 200), TFField.Ctf());
+            back = f.Decider.Doing.Verdict == "to the dispenser spot";
+        }
+
+        Assert.True(back, "never back on the dispenser's walk");
+        for (int n = 0; n < (int)(15f / step); n++)
+        {
+            f.Step(Engineer(held, metal: 200), TFField.Ctf());
+            Assert.Equal("to the dispenser spot", f.Decider.Doing.Verdict);
+        }
+    }
+
+    /// <summary>
+    /// The review: on a ledge with floor on one side of the gun (here the strip's south edge), flipping the side after a give-up walked
+    /// him at the same stand again, for the game. After the give-up and stock's retry he walks to another stand: stock's, behind the gun.
+    /// </summary>
+    [Fact]
+    public void OnAOneSidedLedgeTheNextDispenserStandIsAnother()
+    {
+        AiVector sentry = new(1600f, 32f, 0f), held = sentry + new AiVector(-400f, 160f, 0f);
+        var f = Field(Hud(0, Row(TFEngineerPanel.Sentry, sentry, level: 3, health: 216, max: 216)));
+        float step = DecideSchedule.Period * 0.015f;
+        f.Step(Engineer(held, metal: 200), TFField.Ctf());
+        Assert.Equal("to the dispenser spot", f.Decider.Doing.Verdict);
+        AiVector first = f.Decider.Doing.Goal;
+        bool gaveUp = false, again = false;
+        for (int n = 0; n < (int)(60f / step) && !again; n++)
+        {
+            f.Step(Engineer(held, metal: 200), TFField.Ctf());
+            bool walking = f.Decider.Doing.Verdict == "to the dispenser spot";
+            gaveUp |= !walking;
+            again = gaveUp && walking;
+        }
+
+        Assert.True(again, "never walked to a dispenser stand again");
+        Assert.True(f.Decider.Doing.Goal.DistanceTo(first) >= TFEngineerSpots.GivenUpUnits, $"the same stand again: {f.Decider.Doing.Goal}");
+    }
+
+    /// <summary>The work stand's patience with him moving: jostled a few units each decide where he is held, he still gets another stand.</summary>
+    [Fact]
+    public void AJostledWorkerHeldOffHisStandStillGetsAnother()
+    {
+        AiVector sentry = new(700f, 256f, 0f), held = sentry + new AiVector(-300f, 0f, 0f);
+        var f = Field(Hud(0, Row(TFEngineerPanel.Sentry, sentry, health: 60)));
+        float step = DecideSchedule.Period * 0.015f;
+        f.Step(Engineer(held, weapon: Wrench), TFField.Ctf());
+        AiVector first = f.Decider.Doing.Goal;
+        int movedAt = -1;
+        for (int n = 0; n < (int)(45f / step) && movedAt < 0; n++)
+        {
+            AiVector at = held + new AiVector(n % 3 * 4f, n % 2 * 6f, 0f);
+            f.Step(Engineer(at, weapon: Wrench), TFField.Ctf());
+            if (f.Decider.Doing.Verdict == "working the nest" && f.Decider.Doing.Goal.DistanceTo(first) >= TFEngineerSpots.GivenUpUnits)
+                movedAt = n;
+        }
+
+        Assert.True(movedAt >= 0, "jostled, he walked at the first work stand for 45 s");
+        Assert.True(movedAt * step >= TFEngineerPatienceSeconds - 1f, $"another stand at {movedAt * step} s, before the patience");
+    }
 }

@@ -263,7 +263,7 @@ public sealed partial class TFDecider
         private Tick _spotSince;
 
         // This decide's read.
-        private Tick _plannedAt = new(-1);
+        private Tick _plannedAt = new(-1), _previousDecide = new(-1);
         private TFOwnBuilding _sentry, _dispenser, _entrance, _exit;
         private int _placing;
         private TFEngineerStep _step;
@@ -294,7 +294,10 @@ public sealed partial class TFDecider
         // The harness's counters.
         private long _sentriesBuilt, _dispensersBuilt, _sentryTicks, _levelThreeTicks, _refused, _relocations, _metalTrips, _sentryKills;
         private long _wrangleTicks, _bolts, _swings, _topLevel, _topProgress, _dryWork;
-        private long _entrancesBuilt, _exitsBuilt, _teleporterTicks;
+        private long _entrancesBuilt, _exitsBuilt, _teleporterTicks, _dispenserNoStand, _entrancesLost, _exitsLost, _exitNoSpot, _exitReady, _exitWhereHeStood;
+
+        // Build stands given up by their patience or refusals, by the panel's kind, and work stands (the last).
+        private readonly long[] _standGiveUps = new long[5];
         private float _firstSentry = -1f;
 
         private AiRandom Rng => _rng ??= new AiRandom(D._seed ^ 0x454E_4749UL);
@@ -403,7 +406,7 @@ public sealed partial class TFDecider
         {
             if (D._now == _plannedAt)
                 return;
-            _plannedAt = D._now;
+            (_previousDecide, _plannedAt) = (_plannedAt, D._now);
             Senses.TFHud? hud = D.Kit;
             _sentry = TFEngineerPanel.Read(hud, TFEngineerPanel.Sentry);
             _dispenser = TFEngineerPanel.Read(hud, TFEngineerPanel.Dispenser);
@@ -456,7 +459,7 @@ public sealed partial class TFDecider
                 // Stock's first job each life, from his spawn room (the leg is the walk out of it).
                 (_entranceLeg, _entranceSpot, _refill) = (InOwnSpawnRoom(D._self.Origin), null, false);
                 // A new life's pad walks start their patience again (else the round's restart gave up the same entrance at once).
-                _padKind = -1;
+                (_buildClock.Kind, _workClock.Kind) = (-1, -1);
                 _entranceStale = _entranceLeg && _entranceWas && _entranceAt.DistanceTo(D._self.Origin) > StaleEntranceUnits;
             }
             if (D._self.Health < _lastHealth)
@@ -467,7 +470,8 @@ public sealed partial class TFDecider
                 if (_lastShells >= 0 && _sentry.Ammo < _lastShells)
                     _sentryFiredAt = D._now;
                 _lastShells = _sentry.Ammo;
-                int ticks = Math.Max(0, D._now - _countedAt);
+                // A sapped gun neither sees nor fires (the r3spy review: its time counted as up): not up while sapped.
+                int ticks = _sentry.Sapped ? 0 : Math.Max(0, D._now - _countedAt);
                 _sentryTicks += ticks;
                 if (_sentry.Level >= TFEngineerNest.TopLevel)
                     _levelThreeTicks += ticks;
@@ -484,6 +488,9 @@ public sealed partial class TFDecider
                 if (_firstSentry < 0f)
                     _firstSentry = Seconds(_lifeAt);
                 (_tries, _offset, _relocating, _pointMoves) = (0, 0f, false, 0);
+                // A new gun has new stands round it.
+                _dispenserGivenUp.Clear();
+                _workGivenUp.Clear();
             }
 
             // A spot's patience runs from when he last had to walk to it: a gun lost there starts it again.
@@ -495,13 +502,15 @@ public sealed partial class TFDecider
                 _sentryKills += _sentry.Kills - _lastKills;
             _lastKills = _sentry.Exists ? _sentry.Kills : 0;
             if (_dispenser.Exists && !_dispenserWas)
-                (_dispensersBuilt, _tries, _offset) = (_dispensersBuilt + 1, 0, 0f);
+                (_dispensersBuilt, _tries, _offset, _buildClock.Kind) = (_dispensersBuilt + 1, 0, 0f, -1);
             if (_entrance.Exists && !_entranceWas)
-                (_entrancesBuilt, _tries, _offset, _refill, _padKind) = (_entrancesBuilt + 1, 0, 0f, _entranceLeg, -1);
+                (_entrancesBuilt, _tries, _offset, _refill, _buildClock.Kind) = (_entrancesBuilt + 1, 0, 0f, _entranceLeg, -1);
             if (_exit.Exists && !_exitWas)
-                (_exitsBuilt, _tries, _offset, _exitSpot, _padKind) = (_exitsBuilt + 1, 0, 0f, null, -1);
+                (_exitsBuilt, _tries, _offset, _exitSpot, _buildClock.Kind) = (_exitsBuilt + 1, 0, 0f, null, -1);
             if (_entrance.Exists && _entrance.Built && _exit.Exists && _exit.Built)
                 _teleporterTicks += Math.Max(0, D._now - _countedAt);
+            // Which end the teleporter lost, for the harness (the teleporter's time up fell with a dispenser built).
+            (_entrancesLost, _exitsLost) = (_entrancesLost + (_entranceWas && !_entrance.Exists ? 1 : 0), _exitsLost + (_exitWas && !_exit.Exists ? 1 : 0));
             (_sentryWas, _dispenserWas, _entranceWas, _exitWas, _countedAt) = (_sentry.Exists, _dispenser.Exists, _entrance.Exists, _exit.Exists, D._now);
         }
 
@@ -531,6 +540,7 @@ public sealed partial class TFDecider
                 return default;
             bool entrance = _entranceLeg && !_entrance.Exists && !UnderAttack && EntranceSpot() is not null;
             bool ready = !_exit.Exists && _entrance.Exists && D._now >= _exitRetry && !UnderAttack;
+            _exitReady += ready ? 1 : 0;
             // The Battle Engie's exit goes forward first (stock's offensive exit); the nests' behind the gun once it stands.
             bool exit = Battle ? ready && FrontExit() is not null : ready && _sentry.Exists && _sentry.Built && ExitSpot() is not null;
             return new TFTeleporterWant(entrance, exit, ExitFirst: Battle);
@@ -547,14 +557,19 @@ public sealed partial class TFDecider
             if (D._graph is not { } graph || !_hasPoint)
                 return null;
             int own = D._self.Team, enemy = own == (int)TFTeam.Red ? (int)TFTeam.Blue : (int)TFTeam.Red;
-            _frontExit = TFEngineerSpots.FrontExitSpot(graph, D._memory.World.Sight, _point, own, D._map.TeamZones, SpawnOf(own), SpawnOf(enemy), _entrance.At);
+            _frontExit = TFEngineerSpots.FrontExitSpot(graph, D._memory.World.Sight, _point, own, D._map.TeamZones, SpawnOf(own), SpawnOf(enemy), _entrance.At, _padsGivenUp);
             _frontKey = _pointKey;
             if (_frontExit is null)
                 _exitRetry = D._now + (int)(ExitRetrySeconds / D._tick);
             return _frontExit;
         }
 
-        /// <summary>The entrance's spot on his way out (worked out once a leg), toward his sentry's spot or his point.</summary>
+        /// <summary>
+        /// The entrance's spot on his way out (worked out once a leg), on the walks toward his point: stock heads for the control
+        /// point and builds as soon as he can (CTFBotEngineerBuildTeleportEntrance). Ours walked toward his sentry's spot, and live on
+        /// cp_granary (the r2eng probe, 19,800 ticks) the Soldiers' walks from the base spawn, toward the point, passed no nearer
+        /// than 369-377 u to the entrance his walk to a spot on the middle's ledge put down.
+        /// </summary>
         private TFSentrySpot? EntranceSpot()
         {
             if (_entranceSpot is { } known || D._graph is not { } graph || !_hasPoint)
@@ -567,7 +582,8 @@ public sealed partial class TFDecider
                     homes.Add(sp.Position);
             }
 
-            _entranceSpot = TFEngineerSpots.EntranceSpot(graph, System.Runtime.InteropServices.CollectionsMarshal.AsSpan(homes), _spot?.At ?? _point, D._self.Team, D._map.TeamZones);
+            _entranceSpot = TFEngineerSpots.EntranceSpot(graph, System.Runtime.InteropServices.CollectionsMarshal.AsSpan(homes), _point, D._self.Team, D._map.TeamZones,
+                                                         _padsGivenUp);
             if (_entranceSpot is null)
                 _entranceLeg = false;
             return _entranceSpot;
@@ -585,7 +601,16 @@ public sealed partial class TFDecider
             boxes[n++] = _sentry.At;
             if (_dispenser.Exists)
                 boxes[n++] = _dispenser.At;
-            _exitSpot = TFEngineerSpots.NestExitSpot(graph, _sentry.At, _sentryYaw, boxes[..n], D._self.Team, D._map.TeamZones);
+            _exitSpot = TFEngineerSpots.NestExitSpot(graph, _sentry.At, _sentryYaw, boxes[..n], D._self.Team, D._map.TeamZones, _padsGivenUp);
+            if (_exitSpot is null)
+            {
+                _exitNoSpot++;
+                // Stock's own: with no place by the gun (narrow floor; 3 of 10 cp_granary runs built no exit), where he stands near it.
+                _exitSpot = TFEngineerSpots.ExitWhereHeStands(graph, D._self.Origin, _sentry.At, _sentryYaw, TeleporterBuildDistanceUnits, boxes[..n],
+                                                              D._self.Team, D._map.TeamZones, _padsGivenUp);
+                _exitWhereHeStood += _exitSpot is null ? 0 : 1;
+            }
+
             if (_exitSpot is null)
                 _exitRetry = D._now + (int)(ExitRetrySeconds / D._tick);
             return _exitSpot;
@@ -773,14 +798,16 @@ public sealed partial class TFDecider
                     {
                         // No floor by the gun for it (a ledge): the gun's upgrade meanwhile, and stock's retry.
                         _dispenserRetry = D._now + (int)(TFEngineerNest.DispenserRetrySeconds / D._tick);
+                        _dispenserNoStand++;
                         return false;
                     }
 
-                    return Stand(beside, "to the dispenser spot", WorkArriveUnits);
+                    return Patient(beside, TFEngineerPanel.Dispenser, "to the dispenser spot", WorkArriveUnits);
                 case TFEngineerJob.Work when Ranged:
                     return Stand(RangedStand(), "covering the nest", WorkUnits);
                 case TFEngineerJob.Work:
-                    return Stand(WorkStand(), "working the nest", WorkArriveUnits, (_step.Kind == TFEngineerPanel.Dispenser ? _dispenser : _sentry).At);
+                    return Patient(WorkStand(), WorkStandKind + _step.Kind, "working the nest", WorkArriveUnits,
+                                   (_step.Kind == TFEngineerPanel.Dispenser ? _dispenser : _sentry).At);
                 case TFEngineerJob.Metal:
                     if (!MetalPlace(out AiVector at))
                         return false;
@@ -810,42 +837,108 @@ public sealed partial class TFDecider
         /// The walk to a teleporter end's stand, with the sentry spot's patience (<see cref="SpotPatienceSeconds"/> and the walk at
         /// <see cref="PatienceSpeed"/> from where he set off): not reached in it (a way the map does not give, a rail he cannot
         /// pass), the pad is given up as five refused clicks give it up (the review's fix 5: a Battle Engie could walk at an
-        /// unreachable exit for a life and build no gun; a Nest's exit stand could hold the upgrade's rung).
+        /// unreachable exit for a life and build no gun; a Nest's exit stand could hold the upgrade's rung). The clock counts only
+        /// the decides he walks to it: a repair or a fight between stops it (the work stands keep a clock of their own, so a repair's
+        /// walk does not start a build's again), and the walk allowed is the longest set-off's.
         /// </summary>
         private bool PadStand(in TFSentrySpot pad, int kind, string why)
         {
-            AiVector stand = BuildStand(pad, TeleporterBuildDistanceUnits);
-            if (_padKind != kind || _padAt.DistanceTo(stand) > StandMovedUnits)
-                (_padKind, _padAt, _padSince, _padFrom) = (kind, stand, D._now, D._self.Origin);
-            if (Seconds(_padSince) > SpotPatienceSeconds + _padFrom.DistanceTo(stand) / PatienceSpeed)
+            _padPlace = pad.At;
+            return Patient(BuildStand(pad, TeleporterBuildDistanceUnits), kind, why, StandUnits);
+        }
+
+        /// <summary>
+        /// <see cref="Stand"/> with <see cref="PadStand"/>'s patience for a build stand of <paramref name="kind"/>: not reached in it, the
+        /// build is given up (<see cref="GiveUpPad"/>). The dispenser's stand too (the r2eng hand-back's open item: live on cp_granary
+        /// he stood 59 s under a ledge below his dispenser stand, never within 96 u of it in 3D, so <see cref="Stand"/>'s own hold
+        /// never started).
+        /// </summary>
+        private bool Patient(AiVector stand, int kind, string why, float arrive, AiVector? workOn = null)
+        {
+            // The builds' stands and the work stands each keep a clock (the second review's A1: one shared clock had a repair's walk
+            // start a build's patience again, so an exit stand he never reached held the upgrade's rung for a life).
+            StandClock c = kind >= WorkStandKind ? _workClock : _buildClock;
+            if (c.Kind != kind || c.At.DistanceTo(stand) > StandMovedUnits)
+                (c.Kind, c.At, c.Since, c.Walk) = (kind, stand, D._now, D._self.Origin.DistanceTo(stand));
+            else if (!RanLastDecide(c.RanAt))
             {
-                GiveUpPad(kind);
-                _padKind = -1;
+                // Back from a job between (a repair, a fight, a trip for metal: the review's item 5): the clock stood still while he
+                // was away, and the walk allowed is the longer of the two set-offs.
+                c.Since += Math.Max(0, D._now - c.RanAt - DecideSchedule.Period);
+                c.Walk = MathF.Max(c.Walk, D._self.Origin.DistanceTo(stand));
+            }
+
+            c.RanAt = D._now;
+            if (Seconds(c.Since) > SpotPatienceSeconds + c.Walk / PatienceSpeed)
+            {
+                GiveUpPad(kind, c.At);
+                c.Kind = -1;
                 return false;
             }
 
-            return Stand(stand, why, StandUnits);
+            bool going = Stand(stand, why, arrive, workOn);
+            // At the stand, or held up close by it (no walk this decide): the walk is over, and so is its clock (a work stand is
+            // stood at for as long as the work lasts; a build's refusals give it up).
+            if (!D._hasGoal)
+                c.Since = D._now;
+            return going;
         }
 
-        /// <summary>A teleporter end given up: an entrance is left for this life; an exit waits stock's 30 s retry and another spot.</summary>
-        private void GiveUpPad(int kind)
+        /// <summary>A work stand's kind on <see cref="Patient"/>'s clock: this plus the building's panel kind, apart from the builds'.</summary>
+        public const int WorkStandKind = 16;
+
+        /// <summary>
+        /// A build given up: an entrance is left for this life; an exit waits stock's 30 s retry and another spot; a dispenser waits
+        /// stock's 10 s retry, the gun's upgrade done meanwhile, and goes to the gun's other side next time (as five refusals do).
+        /// </summary>
+        private void GiveUpPad(int kind, AiVector stand)
         {
+            _standGiveUps[kind >= WorkStandKind ? 4 : Math.Clamp(kind, 0, 3)]++;
+            // A teleporter end's place given up is not taken again this level (the review's item 7: the finders are fixed, so the
+            // same place came back after each retry).
+            if (kind is TFEngineerPanel.Entrance or TFEngineerPanel.Exit)
+                _padsGivenUp.Add(_padPlace);
+            // A work stand never reached (the review of round 2 wave 2: work stands had the dispenser stand's gap): another place in
+            // the wrench's reach next, not this one again.
+            if (kind >= WorkStandKind)
+            {
+                _workGivenUp.Add(stand);
+                return;
+            }
+
             if (kind == TFEngineerPanel.Entrance)
                 _entranceLeg = false;
+            else if (kind == TFEngineerPanel.Dispenser)
+            {
+                (_dispenserRetry, _dispenserSide) = (D._now + (int)(TFEngineerNest.DispenserRetrySeconds / D._tick), -_dispenserSide);
+                // The stand itself is not taken again by this gun: on a ledge with floor on one side the flip gave the same one.
+                _dispenserGivenUp.Add(stand);
+            }
             else
                 (_exitRetry, _exitSpot, _frontKey) = (D._now + (int)(ExitRetrySeconds / D._tick), null, int.MinValue);
         }
 
-        private int _padKind = -1;
-        private AiVector _padAt, _padFrom;
-        private Tick _padSince;
+        /// <summary>One of <see cref="Patient"/>'s clocks: the stand's kind and place, when the walk to it started, the walk allowed, and the decide it last ran.</summary>
+        private sealed class StandClock
+        {
+            public int Kind = -1;
+            public AiVector At;
+            public Tick Since, RanAt = new(-100000);
+            public float Walk;
+        }
+
+        private readonly StandClock _buildClock = new(), _workClock = new();
+        private AiVector _padPlace;
+        // Places given up. Each list is one level's: the decider's map is fixed and every bot is added again at a level's start.
+        private readonly List<AiVector> _padsGivenUp = [], _workGivenUp = [], _dispenserGivenUp = [];
 
         /// <summary>
         /// Where he stands to put the dispenser down (<see cref="TFEngineerSpots.DispenserStand"/>): to his gun's side, the side
         /// last refused second; null when neither side has floor at the gun's height for him and the dispenser.
         /// </summary>
         private AiVector? DispenserStand()
-            => D._graph is { } g ? TFEngineerSpots.DispenserStand(g, _sentry.At, _sentryYaw, _dispenserSide, DispenserSideUnits, BuildDistanceUnits) : _sentry.At;
+            => D._graph is { } g ? TFEngineerSpots.DispenserStand(g, _sentry.At, _sentryYaw, _dispenserSide, DispenserSideUnits, BuildDistanceUnits, _dispenserGivenUp)
+                : _sentry.At;
 
         /// <summary>
         /// Walks to <paramref name="at"/> and holds there within <paramref name="arrive"/> on its floor: a stand under a ledge
@@ -853,8 +946,11 @@ public sealed partial class TFDecider
         /// </summary>
         private bool Stand(AiVector at, string why, float arrive = StandUnits * 0.5f, AiVector? workOn = null)
         {
-            if (_standAt.DistanceTo(at) > StandMovedUnits)
+            // A hold from before the last decide is no hold (the review's item 4): a metal trip, a fight or another job came between,
+            // and a stale clock would stop him short of the stand on his first decide back inside the ring.
+            if (_standAt.DistanceTo(at) > StandMovedUnits || !RanLastDecide(_standRanAt))
                 (_standAt, _standHeld) = (at, false);
+            _standRanAt = D._now;
             // Held up close (a rail or a corner the walk cannot pass: live on cp_granary's mid ledge he jumped at a dispenser stand
             // 50 u off for 52 s) for the patience, he works from where he stands. The patience runs from when he first came that
             // close, not from when the stand was chosen (else any long walk ended 96 u short: the review's 4b); a work stand counts
@@ -882,7 +978,10 @@ public sealed partial class TFDecider
         public const float SwingReachUnits = WorkUnits * 1.3f;
 
         private AiVector _standAt;
-        private Tick _standSince;
+        private Tick _standSince, _standRanAt = new(-100000);
+
+        /// <summary>Whether a stamp is this decide's or the one before (each decide runs <see cref="Plan"/> once).</summary>
+        private bool RanLastDecide(Tick stamp) => stamp == D._now || stamp == _previousDecide;
         private bool _standHeld;
 
         private static float Flat(AiVector a, AiVector b) => MathF.Sqrt((a.X - b.X) * (a.X - b.X) + (a.Y - b.Y) * (a.Y - b.Y));
@@ -903,7 +1002,7 @@ public sealed partial class TFDecider
             if (_dispenser.Exists)
                 boxes[n++] = _dispenser.At;
             AiVector back = _hasPoint ? target.At - _point : D._self.Origin - target.At;
-            return TFEngineerSpots.WorkStand(D._graph, target.At, feeder, boxes[..n], back, D._self.Origin);
+            return TFEngineerSpots.WorkStand(D._graph, target.At, feeder, boxes[..n], back, D._self.Origin, _workGivenUp);
         }
 
         /// <summary>The Rescue Ranger's stand: <see cref="RangedStandUnits"/> behind his gun, away from the point it covers.</summary>
@@ -1149,11 +1248,11 @@ public sealed partial class TFDecider
                         _failed.Add(failed.Cell);
                         _spot = null;
                     }
-                    else if (kind == TFEngineerPanel.Dispenser)
-                        (_dispenserRetry, _dispenserSide) = (D._now + (int)(TFEngineerNest.DispenserRetrySeconds / D._tick), -_dispenserSide);
                     else
-                        GiveUpPad(kind);
-                    (_tries, _offset) = (0, 0f);
+                        GiveUpPad(kind, _buildClock.At);
+                    // A stand given up by refusals takes no spent clock into its next try (the review: the next try was "back from a
+                    // job between" and given up within seconds).
+                    (_tries, _offset, _buildClock.Kind) = (0, 0f, -1);
                     return;
                 }
 
@@ -1299,6 +1398,12 @@ public sealed partial class TFDecider
             into.Add(new("engineer.bolts", _bolts));
             into.Add(new("engineer.swings", _swings));
             into.Add(new("engineer.dry_swings", _dryWork));
+            into.Add(new("engineer.entrances_lost", _entrancesLost));
+            into.Add(new("engineer.exits_lost", _exitsLost));
+            // Why no exit stood (3 of 10 runs on cp_granary built none): decides the exit was due, and the nest exit finder's empty answers.
+            into.Add(new("engineer.exit_ready_decides", _exitReady));
+            into.Add(new("engineer.exit_no_spot", _exitNoSpot));
+            into.Add(new("engineer.exit_where_he_stood", _exitWhereHeStood));
             into.Add(new("engineer.top_level", _topLevel));
             into.Add(new("engineer.top_progress", _topProgress));
             // What the spot finder saw at its last point, for the harness: the finder's own read of a live map.
@@ -1317,6 +1422,10 @@ public sealed partial class TFDecider
             into.Add(new("engineer.orbs", _orbs));
             into.Add(new("engineer.exits_built", _exitsBuilt));
             into.Add(new("engineer.teleporter_up_s", (long)(_teleporterTicks * D._tick)));
+            // Why no dispenser: decides with no floor by the gun for its stand, and stands given up (its patience or five refusals).
+            into.Add(new("engineer.dispenser_no_stand", _dispenserNoStand));
+            into.Add(new("engineer.dispenser_give_ups", _standGiveUps[TFEngineerPanel.Dispenser]));
+            into.Add(new("engineer.work_stand_give_ups", _standGiveUps[4]));
             into.Add(new("engineer.sentry_x", (long)_sentry.At.X));
             into.Add(new("engineer.sentry_y", (long)_sentry.At.Y));
         }

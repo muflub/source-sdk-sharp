@@ -74,7 +74,13 @@ public static class TFEngineerNest
             return new(TFEngineerJob.Work, TFEngineerPanel.Sentry);
         if (dispenser.Exists && dispenser.Sapped)
             return new(TFEngineerJob.Work, TFEngineerPanel.Dispenser);
-        bool fed = dispenser.Exists && dispenser.Built;
+        // A dispenser feeds him only at its top level: below it stock's Engineer goes for ammo boxes with no metal (CAmmoFilter, "assume
+        // Engineers want to go fetch ammo boxes unless their dispenser is fully upgraded", tf_bot_get_ammo.cpp:82-97). Live at
+        // 6b346bd839 on cp_granary, fed by a level 1 dispenser, he swung at it with no metal for 1041-1070 decides a run. Ours: stock
+        // fetches only when the dispenser's own store is empty too (CTFBotEngineerBuild::ShouldHurry, tf_bot_engineer_build.cpp:72-91,
+        // read by the tactical monitor at tf_bot_tactical_monitor.cpp:285); his panel shows no dispenser's store, so he fetches while
+        // it still holds metal (docs/divergences.md).
+        bool fed = dispenser.Exists && dispenser.Built && dispenser.Level >= TopLevel;
         if (sentry.Hurt || sentry.UnderConstruction)
             return Costly(sentry.Hurt && !sentry.UnderConstruction, metal, fed, TFEngineerPanel.Sentry);
         if (dispenser.Exists && dispenser.UnderConstruction)
@@ -99,6 +105,13 @@ public static class TFEngineerNest
         // upgrades first with a metal source near): his team comes back to the nest by it.
         if (teleporters.Exit && metal >= TeleporterCost)
             return new(TFEngineerJob.Build, TFEngineerPanel.Exit);
+        // Short of the exit's metal with his gun at its top level, he goes for it, as stock's exit build does (it collects metal on
+        // its way, tf_bot_engineer_build_teleport_exit.cpp:67-75): live at c1b0bcdb59 on cp_granary, by a level 1 dispenser the
+        // upgrades spent what he carried and 2 of 10 runs built no exit in 300 s. Below the top level the upgrade spends it first.
+        // A top-level dispenser is the metal source stock's GetAmmo would take, where he stands (the second review's A2): he works
+        // by it until he has the exit's metal.
+        if (teleporters.Exit && !fed && (!upgrades || sentry.Mini || sentry.Level >= TopLevel))
+            return new(TFEngineerJob.Metal, TFEngineerPanel.Exit);
 
         if (upgrades && !sentry.Mini && sentry.Level < TopLevel)
             return Costly(true, metal, fed, TFEngineerPanel.Sentry);
@@ -106,10 +119,12 @@ public static class TFEngineerNest
             return Costly(true, metal, fed, TFEngineerPanel.Dispenser);
         if (upgrades && dispenser.Exists && dispenser.Level < sentry.Level)
             return Costly(true, metal, fed, TFEngineerPanel.Dispenser);
-        return new(TFEngineerJob.Work, TFEngineerPanel.Sentry);
+        // Everything done: the wrench stays on the gun, but with no metal and nothing feeding him he goes for it, as stock's tactical
+        // monitor does whenever the wrench in hand has none (CTFBot::IsAmmoLow, tf_bot.cpp:2608-2612; tf_bot_tactical_monitor.cpp:314-317).
+        return Costly(true, metal, fed, TFEngineerPanel.Sentry);
     }
 
-    /// <summary>A swing that spends metal (a repair, an upgrade): with none and no dispenser feeding him, metal first.</summary>
+    /// <summary>A swing that spends metal (a repair, an upgrade, the idle wrench): with none and no top-level dispenser feeding him, metal first.</summary>
     private static TFEngineerStep Costly(bool spends, int metal, bool fed, int kind)
         => spends && metal <= 0 && !fed ? new(TFEngineerJob.Metal, kind) : new(TFEngineerJob.Work, kind);
 }
