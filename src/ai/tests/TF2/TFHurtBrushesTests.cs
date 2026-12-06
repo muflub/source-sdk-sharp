@@ -14,6 +14,8 @@ namespace SourceSharp.Ai.Tests.TF2;
 /// </summary>
 public sealed class TFHurtBrushesTests
 {
+    private const string Mossrock = "reads cp_mossrock.bsp from the TF2 content `make setup` links, which a runner does not have";
+
     /// <summary>A box brush x 0-100, y 0-100, z 0-100, as its six planes.</summary>
     private static HurtPlane[] Box(float x0, float y0, float z0, float x1, float y1, float z1) =>
     [
@@ -90,7 +92,7 @@ public sealed class TFHurtBrushesTests
     /// TFBotGame reads a level's brushes from its map file through the engine's files as the level loads, and hands them to
     /// each decider: cp_mossrock's 23 volumes; no file, none (its zones then answer by their boxes).
     /// </summary>
-    [Fact]
+    [NotOnCiFact(Mossrock)]
     public void TheBotGameHandsItsDecidersTheLevelsHurtBrushesFromItsMapFile()
     {
         string path = ServerNav.TF2Nav.BspPath("cp_mossrock");
@@ -115,7 +117,7 @@ public sealed class TFHurtBrushesTests
     /// their boxes) and does not throw out of the level's init: 2,000 bytes that are no BSP, and cp_mossrock with its planes
     /// lump pointed at one unpacked plane in its header.
     /// </summary>
-    [Fact]
+    [NotOnCiFact(Mossrock)]
     public void AMapFileThatCannotBeReadLeavesTheLevelWithNoBrushes()
     {
         string path = ServerNav.TF2Nav.BspPath("cp_mossrock");
@@ -134,7 +136,7 @@ public sealed class TFHurtBrushesTests
     /// z -968 to -336) matched by its box; its brushes leave the floor east of model 66 the Heavy landed on alive, (920 -712 -364),
     /// and hold a point deep inside, (1300 -2000 -900).
     /// </summary>
-    [Fact]
+    [NotOnCiFact(Mossrock)]
     public async Task CpMossrocksKillBrushesAreRead()
     {
         string path = ServerNav.TF2Nav.BspPath("cp_mossrock");
