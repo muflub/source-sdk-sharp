@@ -56,4 +56,12 @@ public interface IRobotStatusSink
     /// </summary>
     RobotStatusAnswer Weaken(EntityHandle robot, IReadOnlyList<StatAmount> stats, double seconds, EntityHandle hero, string skillId,
                              string target);
+
+    /// <summary>
+    /// A shove of <paramref name="velocity"/> (a velocity change) on <paramref name="robot"/>,
+    /// from the <paramref name="hero"/>'s skill <paramref name="skillId"/>, less the robot's
+    /// knockback resistance as <c>knock_up</c>'s is; a robot that shrugs off throws (the
+    /// Tank) answers <see cref="RobotStatusAnswer.Immune"/>.
+    /// </summary>
+    RobotStatusAnswer Shove(EntityHandle robot, Vector velocity, EntityHandle hero, string skillId);
 }

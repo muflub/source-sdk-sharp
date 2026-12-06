@@ -19,13 +19,17 @@ public sealed record SpellDef(
     RankCurve ManaCost,
     RankCurve Cooldown,
     RankCurve Smarts,
-    IReadOnlyList<EffectDef> Effect) : IContentRow;
+    IReadOnlyList<EffectDef> Effect) : IContentRow
+{
+    /// <summary>What the spell does, in a line (its tome's and the spellbook's copy; tools/descent-content-tokens writes it as a token).</summary>
+    public string Description { get; init; } = "";
+}
 
 /// <summary>
 /// spells.json. Load errors: R17's (an item base named, an id or name that is an item
 /// base's, a family named at all, no damage type or an unknown one), an id or name that is a
 /// skill's, a max rank other than skill_settings' spell rank cap, a Smarts requirement that
-/// falls from one rank to the next, and the effects' own rules.
+/// falls from one rank to the next, no description (or an empty one), and the effects' own rules.
 /// </summary>
 public sealed class SpellTable : RowTable<SpellDef>
 {
@@ -37,13 +41,18 @@ public sealed class SpellTable : RowTable<SpellDef>
         int ranks = Math.Clamp(maxRank, 1, 100);
         return new SpellDef(f.Str("id"), f.Str("name"), maxRank, f.StrOr("damageType", null), f.StrOr("scope", null),
             SkillChecks.Curve(f, "manaCost", ranks, 0), SkillChecks.Curve(f, "cooldown", ranks, 0),
-            SkillChecks.Curve(f, "smarts", ranks, 0), SkillChecks.ReadEffects(f, ranks));
+            SkillChecks.Curve(f, "smarts", ranks, 0), SkillChecks.ReadEffects(f, ranks))
+        {
+            Description = f.Str("description"),
+        };
     }
 
     protected override void ValidateRow(DescentContent content, SpellDef row, ContentErrors errors)
     {
         string t = Name;
         SkillChecks.Identity(content, errors, t, row.Id, row.Name);
+        if (row.Description.Trim().Length == 0)
+            errors.Add(t, row.Id, ContentRule.Malformed, "'description' is empty");
         if (content.TryGet<Table<SkillDef>>(ContentTables.Skills, out var skills))
         {
             if (skills.Contains(row.Id))

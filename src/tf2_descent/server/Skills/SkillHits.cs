@@ -43,7 +43,7 @@ public sealed class SkillHits(TFDamageScopes scopes) : ISkillHits
 /// A word with no TF condition here is not bound on a player, by name:
 /// <c>crit_immune</c>, <c>no_ammo</c>, <c>no_reload</c>, <c>no_fall_damage</c>,
 /// <c>air_control</c> (the parachute's own), <c>knock_up</c>, <c>emp_stun</c>,
-/// <c>stun</c>, <c>slowed</c>, <c>burn</c> (each needs a TF arm with
+/// <c>stun</c>, <c>slowed</c>, <c>burn</c>, <c>bleed</c> (each needs a TF arm with
 /// parameters, an attacker or an attribute rather than a condition), and the
 /// passive and cleanse words, which are not conditions to add.
 /// </summary>
@@ -56,6 +56,9 @@ public static class SkillConditions
         "mini_crit_marked" => TFCond.Markedfordeath,
         "invulnerable" => TFCond.InvulnerableUserBuff,
         "slow_fall" => TFCond.ParachuteDeployed,
+        "stealth" => TFCond.StealthedUserBuff,
+        "speed_boost" => TFCond.SpeedBoost,
+        "air_dash" => TFCond.HalloweenSpeedBoost,
         _ => null,
     };
 

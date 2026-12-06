@@ -55,6 +55,22 @@ public sealed class SpellRules
 
     public SpellDef Spell(string id) => Find(id) ?? throw new ArgumentException($"'{id}' is not a spell", nameof(id));
 
+    /// <summary>The class a spell carries as the runtime casts it (<see cref="AsSkill"/>): no hero class's, no tab's.</summary>
+    public const string SpellClass = "spell";
+
+    /// <summary>
+    /// The spell as the skills runtime casts it from the bar: an action of the spell's id,
+    /// name, damage type, costs and effects, with no tree (class <see cref="SpellClass"/>,
+    /// no tab, tier, prerequisite or synergy). The runtime's numbers still come from
+    /// <see cref="Cast"/>, which reads the spell's rank and its Smarts requirement.
+    /// </summary>
+    public SkillDef AsSkill(string id)
+    {
+        var spell = Spell(id);
+        return new SkillDef(spell.Id, spell.Name, SpellClass, "", 0, SkillKind.Action, spell.MaxRank, spell.DamageType, null,
+            spell.ManaCost, spell.Cooldown, null, [], [], [], null, spell.Effect);
+    }
+
     /// <summary>The rank the hero has read the spell to (0: never read).</summary>
     public static int Rank(HeroSheet sheet, string id) => sheet.SpellRanks.TryGetValue(id, out var r) ? r : 0;
 

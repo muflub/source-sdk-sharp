@@ -274,6 +274,29 @@ public sealed class RobotStatusEffectsTests
     }
 
     [Fact]
+    public void A_shove_moves_the_body_along_it()
+    {
+        var k = Make();
+        var (_, body) = k.Rig.Lent("soldier");
+        Tick(k, 20);
+        var before = body.Position;
+
+        Assert.Equal(RobotStatusAnswer.Applied, k.Sink.Shove(body.Handle, new SourceSharp.Abi.Vector(600, 0, 200), Hero, "overheal"));
+        Tick(k, 10);
+
+        Assert.True(body.Position.X > before.X + 20f, $"at {body.Position}, was {before}");
+    }
+
+    [Fact]
+    public void The_tank_shrugs_a_shove()
+    {
+        var k = Make();
+        var (_, body) = k.Rig.Lent("tank");
+
+        Assert.Equal(RobotStatusAnswer.Immune, k.Sink.Shove(body.Handle, new SourceSharp.Abi.Vector(600, 0, 200), Hero, "overheal"));
+    }
+
+    [Fact]
     public void A_knock_up_throws_the_body_up()
     {
         var k = Make();

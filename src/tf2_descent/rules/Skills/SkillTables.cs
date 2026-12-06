@@ -388,7 +388,11 @@ public static class SkillChecks
                 sf.End();
             }
             list.Add(new EffectDef(spec.Primitive, x.StrOr("trigger", null), x.StrOr("target", null), x.StrOr("family", null),
-                ps, stats, x.Strings("conditions"), x.StrOr("capacity", null)));
+                ps, stats, x.Strings("conditions"), x.StrOr("capacity", null))
+            {
+                Particle = x.StrOr("particle", null),
+                Sound = x.StrOr("sound", null),
+            });
             x.End();
         }
         return list;
@@ -515,6 +519,10 @@ public static class SkillChecks
                 errors.Add(table, row, ContentRule.OutOfRange, $"{where}: 'target' is '{target}', not one of {string.Join(", ", Primitives.Targets)}");
             foreach (var c in e.Conditions.Where(c => !Primitives.Conditions.Contains(c)))
                 errors.Add(table, row, ContentRule.OutOfRange, $"{where}: condition '{c}' is not a condition");
+            if (e.Particle is { } particle && particle.Trim().Length == 0)
+                errors.Add(table, row, ContentRule.Malformed, $"{where}: 'particle' is empty");
+            if (e.Sound is { } sound && sound.Trim().Length == 0)
+                errors.Add(table, row, ContentRule.Malformed, $"{where}: 'sound' is empty");
             if (e.Capacity is { } cap && (e.Primitive != Primitive.Passive || !Primitives.Capacities.Contains(cap)))
                 errors.Add(table, row, ContentRule.OutOfRange, $"{where}: 'capacity' '{cap}' is not a store a passive sizes");
             if (e.Family is { } family)

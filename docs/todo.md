@@ -282,16 +282,6 @@ VEC_VIEW for the first tick in a new class, a commandless bot's for good; it
 does not touch hitboxes, only a still dev bot used as a shooter. Owner: TF2
 player spawn.
 
-## Depth 13 at seed 1 does not lint clean (2026-11-22)
-
-`MapGen descent-rooms <dir> --seed 1 --depth 13` refuses its library:
-`stope_b-ew-h-j.b1` dresses a nature/underworld_rockwall001 set brush
-(950 882 16)-(1034 958 22) past the cell's east edge (`inside_cell`,
-`dress_in_brush`). Found comparing every depth at seeds 0 and 1 before and
-after the dresser speedup (PR #43): the old code refuses it identically, and
-every other depth at both seeds lints clean. The facts dress seed 0, so
-nothing holds seed 1. Owner: the Descent map work.
-
 ## A bot standing on an enemy's head is not on the ground for its jump program (2026-11-24)
 
 Staged on ss_ai_tf_jump (round 2 lane r2s1, `.scratch/r2s1-stage3-garden` at 5a213e3755): a Soldier's 250 u ledge

@@ -6,6 +6,8 @@ using TF2.Descent.Rules;
 using TF2.Descent.Rules.World;
 using TF2.Descent.Server.Hero;
 using TF2.Descent.Server.Skills;
+using TF2.Server.Player;
+using TF2.Shared;
 
 namespace TF2.Descent.Server.Lamp;
 
@@ -34,6 +36,15 @@ public interface IHeroVisibility
     /// farther (horde.json <c>sight.beaconReachScale</c>). False while his lamp is out.
     /// </summary>
     bool Beacon(EntityHandle hero);
+
+    /// <summary>
+    /// Whether no robot sees <paramref name="hero"/> at all, however near: he is stealthed (the
+    /// stock Stealth spell's TF_COND_STEALTHED_USER_BUFF) and nothing on him gives him away, as
+    /// stock's bots ignore a stealthed enemy unless he burns, bleeds or is jarated
+    /// (tf_bot_vision.cpp:262-288). The session folds it into the hero's veil as the respawn
+    /// grace's <c>Hidden</c>: a sight held is lost at once.
+    /// </summary>
+    bool Unseen(EntityHandle hero);
 }
 
 /// <summary>
@@ -64,7 +75,8 @@ public sealed class DescentDarkConVar : FloatConVar { }
 /// his pose so a replay reads what the game read).</para>
 /// </summary>
 [SideService(Side.Server, As = [typeof(IHeroVisibility)])]
-public sealed class HeroVisibility(HeroLamps lamps, Heroes heroes, ILampWorld world, TF2DescentRules rules, DescentDarkConVar dark, SkillCasters casters)
+public sealed class HeroVisibility(HeroLamps lamps, Heroes heroes, ILampWorld world, TF2DescentRules rules, DescentDarkConVar dark, SkillCasters casters,
+                                    ITFPlayerConditions conditions)
     : IHeroVisibility
 {
     private LampSettings Lamp => rules.Content.Lamp;
@@ -93,6 +105,10 @@ public sealed class HeroVisibility(HeroLamps lamps, Heroes heroes, ILampWorld wo
     public bool Beacon(EntityHandle hero) =>
         heroes.Of(hero.EntryIndex) is { Sheet: { } sheet } h && lamps.Lit(h) && casters.Of(h.PlayerIndex) is { } caster
         && rules.Skills.ToggledOn(sheet, caster.State.Toggles, BeaconCondition);
+
+    public bool Unseen(EntityHandle hero) =>
+        (conditions.InCond(hero, TFCond.StealthedUserBuff) || conditions.InCond(hero, TFCond.StealthedUserBuffFading))
+        && !conditions.InCond(hero, TFCond.Burning) && !conditions.InCond(hero, TFCond.Bleeding) && !conditions.InCond(hero, TFCond.Urine);
 
     public string Describe(EntityHandle hero) =>
         string.Create(CultureInfo.InvariantCulture,

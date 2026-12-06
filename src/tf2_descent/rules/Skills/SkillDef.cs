@@ -71,6 +71,15 @@ public sealed record EffectDef(
         : throw new ArgumentException($"'{param}' is not a parameter of {Spec.Name}", nameof(param));
 
     public bool DealsDamage => Spec.DealsDamage;
+
+    /// <summary>
+    /// A TF2 particle system shown where the effect goes off (<c>{team}</c> reads the
+    /// caster's team, <c>red</c> or <c>blue</c>, as the stock spellbook's names do); null for none.
+    /// </summary>
+    public string? Particle { get; init; }
+
+    /// <summary>A TF2 script sound played where the effect goes off; null for none.</summary>
+    public string? Sound { get; init; }
 }
 
 /// <summary>

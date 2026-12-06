@@ -67,6 +67,12 @@
   { "id": "tome_lightning_ball", "name": "Tome of Lightning Ball", "kind": "consumable", "slot": "none", "level": 1, "value": 60 },
   { "id": "tome_pumpkin_mirv", "name": "Tome of Pumpkin MIRV", "kind": "consumable", "slot": "none", "level": 1, "value": 60 },
   { "id": "tome_blast_jump", "name": "Tome of Blast Jump", "kind": "consumable", "slot": "none", "level": 1, "value": 60 },
+  { "id": "tome_bats", "name": "Tome of Swarm of Bats", "kind": "consumable", "slot": "none", "level": 1, "value": 60 },
+  { "id": "tome_overheal", "name": "Tome of Overheal", "kind": "consumable", "slot": "none", "level": 1, "value": 60 },
+  { "id": "tome_stealth", "name": "Tome of Stealth", "kind": "consumable", "slot": "none", "level": 1, "value": 60 },
+  { "id": "tome_teleport", "name": "Tome of Shadow Leap", "kind": "consumable", "slot": "none", "level": 1, "value": 60 },
+  { "id": "tome_athletic", "name": "Tome of Minify", "kind": "consumable", "slot": "none", "level": 1, "value": 60 },
+  { "id": "tome_meteor_shower", "name": "Tome of Meteor Shower", "kind": "consumable", "slot": "none", "level": 1, "value": 60 },
 
   { "id": "crate_rocket_launcher", "name": "Sealed Crate: Rocket Launchers", "kind": "crate", "slot": "none", "level": 1, "contains": ["rocket_launcher", "liberty_launcher", "direct_hit", "black_box"], "value": 0 },
   { "id": "crate_shotgun", "name": "Sealed Crate: Shotguns", "kind": "crate", "slot": "none", "level": 1, "contains": ["shotgun", "reserve_shooter"], "value": 0 },

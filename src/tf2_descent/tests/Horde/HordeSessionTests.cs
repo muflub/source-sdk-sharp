@@ -76,6 +76,11 @@ internal sealed class RigVisibility : TF2.Descent.Server.Lamp.IHeroVisibility
     public bool Beacons { get; set; }
 
     public bool Beacon(EntityHandle hero) => Beacons;
+
+    /// <summary>Whether every hero is stealthed past a robot's notice (no, unless a fact sets it).</summary>
+    public bool Stealthed { get; set; }
+
+    public bool Unseen(EntityHandle hero) => Stealthed;
 }
 
 internal sealed class NoLandings : IHeroLandings

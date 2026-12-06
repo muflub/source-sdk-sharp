@@ -12,7 +12,10 @@ public enum Primitive
     Projectile,
     /// <summary>A trace that deals <c>damage</c> to what it hits within <c>range</c>.</summary>
     Hitscan,
-    /// <summary>Damage in a sphere: at the caster, or at a marked point after <c>delay</c>, in <c>count</c> shells across <c>area</c>.</summary>
+    /// <summary>
+    /// Damage in a sphere: at the caster, or at a marked point after <c>delay</c>, in <c>count</c> shells across <c>area</c>;
+    /// with a <c>duration</c> the shells fall one after another across it, scattered over the area (a shower).
+    /// </summary>
     AreaBurst,
     /// <summary>A timed field around the caster: everyone of <c>target</c> within <c>radius</c> gets its stats and conditions.</summary>
     Aura,
@@ -36,6 +39,10 @@ public enum Primitive
     Triggered,
     /// <summary>Robots within <c>radius</c> target the caster for <c>duration</c> (a threat-table entry).</summary>
     Threat,
+    /// <summary>The caster moves to the point the aim marks within <c>range</c>, where a standing hero fits (the stock teleport spell's landing).</summary>
+    Teleport,
+    /// <summary>Every enemy within <c>radius</c> of the caster is shoved away from him by <c>impulse</c>, and up by <c>lift</c>.</summary>
+    Push,
 }
 
 /// <summary>A primitive's JSON name, the parameters it takes (each a <see cref="RankCurve"/>), and their defaults.</summary>
@@ -66,7 +73,7 @@ public static class Primitives
         new(Primitive.Hitscan, "hitscan", ["damage", "range"],
             new Dictionary<string, double> { ["count"] = 1, ["spreadDeg"] = 0 }, true),
         new(Primitive.AreaBurst, "area_burst", ["damage", "radius"],
-            new Dictionary<string, double> { ["delay"] = 0, ["count"] = 1, ["area"] = 0 }, true),
+            new Dictionary<string, double> { ["delay"] = 0, ["count"] = 1, ["area"] = 0, ["duration"] = 0 }, true),
         new(Primitive.Aura, "aura", ["radius", "duration"], new Dictionary<string, double>(), false),
         new(Primitive.Buff, "buff", ["duration"], new Dictionary<string, double> { ["radius"] = 0 }, false),
         new(Primitive.Debuff, "debuff", ["duration"], new Dictionary<string, double> { ["radius"] = 0, ["bossDuration"] = 0 }, false),
@@ -85,6 +92,8 @@ public static class Primitives
                 ["bonusDamagePct"] = 0,
             }, false),
         new(Primitive.Threat, "threat", ["radius", "duration"], new Dictionary<string, double>(), false),
+        new(Primitive.Teleport, "teleport", ["range"], new Dictionary<string, double>(), false),
+        new(Primitive.Push, "push", ["radius", "impulse"], new Dictionary<string, double> { ["lift"] = 0 }, false),
     ];
 
     public static PrimitiveSpec? Find(string name) => All().FirstOrDefault(p => p.Name == name);
@@ -145,6 +154,10 @@ public static class Primitives
         "orders_stack",      // issuing an Order no longer cancels the one in force
         "blast_jumping",     // the hero is BlastJumping until it lands (a mana-cast jump counts as one)
         "burn",              // the target burns (E9's burn on a robot)
+        "bleed",             // the target bleeds (E9's bleed on a robot)
+        "stealth",           // the hero is stealthed (TF_COND_STEALTHED_USER_BUFF): robots do not see him
+        "speed_boost",       // the hero runs faster (TF_COND_SPEED_BOOST)
+        "air_dash",          // the hero can jump again in the air (TF_COND_HALLOWEEN_SPEED_BOOST's CanAirDash)
         "lamp_beacon",       // robots see the hero's lit lamp from farther (horde.json sight.beaconReachScale; Lamplighter, L26)
     ];
 

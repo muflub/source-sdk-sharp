@@ -4,6 +4,8 @@ using SourceSharp.Abi;
 using SourceSharp.Server;
 using SourceSharp.Shared;
 
+using TF2.Server.Combat;
+
 namespace TF2.Descent.Server.Hero;
 
 /// <summary>
@@ -18,7 +20,7 @@ namespace TF2.Descent.Server.Hero;
 /// </summary>
 [ScriptedEntity(EntityClass, ScriptedEntityKind.Item)]
 [Precache(PrecacheKind.Model, Model)]
-public sealed class HeroDummy(DamageHitGroups hits) : ScriptedEntity
+public sealed class HeroDummy(DamageHitGroups hits) : ScriptedEntity, ITFBossVictim
 {
     public const string EntityClass = "tf2_descent_dummy";
 
@@ -41,6 +43,10 @@ public sealed class HeroDummy(DamageHitGroups hits) : ScriptedEntity
     public void SetPool(int health) => Health = Math.Max(1, health);
 
     public override bool RunsDamageRules => true;
+
+    /// <summary>The dummy measures what a hit on a robot does, so it pays the on-hit
+    /// walk as a robot body does (<see cref="ITFBossVictim"/>).</summary>
+    public bool IsBoss => true;
 
     public override bool TakesDamage => true;
 

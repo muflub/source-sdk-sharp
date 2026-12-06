@@ -8,6 +8,8 @@ the tables, never by hand:
 
     #Descent_SkillName_<skill id>   the skill's "name"     (skills.json)
     #Descent_SkillTab_<tab id>      the tab's "name"       (skill_tabs.json)
+    #Descent_SpellName_<spell id>   the spell's "name"     (spells.json)
+    #Descent_SpellDesc_<spell id>   the spell's "description" (spells.json)
     #Descent_Req_<attribute>_<min>  "Requires Aim 30"      (item_bases.json "requires")
     #Descent_ReqLevel_<level>       "Requires level 6"     (item_bases.json "level", above 1)
 
@@ -41,6 +43,9 @@ def rows():
         out.append((f"Descent_SkillTab_{tab['id']}", tab["name"]))
     for skill in load("skills"):
         out.append((f"Descent_SkillName_{skill['id']}", skill["name"]))
+    for spell in load("spells"):
+        out.append((f"Descent_SpellName_{spell['id']}", spell["name"]))
+        out.append((f"Descent_SpellDesc_{spell['id']}", spell["description"]))
     # The item tooltip's requirement line, one token a requirement an item base names.
     names = {a["id"]: a["name"] for a in load("attributes")}
     requirements, levels = set(), set()

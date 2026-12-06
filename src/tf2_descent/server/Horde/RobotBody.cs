@@ -4,6 +4,7 @@ using SourceSharp.Ai;
 using TF2.Descent.Ai.Bodies;
 using TF2.Descent.Ai.Roster;
 using TF2.Descent.Shared;
+using TF2.Server.Combat;
 
 namespace TF2.Descent.Server.Horde;
 
@@ -62,7 +63,7 @@ namespace TF2.Descent.Server.Horde;
 [Precache(PrecacheKind.ParticleSystem, Champions.ChampionTeleports.Out)]
 [Precache(PrecacheKind.ParticleSystem, Champions.ChampionTeleports.In)]
 [Precache(PrecacheKind.Material, RobotDrawing.UberMaterial)]
-public sealed class RobotBody(IEngineEntityRender render, IServerSkins skins) : ScriptedEntity
+public sealed class RobotBody(IEngineEntityRender render, IServerSkins skins) : ScriptedEntity, ITFBossVictim
 {
     [NetState] public RobotNetState State = new();
 
@@ -109,6 +110,15 @@ public sealed class RobotBody(IEngineEntityRender render, IServerSkins skins) : 
     public bool Running { get; private set; }
 
     public override bool RunsDamageRules => true;
+
+    /// <summary>
+    /// Whether a hit on the body pays the hitting weapon's whole on-hit walk
+    /// (<see cref="ITFBossVictim"/>: a Blutsauger heals off it, an Ubersaw fills
+    /// off it): every robot but the Tank, as a robot stands where MvM's robot
+    /// players stand. The Tank is stock's <c>CTFTankBoss</c>, whose hits stop
+    /// the walk at the ammo refund.
+    /// </summary>
+    public bool IsBoss => _model != RobotLooks.TankModel;
 
     /// <summary>A lent, living body is lag compensated (CR7): a hero with latency hits it where he drew it.</summary>
     public override bool LagCompensated => !Parked && _health > 0;

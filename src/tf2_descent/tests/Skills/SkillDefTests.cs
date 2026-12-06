@@ -184,9 +184,10 @@ public sealed class SkillDefTests
     public void Every_primitive_of_the_spec_is_in_the_vocabulary()
     {
         // plan_descent_logic RU6's list: projectile, hitscan, area burst, aura, buff, summon,
-        // dash, heal, passive, charge, toggle with drain, triggered passive, threat.
+        // dash, heal, passive, charge, toggle with drain, triggered passive, threat; and the stock
+        // spellbook's (§8.6, 2026-12-05): teleport, push.
         string[] names = ["projectile", "hitscan", "area_burst", "aura", "buff", "debuff", "summon", "dash", "heal",
-            "passive", "charge", "toggle", "triggered", "threat"];
+            "passive", "charge", "toggle", "triggered", "threat", "teleport", "push"];
 
         Assert.Equal(names, Primitives.All().Select(p => p.Name));
         Assert.All(Primitives.All(), p => Assert.Equal(p.Primitive, Primitives.Find(p.Name)!.Primitive));

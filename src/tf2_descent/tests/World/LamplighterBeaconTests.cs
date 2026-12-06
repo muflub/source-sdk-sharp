@@ -36,7 +36,8 @@ public sealed class LamplighterBeaconTests
     {
         var world = new World();
         _lamps = new HeroLamps(new ModeOn(), _rig.Heroes.Heroes, _rig.Heroes.Rules, world, _rig.Heroes.Log);
-        _visibility = new HeroVisibility(_lamps, _rig.Heroes.Heroes, world, _rig.Heroes.Rules, DeclaredConVars.Holding<DescentDarkConVar>("-1"), _rig.Casters);
+        _visibility = new HeroVisibility(_lamps, _rig.Heroes.Heroes, world, _rig.Heroes.Rules, DeclaredConVars.Holding<DescentDarkConVar>("-1"), _rig.Casters,
+                                         new RigConditions());
         _rig.Join(level: 15);
         _rig.Learn("lamplighter", 5);
         _rig.Slot(1, "lamplighter");

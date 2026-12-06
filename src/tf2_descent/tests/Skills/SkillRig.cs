@@ -191,6 +191,22 @@ internal sealed class SkillRig
             Heals.Add((player, amount, Tick));
             return (int)amount;
         }
+
+        /// <summary>The points a standing hull does not fit at (every other point fits).</summary>
+        public HashSet<Vector> Solid { get; } = [];
+        public List<Vector> HullAsks { get; } = [];
+        public List<(EntityHandle Player, Vector Feet)> Teleports { get; } = [];
+        public List<(string? Particle, string? Sound, Vector At, EntityHandle Follow)> Shown { get; } = [];
+
+        public bool HullFits(Vector feet, EntityHandle pass)
+        {
+            HullAsks.Add(feet);
+            return !Solid.Contains(feet);
+        }
+
+        public void Teleport(EntityHandle player, Vector feet) => Teleports.Add((player, feet));
+
+        public void Show(string? particle, string? sound, Vector at, EntityHandle follow) => Shown.Add((particle, sound, at, follow));
     }
 
     /// <summary>What each hero was told, and each skill bar sent.</summary>
@@ -229,6 +245,14 @@ internal sealed class SkillRig
                                         EntityHandle hero, string skillId, string target)
         {
             Weakened.Add((robot, stats, seconds, skillId, target));
+            return Answer;
+        }
+
+        public List<(EntityHandle Robot, Vector Velocity, string Skill)> Shoves { get; } = [];
+
+        public RobotStatusAnswer Shove(EntityHandle robot, Vector velocity, EntityHandle hero, string skillId)
+        {
+            Shoves.Add((robot, velocity, skillId));
             return Answer;
         }
     }
