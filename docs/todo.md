@@ -89,8 +89,13 @@ was not the cause. Owner: whoever takes bot-game speed next.
 
 From batch 13's lane reviews (round 2 wave 3), one row each with its change pointer. Owner: the class lane named.
 
-- r3sol: a same-kit A/B of the Direct Hit's sentry focus against a focus-off arm, read by the count of sentries
-  Soldiers destroyed (`b7c2ebbaa2`; the shot `TFSoldierSplash.cs`, `b9c1a0bf99`).
+- r3sol: the Direct Hit's sentry focus is entered little. Lane r5sol led its look onto the gun (5b35df41ff) and set its
+  view gate at the gun's half width (f5c22d4397); A/B at 85055e6b3c, cp_granary, dedicated, 6 runs an arm: Soldier-scored
+  sentry kills 1.7+-1.7 focus on, 0.7+-0.5 off (not significant); direct rockets 3.5 a run [5 3 0 0 4 9], held decides
+  9.5 a run at 14.7 degrees off (19.6 before the lead). The branch is small: in the first A/B the focus arm held 40 of its
+  155 loaded decides and the off arm took 203, two runs of six never entered it, and a run killed a sentry with no direct
+  rocket, so most Soldier sentry kills come from outside it. More would need the Soldiers to seek the sentry's scene
+  (`TFSoldierSplash.cs`, `Scene`; `TFSoldierPlay.cs`, `Shell`). The default stays 1 (user 2026-11-26).
 - r3pyr: the Pybro's sapper swing, its reach and how long it holds (`TFPyro.Pybro.cs`, `6e59017de2`).
 - r3pyr: a one-team Pyroshark A/B with a cap on its wait (`TFPyro.cs`, the Pyroshark pin-only at `62c829c680`).
 - r3pyr: the build stamp in `tools/ai-tf-class`'s report, so a measure names the DLLs it ran.
@@ -141,14 +146,7 @@ lane named.
   props and moveables, not players). Building hits are told since the hurt-hook fix (pinned ctf_2fort Demoman/Engineer,
   6 runs an arm: 8 and 3 building hits, against 0), but none found a sentry the bot had not seen, and no live stage has
   yet hidden one from sight and shown its number (a spawned prop_dynamic crate in front of it did not).
-- r4hit: the hit shot's repeat at the same floor misses a body its first blast threw (`hitcorner`, Soldier 600 u off:
-  8 hit-shot rockets, 0 hits). Aim the repeat where the body was thrown (the blast's push from the hit place), or
-  let it go to the search.
 - r4hit: one HL2MP A/B of the sense (the r3hit row's last part), not run.
-- r4hit (review): the prefire's costly branch (`TFDecider.Prefire.cs`, `costly`) was nearly unreachable when measured
-  from the body middle alone; the feet distance and the 30 u closing margin now reach it (fact
-  `AHitShotThatWouldBurstInsideTheRadiusAfterHisClosingIsRefusedUnderTheFloor`). Check it still counts as the review
-  meant once a live corner run with the margin is taken.
 - r3med: the spawn-room class re-evaluation (stock's `tf_bot_reevaluate_class_in_spawnroom`,
   `tf_bot_behavior.cpp:152-173`), without which the Medic's class keep never acts (`TFMedicClassKeep.cs`).
 - r3med: the Medic's `Push()` (`TFMedicHeal.cs`, the Über pop's push) changed as the lane's hand-back proposes.
@@ -157,6 +155,14 @@ lane named.
 - r3med: the Pocket's jump hold refuses a blast link after `JumpPays` accepted it, so the route is not told
   (`TFDecider.Soldier.cs`, `PocketHoldsJump`); tell it through `Jumps.Floor`/`LinkRefused`, or veto only the book's jumps.
 - r3med: no hysteresis at the beam's 450 u reach (`TFMedicPocket.cs`): hold a taken pocket to `BeamHold` (540 u).
+- r5sol: the jump simulation takes no water scale (`BlastJumpSim.cs`, `SelfDamageScale(..., inWater: false)`),
+  so a rocket jump from water is planned with the airborne 0.6; the bot now senses water (`SelfFlags.InWater`,
+  2a19ccdbc8): pass it to the sim (owner: the jump lane).
+- r5sol (review r5-sol3): the weapon-script test fixtures are stale against the live scripts (read from the game's VPK by
+  review r5-sol3): `src/tf2/tests/TestData/weapons-extra/tf_weapon_rocketlauncher_directhit.txt` and
+  `tf_weapon_rocketlauncher_airstrike.txt` say Damage 100 and `tf_weapon_particle_cannon.txt` 12, where the live scripts
+  say 90 for all three. A rocket's own pass now takes the script's damage (85055e6b3c), so a fact that loads them would
+  price a self blast at 100 or 12: refresh them from the live scripts (owner: tf2).
 - landing: the Demoman's sentry laying could end on the feed's building line (`AiEventKind.BuildingDestroyed`, now
   fired) instead of two unseen sets (`TFDemomanSentry.cs`, the `LayingEnds` divergences row).
 
