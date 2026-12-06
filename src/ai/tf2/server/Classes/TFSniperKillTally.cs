@@ -204,9 +204,15 @@ public sealed class TFSniperHitTally(TFDamageRecords records, TFSniperKillCounts
             counts.NoteHit(hurt.Attacker.EntryIndex, kind);
     }
 
-    /// <summary>What a hit counts as: an arrow (and a headshot), a rifle shot (and a headshot), a club's swing (and a crit); nothing for another weapon.</summary>
+    /// <summary>
+    /// What a hit counts as: an arrow (and a headshot), a rifle shot (and a headshot), a club's swing (and a crit); nothing for
+    /// another weapon, nor for a burn's or a bleed's tick (stock's IsDOTDmg kinds, tf_shareddefs.h:1295-1301), which carries
+    /// the weapon that lit or cut (a burning arrow's afterburn, a Tribalman's Shiv's bleed) but is no arrow or swing.
+    /// </summary>
     public static IEnumerable<TFSniperHit> Kinds(in TFHitRecord hit)
     {
+        if (hit.Custom is TFDamageCustom.Burning or TFDamageCustom.BurningFlare or TFDamageCustom.BurningArrow or TFDamageCustom.Bleeding)
+            return [];
         bool head = TFSniperKillTally.IsHeadshot(hit.Custom);
         return hit.Weapon switch
         {

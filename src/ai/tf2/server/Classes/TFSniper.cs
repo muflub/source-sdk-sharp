@@ -70,6 +70,22 @@ public static class TFSniperClass
         return need <= TFSniperRifleBehaviour.DamageMin ? 0f : MathF.Min(need, TFSniperRifleBehaviour.DamageMax);
     }
 
+    /// <summary>
+    /// The index of a watch's first spot (stock's band leads the list, <paramref name="stock"/> long, of <paramref name="n"/>).
+    /// A lone Sniper's is drawn by <paramref name="draw"/> (its slot and a coin) among the band, else among the list. With more
+    /// Snipers on the team, the spot at the bot's <paramref name="rank"/> among them: the band's spots go one to each, and the
+    /// Snipers past them take the whole list's next spots (the r3 review's finding 4: with one band spot, every Sniper of a team
+    /// drew it).
+    /// </summary>
+    public static int FirstSpot(int stock, int n, int draw, int rank, int snipers)
+    {
+        if (n <= 0)
+            return 0;
+        if (snipers <= 1)
+            return draw % (stock > 0 ? stock : n);
+        return rank % n;
+    }
+
     /// <summary>A body with a Medic beside it is guessed overhealed by this much (ours: stock's overheal is +50 %).</summary>
     public const float OverhealGuess = 1.5f;
 }
@@ -153,10 +169,13 @@ public sealed partial class TFDecider
         /// <summary>
         /// A melee that crits what would mini-crit (the Bushwacka's minicrits_become_crits, items_game 232; the game's
         /// TFDamageModifyRules turns the mini-crit a Jarated or marked victim takes into a crit: 65 to 195). With it, a near enemy
-        /// the bot fights is jarred when the jar is ready (within <see cref="CritJarReach"/>), and a soaked or marked one in reach is
-        /// swung at (the melee taken within <see cref="CritSwingReach"/>, kept to <see cref="CritGiveUp"/>): no long walk to melee.
+        /// the bot fights is jarred when the jar is ready (within <see cref="CritJarReach"/>, no further than the swing is taken, so
+        /// the one soaked is one the bot swings at), and a soaked or marked one in reach is swung at (the melee taken within
+        /// <see cref="CritSwingReach"/>, kept to <see cref="CritGiveUp"/>): no long walk to melee. While that jar is out, and for
+        /// <see cref="CritJarSoakSeconds"/> after it leaves (its flight at the reach and the soak showing), the bot closes rather
+        /// than backs off (the r3 review's finding 3: it backed out of the swing's reach during its own throw).
         /// </summary>
-        public const float CritJarReach = 450f, CritSwingReach = 300f, CritGiveUp = 350f;
+        public const float CritSwingReach = 300f, CritGiveUp = 350f, CritJarReach = CritSwingReach, CritJarSoakSeconds = 0.6f;
 
         /// <summary>The attribute class of a melee that crits what would mini-crit.</summary>
         public const string MiniCritsBecomeCrits = "minicrits_become_crits";
@@ -215,8 +234,8 @@ public sealed partial class TFDecider
         private bool _jarForCrit;
 
         // The crit melee.
-        private Tick _critSwingAt = new(-100000);
-        private long _critJars, _critSwings, _meleeKills, _critKills;
+        private Tick _critSwingAt = new(-100000), _critJarAt = new(-100000);
+        private long _critJars, _critSwings, _meleeKills, _critKills, _critJarCloses;
 
         // The airborne counter: the scoped aim on a jumper, the shots that went at one, their hits.
         private bool _aimAirborne, _shotAirborne;
@@ -248,6 +267,13 @@ public sealed partial class TFDecider
         private bool TargetSoaked => D._targetSighted && D._target is { } t && D._view.TryActor(t.Id, out ActorFacts f) && (f.Conditions & MiniCritConditions) != 0;
 
         /// <summary>Whether the melee goes to the target now for its crit: a crit melee, the target soaked or marked, in reach.</summary>
+        /// <summary>
+        /// A crit jar out for the target (taken out, aimed, thrown), or thrown within <see cref="CritJarSoakSeconds"/>, with the
+        /// target still inside the swing's give-up: the bot then closes for the swing that follows.
+        /// </summary>
+        private bool CritJarPending(float dist)
+            => MeleeKind >= 0 && MeleeCrits && dist < CritGiveUp && ((_jarPhase > 0 && _jarForCrit) || Seconds(_critJarAt) < CritJarSoakSeconds);
+
         private bool CritSwingWanted(float dist)
             => MeleeKind >= 0 && MeleeCrits && TargetSoaked && (dist < CritSwingReach || (D._self.ActiveWeapon == MeleeKind && dist < CritGiveUp));
 
@@ -560,16 +586,24 @@ public sealed partial class TFDecider
 
         /// <summary>
         /// Draws the spot to go to: another than the one held, not one given up this life, within 500 u of <paramref name="near"/>
-        /// when it is given and one is; the first draw of a watch by the bot's slot, so two Snipers start apart, among the spots
-        /// in stock's band when there are any (<see cref="TFSniperSpots.StockRangeUnits"/>).
+        /// when it is given and one is; the first draw of a watch by <see cref="TFSniperClass.FirstSpot"/>, so a team's Snipers start apart.
         /// </summary>
         private void PickSpot(AiVector? near)
         {
             int was = _spotPick, best = -1, n = _spots.Length, stock = 0;
             foreach (TFSniperSpot s in _spots)
                 stock += s.StockBand ? 1 : 0;
-            // The first draw among stock's band when the watch has any (they lead the list), else among them all.
-            int start = was < 0 ? (D._bot.Slot + _rng.NextInt(2)) % Math.Max(1, stock > 0 ? stock : n) : _rng.NextInt(Math.Max(1, n));
+            int start;
+            if (was < 0)
+            {
+                (int rank, int snipers) = TeamSnipers();
+                start = TFSniperClass.FirstSpot(stock, n, D._bot.Slot + _rng.NextInt(2), rank, snipers);
+            }
+            else
+            {
+                start = _rng.NextInt(Math.Max(1, n));
+            }
+
             for (int pass = 0; pass < 2 && best < 0; pass++)
             {
                 for (int k = 0; k < n; k++)
@@ -586,6 +620,27 @@ public sealed partial class TFDecider
 
             _spotPick = best;
             (_walkBest, _walkSince, _walkMovedAt, _walkAnchor) = (float.PositiveInfinity, D._now, D._now, D._self.Origin);
+        }
+
+        /// <summary>
+        /// The bot's rank among its team's Snipers by slot, and how many there are: itself and each teammate whose scoreboard row
+        /// (or drawn class) is the Sniper's.
+        /// </summary>
+        private (int Rank, int Snipers) TeamSnipers()
+        {
+            Blackboard board = D._memory.Board;
+            int rank = 0, snipers = 1;
+            for (int s = 0; s < board.Slots; s++)
+            {
+                KnownActor a = board.Actor(s);
+                if (!a.Known || a.Id == D._bot || !D._memory.IsFriend(a) || a.ClassBelieved != (int)TFClass.Sniper)
+                    continue;
+                snipers++;
+                if (a.Id.Slot < D._bot.Slot)
+                    rank++;
+            }
+
+            return (rank, snipers);
         }
 
         /// <summary>Whether the spot is reached: within a cell's slack of it on the floor, and on its floor (the follower's own arrival is 16 u flat).</summary>
@@ -761,6 +816,18 @@ public sealed partial class TFDecider
                 return D.FightAtRange();
             if (HoldingBow)
                 return BowFootwork();
+            if (CritJarPending(dist))
+            {
+                // The jar out for the crit, or just thrown: in toward the swing's reach, not out of it.
+                if (D.Feel.Fight)
+                    D.FightStep(0.8f);
+                else
+                    D.Strafe(0.8f);
+                _critJarCloses++;
+                D._verdict = "closing behind a crit jar";
+                return true;
+            }
+
             if (dist < FleeRange)
             {
                 // Too near to scope: back off to cover, fighting with what is in hand.
@@ -1065,7 +1132,7 @@ public sealed partial class TFDecider
                     D._action = new ActionIntent(ActionKind.Fire, FireStyle.Tap, 0, 0);
                     _jarThrows++;
                     if (_jarForCrit)
-                        _critJars++;
+                        (_critJars, _critJarAt) = (_critJars + 1, D._now);
                     (_jarPhase, _jarPhaseAt) = (3, D._now);
                     return true;
                 default:
@@ -1213,6 +1280,7 @@ public sealed partial class TFDecider
             into.Add(new("sniper.yielded_decides", YieldedDecides));
             into.Add(new("sniper.crit_jars", _critJars));
             into.Add(new("sniper.crit_swings", _critSwings));
+            into.Add(new("sniper.crit_jar_closes", _critJarCloses));
             into.Add(new("sniper.melee_kills", _meleeKills));
             into.Add(new("sniper.crit_kills", _critKills));
             into.Add(new("sniper.airborne_decides", _airborneDecides));

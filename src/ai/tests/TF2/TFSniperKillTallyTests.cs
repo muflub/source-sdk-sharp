@@ -157,6 +157,22 @@ public sealed class TFSniperKillTallyTests
         Assert.Equal((0, 0, 0), (counts.Hits(SniperIndex, TFSniperHit.Arrow), counts.Hits(MedicIndex, TFSniperHit.Arrow), counts.Hits(SniperIndex, TFSniperHit.Rifle)));
     }
 
+    /// <summary>
+    /// A burning arrow's afterburn tick (the bow's weapon, BurningArrow) and a Tribalman's Shiv's bleed tick (the club's, Bleeding)
+    /// count nothing; the arrow that lit and the swing that cut count one each.
+    /// </summary>
+    [Fact]
+    public void ABurnOrBleedTickIsNoHit()
+    {
+        (TFSniperHitTally tally, TFSniperKillCounts counts, TFDamageRecords records) = MakeHits();
+        Hit(tally, records, TFWeaponId.CompoundBow, TFDamageCustom.Flyingburn);
+        Hit(tally, records, TFWeaponId.CompoundBow, TFDamageCustom.BurningArrow);
+        Hit(tally, records, TFWeaponId.CompoundBow, TFDamageCustom.Burning);
+        Hit(tally, records, TFWeaponId.Club);
+        Hit(tally, records, TFWeaponId.Club, TFDamageCustom.Bleeding);
+        Assert.Equal((1, 1), (counts.Hits(SniperIndex, TFSniperHit.Arrow), counts.Hits(SniperIndex, TFSniperHit.Melee)));
+    }
+
     /// <summary>A match reset clears the hits with the kills.</summary>
     [Fact]
     public void AResetClearsTheHits()

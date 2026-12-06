@@ -94,9 +94,6 @@ From batch 13's lane reviews (round 2 wave 3), one row each with its change poin
 - r3pyr: the Pybro's sapper swing, its reach and how long it holds (`TFPyro.Pybro.cs`, `6e59017de2`).
 - r3pyr: a one-team Pyroshark A/B with a cap on its wait (`TFPyro.cs`, the Pyroshark pin-only at `62c829c680`).
 - r3pyr: the build stamp in `tools/ai-tf-class`'s report, so a measure names the DLLs it ran.
-- r3snp: with fewer stock-band spots than the team's Snipers, draw the rest from the whole list, with a two-slot
-  fact (`TFSniper.cs`, the spot draw of `f75e75b310`).
-- r3snp: the hit tally counts nothing for a burn or bleed tick (`TFSniperKillTally.cs`, `Kinds`).
 - r3snp: mutants for the four facts never seen red and for the 750 u attack-back clause of the spot band.
 - r3snp: the Bushwacka holds or closes during a crit jar instead of backing off, `CritJarReach` inside what the
   swing reaches, a fact on the footwork and six runs re-measured (`TFSniper.cs`, `2645aed242`).

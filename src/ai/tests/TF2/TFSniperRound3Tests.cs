@@ -61,11 +61,11 @@ public sealed class TFSniperRound3Tests
         Assert.Equal(new[] { 232 }, jarate.Prefer(TFLoadoutSlot.Melee).ToArray());
     }
 
-    /// <summary>A lone enemy 350 u off, the jar ready: with the Bushwacka the jar comes out for him; with the Kukri it does not (one enemy is no group).</summary>
+    /// <summary>A lone enemy 250 u off, the jar ready: with the Bushwacka the jar comes out for him; with the Kukri it does not (one enemy is no group).</summary>
     [Fact]
     public void WithTheBushwackaANearEnemyDrawsTheJar()
     {
-        bool Jars(bool bushwacka) => Steps(Field(), bushwacka, TFSniperPlayTests.Rifle, 6, 1f, Soldier(350f)).Any(i => Takes(in i, TFSniperPlayTests.JarKind));
+        bool Jars(bool bushwacka) => Steps(Field(), bushwacka, TFSniperPlayTests.Rifle, 6, 1f, Soldier(250f)).Any(i => Takes(in i, TFSniperPlayTests.JarKind));
         Assert.Equal((true, false), (Jars(true), Jars(false)));
     }
 
