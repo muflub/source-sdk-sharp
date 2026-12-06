@@ -12,7 +12,7 @@
   tools/ai-scenario prefire [--trials 30] [--skills skills=a,b,...] [--config debug] [--keep]
   tools/ai-scenario camp [--minutes 5] [--config debug] [--keep]
   tools/ai-scenario spectator [--config debug] [--keep]
-  tools/ai-scenario hitcorner [--trials 20] [--arms 1,0] [--seconds 10] [--soldier 700,232] [--config debug] [--keep] [--listen | --timescale N | --fast]
+  tools/ai-scenario hitcorner [--trials 20] [--arms 1,0] [--seconds 10] [--soldier 700,232] [--extra "+convar v ..."] [--config debug] [--keep] [--listen | --timescale N | --fast]
   tools/ai-scenario sentrykill [--config debug] [--keep] [--listen | --timescale N | --fast]
   tools/ai-scenario --self-test
 
@@ -92,9 +92,10 @@ One game per arm (`ai_bot_hit_use` 1 or 0), each --trials trials. Per trial, fro
 doing record and the Heavy's health: the hits told and how (a number, or the hit sound naming nobody), the hits placed
 (bodies, blind), the searches of a hit's place begun and reached, the hit shots' chances, aims and rockets, the
 prefire's rockets and hits, the Soldier's branches, and its next damage on the Heavy after the first rocket's and how
-long until it. Writes bin/<config>/ai-hitcorner/<utc>-<sha>/use<N>.jsonl (a row per trial, then a last line with the
-arm's Steam state, {"use": N, "steam": ...}) and prints a table per arm; arms whose Steam states differ are refused, each
-arm's state named, and exit 1.
+long until it. --extra adds launch convars to every arm (lane r5sol: "+ai_tf_feel_hitshot 0", the hit shot off). Writes
+bin/<config>/ai-hitcorner/<utc>-<sha>/use<N>.jsonl (a row per trial, then a last line with the arm's Steam state,
+{"use": N, "steam": ...}) and prints a table per arm; arms whose Steam states differ are refused, each arm's state named,
+and exit 1.
 
 `sentrykill` (lane r4hit): the tf2 mod on ss_ai_tf_jump, a red Soldier and a blue Engineer; once the Engineer's sentry
 stands, he is held, and the Soldier (held looking away until then) is put down the run lane facing it and fires at its
@@ -1420,9 +1421,9 @@ def hitcorner_trial(game, soldier, heavy, seconds, at=HITCORNER_SOLDIER):
             "soldier_health": [own, last_own], "self_damage": self_damage, "soldier_died": last_own <= 0}
 
 
-def hitcorner_arm(config, keep, use, trials, seconds, out, at=HITCORNER_SOLDIER, dedicated=False, timescale=1.0, fast=False):
+def hitcorner_arm(config, keep, use, trials, seconds, out, at=HITCORNER_SOLDIER, dedicated=False, timescale=1.0, fast=False, extra=""):
     # Respawns at once (stock's mp_disable_respawn_times): a Heavy put back at full health by a death costs no wave's wait.
-    game = Game(HITCORNER_MAP, config, "+maxplayers 8 +mp_disable_respawn_times 1 +ai_bot_hit_use %d" % use, mod="tf2", dedicated=dedicated,
+    game = Game(HITCORNER_MAP, config, ("+maxplayers 8 +mp_disable_respawn_times 1 +ai_bot_hit_use %d " % use + extra).strip(), mod="tf2", dedicated=dedicated,
                 timescale=timescale, fast=fast)
     rows = []
     try:
@@ -1468,6 +1469,13 @@ def hitcorner_table(use, rows):
     good = [r for r in rows if not r.get("fault") and r.get("stimulus_hit") and not r.get("seen_before")]
     def total(k):
         return sum(r["delta"].get(k, 0) for r in good)
+
+    def need(k):
+        # A counter the build does not report is no zero (review r5-sol finding 5): a renamed or missing key stops the table.
+        missing = [r.get("trial") for r in good if k not in r["delta"]]
+        if missing:
+            raise SystemExit("ai-scenario: hitcorner trials %s have no %s: an older build, or a renamed counter" % (missing, k))
+        return total(k)
     follows = sorted(r["follow_s"] for r in good if r.get("follow_s") is not None)
     hurt = [r.get("self_damage", 0) for r in good]
     blind = sum(1 for r in good if r["told"] and r["told"][0][2] > 0)
@@ -1477,6 +1485,8 @@ def hitcorner_table(use, rows):
              (total("told"), total("numbers"), total("anonymous"), total("blind_placed"), total("bodies_placed"), total("hit_searches"),
               total("hit_searches_reached"), total("hit_shot_chances"), total("hit_shot_aims"), total("hit_shot_rockets"), total("prefire_rockets"),
               total("prefire_hits"), total("prefire_body_hits")),
+             "  hit shots a hit followed %d; close rockets refused for their cost %d (at a place %d)" %
+             (need("hit_shot_hits"), need("close_rocket_refusals"), need("prefire_costly")),
              "  prefire decides refused: near %d, far %d, old %d, turn %d, clip %d, blocked %d; presses given up %d" %
              (total("refused_near"), total("refused_far"), total("refused_old"), total("refused_turn"), total("refused_clip"), total("refused_blocked"),
               total("prefire_give_ups")),
@@ -1492,29 +1502,30 @@ def hitcorner_table(use, rows):
     return "\n".join(lines)
 
 
-def hitcorner(config, keep, trials, arms, seconds, at=HITCORNER_SOLDIER, dedicated=False, timescale=1.0, fast=False):
+def hitcorner(config, keep, trials, arms, seconds, at=HITCORNER_SOLDIER, dedicated=False, timescale=1.0, fast=False, extra=""):
     sha = subprocess.run(["git", "-C", ROOT, "rev-parse", "--short=10", "HEAD"], capture_output=True, text=True).stdout.strip()
     out = os.path.join(ROOT, "bin", config, "ai-hitcorner", "%s-%s" % (time.strftime("%Y%m%dT%H%M%SZ", time.gmtime()), sha))
     os.makedirs(out, exist_ok=True)
     tables, states = [], []
     for use in arms:
-        rows = hitcorner_arm(config, keep, use, trials, seconds, out, at, dedicated, timescale, fast)
+        rows = hitcorner_arm(config, keep, use, trials, seconds, out, at, dedicated, timescale, fast, extra)
         tables.append(hitcorner_table(use, rows))
         states.append(rows[0]["steam"] if rows else "unknown")
     report, rc = hitcorner_report(sha, at, trials, seconds, mode_label(dedicated, timescale, lockstep_for(dedicated, timescale, None, fast), fast), out, tables,
-                                  states, ["use=%d" % use for use in arms])
+                                  states, ["use=%d" % use for use in arms], extra)
     with open(os.path.join(out, "report.txt"), "w") as f:
         f.write(report)
     print(report, end="")
     return rc
 
 
-def hitcorner_report(sha, at, trials, seconds, mode, out, tables, states, labels):
-    """The hitcorner report and its exit status: the arms' tables under one mode and one Steam state, or a refusal in their
-    place naming each arm's state (labels, in order) when the arms' Steam states differ (steam_mix)."""
+def hitcorner_report(sha, at, trials, seconds, mode, out, tables, states, labels, extra=""):
+    """The hitcorner report and its exit status: the arms' tables under one mode, one Steam state and the arms' --extra
+    convars, or a refusal in their place naming each arm's state (labels, in order) when the arms' Steam states differ
+    (steam_mix)."""
     mixed = steam_mix(states, labels)
-    head = "ai-scenario: hitcorner at %s, %s, the Soldier at (%g %g), %d trials an arm, %g s each, mode %s, steam %s: %s\n" % (
-        sha, HITCORNER_MAP, at[0], at[1], trials, seconds, mode, "mixed" if mixed else (states[0] if states else "unknown"), out)
+    head = "ai-scenario: hitcorner at %s, %s, the Soldier at (%g %g), %d trials an arm, %g s each, mode %s, extra '%s', steam %s: %s\n" % (
+        sha, HITCORNER_MAP, at[0], at[1], trials, seconds, mode, extra, "mixed" if mixed else (states[0] if states else "unknown"), out)
     if mixed:
         return head + "ai-scenario: REFUSED: %s; the arms are not compared\n" % mixed, 1
     return head + "\n".join(tables) + "\n", 0
@@ -1994,7 +2005,7 @@ def main(argv):
                          [int(x) for x in (argv[argv.index("--arms") + 1] if "--arms" in argv else "1,0").split(",")],
                          float(argv[argv.index("--seconds") + 1]) if "--seconds" in argv else 10.0,
                          tuple([float(v) for v in argv[argv.index("--soldier") + 1].split(",")] + [HITCORNER_SOLDIER[2]]) if "--soldier" in argv else HITCORNER_SOLDIER,
-                         dedicated, timescale, fast)
+                         dedicated, timescale, fast, argv[argv.index("--extra") + 1] if "--extra" in argv else "")
     if which == "camp":
         return camp(config, keep, minutes)
     if which == "prefire":

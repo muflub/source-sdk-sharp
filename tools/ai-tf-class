@@ -59,6 +59,7 @@ import argparse
 import importlib.machinery
 import importlib.util
 import json
+import re
 import os
 import sys
 import time
@@ -257,6 +258,34 @@ def sample_points(game, seconds, write, wall=time.time):
     return samples, tick - tick0, wall() - w0
 
 
+def userids(lines):
+    """Each player's userid by name from the console's `status` table (`#  2 "P7Pin1" BOT active`); the last table wins."""
+    ids = {}
+    for line in lines:
+        m = re.match(r'^#\s*(\d+)\s+(?:\d+\s+)?"([^"]*)"', line)
+        if m:
+            ids[m.group(2)] = int(m.group(1))
+    return ids
+
+
+def userid_fault(unnamed):
+    """A pinned bot the `status` table gave no userid is a fault, not zero kills: its kill lines cannot be told (review r5-sol2
+    finding 4: the table not yet in the log, or the bot gone before the end)."""
+    return "no status userid for " + ", ".join(unnamed) if unnamed else None
+
+
+def kills_by(lines, ids, names):
+    """The console's building kill lines (`[TF2/Build] object_destroyed: obj_sentrygun mode 0 by userid 3`) whose scorer is one
+    of names (by its status userid): {type: count}. Lane r5sol: the Direct Hit A/B reads the pinned Soldiers' sentry kills."""
+    wanted = {ids[n] for n in names if n in ids}
+    out = {}
+    for line in lines:
+        m = re.search(r"\[TF2/Build\] object_destroyed: (\S+) mode \S+ by userid (-?\d+)", line)
+        if m and int(m.group(2)) in wanted:
+            out[m.group(1)] = out.get(m.group(1), 0) + 1
+    return out
+
+
 def run_arm(a, arm, cls, archetype, out, items=""):
     where, how = game_args(a)
     game = sc.Game(*where, **how)
@@ -310,6 +339,19 @@ def run_arm(a, arm, cls, archetype, out, items=""):
         fault = (samples_fault(samples) or unread or playercmds_fault(cmds_line)
                  or speed_fault(game.fast, result["speed"]["game_per_wall"]))
         classes = classes if isinstance(classes, dict) else {}
+        # The buildings each pinned class destroyed, by the scorer's userid on the kill line (the status table names them).
+        game.cmd("status")
+        game.sleep(1.0)
+        lines = game.lines()
+        ids = userids(lines)
+        by_class = {}
+        for b in classes.get("bots", []):
+            if b["name"] in pinned:
+                c = by_class.setdefault(b.get("class", "?"), [])
+                c.append(b["name"])
+        pinned_kills = {c: kills_by(lines, ids, names) for c, names in by_class.items()}
+        unnamed = sorted(n for n in pinned if n not in ids)
+        fault = fault or userid_fault(unnamed)
         with open(os.path.join(out, arm + ".classes.json"), "w") as f:
             json.dump(classes, f, indent=1)
         # The run's stuck lines with their places (the counts above are per bot, not per place).
@@ -335,6 +377,7 @@ def run_arm(a, arm, cls, archetype, out, items=""):
             "composition": sorted((b["name"], b.get("class")) for b in classes.get("bots", []) if b["name"] not in pinned),
             "hits": {k: v for k, v in hits.items() if k != "bots"}, "object_destroyed_lines": destroyed,
             "steam": game.steam(),
+            "objects_destroyed_by_pinned": pinned_kills, "pinned_without_userid": unnamed,
         })
     finally:
         game.stop(a.keep)
@@ -428,6 +471,8 @@ def self_test():
     bot = {"name": "x", "team": RED, "alive": True, "at": [0, 0, 0]}
     check(samples_fault([{"error": "busy"}] * 5) is not None, "an arm whose every sample erred is no measure")
     check(samples_fault([]) is not None, "an arm with no sample at all is no measure")
+    check(userid_fault(["P7Pin1"]) == "no status userid for P7Pin1", "a pinned bot with no userid is a fault: %r" % userid_fault(["P7Pin1"]))
+    check(userid_fault([]) is None, "every pinned bot named in the table is no fault")
     check(samples_fault([{"bots": []}] * 5) is not None, "samples with no bots are no measure")
     check(samples_fault([{"bots": [bot]}] * 9 + [{"error": "busy"}]) is None, "one erred sample in ten is fine")
     check(samples_fault([{"bots": [bot]}] * 8 + [{"error": "busy"}] * 2) is not None, "two in ten erred is too many")
@@ -524,6 +569,13 @@ def self_test():
         check(ticks * 0.015 >= 10 and abs(wall_s - 10 * 66.67 / per_wall) < 0.05 * 10 * 66.67 / per_wall,
               "the run's ticks cover the game seconds and its wall seconds are the speed's: %r %r" % (ticks, wall_s))
     check(sc.next_sample_tick(100, 3) == 300 and sc.wait_ticks(0.1) == 7 and sc.wait_ticks(0) == 1, "a game second is 66.67 ticks; a wait is one tick at least")
+    status_table = ['# userid name uniqueid connected ping loss state rate adr', '#      2 "P7Pin1"            BOT                                     active',
+             '#      3 "P7Pin2"            BOT                                     active']
+    kills = ["[TF2/Build] object_destroyed: obj_sentrygun mode 0 by userid 2", "[TF2/Build] object_destroyed: obj_dispenser mode 0 by userid 2",
+             "[TF2/Build] object_destroyed: obj_sentrygun mode 0 by userid 3", "[TF2/Build] object_destroyed: obj_sentrygun mode 0 by userid 9"]
+    check(userids(status_table) == {"P7Pin1": 2, "P7Pin2": 3}, "the status table names each player's userid: %r" % userids(status_table))
+    check(kills_by(kills, userids(status_table), ["P7Pin1"]) == {"obj_sentrygun": 1, "obj_dispenser": 1} and kills_by(kills, userids(status_table), []) == {},
+          "a building kill counts for its scorer's name only: %r" % kills_by(kills, userids(status_table), ["P7Pin1"]))
     check(sc.wait_wall(667, 8.0) < sc.wait_wall(667, 1.0) <= 600 and sc.wait_wall(10 ** 6, 1.0) == 600, "a wait's wall cap shrinks with the speed, at most 600 s")
     check(not sc.lockstep_for(True, 1.0) and sc.lockstep_for(True, 8.0) and sc.lockstep_for(True, 2.0) and not sc.lockstep_for(False, 1.0)
           and sc.lockstep_for(False, 1.0, 1) and sc.lockstep_for(True, 1.0, 1) and not sc.lockstep_for(True, 8.0, 0),

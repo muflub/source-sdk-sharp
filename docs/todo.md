@@ -94,9 +94,27 @@ From batch 13's lane reviews (round 2 wave 3), one row each with its change poin
 - r3pyr: the Pybro's sapper swing, its reach and how long it holds (`TFPyro.Pybro.cs`, `6e59017de2`).
 - r3pyr: a one-team Pyroshark A/B with a cap on its wait (`TFPyro.cs`, the Pyroshark pin-only at `62c829c680`).
 - r3pyr: the build stamp in `tools/ai-tf-class`'s report, so a measure names the DLLs it ran.
-- r3snp: the Bushwacka holds or closes during a crit jar instead of backing off, `CritJarReach` inside what the
-  swing reaches, a fact on the footwork and six runs re-measured (`TFSniper.cs`, `2645aed242`).
-- r3snp: Ready's ctf_2fort half, still to measure (the hand-back's open item; the lane's tip `f75e75b310` here).
+- r5snp: the scoreboard's class column is never sent: `src/ai/server/Senses/CombatTap.cs:453` sends
+  `AiEvent.ScoreboardRow` with no team and no class, so `KnownActor.BoardClass` is 0 in every game and a Sniper counts
+  a teammate Sniper (`TFSniper.cs` `TeamSnipers`) only once it has drawn him. The change (review r5-snp2):
+  `ScoreRow` and `RowsInTheGame` carry the team and the class (a class source the tap does not have yet; HL2MP answers
+  0); rows are told per bot, as `TellTeams` does (`CombatTap.cs:404`), in place of the per-actor `_shown`, with team
+  and class in what is compared (a bot added after its mate's row was sent was never told it, and a class change with
+  no score change sent nothing); the class goes only to bots on the row's team; a fact for a bot added after its
+  mate's row was sent. Then two Snipers who have not seen each other at a map's first spawn stop sharing one spot.
+- r5snp: `tools/mutation-lock`'s lows (review r5-snp2 section 4):
+  - a harness killed outright leaves its mutant in the file and the lock free, and the next build compiles it: the
+    harness writes the mutated path into `bin/mutation.pending` and removes it on restore, and the build refuses while
+    it exists;
+  - the wait line names no holder: the holder writes its pid and `--say` into the lock file and the wait prints them;
+  - `lock_path()` and the wiring have no check (every self-test case passes `path=`; removing the re-exec from
+    `buildsourcesharp` or a harness stays green): a case that runs `lock_path()` and a check that each of the four
+    callers re-execs;
+  - `SS_MUTATION_LOCK_HELD` names no tree (a holder building another tree skips its lock; an exported `=1` turns the
+    lock off): set it to the lock's path and compare.
+- r5snp: the Sniper's small lows (review r5-snp2): the 0.6 s after a crit jar closes on whatever target is inside
+  350 u, not only the jar's (`TFSniper.cs` `CritJarPending`: compare `_jarOn[0]`); with two or more Snipers the first
+  spot is `rank % n` with no coin, so rank 0 starts at the band's first spot every life (`TFSniperClass.FirstSpot`).
 - r3sct: the cleaver's aim when the dragged solve has no answer (a raised or far target): the drag-free arc at the
   capped speed with the dragged flight's extra fall, or no throw; `CleaverFar` inside the solver's reach; facts for a
   target 128 u up at 600 u and one at 1,400 u (`TFScoutThrows.cs`, `793baf77f4`).
@@ -127,22 +145,10 @@ lane named.
   8 hit-shot rockets, 0 hits). Aim the repeat where the body was thrown (the blast's push from the hit place), or
   let it go to the search.
 - r4hit: one HL2MP A/B of the sense (the r3hit row's last part), not run.
-- r4hit (review r4-hit, small): the close-rocket rule's 0.6 applies whenever the Soldier is not grounded
-  (`TFDecider.RocketSelfDamage`); the game also needs him out of water (`TFRadiusDamage.cs:804`, stock
-  tf_player.cpp:8921), so a swimming Soldier's blast is underestimated by 40%. Read a water flag from his HUD.
 - r4hit (review): the prefire's costly branch (`TFDecider.Prefire.cs`, `costly`) was nearly unreachable when measured
   from the body middle alone; the feet distance and the 30 u closing margin now reach it (fact
   `AHitShotThatWouldBurstInsideTheRadiusAfterHisClosingIsRefusedUnderTheFloor`). Check it still counts as the review
   meant once a live corner run with the margin is taken.
-- r4hit (review): `_hitShotNext` is set only after a hit-shot rocket (`TFDecider.Prefire.cs`); a blind hit made by a
-  belief rocket or one fired in sight is drawn inside the launcher's refire, and the press is held until it fires (at
-  most a give-up). Set it from any rocket of the launcher.
-- r4hit (review): the point-blank swap (`TFSoldierPlay.FightHands`) tests the target's place, the engage the led, erred
-  aim; no fact fails without the swap's new rule (`r-swap-160` is green, equivalent only while the engage fires
-  first). Give the swap the engage's aim point and a fact where the engage is held for another reason.
-- r4hit (review): a blind hit whose place is refused (Turn, Near) holds the belief and danger shots for the hit's
-  1.5 s (`TFDecider.Prefire.cs`, `hitFirst` returns before the other arms); fall through to them when the hit's
-  place is not in reach.
 - r3med: the spawn-room class re-evaluation (stock's `tf_bot_reevaluate_class_in_spawnroom`,
   `tf_bot_behavior.cpp:152-173`), without which the Medic's class keep never acts (`TFMedicClassKeep.cs`).
 - r3med: the Medic's `Push()` (`TFMedicHeal.cs`, the Über pop's push) changed as the lane's hand-back proposes.

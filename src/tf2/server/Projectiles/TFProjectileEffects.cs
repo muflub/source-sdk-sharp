@@ -207,7 +207,8 @@ public sealed class TFProjectileEffects(IEngineEntities entities, ITFProjectileS
                         speed = MathF.Min(speed * TFDamageModifyRules.RemapValClamped(specialist, 1f, 4f, 1.15f, 1.6f),
                                           SpecialistSpeedCap);
 
-                    rocket.ArmedBy(shot.Damage, script.Id, script.Name, shot.Critical, attack.Command.OwnerIndex);
+                    rocket.ArmedBy(shot.Damage, script.Id, script.Name, shot.Critical, attack.Command.OwnerIndex,
+                                   scriptDamage: script.Primary.Damage);
                     rocket.FiredBy(owner, Aimed(owner, forward, right, up, TFProjectileDefs.RocketMuzzleForward,
                                                 muzzleRight, muzzleUp, hitTeammates: false) * speed);
                     log.Msg($"[TF2/Projectiles] {TFProjectileEntityNames.Rocket} created by {owner}"

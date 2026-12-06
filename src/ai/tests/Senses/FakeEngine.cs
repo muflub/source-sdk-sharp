@@ -79,6 +79,8 @@ public sealed class SenseWorld
         public bool Ducked(EntityHandle player) => world.By(player).Ducked;
 
         public bool OnGround(EntityHandle player) => true;
+
+        public bool InWater(EntityHandle player) => false;
     }
 
     public IPlayerStances Stance() => new Stances(this);

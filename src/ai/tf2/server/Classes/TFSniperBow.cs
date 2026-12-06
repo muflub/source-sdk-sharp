@@ -86,6 +86,10 @@ public sealed partial class TFDecider
         private int _lowerRow = -2;
         private Tick _bowLowerAt = new(-100000);
         private float _drawnBefore;
+
+        // The mark a draw went for (the head or the body), held to the release: the rule's answer moves with the range and the
+        // error, and a flip mid-draw moved the point past either gate (review r3-snp point 7).
+        private bool _markHeld, _markHead;
         private bool _letGo;
         private long _arrows, _bowReleases, _bowDraws, _bowLowered, _bowNear, _bowBodyReleases, _bowLoweredTired;
         private int _bowAmmoSeen = -1;
@@ -117,6 +121,7 @@ public sealed partial class TFDecider
             if (drawn > 0f && _drawnBefore <= 0f)
                 _bowDraws++;
             _drawnBefore = drawn;
+            _markHeld &= drawn > 0f;
             _letGo = false;
             if (!D._targetSighted || D._target is not { } target || D.Busy)
             {
@@ -133,14 +138,16 @@ public sealed partial class TFDecider
                 return;
             }
 
+            // Another target mid-draw (the hold dropped for a hit) takes its own mark, not the last one's latched mark.
             if (!ReferenceEquals(target, _held))
-                (_held, _heldSince) = (target, D._now);
+                (_held, _heldSince, _markHeld) = (target, D._now, false);
             int cls = target.ClassBelieved;
             bool seen = D._view.TryActor(target.Id, out ActorFacts f);
             if (seen)
                 cls = f.Class;
             bool crouched = seen && (f.Activity & ActorActivity.Crouched) != 0;
-            bool atHead = TFSniperBowRule.AimsAtHead(D._targetDist, D.AimErrorNow);
+            bool atHead = drawn > 0f && _markHeld ? _markHead : TFSniperBowRule.AimsAtHead(D._targetDist, D.AimErrorNow);
+            (_markHeld, _markHead) = (drawn > 0f, atHead);
             float markZ = atHead ? HeadZ(target.Id, cls, crouched) : D._targetPos.Z + TFKnowledge.AimHeight(AimPoint.Body, (TFClass)cls).At(crouched);
             var head = new AiVector(D._targetPos.X, D._targetPos.Y, markZ);
             float charge = TFSniperBowRule.Charge(drawn);

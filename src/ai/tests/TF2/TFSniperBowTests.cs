@@ -50,9 +50,9 @@ public sealed class TFSniperBowTests
         => new(id ?? Enemy, Me0 + new AiVector(distance, 0f, 0f), velocity, TFSniperPlayTests.Rifle, ActorActivity.None, 1f, TFField.Blue, (int)cls);
 
     /// <summary>Steps with the target in sight and the bow drawn <paramref name="draw"/> s, the view on the decide's own aim (the eye keeps up).</summary>
-    private static IntentCommand[] Drawing(TFField f, float distance, float draw, int decides, bool onAim = true, AiVector velocity = default)
+    private static IntentCommand[] Drawing(TFField f, float distance, float draw, int decides, bool onAim = true, AiVector velocity = default, ActorId? id = null)
     {
-        var target = Target(distance, velocity);
+        var target = Target(distance, velocity, id: id);
         var all = new IntentCommand[decides];
         AiVector? look = onAim ? null : Me0 + new AiVector(0f, 3000f, 0f);
         for (int n = 0; n < decides; n++)
@@ -526,6 +526,32 @@ public sealed class TFSniperBowTests
     {
         TFField f = new(seed: TFSniperPlayTests.SeedOf(TFSniperClass.Huntsman), weapons: Weapons, tune: p => p with { AimErrorDeg = errorDeg });
         return Drawing(f, distance, 0.6f, 4)[^1];
+    }
+
+    /// <summary>
+    /// A draw begun on a Soldier 300 u off with a 1 deg error goes for his head, and keeps the head when he is 1,200 u off before
+    /// the release (the body's range for a fresh draw): the mark is the draw's, not flipped mid-draw (review r3-snp point 7).
+    /// </summary>
+    [Fact]
+    public void ADrawKeepsTheMarkItBeganWith()
+    {
+        TFField f = new(seed: TFSniperPlayTests.SeedOf(TFSniperClass.Huntsman), weapons: Weapons, tune: p => p with { AimErrorDeg = 1f });
+        AimPoint near = Drawing(f, 300f, 0.3f, 3)[^1].Look.Aim;
+        AimPoint far = Drawing(f, 1200f, 0.5f, 3)[^1].Look.Aim;
+        Assert.Equal((AimPoint.Head, AimPoint.Head, AimPoint.Body), (near, far, AimedWith(1f, 1200f).Look.Aim));
+    }
+
+    /// <summary>
+    /// A draw begun on one Soldier 300 u off (the head, 1 deg error) and still up when another, 1,200 u off, is the target takes
+    /// the new one's own mark, the body: the latched mark is the first target's (review r5-snp2 section 2.1).
+    /// </summary>
+    [Fact]
+    public void ANewTargetMidDrawTakesItsOwnMark()
+    {
+        TFField f = new(seed: TFSniperPlayTests.SeedOf(TFSniperClass.Huntsman), weapons: Weapons, tune: p => p with { AimErrorDeg = 1f });
+        AimPoint first = Drawing(f, 300f, 0.3f, 3)[^1].Look.Aim;
+        AimPoint other = Drawing(f, 1200f, 0.5f, 3, id: Scout)[^1].Look.Aim;
+        Assert.Equal((AimPoint.Head, AimPoint.Body), (first, other));
     }
 
     /// <summary>Drawn on a Soldier 1,200 u off with a 1 deg error, the look is on his body's middle; 300 u off, on his head.</summary>

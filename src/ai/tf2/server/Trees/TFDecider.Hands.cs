@@ -9,7 +9,7 @@ namespace SourceSharp.Ai.TF2.Trees;
 /// <c>ai_tf_soldier_rocket_selfdmg_max</c>: above 0, a Soldier bot fires no rocket whose expected self-damage is over it
 /// (<see cref="TFDecider.RocketSelfDamageMax"/>); 0, as shipped, no cap. Read when a bot is added.
 /// </summary>
-[ConVar("ai_tf_soldier_rocket_selfdmg_max", "0", Help = "Above 0: a Soldier bot fires no rocket whose expected self-damage is over this; 0: no cap (the 50 health floor alone); for bots added afterwards", Flags = ConVarFlags.Cheat)]
+[ConVar("ai_tf_soldier_rocket_selfdmg_max", "0", Help = "Above 0: a Soldier bot fires no rocket whose expected self-damage is over this; 0: no cap (survival alone: his health less the blast stays over 5); for bots added afterwards", Flags = ConVarFlags.Cheat)]
 public sealed class TFSoldierRocketSelfDamageMaxConVar : FloatConVar { }
 
 /// <summary>
@@ -121,12 +121,14 @@ public sealed partial class TFDecider
     private bool HoldingLauncher => PrimaryKind >= 0 && _self.ActiveWeapon == PrimaryKind;
 
     /// <summary>
-    /// A Soldier's rocket close by (the user's ruling, 2026-11-27: "The soldier should fire close even if taking a small amount
-    /// of damage"): fired when what its blast is expected to take off him leaves at least this (<see cref="Jump.JumpHealthRule.HardFloor"/>,
-    /// 50: a rocket's splash at the edge of its radius with a margin, the least a planned jump may land with). Stock's bot has
-    /// no health rule for a close shot; it fires at a player or a sentry however near (tf_bot_behavior.cpp:1421-1443).
+    /// A Soldier's rocket close by (the user's rulings: 2026-11-27, "The soldier should fire close even if taking a small amount
+    /// of damage"; 2026-12-05, "The solider can hurt it self as much as it thinks it can survive on"): fired when what its blast
+    /// is expected to take off him leaves him alive on his HUD's health, by more than this margin for the estimate's own error
+    /// (the falloff rounded, his HUD's whole numbers, a burst a few units off the aim beyond the hull and closing margins).
+    /// Before the second ruling the floor was 50 (<see cref="Jump.JumpHealthRule.HardFloor"/>). Stock's bot has no health rule
+    /// for a close shot; it fires at a player or a sentry however near (tf_bot_behavior.cpp:1421-1443).
     /// </summary>
-    public const float CloseRocketHealthFloor = Jump.JumpHealthRule.HardFloor;
+    public const float CloseRocketEstimateMargin = 5f;
 
     /// <summary>The stock launcher's rocket (tf_weapon_rocketlauncher.txt's Damage); the kit's share scales it (<see cref="BlastCostShare"/>).</summary>
     public const float StockRocketDamage = 90f;
@@ -134,23 +136,41 @@ public sealed partial class TFDecider
     /// <summary>
     /// What a rocket bursting <paramref name="blastDistance"/> from the bot's body takes off him, as stock deals a Soldier his own
     /// blast: the attacker's own radius (<c>TF_ROCKET_RADIUS_FOR_RJS</c>, 121, tf_weaponbase_rocket.h:25) with the launcher's half
-    /// falloff (<c>DMG_HALF_FALLOFF</c>, <see cref="TFRadiusDamage.AtDistance"/>), nothing past it; scaled by the kit's share for
-    /// a shot (<see cref="ShotCostShare"/>: the Rocket Jumper's none, the Direct Hit's 1.25; not the Gunboats' 0.4, which a
-    /// blast that hurts someone else does not get) and, in the air, by <c>tf_damagescale_self_soldier</c>
-    /// (0.6, tf_player.cpp:8921, :9155).
+    /// falloff (<c>DMG_HALF_FALLOFF</c>, <see cref="TFRadiusDamage.AtDistance"/>), the edge's share out to his hull past it
+    /// (<see cref="CloseRocketOwnHull"/>), nothing further; scaled by the kit's share for
+    /// a shot (<see cref="ShotCostShare"/>: the Rocket Jumper's none; no launcher's <c>mult_dmg</c>, as the game's own pass takes the
+    /// script's damage, tf_gamerules.cpp:5669-5671; not the Gunboats' 0.4, which a
+    /// blast that hurts someone else does not get) and, in the air, out of the water and not falling, by <c>tf_damagescale_self_soldier</c>
+    /// (0.6, tf_player.cpp:8921, :9155: <c>bIsSoldierRocketJumping</c> wants neither <c>FL_ONGROUND</c> nor <c>FL_INWATER</c>, so
+    /// a swimming Soldier takes his blast whole; review r4-hit, the water flag his view's body reads).
     /// </summary>
     private float ShotCostShare => Kit is { } kit ? Nav.TFJumpBudget.ShotShare(kit.Kit) : 1f;
 
     public float RocketSelfDamage(float blastDistance)
     {
         float radius = TFProjectileDefs.RocketRadiusForRocketJumps;
-        if (blastDistance >= radius)
+        if (blastDistance >= radius + CloseRocketOwnHull)
             return 0f;
         float damage = StockRocketDamage * ShotCostShare;
         float falloff = TFRadiusDamage.Falloff(DamageType.Blast | TFDamageBits.HalfFalloff, damage, radius);
         float self = TFRadiusDamage.AtDistance(damage, radius, falloff, blastDistance);
-        return (_self.Flags & SelfFlags.Grounded) != 0 ? self : self * TFRadiusDamage.DamageScaleSelfSoldier;
+        return SelfScaledAtBurst ? self * TFRadiusDamage.DamageScaleSelfSoldier : self;
     }
+
+    /// <summary>
+    /// Whether the 0.6 is expected to hold when the rocket bursts: off the ground and out of the water now, and not falling
+    /// (review r5-sol2 finding 2): a Soldier coming down a few ticks from landing is on the ground by the burst, where the
+    /// game takes the blast whole, so he is reckoned whole.
+    /// </summary>
+    private bool SelfScaledAtBurst => (_self.Flags & (SelfFlags.Grounded | SelfFlags.InWater)) == 0 && _self.Velocity.Z >= 0f;
+
+    /// <summary>
+    /// How far past the blast's radius a burst still reaches him (review r5-sol2 finding 1): the game reaches a player when the
+    /// nearest point of his box is within the radius (tf_gamerules.cpp:5707-5712) but scores the damage from his origin or
+    /// middle, clamped at the edge's share (:5803-5813), so a burst scored up to half his 48 u hull on the diagonal past the
+    /// radius still costs the edge share.
+    /// </summary>
+    public const float CloseRocketOwnHull = 34f;
 
     /// <summary>
     /// How far a burst at <paramref name="at"/> is from the bot as the game scores a player's blast: the nearer of his origin
@@ -176,7 +196,8 @@ public sealed partial class TFDecider
     /// <summary>
     /// Whether a Soldier may fire a rocket aimed at <paramref name="at"/>: what it is expected to take off him, with the burst
     /// <paramref name="margin"/> nearer than the aim (<see cref="CloseRocketShotMargin"/> at someone, <see cref="CloseRocketClosingMargin"/>
-    /// at a floor), leaves him <see cref="CloseRocketHealthFloor"/> on his HUD's health. A kit whose blasts cost him nothing
+    /// at a floor), leaves him alive on his HUD's health by more than <see cref="CloseRocketEstimateMargin"/> (the user's ruling of
+    /// 2026-12-05: he may hurt himself as much as he thinks he can survive). A kit whose blasts cost him nothing
     /// is never refused for nearness.
     /// </summary>
     public bool CloseRocketPays(AiVector at, float margin)
@@ -186,13 +207,13 @@ public sealed partial class TFDecider
             return true;
         if (RocketSelfDamageMax > 0f && self > RocketSelfDamageMax)
             return false;
-        return _self.Health - self >= CloseRocketHealthFloor;
+        return _self.Health - self > CloseRocketEstimateMargin;
     }
 
     /// <summary>
     /// The most one rocket's expected self-damage may be (<c>ai_tf_soldier_rocket_selfdmg_max</c>, review r4-hit finding 3:
     /// a reading of the ruling's "a small amount" the user has not made); 0, as shipped, is no cap: only
-    /// <see cref="CloseRocketHealthFloor"/> bounds it.
+    /// survival (<see cref="CloseRocketEstimateMargin"/>) bounds it; kept as a tool since the user's ruling of 2026-12-05.
     /// </summary>
     public float RocketSelfDamageMax { get; set; }
 
@@ -283,6 +304,7 @@ public sealed partial class TFDecider
         // The error by Accuracy: a point off the body, wandering from where first sight put it.
         aim += AimError(aim, feet);
         _look = new LookIntent(LookKind.Actor, aim, _target.Id, feet ? AimPoint.Feet : AimPoint.Body, lead, 0);
+        (_engageAim, _engageAimAt, _engageAimFor) = (aim, _now, _target.Id);
 
         float reach = HoldingMelee ? MeleeReach : _self.ActiveWeapon == _shotgun ? ShotgunReach : FireReach;
         // A Soldier's rocket by what its blast would take off him (the user's ruling of 2026-11-27); any other flat blast as before.
@@ -295,6 +317,19 @@ public sealed partial class TFDecider
         if (feet)
             FeetShots++;
     }
+
+    private AiVector _engageAim;
+    private Tick _engageAimAt = new(-1);
+    private ActorId _engageAimFor;
+
+    /// <summary>
+    /// Where this decide's engage aimed its shot at the target (led, erred, at the feet or the body), which its close-rocket
+    /// test read; the target's place when the engage aimed at no one this decide. The point-blank swap tests the same point
+    /// (review r4-hit), so a shot the general engage held for nearness is never one the swap thinks pays. A class play that
+    /// re-aims after it (the Soldier's splash, the Direct Hit's body or sentry shot) is not this point: the swap still reads
+    /// the aim at the target (review r5-sol finding 4), as the target's place did before.
+    /// </summary>
+    private AiVector EngageAim => _engageAimAt == _now && _target is { } t && _engageAimFor == t.Id ? _engageAim : _targetPos;
 
     /// <summary>
     /// What the hands do beside the fire, by the bot's own kit: the secondary when the primary is dry with the target

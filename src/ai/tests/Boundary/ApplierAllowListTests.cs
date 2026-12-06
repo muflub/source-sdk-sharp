@@ -77,7 +77,7 @@ public class ApplierAllowListTests
         "IEngineEntities::GetVelocity", "IEnginePlayers::BoxInPvs",
         // SnapshotBuilder: the weapon model a client sees in another's hands (§4.3); EngineBotHud: the bot's own HUD.
         "IEnginePlayers::GetActiveWeapon", "IEngineEntities::GetHealth", "IEngineEntities::GetArmor",
-        "Arsenal::PoolOf", "WeaponCatalog::get_All", "WeaponCatalog::For", "WeaponType::get_AmmoName", "IPlayerStances::Ducked", "IPlayerStances::OnGround", "WeaponType::get_SecondaryAmmoName",
+        "Arsenal::PoolOf", "WeaponCatalog::get_All", "WeaponCatalog::For", "WeaponType::get_AmmoName", "IPlayerStances::Ducked", "IPlayerStances::OnGround", "IPlayerStances::InWater", "WeaponType::get_SecondaryAmmoName",
         // WeaponKnowledgeBuilder.AltOf (§5.4): what a second trigger is, from its row and the classes it launches.
         "SecondaryFire::get_AmmoCost", "SecondaryFire::get_FromClip", "SecondaryFire::get_LaunchSpeed", "SecondaryFire::get_Pellets", "SecondaryFire::get_Projectile",
         "GrenadeAr2Vars::.ctor", "GrenadeAr2Vars::get_Magnitude", "GrenadeAr2Vars::get_Radius", "EnergyBallVars::.ctor", "EnergyBallVars::get_Damage",

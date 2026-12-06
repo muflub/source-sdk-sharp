@@ -54,13 +54,15 @@ public sealed class EngineBotHud(IEnginePlayers players, IEngineEntities entitie
 
 /// <summary>
 /// What a bot's own body tells it, as its client predicts its own movement (plan_bots_teams_tf2 P6
-/// step 6): whether it stands on the ground and whether it is ducked. Live, no bot's view said it
-/// was grounded, so a TF2 Soldier never rocket-jumped.
+/// step 6): whether it stands on the ground, whether it is ducked, and whether it is in water (lane r5sol:
+/// a swimming Soldier's own blast is not scaled as a jump's). Live, no bot's view said it was grounded,
+/// so a TF2 Soldier never rocket-jumped.
 /// </summary>
 public static class BotBodyFlags
 {
     public static SelfFlags Of(IPlayerStances stances, EntityHandle bot)
-        => (stances.OnGround(bot) ? SelfFlags.Grounded : SelfFlags.None) | (stances.Ducked(bot) ? SelfFlags.Ducking : SelfFlags.None);
+        => (stances.OnGround(bot) ? SelfFlags.Grounded : SelfFlags.None) | (stances.Ducked(bot) ? SelfFlags.Ducking : SelfFlags.None)
+           | (stances.InWater(bot) ? SelfFlags.InWater : SelfFlags.None);
 }
 
 /// <summary>

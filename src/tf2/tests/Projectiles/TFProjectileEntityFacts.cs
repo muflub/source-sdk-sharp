@@ -751,6 +751,30 @@ public sealed class TFProjectileEntityFacts
     }
 
     [Fact]
+    public void A_rockets_own_pass_takes_the_weapon_scripts_damage_not_the_shots()
+    {
+        // tf_gamerules.cpp:5669-5671: with an RJ radius set, the shooter's own
+        // pass is worth the launcher's m_nDamage, not the shot's, so a Direct
+        // Hit's mult_dmg 1.25 (a 112.5 shot over a script's 90) hurts its
+        // Soldier as the stock launcher's 90 does.
+        float SelfTaken(float shot, float? script)
+        {
+            var rig = VictimAtSixty();
+            var rocket = rig.Rocket();
+            rocket.OnSpawn();
+            rocket.ArmedBy(shot, TFWeaponId.Rocketlauncher, "tf_weapon_rocketlauncher_directhit", critical: false, ownerIndex: 3,
+                           scriptDamage: script);
+            rocket.FiredBy(ProjectileRig.Player, new Vector(1100f, 0f, 0f));
+            rocket.OnTouch(EntityHandle.None);
+            return DamageTo(rig, ProjectileRig.Player);
+        }
+
+        float stock = SelfTaken(90f, null), shot = SelfTaken(112.5f, null), script = SelfTaken(112.5f, 90f);
+        Assert.True(shot > stock, $"the control: a 112.5 own pass is worth more than 90 ({shot} against {stock})");
+        Assert.Equal(stock, script, 2);
+    }
+
+    [Fact]
     public void The_launchers_explosion_radius_attribute_scales_the_blast()
     {
         // GetRadius (tf_weaponbase_rocket.cpp:581-582): mult_explosion_radius

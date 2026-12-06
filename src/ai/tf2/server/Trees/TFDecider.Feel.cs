@@ -20,7 +20,8 @@ namespace SourceSharp.Ai.TF2.Trees;
 /// which cost the Spy kills and backstabs in its A/B (batch 14 ruling, 2026-11-27); <c>ai_tf_feel_spytouch 1</c> turns it on.
 /// </summary>
 public readonly record struct TFFeelSwitches(bool Carrier, bool Search, bool Aim, bool Retreat, bool FriendGate, bool Glance, bool Prefire = true,
-                                             bool JumpHealth = true, bool Fight = true, bool Routes = true, bool Splash = true, bool SpyTouch = false)
+                                             bool JumpHealth = true, bool Fight = true, bool Routes = true, bool Splash = true, bool SpyTouch = false,
+                                             bool DirectHitFocus = true, bool HitShot = true)
 {
     /// <summary>Every part as shipped: all on but <see cref="SpyTouch"/>, the A/B switch that ships off.</summary>
     public static TFFeelSwitches All => new(true, true, true, true, true, true, true, true, true, true, true, SpyTouch: false);

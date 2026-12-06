@@ -169,11 +169,20 @@ public sealed class TFRocket : FlyingProjectile, ITFOwnedProjectile
     /// </summary>
     private int? _team;
 
-    /// <summary>The launcher's deal: what the blast is worth and whose it is.</summary>
+    /// <summary>What the shooter's own pass is worth (<see cref="ArmedBy"/>'s script damage).</summary>
+    private float _selfBaseDamage;
+
+    /// <summary>
+    /// The launcher's deal: what the blast is worth and whose it is. <paramref name="scriptDamage"/> is the weapon script's
+    /// own damage, which the shooter's own pass takes in place of the shot's (stock tf_gamerules.cpp:5669-5671: the launcher's
+    /// <c>m_nDamage</c>, so a <c>mult_dmg</c> launcher hurts its Soldier as the stock one does); null, a rocket with no
+    /// launcher behind it, keeps the shot's.
+    /// </summary>
     public void ArmedBy(float damage, TFWeaponId weapon, string weaponName, bool critical, int ownerIndex,
-                        int? team = null)
+                        int? team = null, float? scriptDamage = null)
     {
         Damage = damage;
+        _selfBaseDamage = scriptDamage ?? damage;
         Weapon = weapon;
         WeaponName = weaponName;
         Critical = critical;
@@ -241,7 +250,7 @@ public sealed class TFRocket : FlyingProjectile, ITFOwnedProjectile
         float radius = Radius(hit);
         StunOnImpact(hit);
         ExplodeAt(Origin, radius, Damage,
-                  selfRadius: TFProjectileDefs.RocketRadiusForRocketJumps, selfBaseDamage: Damage,
+                  selfRadius: TFProjectileDefs.RocketRadiusForRocketJumps, selfBaseDamage: _selfBaseDamage,
                   fullDamage: Damage, directVictim: hit);
     }
 

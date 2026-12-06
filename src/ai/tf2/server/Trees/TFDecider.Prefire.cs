@@ -72,16 +72,17 @@ public sealed partial class TFDecider
     private string _prefireState = "";
     private bool _prefireFiring, _prefireDanger, _outcomeDanger, _prefireHit;
 
-    // The hit shot's own wait: the launcher's refire after its last rocket, and the last blind hit a chance was drawn at.
+    // The hit shot's own wait: the launcher's refire after its last rocket (any rocket: the launcher and the clip the last
+    // decide showed), and the last blind hit a chance was drawn at.
     private Tick _hitShotNext, _hitShotDrawn;
-    private int _prefireClip;
+    private int _prefireClip, _refireKind = -1, _refireClip = -1;
     private float _rocketSpeed;
     private Tick _beliefAt;
     private float _beliefAge, _beliefWindow;
     private readonly int[] _prefireRefused = new int[(int)TFPrefireRefusal.Blocked + 1];
 
     // The last prefire rocket's window: what the memory showed when it went.
-    private bool _outcomeOpen, _hitSeen, _bodySeen, _selfSeen, _killSeen;
+    private bool _outcomeOpen, _hitSeen, _bodySeen, _selfSeen, _killSeen, _outcomeHitShot;
     private Tick _outcomeUntil, _outcomeDamage, _outcomeAttack, _outcomeKill, _outcomeBlind;
     private int _outcomeEngaged;
 
@@ -131,6 +132,12 @@ public sealed partial class TFDecider
 
     public int HitShotRockets { get; private set; }
 
+    /// <summary>Hit-shot rockets after which, within their flight and <see cref="PrefireAfterLandSeconds"/>, a hit came (lane r5sol: whether the repeat at a hit's place ever lands).</summary>
+    public int HitShotHits { get; private set; }
+
+    /// <summary>A prefire's place refused for what its blast would take off him (<see cref="CloseRocketPays"/>; part of <see cref="TFPrefireRefusal.Near"/>).</summary>
+    public int PrefireCostly { get; private set; }
+
     /// <summary>A rocket at the place a hit nobody was seen to take showed is worth this long after it (a heard sound's while).</summary>
     public const float HitShotSeconds = PrefireBelief.HitSeconds;
 
@@ -139,10 +146,10 @@ public sealed partial class TFDecider
     /// no chance has yet been drawn at that hit, and the launcher is ready: spam round the corner while the hits keep coming.
     /// One hit is one chance. The hit shot does not wait the prefire's <see cref="PrefireRun.CheckSeconds"/> (a belief's
     /// failed draw spends that) but its own rocket's refire (the held launcher's cadence, from the last hit shot that went), so
-    /// the hit its rocket makes draws the next.
+    /// the hit its rocket makes draws the next. <see cref="TFFeelSwitches.HitShot"/> off: never (the hit's search alone).
     /// </summary>
     private bool BlindHitFresh()
-        => _memory.LastBlindHit.Tick.Value > 0 && _memory.LastBlindHit.Tick > _hitShotDrawn
+        => Feel.HitShot && _memory.LastBlindHit.Tick.Value > 0 && _memory.LastBlindHit.Tick > _hitShotDrawn
            && (_now - _memory.LastBlindHit.Tick) * _tick <= HitShotSeconds && _now >= _hitShotNext;
 
     /// <summary>Decides on which a prefire did not go on, by <see cref="TFPrefireRefusal"/>.</summary>
@@ -162,14 +169,13 @@ public sealed partial class TFDecider
     {
         _prefireState = "";
         _prefireFiring = false;
+        NoteLauncherRocket();
         if (_prefire.Firing && _self.Clip < _prefireClip)
         {
             // The rocket went: the clip shows one fewer.
             PrefireRockets++;
             DangerRockets += _prefireDanger ? 1 : 0;
             HitShotRockets += _prefireHit ? 1 : 0;
-            if (_prefireHit)
-                _hitShotNext = _now + (int)((HeldFacts(out WeaponFacts launcher) ? launcher.CadenceSeconds : 0f) / _tick);
             OpenOutcome();
             _prefire.EndAndWait(_now, _tick);
             return;
@@ -179,7 +185,8 @@ public sealed partial class TFDecider
         bool belief = PrefireAllowed(danger: false, ref clipShort),
              danger = (_dangerPending || (_prefire.Aiming && _prefireDanger)) && PrefireAllowed(danger: true, ref clipShort),
              hit = (BlindHitFresh() || (_prefire.Aiming && _prefireHit)) && PrefireAllowed(danger: true, ref clipShort);
-        // One decide is one refusal, though the shots all asked.
+        // One decide is one clip refusal, though the shots all asked (a hit refused for its place and then a belief can each
+        // count their own reason on one decide).
         _prefireRefused[(int)TFPrefireRefusal.Clip] += clipShort ? 1 : 0;
         bool allowed = _prefire.Aiming ? (_prefireDanger ? danger : _prefireHit ? hit : belief) : belief || danger || hit;
         bool spent = _prefire.Firing && _now >= _prefire.Until;
@@ -194,38 +201,47 @@ public sealed partial class TFDecider
             // A hit nobody was seen to take, at least as new as what the bot last perceived of its target, goes first; and the
             // wait a belief's failed draw spent does not hold it.
             bool hitFirst = hit && (_target is null || _memory.LastBlindHit.Tick >= _target.LastPerceivedTick);
-            if (_now < _prefire.Next && !hitFirst)
-                return;
-            AiVector spot, fallback;
+            AiVector spot = default, fallback = default;
             float chance = _p.PrefireChance * _p.PrefireThrift;
             _prefireHit = false;
             if (hitFirst)
             {
                 HitShotSpot(out spot, out fallback, out chance);
-            }
-            else if (belief && PrefireBelief.Of(_target!, _now, _tick, _graph, null, out AiVector believed, out AiVector last, out float age, out float window))
-            {
-                (_prefireDanger, _beliefAt, _beliefAge, _beliefWindow) = (false, _now, age, window);
-                spot = OnFloor(_opening.Find(_graph, _memory.World.Sight, _self.Origin, believed));
-                fallback = OnFloor(last);
-            }
-            else if (danger)
-            {
-                // The killer place is where they stand: the rocket goes at its floor, and there is nowhere behind it to try.
-                (_prefireDanger, _beliefAt, _beliefAge, _beliefWindow) = (true, _dangerDeathAt, 0f, DangerShotSeconds);
-                spot = fallback = OnFloor(FloorUnder(_dangerAt));
-            }
-            else if (hit)
-            {
-                HitShotSpot(out spot, out fallback, out chance);
-            }
-            else
-            {
-                return;
+                // A hit whose place is out of reach (too near, too far round) does not hold the belief and danger shots for its
+                // while (review r4-hit): they go on as if there were no hit.
+                if (!PrefireInReach(spot, count: true))
+                    (hitFirst, hit, _prefireHit, chance) = (false, false, false, _p.PrefireChance * _p.PrefireThrift);
             }
 
-            if (!PrefireInReach(spot, count: true))
-                return;
+            if (!hitFirst)
+            {
+                if (_now < _prefire.Next)
+                    return;
+                if (belief && PrefireBelief.Of(_target!, _now, _tick, _graph, null, out AiVector believed, out AiVector last, out float age, out float window))
+                {
+                    (_prefireDanger, _beliefAt, _beliefAge, _beliefWindow) = (false, _now, age, window);
+                    spot = OnFloor(_opening.Find(_graph, _memory.World.Sight, _self.Origin, believed));
+                    fallback = OnFloor(last);
+                }
+                else if (danger)
+                {
+                    // The killer place is where they stand: the rocket goes at its floor, and there is nowhere behind it to try.
+                    (_prefireDanger, _beliefAt, _beliefAge, _beliefWindow) = (true, _dangerDeathAt, 0f, DangerShotSeconds);
+                    spot = fallback = OnFloor(FloorUnder(_dangerAt));
+                }
+                else if (hit)
+                {
+                    HitShotSpot(out spot, out fallback, out chance);
+                }
+                else
+                {
+                    return;
+                }
+
+                if (!PrefireInReach(spot, count: true))
+                    return;
+            }
+
             PrefireChances++;
             if (_prefireDanger)
             {
@@ -267,6 +283,19 @@ public sealed partial class TFDecider
         _prefireState = "firing";
         _prefireFiring = true;
         _action = new ActionIntent(ActionKind.Fire, FireStyle.Spray, 0, 0);
+    }
+
+    /// <summary>
+    /// Any rocket of the launcher in hand starts the hit shot's wait (review r4-hit): the clip one fewer than the last decide
+    /// showed, the same launcher held. A blind hit a belief rocket, a danger shot or a rocket at someone in sight made is then
+    /// drawn at the launcher's refire, as a hit shot's own is, not inside it with the press held until it fires.
+    /// </summary>
+    private void NoteLauncherRocket()
+    {
+        bool launcher = Splash(out WeaponFacts own);
+        if (launcher && _self.ActiveWeapon == _refireKind && _self.Clip < _refireClip)
+            _hitShotNext = _now + (int)(own.CadenceSeconds / _tick);
+        (_refireKind, _refireClip) = launcher ? (_self.ActiveWeapon, _self.Clip) : (-1, -1);
     }
 
     /// <summary>
@@ -334,6 +363,7 @@ public sealed partial class TFDecider
         float lands = _beliefAge + (_now - _beliefAt) * _tick + (_rocketSpeed > 0f ? distance / _rocketSpeed : 0f);
         bool costly = distance >= PrefireNearest && !CloseRocketPays(spot, CloseRocketClosingMargin);
         CloseRocketRefusals += costly && count ? 1 : 0;
+        PrefireCostly += costly && count ? 1 : 0;
         int why = distance < PrefireNearest || costly ? (int)TFPrefireRefusal.Near
                   : distance > PrefireFarthest ? (int)TFPrefireRefusal.Far
                   : lands > _beliefWindow ? (int)TFPrefireRefusal.Old
@@ -349,7 +379,7 @@ public sealed partial class TFDecider
     {
         float flight = _rocketSpeed > 0f ? OwnEye.DistanceTo(_prefire.Spot) / _rocketSpeed : 0f;
         Blackboard b = _memory.Board;
-        (_outcomeOpen, _hitSeen, _bodySeen, _selfSeen, _killSeen, _outcomeDanger) = (true, false, false, false, false, _prefireDanger);
+        (_outcomeOpen, _hitSeen, _bodySeen, _selfSeen, _killSeen, _outcomeDanger, _outcomeHitShot) = (true, false, false, false, false, _prefireDanger, _prefireHit);
         _outcomeBlind = _memory.LastBlindHit.Tick;
         _outcomeUntil = _now + (int)((flight + PrefireAfterLandSeconds) / _tick);
         (_outcomeEngaged, _outcomeDamage, _outcomeAttack, _outcomeKill) = (Engaged(), b.LastDamageTick, b.LastAttackTick, _memory.OwnKills.Last);
@@ -373,6 +403,7 @@ public sealed partial class TFDecider
         {
             (_hitSeen, PrefireHits) = (true, PrefireHits + 1);
             DangerHits += _outcomeDanger ? 1 : 0;
+            HitShotHits += _outcomeHitShot ? 1 : 0;
         }
         if (!_selfSeen && b.LastDamageTick > _outcomeDamage && b.LastAttackTick == _outcomeAttack)
             (_selfSeen, PrefireSelfHurt) = (true, PrefireSelfHurt + 1);

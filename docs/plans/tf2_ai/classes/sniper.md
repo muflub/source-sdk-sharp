@@ -463,6 +463,41 @@ pl_badwater:
 block: A's range median > 1,200 u, C's < 1,000 u; B's jar throws > 0; D's checks behind < A's.
 Screenshots are opened, not trusted.
 
+
+### 4.10 Measured, wave 5 (2026-12-05)
+
+Lane r5snp, one frozen build (`56ca3b6ae2`), dedicated servers at the real speed (`tools/ai-tf-class` mode
+"dedicated ts 1"), one game at a time, 300 game seconds a run, six runs an arm. Medians, with ranges in brackets.
+
+**Ready.** One Marksman and seven Stock Soldiers against eight Stock Soldiers; red is the Sniper's team.
+
+| map | arm | red first on objective | red points | blue points | red kills | red deaths |
+|---|---|---|---|---|---|---|
+| cp_granary | Sniper team | 46 s (37..95) | 1 (1..2) | 2 (1..3) | 8.5 | 10 (8..17) |
+| cp_granary | control | 40 s (37..108) | 2 (0..3) | 2 (1..4) | 8.5 | 13 (10..16) |
+| ctf_2fort | Sniper team | 96 s (67..211) | 0 | 0 | 10.5 | 12 |
+| ctf_2fort | control | 90 s (49..172) | 0 | 0 | 12.5 | 12 |
+
+The Sniper itself:
+
+| map | kills | deaths | damage | rifle shots | rifle hits | at a spot |
+|---|---|---|---|---|---|---|
+| cp_granary | 0.5 | 2.5 | 337 | 6 | 1.5 | 20 % |
+| ctf_2fort | 0.5 | 2 | 138 | 4.5 | 0 | 36 % |
+
+On both maps the median is worse than the control's, though inside its spread, and neither map is clearly better, so
+the README's rule keeps the Sniper not Ready. The rifle barely hits: that waits on the human-aim core (§4.7).
+
+**The Bushwacka.** Four Jarate Snipers on cp_granary, summed over six runs:
+
+| melee | jar throws | crit jars | decides closing behind a crit jar | crit swings | melee kills | crit kills | kills a run | deaths a run |
+|---|---|---|---|---|---|---|---|---|
+| Bushwacka | 56 | 39 | 255 | 16 | 12 | 10 | 6.5 (5..10) | 8.5 (7..15) |
+| Kukri | 24 | 0 | 0 | 0 | 14 | 0 | 5.5 (5..9) | 10 (7..11) |
+
+That is 0.41 crit swings a crit jar, against 0.15 in batch 13's arm (74 crit jars, 11 crit swings, its own build, so
+an indication only).
+
 ---
 
 ## 5. Sources

@@ -266,7 +266,6 @@ public sealed partial class TFDecider
         /// <summary>Whether the target in sight shows what makes a hit on him a mini-crit (the jar's drips, the mark over his head), as his client draws him.</summary>
         private bool TargetSoaked => D._targetSighted && D._target is { } t && D._view.TryActor(t.Id, out ActorFacts f) && (f.Conditions & MiniCritConditions) != 0;
 
-        /// <summary>Whether the melee goes to the target now for its crit: a crit melee, the target soaked or marked, in reach.</summary>
         /// <summary>
         /// A crit jar out for the target (taken out, aimed, thrown), or thrown within <see cref="CritJarSoakSeconds"/>, with the
         /// target still inside the swing's give-up: the bot then closes for the swing that follows.
@@ -274,6 +273,7 @@ public sealed partial class TFDecider
         private bool CritJarPending(float dist)
             => MeleeKind >= 0 && MeleeCrits && dist < CritGiveUp && ((_jarPhase > 0 && _jarForCrit) || Seconds(_critJarAt) < CritJarSoakSeconds);
 
+        /// <summary>Whether the melee goes to the target now for its crit: a crit melee, the target soaked or marked, in reach.</summary>
         private bool CritSwingWanted(float dist)
             => MeleeKind >= 0 && MeleeCrits && TargetSoaked && (dist < CritSwingReach || (D._self.ActiveWeapon == MeleeKind && dist < CritGiveUp));
 
@@ -623,8 +623,8 @@ public sealed partial class TFDecider
         }
 
         /// <summary>
-        /// The bot's rank among its team's Snipers by slot, and how many there are: itself and each teammate whose scoreboard row
-        /// (or drawn class) is the Sniper's.
+        /// The bot's rank among its team's Snipers by slot, and how many there are: itself and each teammate it has drawn as a
+        /// Sniper (<see cref="KnownActor.ClassBelieved"/>; the scoreboard's class column is not sent yet, a todo row).
         /// </summary>
         private (int Rank, int Snipers) TeamSnipers()
         {
@@ -799,7 +799,8 @@ public sealed partial class TFDecider
         public override bool FightInSight()
         {
             float dist = D._targetDist;
-            if (CritSwingWanted(dist))
+            // A drawn bow is not put away for the swing (WantedWithBow keeps it), so the feet stay the draw's.
+            if (!BowDrawn && CritSwingWanted(dist))
             {
                 // The soaked target in reach: in for the crit swing, the melee out or coming out (never backing off from it).
                 if (D.HoldingMelee)
@@ -814,8 +815,10 @@ public sealed partial class TFDecider
 
             if (D.HoldingMelee && dist < MeleeGiveUp)
                 return D.FightAtRange();
-            if (HoldingBow)
+            if (HoldingBow && BowDrawn)
                 return BowFootwork();
+            // Behind a crit jar the feet close, with the bow back in hand too (a Huntsman with the Bushwacka backed off at the
+            // bow's -0.6 during the jar's flight: review r5-snp2 section 2.2).
             if (CritJarPending(dist))
             {
                 // The jar out for the crit, or just thrown: in toward the swing's reach, not out of it.
@@ -827,6 +830,9 @@ public sealed partial class TFDecider
                 D._verdict = "closing behind a crit jar";
                 return true;
             }
+
+            if (HoldingBow)
+                return BowFootwork();
 
             if (dist < FleeRange)
             {
@@ -1176,7 +1182,14 @@ public sealed partial class TFDecider
             // The arc under the pull the jar flies by (0.4 of the world's, a grenade's): the whole pull put throws 196 u long at
             // 400 u and 994 u long at 800 u, past the 200 u splash (the r2s4 review's section 3).
             AiVector aim = AimLead.Lob(eye, at, JarSpeed, TFKnowledge.ProjectileGravity(TFProjectile.Jar)) ?? at;
-            D._look = new LookIntent(LookKind.Point, new AiVector(aim.X, aim.Y, aim.Z - JarUpSpeed * flat / JarSpeed), ActorId.None, AimPoint.Feet, 0f, 0);
+            // The look names the jar's mark, so the applier answers it as one stimulus while its point moves (with no actor a
+            // moving point was a new stimulus each decide and the view never turned: the Scout's cleaver review, r5-sct2
+            // finding 1), and leads by the view's own lag, as HL2MP's fight look does (Hl2mpDecider: the view runs
+            // TrackingLagMs behind the point, which is half a decide old on average).
+            float allow = D._p.TrackingLagMs / 1000f + (DecideSchedule.Period * 0.5f + 1f) * D._tick;
+            AiVector lag = (new AiVector(run.X, run.Y, 0f) * D.LeadNow - new AiVector(D._self.Velocity.X, D._self.Velocity.Y, 0f)) * allow;
+            AiVector point = new AiVector(aim.X, aim.Y, aim.Z - JarUpSpeed * flat / JarSpeed) + lag;
+            D._look = new LookIntent(LookKind.Point, point, _jarOn.Count > 0 ? _jarOn[0] : ActorId.None, AimPoint.Feet, 0f, 0);
             D._verdict = "jarate";
         }
 
@@ -1251,6 +1264,7 @@ public sealed partial class TFDecider
         public override void Died()
         {
             (_atSpot, _zoomed, _jarPhase, _held, _leaveAt, _behindUntil, _reserveSeen) = (false, false, 0, null, default, default, -1);
+            _critJarAt = new(-100000);
             (_jarForCrit, _aimAirborne) = (false, false);
             _spotsMade = false;
             _spotCache.Clear();

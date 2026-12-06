@@ -18,9 +18,9 @@ public sealed partial class TFDecider
     /// rocket jump on the general play, and the hands by the bot's own kit, whatever launcher, secondary and melee it
     /// carries:
     /// <list type="bullet">
-    /// <item><b>Point blank.</b> A target so near that the rocket's blast would leave the Soldier under
-    /// <see cref="CloseRocketHealthFloor"/> (<see cref="CloseRocketPays"/>; the user's ruling of 2026-11-27, which replaced the
-    /// fixed 160 u) is not held fire at: the secondary gun if it is loaded, else the melee weapon at its reach (research
+    /// <item><b>Point blank.</b> A target so near that the rocket's blast would not leave the Soldier alive by
+    /// <see cref="CloseRocketEstimateMargin"/> (<see cref="CloseRocketPays"/>; the user's rulings of 2026-11-27, which replaced the
+    /// fixed 160 u, and 2026-12-05, survival in place of a 50 floor) is not held fire at: the secondary gun if it is loaded, else the melee weapon at its reach (research
     /// mistake 1).</item>
     /// <item><b>Dry.</b> A launcher empty with the target inside stock's <see cref="SoldierDrySwap"/>
     /// (<c>tf_bot.cpp:3377-3390</c>): the secondary gun if loaded, else the melee weapon when the target is within
@@ -215,8 +215,9 @@ public sealed partial class TFDecider
             if (active == launcher)
             {
                 bool dry = D._self.Clip <= 0;
-                // Point blank is where the rocket would take too much off him (the user's ruling of 2026-11-27), not a fixed range.
-                bool near = !D.CloseRocketPays(D._targetPos, CloseRocketShotMargin) || PyroCanReflect();
+                // Point blank is where the rocket would take too much off him (the user's ruling of 2026-11-27), not a fixed range:
+                // tested at the point the engage aimed at, as the engage's own hold tests it (review r4-hit).
+                bool near = !D.CloseRocketPays(D.EngageAim, CloseRocketShotMargin) || PyroCanReflect();
                 if (!near && !(dry && dist < SoldierDrySwap))
                     return;
                 if (gun >= 0 && ClipOf(gun) > 0)
@@ -375,6 +376,7 @@ public sealed partial class TFDecider
 
         public override void Engage()
         {
+            CountSplashRockets();
             if (D.Kit is not { } kit)
             {
                 D.GeneralEngage();
@@ -429,7 +431,16 @@ public sealed partial class TFDecider
             }
 
             if (active != LauncherKind)
+            {
+                // Other hands out at the sentry's Engineer and not firing them (the launcher coming out): the Direct Hit's look goes
+                // to the gun ahead of its shot (TFSoldierSplash.cs, LeadDirectHit). Not with the melee out: it is kept to swing at
+                // him, and its look on him is the one the swing waits for (review r5-sol3 finding 2).
+                if (D._action.Kind != ActionKind.Fire && !D.HoldingMelee && D._view.TryActor(D._target.Id, out ActorFacts engineer) && engineer.Class == (int)TFClass.Engineer
+                    && Scene(engineer.Origin, out SplashScene scene))
+                    LeadDirectHit(scene.Sentry);
                 return;
+            }
+
             if (PyroCanReflect())
             {
                 // A rocket into a Pyro's airblast comes back (research mistake 2): held while a loaded gun is there to take out.
@@ -587,19 +598,37 @@ public sealed partial class TFDecider
             return false;
         }
 
-        /// <summary>With no player in sight: a sentry in view within the band is fired at, at its body, the launcher loaded.</summary>
+        /// <summary>
+        /// Nobody else to find (review r5-sol3 finding 1): no sound being looked into, and no enemy known but the gun's own Engineer
+        /// by it. A lead held through a known enemy out of sight would keep the view on the gun while the fight turns him to that
+        /// enemy's place, and the glances that would find him want the path's look.
+        /// </summary>
+        private bool LeadFree(AiVector sentry)
+            => D._root.Chosen?.Name != TFDecider.Search
+               && (D._target is null
+                   || (D._target.ClassBelieved == (int)TFClass.Engineer && D._targetPos.DistanceTo(sentry) <= SplashSceneReach));
+
+        /// <summary>
+        /// With no player in sight: a sentry in view within the band is fired at, at its body, the launcher loaded. Out of the band,
+        /// reloading or with other hands out, the Direct Hit's look is led onto the gun (<see cref="LeadDirectHit"/>).
+        /// </summary>
         private void Shell()
         {
-            if (D._targetSighted || D.Busy || !MayShell || !D.HoldingLauncher || D._self.Clip <= 0 || !ShellTarget(out SeenSentry sentry)
-                || !SentryInView(sentry, out AiVector at))
+            if (D._targetSighted || D.Busy || !MayShell || !ShellTarget(out SeenSentry sentry) || !SentryInView(sentry, out AiVector at))
                 return;
             float dist = D._self.Origin.DistanceTo(at);
-            if (dist < TFKnowledge.SentryRange * SoldierShellNear || dist > FireReach)
+            if (!D.HoldingLauncher || D._self.Clip <= 0 || dist < TFKnowledge.SentryRange * SoldierShellNear || dist > FireReach)
+            {
+                if (LeadFree(at))
+                    LeadDirectHit(at);
                 return;
+            }
+
             // Its Engineer known beside it: the splash's floor point instead (TFSoldierSplash.cs); the Direct Hit, the body.
             if (D.Kit is { } kit && SplashAim(kit, at, sighted: false))
             {
-                _sentryShots++;
+                // A shot, not a decide the Direct Hit held for its view (review r5-sol finding 2).
+                _sentryShots += D._action.Kind == ActionKind.Fire ? 1 : 0;
                 return;
             }
 

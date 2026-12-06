@@ -13,7 +13,7 @@ namespace SourceSharp.Ai.Tests.TF2;
 /// <summary>
 /// The route planner budgets a blast jump with the bot's own kit (round 2's S13): each link costs what the bot's kit pays
 /// for its blast, the share the Soldier's tree pays at the link (the Gunboats 133's <c>rocket_jump_dmg_reduction</c> 0.4,
-/// the Direct Hit 127's <c>mult_dmg</c> 1.25, nothing under the Rocket Jumper 237's <c>no_self_blast_dmg</c>), against the
+/// the Direct Hit 127's <c>mult_dmg</c> none, as the game's own pass takes the script's damage, nothing under the Rocket Jumper 237's <c>no_self_blast_dmg</c>), against the
 /// tree's floor; a stock Soldier's routes are what they were.
 /// </summary>
 public class TFJumpBudgetTests
@@ -43,10 +43,10 @@ public class TFJumpBudgetTests
     [Fact]
     public void TheRocketJumperPaysNothing() => Assert.Equal(0f, TFJumpBudget.CostShare(Jumper));
 
-    /// <summary>The launcher's damage scales its own blast, and the Gunboats multiply over it: as the tree's share.</summary>
+    /// <summary>The launcher's <c>mult_dmg</c> does not scale its own blast (stock tf_gamerules.cpp:5669-5671: the script's damage), and the Gunboats' 0.4 holds: as the tree's share.</summary>
     [Fact]
-    public void TheDirectHitPaysItsLaunchersDamageAndTheGunboatsMultiply()
-        => Assert.Equal((1.25f, 0.5f), (TFJumpBudget.CostShare([DirectHit, Shotgun, Shovel]), TFJumpBudget.CostShare([DirectHit, Gunboats, Shovel])));
+    public void TheDirectHitPaysTheStockBlastAndTheGunboatsMultiply()
+        => Assert.Equal((1f, 0.4f), (TFJumpBudget.CostShare([DirectHit, Shotgun, Shovel]), TFJumpBudget.CostShare([DirectHit, Gunboats, Shovel])));
 
     // ---------------------------------------------------------------- the spends
 

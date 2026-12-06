@@ -49,6 +49,21 @@ public sealed class TFHitUseTests
         Assert.Equal((ActorId.None, 1, 1), (fire.Look.Actor, f.Decider.HitShotChances, f.Decider.HitShotAims));
     }
 
+    /// <summary>
+    /// The hit shot off (<c>ai_tf_feel_hitshot</c> 0, lane r5sol): the same hit draws no rocket, and the bot goes to look into
+    /// its place (the search of a hit's place begins, review r5-sol finding 5).
+    /// </summary>
+    [Fact]
+    public void WithTheHitShotOffAHitIsOnlySearched()
+    {
+        TFField on = Sure(), off = new(slot: 2, feel: TFFeelSwitches.All with { HitShot = false }, tune: p => p with { PrefireChance = 0f, PrefireThrift = 1f });
+        List<IntentCommand> fired = Run(on, 20, k => k == 0 ? [BlindHit(on, Blind)] : []), held = Run(off, 20, k => k == 0 ? [BlindHit(off, Blind)] : []);
+        Assert.Contains(fired, Prefired);
+        Assert.DoesNotContain(held, Prefired);
+        Assert.Equal(0, off.Decider.HitShotChances);
+        Assert.True(off.Decider.HitSearches > 0, $"branch {off.Decider.Doing.Branch}, leaf {off.Decider.Doing.Leaf}");
+    }
+
     [Fact]
     public void AHitShotIsOneChanceAHit()
     {
@@ -132,6 +147,28 @@ public sealed class TFHitUseTests
     }
 
     /// <summary>
+    /// A hit whose place is out of reach does not hold the belief for its while (review r4-hit): a hit behind him, further
+    /// round than a turn, newer than the target he lost ahead of him: the belief's rocket goes ahead within the hit's 1.5 s,
+    /// and the hit draws no chance.
+    /// </summary>
+    [Fact]
+    public void AHitOutOfReachFallsThroughToTheBelief()
+    {
+        var f = new TFField(slot: 2, tune: p => p with { PrefireChance = 1f, PrefireThrift = 1f });
+        var them = new ActorFacts(Enemy, Mid + new AiVector(600f, 0f, 0f), AiVector.Zero, TFField.Launcher, ActorActivity.None, 1f, TFField.Blue, (int)TFClass.Soldier);
+        f.StepHearing(TFField.Self(Mid), null, [AiEvent.SightGained(f.Bot, new Tick(f.Tick + 1), Enemy, them.Origin, AiVector.Zero, 1f)], them);
+        AiVector behind = Mid + new AiVector(-640f, 0f, 0f);
+        IntentCommand first = f.StepHearing(TFField.Self(Mid), null, [AiEvent.SightLost(f.Bot, new Tick(f.Tick + 1), Enemy, them.Origin, AiVector.Zero),
+                                                                     BlindHit(f, behind, ago: -1)]);
+        List<IntentCommand> intents = [first, .. Run(f, 4, _ => [])];
+        Assert.True(f.Decider.PrefireRefused[(int)TFPrefireRefusal.Turn] > 0, "the stimulus: the hit's place was refused as too far round");
+        IntentCommand fire = intents.Find(Prefired);
+        Assert.True(Prefired(fire), $"prefire '{f.Decider.Doing.Prefire}', refused {string.Join(",", f.Decider.PrefireRefused.ToArray())}");
+        Assert.True(fire.Look.Point.X > Mid.X + 300f, $"at {fire.Look.Point}: ahead, where he lost them");
+        Assert.Equal(0, f.Decider.HitShotChances);
+    }
+
+    /// <summary>
     /// While the hits keep coming the bot keeps firing: its hit shot's rocket makes a new hit there, and the next rocket goes
     /// at the launcher's refire, not the prefire's two seconds after.
     /// </summary>
@@ -155,6 +192,7 @@ public sealed class TFHitUseTests
         }
 
         Assert.Equal(2, f.Decider.HitShotRockets);
+        Assert.Equal(1, f.Decider.HitShotHits);
     }
 
     /// <summary>
@@ -185,6 +223,33 @@ public sealed class TFHitUseTests
 
         Assert.All(chances.Where(c => c.After < 0.8f - 0.015f), c => Assert.Equal(1, c.Chances));
         Assert.Equal(2, chances.Last(c => c.After < 0.8f + 0.1f).Chances);
+    }
+
+    /// <summary>
+    /// Any rocket of the launcher starts the hit shot's wait, not only a hit shot's (review r4-hit): a rocket at someone in
+    /// sight, then the target gone and a hit nobody was seen to take at once: no chance is drawn until the launcher's 0.8 s
+    /// refire is past, then one is.
+    /// </summary>
+    [Fact]
+    public void AHitAfterARocketInSightWaitsForTheRefire()
+    {
+        TFField f = Sure();
+        var them = new ActorFacts(Enemy, Mid + new AiVector(600f, 0f, 0f), AiVector.Zero, TFField.Launcher, ActorActivity.None, 1f, TFField.Blue, (int)TFClass.Soldier);
+        f.StepHearing(TFField.Self(Mid), null, [AiEvent.SightGained(f.Bot, new Tick(f.Tick + 1), Enemy, them.Origin, AiVector.Zero, 1f)], them);
+        IntentCommand shot = f.StepHearing(TFField.Self(Mid), null, [], them);
+        Assert.Equal(ActionKind.Fire, shot.Action.Kind);
+        // The rocket went (the clip shows one fewer), he lost them, and his rocket's blast hurt someone round the corner.
+        f.StepHearing(TFField.Self(Mid, clip: 3), null, [AiEvent.SightLost(f.Bot, new Tick(f.Tick + 1), Enemy, them.Origin, AiVector.Zero), BlindHit(f, Blind)]);
+        int wentTick = f.Tick;
+        var chances = new List<(float After, int Chances)>();
+        for (int k = 0; k < 16; k++)
+        {
+            f.StepHearing(TFField.Self(Mid, clip: 3), null, [.. Answer(f)]);
+            chances.Add(((f.Tick - wentTick) * 0.015f, f.Decider.HitShotChances));
+        }
+
+        Assert.All(chances.Where(c => c.After < 0.8f - 0.015f), c => Assert.Equal(0, c.Chances));
+        Assert.Equal(1, chances.Last(c => c.After < 0.8f + 0.1f).Chances);
     }
 
     /// <summary>A hit whose line the game answers blocked is one chance, not one a decide while the hit is fresh: the next chance is the next hit's.</summary>
@@ -220,21 +285,23 @@ public sealed class TFHitUseTests
 
     /// <summary>
     /// A hit's floor 140 u off is past stock's 146 u from the eye and past the 121 u radius from his feet, but he closes about
-    /// 30 u over the flight (review r4-hit finding 1): at 98 health the shot would leave him about 49, so it is refused as
-    /// near; at full health it goes.
+    /// 30 u over the flight (review r4-hit finding 1): at 52 health the shot (about 49 off him) would leave him about 3, inside
+    /// the estimate's margin (the user's ruling of 2026-12-05: survival), so it is refused as near; at full health it goes.
     /// </summary>
     [Fact]
     public void AHitShotThatWouldBurstInsideTheRadiusAfterHisClosingIsRefusedUnderTheFloor()
     {
-        TFField full = Sure(), low = Sure();
+        // Low, he would go for health first: here there is none to go for and no share he leaves for it, so the shot's own rule holds it.
+        TFField full = Sure(), low = new(slot: 2, packs: [], tune: p => p with { PrefireChance = 0f, PrefireThrift = 1f, RetreatHealthPct = 0f, GiveUpHealth = 0f });
         AiVector floor = Mid + new AiVector(140f, 0f, 0f);
         for (int k = 0; k < 4; k++)
         {
             full.StepHearing(TFField.Self(Mid), null, [.. Answer(full), .. (k == 0 ? [BlindHit(full, floor)] : Array.Empty<AiEvent>())]);
-            low.StepHearing(TFField.Self(Mid, health: 98), null, [.. Answer(low), .. (k == 0 ? [BlindHit(low, floor)] : Array.Empty<AiEvent>())]);
+            low.StepHearing(TFField.Self(Mid, health: 52), null, [.. Answer(low), .. (k == 0 ? [BlindHit(low, floor)] : Array.Empty<AiEvent>())]);
         }
 
         Assert.Equal((1, 0), (full.Decider.HitShotAims, low.Decider.HitShotAims));
+        Assert.Equal((0, low.Decider.CloseRocketRefusals), (full.Decider.PrefireCostly, low.Decider.PrefireCostly));
         Assert.True(low.Decider.CloseRocketRefusals > 0, $"the control: the low one's was refused for its cost ({low.Decider.Doing.Branch}, {string.Join(",", low.Decider.PrefireRefused.ToArray())}, {low.Decider.HitShotChances})");
     }
 

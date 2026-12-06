@@ -29,11 +29,12 @@ public sealed partial class TFDecider
     /// point and he dies first: no weight of its own is needed (the double weight a repair once had was dead live). The fight is
     /// fought from outside the sentry's range by the general play's own rule (<see cref="SentryVerdict"/>, every class's). The Direct Hit shoots the sentry itself,
     /// Engineer or none (the user, 2026-11-26: "direct hit should focus on sentry as it fires fast enough to negate
-    /// repairs"). With no Engineer known, the sentry is shot as before. <see cref="TFFeelSwitches.Splash"/> 0 turns it off.
+    /// repairs"); <see cref="TFFeelSwitches.DirectHitFocus"/> 0 splashes him as the stock launcher does (lane r5sol's A/B). With no
+    /// Engineer known, the sentry is shot as before. <see cref="TFFeelSwitches.Splash"/> 0 turns it off.
     /// </summary>
     private sealed partial class SoldierPlay
     {
-        private int _splashShots, _splashBoth, _directSentryShots;
+        private int _splashShots, _splashBoth, _directSentryShots, _directLeads;
 
         /// <summary>An enemy sentry in view, its Engineer as the bot knows him, and a dispenser of theirs in view beside it.</summary>
         private readonly record struct SplashScene(AiVector Sentry, AiVector Engineer, AiVector? Dispenser, ActorId EngineerId);
@@ -139,26 +140,43 @@ public sealed partial class TFDecider
         /// <summary>
         /// The splash aim with the launcher out (after the general aim has set the look): at the sentry's Engineer's scene, the
         /// floor point <see cref="SplashPoint"/> chooses, led as the look was; the Direct Hit at the sentry's body. True when
-        /// it set the look.
+        /// it set the look. Either rocket goes only where the close-rocket rule lets it (<see cref="CloseRocketPays"/>, the
+        /// user's ruling of 2026-11-27, review r5-sol finding 3): a point that would take too much off him is left to the
+        /// general aim, which holds its own costly rocket, and to the hands, which bring the gun out.
         /// </summary>
         private bool SplashAim(TFHud kit, AiVector near, bool sighted)
         {
             if (!SplashOn || !Scene(near, out SplashScene scene))
                 return false;
-            if (DirectHit(kit))
+            if (DirectHit(kit) && D.Feel.DirectHitFocus)
             {
                 AiVector body = scene.Sentry + new AiVector(0f, 0f, SentryBody);
-                D._look = new LookIntent(LookKind.Point, body, ActorId.None, AimPoint.Body, 0f, 0);
+                if (!CloseRocketAllows(body, CloseRocketShotMargin))
+                    return false;
+                D._look = DirectLook(scene.Sentry);
                 // A look at a point fires when told (the applier waits for the eye only on an actor's): the trigger waits here for the
                 // view to be on the gun, or the first rocket after the look moved leaves along the old line (the review's C7; the
-                // Direct Hit's 44 u blast then hits nothing).
-                if (D._self.Clip > 0 && ViewOn(body, SplashViewDegrees))
+                // Direct Hit's 44 u blast then hits nothing). "On the gun" is a line that strikes the gun's box (<see cref="DirectViewDegrees"/>):
+                // a rocket that passes it bursts on the floor beyond, far out of its blast (review r5-sol2 finding 5).
+                float off = ViewOff(body), gate = DirectViewDegrees(D.OwnEye.DistanceTo(body));
+                if (D._self.Clip > 0 && off <= gate)
                 {
                     D._action = new ActionIntent(ActionKind.Fire, FireStyle.Spray, 0, 0);
                     _directSentryShots++;
+                    _directPastOldGate += off > SplashViewDegrees ? 1 : 0;
+                    (_fireKind, _fireClip) = (FireKind.Direct, D._self.Clip);
                 }
-                else if (D._action.Kind == ActionKind.Fire)
-                    D._action = ActionIntent.None; // the general aim's shot at the Engineer, along the old line
+                else
+                {
+                    if (D._action.Kind == ActionKind.Fire)
+                        D._action = ActionIntent.None; // the general aim's shot at the Engineer, along the old line
+                    if (D._self.Clip > 0)
+                    {
+                        _directHeldView++;
+                        _directHeldOffDeci += (long)MathF.Round(off * 10f);
+                        _directHeldMoving += D._self.Velocity.Length2D > MovingSpeed ? 1 : 0;
+                    }
+                }
 
                 return true;
             }
@@ -169,16 +187,83 @@ public sealed partial class TFDecider
                 ? new AiVector(D._look.Point.X - scene.Engineer.X, D._look.Point.Y - scene.Engineer.Y, 0f)
                 : AiVector.Zero;
             AiVector aim = point + lead + new AiVector(0f, 0f, TFKnowledge.FeetAim);
+            if (!CloseRocketAllows(aim, CloseRocketClosingMargin))
+                return false;
             D._look = D._look with { Kind = D._look.Kind == LookKind.Actor ? LookKind.Actor : LookKind.Point, Point = aim, Aim = AimPoint.Feet };
             if (D._self.Clip > 0)
             {
                 D._action = new ActionIntent(ActionKind.Fire, FireStyle.Spray, 0, 0);
                 _splashShots++;
+                (_fireKind, _fireClip) = (FireKind.Splash, D._self.Clip);
                 if (onEngineer > 0f && onSentry > 0f)
                     _splashBoth++;
             }
 
             return true;
+        }
+
+        /// <summary>The Direct Hit's look at a sentry standing at <paramref name="sentry"/>: its body, one stimulus wherever it is asked from.</summary>
+        private static LookIntent DirectLook(AiVector sentry)
+            => new(LookKind.Point, sentry + new AiVector(0f, 0f, SentryBody), ActorId.None, AimPoint.Body, 0f, 0);
+
+        /// <summary>
+        /// The Direct Hit's look led onto the gun at <paramref name="sentry"/> before its shot is wanted (the user, 2026-11-26: "direct
+        /// hit should focus on sentry as it fires fast enough to negate repairs"; lane r5sol's A/B found the shot held about 20
+        /// degrees off): out of the shelling band, reloading, or with other hands out, the look is the one the shot will take
+        /// (<see cref="DirectLook"/>, the same stimulus), so the view's reaction and flick are spent before the trigger asks and
+        /// not after. The look only starts earlier: the view still moves as a person's does. Nothing is fired. With the focus
+        /// off, or another launcher, the look is left as it was.
+        /// </summary>
+        private void LeadDirectHit(AiVector sentry)
+        {
+            if (!SplashOn || !D.Feel.DirectHitFocus || D.Kit is not { } kit || !DirectHit(kit))
+                return;
+            D._look = DirectLook(sentry);
+            _directLeads++;
+        }
+
+        /// <summary>Whether the close-rocket rule lets a rocket go at <paramref name="at"/>; a refusal is counted, and any shot the general aim set is held.</summary>
+        private bool CloseRocketAllows(AiVector at, float margin)
+        {
+            if (D.CloseRocketPays(at, margin))
+                return true;
+            D.CloseRocketRefusals++;
+            return false;
+        }
+
+        /// <summary>How far the bot's view (its eye's angles now) is from <paramref name="at"/>, in degrees.</summary>
+        private float ViewOff(AiVector at)
+        {
+            AiVector to = (at - D.OwnEye).Normalised(), forward = VisionMath.Forward(D._self.Eye);
+            return MathF.Acos(Math.Clamp(forward.Dot(to), -1f, 1f)) * (180f / MathF.PI);
+        }
+
+        /// <summary>
+        /// The view the Direct Hit's sentry shot fires within at <paramref name="distance"/>: the angle the gun's half width makes
+        /// there (<see cref="BuildingHalf"/>; the rocket must strike the gun, as one that passes it bursts beyond, review r5-sol2
+        /// finding 5), never less than <see cref="SplashViewDegrees"/>.
+        /// </summary>
+        private static float DirectViewDegrees(float distance)
+            => MathF.Max(SplashViewDegrees, MathF.Atan2(BuildingHalf, MathF.Max(distance, 1f)) * (180f / MathF.PI));
+
+        /// <summary>The last fire decide's splash or Direct Hit rocket, and the clip then: a clip one fewer at the next decide is that rocket gone.</summary>
+        private enum FireKind : byte { None, Splash, Direct }
+
+        private FireKind _fireKind;
+        private int _fireClip;
+        private int _splashRockets, _directRockets, _directHeldView, _directHeldMoving, _directPastOldGate;
+        private long _directHeldOffDeci;
+
+        /// <summary>The engage's first step: the rocket the last decide's splash or Direct Hit press sent, counted when the clip shows it gone.</summary>
+        private void CountSplashRockets()
+        {
+            if (_fireKind != FireKind.None && D._self.ActiveWeapon == LauncherKind && D._self.Clip < _fireClip)
+            {
+                _splashRockets += _fireKind == FireKind.Splash ? 1 : 0;
+                _directRockets += _fireKind == FireKind.Direct ? 1 : 0;
+            }
+
+            _fireKind = FireKind.None;
         }
 
         private AiVector _watchedSentry;
@@ -234,6 +319,13 @@ public sealed partial class TFDecider
             into.Add(new("soldier.splash_shots", _splashShots));
             into.Add(new("soldier.splash_both", _splashBoth));
             into.Add(new("soldier.direct_sentry_shots", _directSentryShots));
+            into.Add(new("soldier.splash_rockets", _splashRockets));
+            into.Add(new("soldier.direct_sentry_rockets", _directRockets));
+            into.Add(new("soldier.direct_held_view", _directHeldView));
+            into.Add(new("soldier.direct_held_off_deci", _directHeldOffDeci));
+            into.Add(new("soldier.direct_held_moving", _directHeldMoving));
+            into.Add(new("soldier.direct_past_old_gate", _directPastOldGate));
+            into.Add(new("soldier.direct_lead_decides", _directLeads));
         }
     }
 
@@ -252,8 +344,14 @@ public sealed partial class TFDecider
     /// <summary>How long after its last rocket a sentry's place is watched, and how near the view must be to it for its going to be seen.</summary>
     public const float SentryWatchSeconds = 3f, SentryWatchDegrees = 30f;
 
-    /// <summary>How near the view must be to a sentry's body before the Direct Hit's trigger goes (at 1,200 u, 52 u: about its blast).</summary>
+    /// <summary>
+    /// The least view error the Direct Hit's sentry trigger allows (at 1,200 u, 52 u: about its blast); nearer, the gun's half
+    /// width's angle (TFSoldierSplash's DirectViewDegrees).
+    /// </summary>
     public const float SplashViewDegrees = 2.5f;
+
+    /// <summary>A Soldier moving faster than this is strafing or walking: a held Direct Hit shot then counts as held while moving.</summary>
+    public const float MovingSpeed = 100f;
 
     /// <summary>The floor points tried between the Engineer and his sentry.</summary>
     public const int SplashSteps = 16;

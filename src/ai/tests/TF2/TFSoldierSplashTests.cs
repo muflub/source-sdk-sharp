@@ -45,8 +45,8 @@ public sealed class TFSoldierSplashTests
         public float Exposure(int cell) => 0f;
     }
 
-    private static TFField Field(TFKitItem launcher, bool splash = true, bool? sees = null)
-        => new(feel: TFFeelSwitches.All with { Splash = splash }, sight: sees is { } s ? new Sees(s) : null, tune: p => p with { GlanceRate = 0f })
+    private static TFField Field(TFKitItem launcher, bool splash = true, bool? sees = null, bool focus = true)
+        => new(feel: TFFeelSwitches.All with { Splash = splash, DirectHitFocus = focus }, sight: sees is { } s ? new Sees(s) : null, tune: p => p with { GlanceRate = 0f })
         {
             Hud = new TFHud([launcher, Shotgun, Shovel], [], []),
         };
@@ -161,6 +161,27 @@ public sealed class TFSoldierSplashTests
         Assert.True(i.Look.Point.DistanceTo(SentryAt + new AiVector(0f, 0f, TFDecider.SentryBody)) < 1f, $"{i.Look.Point}");
     }
 
+    /// <summary>
+    /// The focus off (lane r5sol's A/B control): the Direct Hit splashes the repairing Engineer as the stock launcher does, at a
+    /// floor point by him, not the sentry's body.
+    /// </summary>
+    [Fact]
+    public void WithTheFocusOffADirectHitSplashesTheEngineer()
+    {
+        AiVector beside = SentryAt + new AiVector(-50f, 0f, 0f);
+        IntentCommand Shot(bool focus)
+        {
+            var f = Field(DirectHit, focus: focus);
+            return FirstFire(f, () => f.StepSeeing(TFField.Self(Mid, clip: 4), TFField.Ctf(), [Sentry], null, Engie(beside, firing: true)));
+        }
+
+        IntentCommand on = Shot(focus: true), off = Shot(focus: false);
+        AiVector body = SentryAt + new AiVector(0f, 0f, TFDecider.SentryBody);
+        Assert.True(on.Look.Point.DistanceTo(body) < 1f, $"the control: focused on the gun ({on.Look.Point})");
+        Assert.Equal(ActionKind.Fire, off.Action.Kind);
+        Assert.True(off.Look.Point.DistanceTo(body) > 32f && TFDecider.SplashShare(off.Look.Point, beside, Radius * 0.3f) > 0f, $"{off.Look.Point}");
+    }
+
     /// <summary>The Direct Hit's trigger waits for the view: turned away from the gun (yaw 90), no rocket; on it, the rocket (the review's C7).</summary>
     [Fact]
     public void ADirectHitsSentryShotWaitsForTheView()
@@ -177,6 +198,210 @@ public sealed class TFSoldierSplashTests
 
         Assert.NotEqual(ActionKind.Fire, First(90f).Action.Kind);
         Assert.Equal(ActionKind.Fire, First(0f).Action.Kind);
+    }
+
+    /// <summary>
+    /// The splash goes through the close-rocket rule (the user's ruling of 2026-11-27, review r5-sol finding 3): at 60 health,
+    /// his Engineer 100 u off in sight with the sentry 300 u past him, the floor point's blast would not leave him alive by the estimate's 5, so no
+    /// rocket goes; at full health it does.
+    /// </summary>
+    [Fact]
+    public void ASplashThatWouldTakeTooMuchOffHimIsNotFired()
+    {
+        ThingFacts near = Sentry with { Origin = Mid + new AiVector(400f, 0f, 0f) };
+        List<IntentCommand> Steps(int health)
+        {
+            var f = Field(Launcher);
+            var steps = new List<IntentCommand>();
+            for (int n = 0; n < 6; n++)
+                steps.Add(f.StepSeeing(TFField.Self(Mid, health: health, clip: 4), TFField.Ctf(), [near], null, Engie(Mid + new AiVector(100f, 0f, 0f))));
+            return steps;
+        }
+
+        Assert.Contains(Steps(200), i => i.Action.Kind == ActionKind.Fire);
+        Assert.DoesNotContain(Steps(60), i => i.Action.Kind == ActionKind.Fire);
+    }
+
+    /// <summary>
+    /// The Direct Hit's sentry shot goes through the close-rocket rule too: a sentry 120 u off with its Engineer by it, at 60
+    /// health no rocket goes; at full health it does.
+    /// </summary>
+    [Fact]
+    public void ADirectHitSentryShotThatWouldTakeTooMuchOffHimIsNotFired()
+    {
+        AiVector at = Mid + new AiVector(120f, 0f, 0f);
+        ThingFacts near = Sentry with { Origin = at };
+        List<IntentCommand> Steps(int health)
+        {
+            var f = Field(DirectHit);
+            f.Step(TFField.Self(Mid, health: health, clip: 4), TFField.Ctf());
+            // The view on the gun's body, inside its half width's angle (review r5-sol2 finding 5), so only the rule holds the shot.
+            AiVector eye = f.Decider.OwnEye, body = at + new AiVector(0f, 0f, TFDecider.SentryBody);
+            SelfState self = TFField.Self(Mid, health: health, clip: 4) with { Eye = new AiAngles(MathF.Atan2(eye.Z - body.Z, 120f) * (180f / MathF.PI), 0f, 0f) };
+            var steps = new List<IntentCommand>();
+            for (int n = 0; n < 6; n++)
+                steps.Add(f.StepSeeing(self, TFField.Ctf(), [near], null, Engie(at + new AiVector(0f, 50f, 0f), firing: true)));
+            return steps;
+        }
+
+        Assert.Contains(Steps(200), i => i.Action.Kind == ActionKind.Fire);
+        Assert.DoesNotContain(Steps(60), i => i.Action.Kind == ActionKind.Fire);
+    }
+
+    /// <summary>
+    /// A splash rocket is counted when it went (review r5-sol finding 2: rockets, not fire decides): pressed with four in the
+    /// clip, then three: one; pressed and still four: none.
+    /// </summary>
+    [Fact]
+    public void ASplashRocketIsCountedWhenTheClipShowsItGone()
+    {
+        long Rockets(int clipAfter)
+        {
+            var f = Field(Launcher);
+            IntentCommand i = FirstFire(f, () => f.StepSeeing(TFField.Self(Mid, clip: 4), TFField.Ctf(), [Sentry], null, Engie(EngineerAt)));
+            Assert.Equal(ActionKind.Fire, i.Action.Kind);
+            f.StepSeeing(TFField.Self(Mid, clip: clipAfter), TFField.Ctf(), [Sentry], null, Engie(EngineerAt));
+            return f.Decider.ClassCounters().Single(c => c.Key == "soldier.splash_rockets").Value;
+        }
+
+        Assert.Equal((1L, 0L), (Rockets(3), Rockets(4)));
+    }
+
+    /// <summary>
+    /// The Direct Hit's view gate is the gun's half width's angle (review r5-sol2 finding 5: a rocket that passes the gun bursts
+    /// beyond it): with the view 4 degrees off the gun's body it fires at a sentry 250 u off (the half width makes about 4.6
+    /// degrees there), and holds at 600 u (2.5, the least); the held decide is counted with how far off it was.
+    /// </summary>
+    [Fact]
+    public void ADirectHitsViewGateIsTheGunsHalfWidth()
+    {
+        (IntentCommand First, long Held, long OffDeci) Off4(float range)
+        {
+            AiVector at = Mid + new AiVector(range, 0f, 0f);
+            var f = Field(DirectHit);
+            f.Step(TFField.Self(Mid, clip: 4), TFField.Ctf());
+            AiVector eye = f.Decider.OwnEye, body = at + new AiVector(0f, 0f, TFDecider.SentryBody);
+            float pitch = MathF.Atan2(eye.Z - body.Z, range) * (180f / MathF.PI);
+            SelfState self = TFField.Self(Mid, clip: 4) with { Eye = new AiAngles(pitch, 4f, 0f) };
+            IntentCommand i = default;
+            for (int n = 0; n < 6 && i.Action.Kind != ActionKind.Fire; n++)
+                i = f.StepSeeing(self, TFField.Ctf(), [Sentry with { Origin = at }], null, Engie(at + new AiVector(-50f, 0f, 0f), firing: true));
+            long Counter(string key) => f.Decider.ClassCounters().Single(c => c.Key == key).Value;
+            return (i, Counter("soldier.direct_held_view"), Counter("soldier.direct_held_off_deci"));
+        }
+
+        (IntentCommand near, long nearHeld, _) = Off4(250f);
+        (IntentCommand far, long farHeld, long farOff) = Off4(600f);
+        Assert.Equal((ActionKind.Fire, 0L), (near.Action.Kind, nearHeld));
+        Assert.NotEqual(ActionKind.Fire, far.Action.Kind);
+        Assert.True(farHeld > 0 && farOff / (float)farHeld is > 39f and < 41f, $"held {farHeld}, off {farOff} tenths");
+    }
+
+    /// <summary>
+    /// The Direct Hit's look is led onto the gun before its shot is wanted (the coordinator's order under the user's ruling
+    /// "direct hit should focus on sentry as it fires fast enough to negate repairs"): reloading at the shelling spot with the
+    /// sentry in view, the look is on the gun's body and nothing is fired, and it is the very look the shot takes once a rocket
+    /// is in (one stimulus, so the view's reaction is not started again). With the focus off, or the stock launcher, the look is
+    /// not led there.
+    /// </summary>
+    [Fact]
+    public void ADirectHitReloadingAtTheShellingSpotKeepsItsLookOnTheGun()
+    {
+        AiVector body = SentryAt + new AiVector(0f, 0f, TFDecider.SentryBody);
+        (IntentCommand Dry, TFField Field) Reloading(TFKitItem launcher, bool focus = true)
+        {
+            var f = Field(launcher, focus: focus);
+            IntentCommand i = default;
+            for (int n = 0; n < 4; n++)
+                i = f.StepSeeing(TFField.Self(Mid, clip: 0), TFField.Ctf(), [Sentry]);
+            return (i, f);
+        }
+
+        (IntentCommand dry, TFField led) = Reloading(DirectHit);
+        Assert.NotEqual(ActionKind.Fire, dry.Action.Kind);
+        Assert.True(dry.Look.Kind == LookKind.Point && dry.Look.Point.DistanceTo(body) < 1f, $"{dry.Look.Kind} {dry.Look.Point}");
+        Assert.True(led.Decider.ClassCounters().Single(c => c.Key == "soldier.direct_lead_decides").Value > 0, "the lead is counted");
+        IntentCommand shot = FirstFire(led, () => led.StepSeeing(TFField.Self(Mid, clip: 1), TFField.Ctf(), [Sentry]));
+        Assert.Equal(ActionKind.Fire, shot.Action.Kind);
+        Assert.Equal((dry.Look.Kind, dry.Look.Point, dry.Look.Aim, dry.Look.Actor), (shot.Look.Kind, shot.Look.Point, shot.Look.Aim, shot.Look.Actor));
+        Assert.True(Reloading(DirectHit, focus: false).Dry.Look.Point.DistanceTo(body) > 32f, "focus off: not led");
+        Assert.True(Reloading(Launcher).Dry.Look.Point.DistanceTo(body) > 32f, "the stock launcher: not led");
+    }
+
+    /// <summary>
+    /// Coming up on a sentry in view from past the launcher's reach (2,400 u, outside the shelling band), the Direct Hit already
+    /// looks at the gun's body, and nothing is fired from there.
+    /// </summary>
+    [Fact]
+    public void ADirectHitComingUpOnASentryLooksAtTheGunBeforeItIsInReach()
+    {
+        var f = Field(DirectHit);
+        AiVector far = SentryAt - new AiVector(2400f, 0f, 0f);
+        var steps = new List<IntentCommand>();
+        for (int n = 0; n < 4; n++)
+            steps.Add(f.StepSeeing(TFField.Self(far, clip: 4), TFField.Ctf(), [Sentry]));
+        Assert.DoesNotContain(steps, i => i.Action.Kind == ActionKind.Fire);
+        AiVector body = SentryAt + new AiVector(0f, 0f, TFDecider.SentryBody);
+        Assert.True(steps[^1].Look.Point.DistanceTo(body) < 1f, $"{steps[^1].Look.Kind} {steps[^1].Look.Point}");
+    }
+
+    /// <summary>
+    /// The sentry's Engineer in sight with the shotgun still out and not fired (the launcher on its way): the Direct Hit's look
+    /// goes to the gun ahead of the rocket.
+    /// </summary>
+    [Fact]
+    public void ADirectHitWithTheShotgunStillOutLooksAtTheGunAhead()
+    {
+        var f = Field(DirectHit);
+        AiVector beside = SentryAt + new AiVector(-50f, 0f, 0f), body = SentryAt + new AiVector(0f, 0f, TFDecider.SentryBody);
+        var steps = new List<IntentCommand>();
+        for (int n = 0; n < 4; n++)
+            steps.Add(f.StepSeeing(TFField.Self(Mid, clip: 4, weapon: TFField.Shotgun), TFField.Ctf(), [Sentry], null, Engie(beside, firing: true)));
+        Assert.DoesNotContain(steps, i => i.Action.Kind == ActionKind.Fire);
+        Assert.True(steps[^1].Look.Point.DistanceTo(body) < 1f, $"{steps[^1].Look.Kind} {steps[^1].Look.Point}");
+    }
+
+    /// <summary>
+    /// The lead keeps off a known enemy out of sight (review r5-sol3 finding 1): reloading at the shelling spot after a Scout
+    /// was seen behind him a moment ago and went out of sight, the look is not the gun's body; with the sentry's own Engineer
+    /// remembered beside the gun instead, it still is (and with nobody known, the reloading fact above).
+    /// </summary>
+    [Fact]
+    public void ADirectHitsLeadKeepsOffAKnownEnemyOutOfSight()
+    {
+        AiVector body = SentryAt + new AiVector(0f, 0f, TFDecider.SentryBody);
+        var scout = new ActorFacts(new ActorId(6, 0x4000_0002), Mid - new AiVector(300f, 0f, 0f), AiVector.Zero, TFField.Shotgun, ActorActivity.None, 1f,
+                                   TFField.Blue, Class: (int)TFClass.Scout, NameSlot: 6);
+        IntentCommand After(ActorFacts seen)
+        {
+            var f = Field(DirectHit);
+            f.StepSeeing(TFField.Self(Mid, clip: 0), TFField.Ctf(), [Sentry], null, seen);
+            IntentCommand i = default;
+            for (int n = 0; n < 3; n++)
+                i = f.StepSeeing(TFField.Self(Mid, clip: 0), TFField.Ctf(), [Sentry]);
+            return i;
+        }
+
+        IntentCommand engineer = After(Engie(EngineerAt)), behind = After(scout);
+        Assert.True(engineer.Look.Point.DistanceTo(body) < 1f, $"the sentry's Engineer remembered by the gun: led ({engineer.Look.Kind} {engineer.Look.Point})");
+        Assert.True(behind.Look.Kind != LookKind.Point || behind.Look.Point.DistanceTo(body) > 32f, $"a Scout known out of sight: not led ({behind.Look.Kind} {behind.Look.Point})");
+    }
+
+    /// <summary>
+    /// With the shovel out the lead leaves the look on the Engineer it swings at (review r5-sol3 finding 2): the Engineer 120 u
+    /// off beside his sentry, the look is his actor look; with the shotgun out (not fired), the lead's (the shotgun fact above).
+    /// </summary>
+    [Fact]
+    public void ADirectHitWithTheShovelOutKeepsItsLookOnTheEngineer()
+    {
+        var f = Field(DirectHit);
+        AiVector engineerAt = Mid + new AiVector(120f, 0f, 0f);
+        ThingFacts near = Sentry with { Origin = Mid + new AiVector(170f, 0f, 0f) };
+        IntentCommand i = default;
+        for (int n = 0; n < 4; n++)
+            i = f.StepSeeing(TFField.Self(Mid, clip: 0, weapon: TFField.Shovel), TFField.Ctf(), [near], null, Engie(engineerAt, firing: true));
+        Assert.True(i.Look.Kind == LookKind.Actor && i.Look.Actor == Engineer, $"{i.Look.Kind} {i.Look.Actor} {i.Look.Point}");
+        Assert.Equal(0L, f.Decider.ClassCounters().Single(c => c.Key == "soldier.direct_lead_decides").Value);
     }
 
     /// <summary>

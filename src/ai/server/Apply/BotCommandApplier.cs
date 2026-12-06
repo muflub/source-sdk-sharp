@@ -482,7 +482,7 @@ public sealed class BotCommandApplier(IPlayerCommandRunner runner, IBotSelf self
         }
     }
 
-    private static int StimulusOf(in LookIntent look)
+    internal static int StimulusOf(in LookIntent look)
     {
         // One actor looked at one way is one stimulus wherever the brain's point
         // falls: each decide moves that point (the target moves, the aim wanders),

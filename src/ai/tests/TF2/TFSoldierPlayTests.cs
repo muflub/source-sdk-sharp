@@ -86,8 +86,9 @@ public sealed class TFSoldierPlayTests
 
     /// <summary>
     /// The Gunboats' 0.4 is a jump's: a rocket that hurts an enemy takes the whole blast off him (review r4-hit finding 2;
-    /// stock tf_gamerules.cpp:7449-7456). At 100 health with an enemy 60 u off the expected cost is the stock launcher's,
-    /// about 68, which would leave him 32: he does not fire the rocket.
+    /// stock tf_gamerules.cpp:7449-7456). At 70 health with an enemy 60 u off the expected cost is the stock launcher's,
+    /// about 68, which would leave him 2, inside the estimate's margin: he does not fire the rocket (with the 0.4, about 27,
+    /// he would).
     /// </summary>
     [Fact]
     public void TheGunboatsDoNotCheapenACloseShot()
@@ -100,16 +101,41 @@ public sealed class TFSoldierPlayTests
         Assert.Equal(stock.Decider.RocketSelfDamageAt(near), boats.Decider.RocketSelfDamageAt(near), 0.01f);
         var acts = new List<ActionKind>();
         for (int k = 0; k < 4; k++)
-            acts.Add(boats.Step(TFField.Self(Mid, health: 100, clip: 4), TFField.Ctf(), EnemyAt(60f)).Action.Kind);
+            acts.Add(boats.Step(TFField.Self(Mid, health: 70, clip: 4), TFField.Ctf(), EnemyAt(60f)).Action.Kind);
         Assert.DoesNotContain(ActionKind.Fire, acts);
     }
 
-    /// <summary>At point blank with no secondary gun (a banner), the melee weapon comes out.</summary>
+    /// <summary>
+    /// The swap tests the point the engage aimed at, not the target's place (review r4-hit): at 60 health an enemy 175 u off
+    /// standing still is worth a rocket (his blast is past the radius); one running at him at 500 u/s is led about 80 u nearer,
+    /// where the blast would not leave him alive by the margin, so the engage holds the rocket, and the shotgun comes out where the place alone said the rocket
+    /// pays (no shot and no swap).
+    /// </summary>
+    [Fact]
+    public void ATargetLedIntoPointBlankBringsTheShotgunOut()
+    {
+        AiVector at = Mid + new AiVector(175f, 0f, 0f), running = new(-500f, 0f, 0f);
+        (ActorId, AiVector, AiVector, int) still = (Enemy, at, AiVector.Zero, TFField.Blue), rushing = (Enemy, at, running, TFField.Blue);
+        var calm = Field(StockKit());
+        var stillActs = new List<IntentCommand>();
+        for (int k = 0; k < 4; k++)
+            stillActs.Add(calm.Step(TFField.Self(Mid, health: 60, clip: 4), TFField.Ctf(), still));
+        Assert.True(calm.Decider.CloseRocketPays(at, TFDecider.CloseRocketShotMargin), "the control: the place alone pays");
+        Assert.Contains(stillActs, i => i.Action.Kind == ActionKind.Fire);
+        var rush = Field(StockKit());
+        var rushActs = new List<IntentCommand>();
+        for (int k = 0; k < 4; k++)
+            rushActs.Add(rush.Step(TFField.Self(Mid, health: 60, clip: 4), TFField.Ctf(), rushing));
+        Assert.DoesNotContain(rushActs, i => i.Action.Kind == ActionKind.Fire);
+        Assert.Contains(rushActs, i => Selects(i, TFField.Shotgun));
+    }
+
+    /// <summary>At point blank (100 u, a blast of about 73 at 75 health) with no secondary gun (a banner), the melee weapon comes out.</summary>
     [Fact]
     public void AtPointBlankWithNoGunTheShovelComesOut()
     {
         var f = Field(Kit(Launcher, BuffBanner, Shovel));
-        IntentCommand i = f.Step(TFField.Self(Mid, health: 90, clip: 4), TFField.Ctf(), EnemyAt(100f));
+        IntentCommand i = f.Step(TFField.Self(Mid, health: 75, clip: 4), TFField.Ctf(), EnemyAt(100f));
         Assert.True(Selects(i, TFField.Shovel), $"{i.Action}");
     }
 
@@ -268,11 +294,12 @@ public sealed class TFSoldierPlayTests
     }
 
     /// <summary>
-    /// The Direct Hit's rocket does 1.25 times the damage, its self blast too: at 125 health a jump that costs 30 leaves a
-    /// stock Soldier 95 (over its floor of 90) and a Direct Hit Soldier 87.5 (under it).
+    /// The Direct Hit's rocket does 1.25 times the damage, but not its self blast, which the game takes from the launcher
+    /// script's damage (stock tf_gamerules.cpp:5669-5671, review r5-sol2 finding 3): at 125 health a jump that costs 30
+    /// leaves a stock Soldier and a Direct Hit Soldier alike 95, over their floor of 90, and both take it.
     /// </summary>
     [Fact]
-    public void TheDirectHitPaysItsLaunchersDamageForAJump()
+    public void TheDirectHitPaysTheStockBlastForAJump()
     {
         int Jumps(TFHud kit)
         {
@@ -282,7 +309,7 @@ public sealed class TFSoldierPlayTests
         }
 
         Assert.Equal(1, Jumps(StockKit()));
-        Assert.Equal(0, Jumps(Kit(DirectHit, Shotgun, Shovel)));
+        Assert.Equal(1, Jumps(Kit(DirectHit, Shotgun, Shovel)));
     }
 
     /// <summary>A kit with no_self_blast_dmg pays nothing for a jump: at 95 health it takes the jump a stock kit cannot.</summary>
