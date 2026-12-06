@@ -5,6 +5,8 @@
 //
 //=============================================================================//
 
+using System.Runtime.InteropServices;
+
 using SourceSharp.Abi;
 using SourceSharp.Shared;
 
@@ -27,7 +29,8 @@ namespace SourceSharp.Server;
 public sealed class Grenade : AnimatingEntity
 {
     public Grenade(IEngineWorldQuery world, IEnginePrecache precache, IBlastSweep blast,
-                   IServerDecals decals, IEngineEffects effects, ITempEnts temps, IEngineSound sound)
+                   IServerDecals decals, IEngineEffects effects, ITempEnts temps, IEngineSound sound,
+                   IEngineDamage damage, IEngineFrame frame, CollisionGroups groups, IEngineEntityPhysics bodies)
     {
         World = world;
         Precache = precache;
@@ -36,7 +39,34 @@ public sealed class Grenade : AnimatingEntity
         Effects = effects;
         Temps = temps;
         Sound = sound;
+        Damage = damage;
+        Frame = frame;
+        Groups = groups;
+        Bodies = bodies;
     }
+
+    /// <summary>the grenade's mass, the bonk's push.</summary>
+    private readonly IEngineEntityPhysics Bodies;
+
+    /// <summary>the ray's bonk.</summary>
+    private readonly IEngineDamage Damage;
+
+    /// <summary>gpGlobals-&gt;frametime, the ray's length.</summary>
+    private readonly IEngineFrame Frame;
+
+    /// <summary>the game rules' ShouldCollide, the ray's filter.</summary>
+    private readonly CollisionGroups Groups;
+
+    /// <summary>GRENADE_COEFFICIENT_OF_RESTITUTION (grenade_frag.cpp:24).</summary>
+    internal const float Restitution = 0.2f;
+
+    /// <summary>The ray's bonk: "a tiny amount of damage so the character will react".</summary>
+    internal const float BonkDamage = 0.1f;
+
+    private static readonly int GroupOffset = EngineBlockMarks.OffsetInBlockOf(nameof(EngineBlockHead.CollisionGroup));
+
+    /// <summary>m_inSolid: the ray started inside what it bounces off, and has already bounced back once.</summary>
+    private bool _inSolid;
 
     /// <summary>tracing for the ground, and what is at a point.</summary>
     private readonly IEngineWorldQuery World;
@@ -113,6 +143,65 @@ public sealed class Grenade : AnimatingEntity
 
         // A grenade a map places goes off on its own fuse.
         SetTimer(Vars.Fuse);
+    }
+
+    /// <summary>
+    /// <c>CGrenadeFrag::VPhysicsUpdate</c> (grenade_frag.cpp:230-277): the body is in COLLISION_GROUP_WEAPON, which a
+    /// player's does not meet, so a ray one tick ahead bounces it off what that group misses and COLLISION_GROUP_NONE
+    /// would hit (<c>CTraceFilterCollisionGroupDelta</c>, :195-224: a player, an NPC), on his hitboxes. A ray starting
+    /// inside one bounces back once (:248-258); a hit is bonked for 0.1 crush from the thrower, pushed by the
+    /// grenade's momentum, and the grenade reflected off the normal at 0.2, its spin reversed and halved (:259-276).
+    ///
+    /// <para>
+    /// The trace here is the plain line, which stops on the first thing it meets: stock's filter is entities only and
+    /// passes what the delta refuses, so a ray that meets the world or a refused entity first is no bounce. A start
+    /// in solid is the trace stopped at fraction 0 on a delta entity (the result carries no startsolid).
+    /// </para>
+    /// </summary>
+    public override void OnPhysicsUpdate()
+    {
+        if (_exploded)
+            return;
+
+        Vector velocity = Entities.GetVelocity(Handle);
+        Vector start = Origin;
+        TraceResult hit = World.TraceLine(start, start + velocity * Frame.GetFrameTime(), TraceMask.Shot, Handle);
+
+        if (!hit.Hit || hit.Entity == EntityHandle.None || !InTheDelta(hit.Entity))
+        {
+            _inSolid = false;
+            return;
+        }
+
+        if (hit.Fraction <= 0f)
+        {
+            if (!_inSolid)
+                Entities.SetVelocity(Handle, velocity * -Restitution); // bounce backwards
+            _inSolid = true;
+            return;
+        }
+
+        _inSolid = false;
+        Damage.ApplyAt(hit.Entity, _thrower, BonkDamage, DamageType.Crush, velocity * Bodies.GetMass(Handle), Origin);
+
+        Vector reflected = -2f * hit.Normal * velocity.Dot(hit.Normal) + velocity;
+        Entities.SetVelocity(Handle, reflected * Restitution);
+        Entities.SetAngularVelocity(Handle, Entities.GetAngularVelocity(Handle) * -0.5f);
+    }
+
+    /// <summary>
+    /// <c>CTraceFilterCollisionGroupDelta( this, COLLISION_GROUP_WEAPON, COLLISION_GROUP_NONE )</c>: an entity the
+    /// grenade's group does not collide with and the default group does, by its engine group.
+    /// </summary>
+    private bool InTheDelta(EntityHandle entity)
+    {
+        Span<byte> block = Entities.GetEngineBlock(entity);
+        if (block.Length < EngineBlock.SizeBytes)
+            return false;
+
+        int group = MemoryMarshal.Read<int>(block.Slice(GroupOffset));
+        return !Groups.Collide((int)EngineCollisionGroup.Weapon, group)
+               && Groups.Collide((int)EngineCollisionGroup.None, group);
     }
 
     /// <summary>

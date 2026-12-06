@@ -39,7 +39,7 @@ public class ClientCollisionSolverTests
         f.Groups[B] = EngineCollisionGroup.Debris;
         f.Flags[1] = PartOfRagdoll;
         f.Flags[2] = PartOfRagdoll;
-        return (new ClientCollisionSolver(f), f);
+        return (new ClientCollisionSolver(f, CollisionGroups.Shared()), f);
     }
 
     [Fact]

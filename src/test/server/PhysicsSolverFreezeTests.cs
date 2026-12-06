@@ -36,7 +36,7 @@ public class PhysicsSolverFreezeTests
 
     public PhysicsSolverFreezeTests()
     {
-        _solver = new PhysicsSolver(_world, _objects, new PhysicsSolverRules(), new EntityPairCollisions(_world, _objects),
+        _solver = new PhysicsSolver(_world, _objects, new PhysicsSolverRules(CollisionGroups.Shared()), new EntityPairCollisions(_world, _objects),
                                     new PhysicsPenetrationLedger(), new SolverClock(), _ => { }, _crushes, () => 0, _ => { });
         _objects.Owned(Obj(Debris), Debris).Mass = 10f;
         _objects.Owned(Obj(Heavy), Heavy).Mass = 200f;

@@ -244,4 +244,88 @@ public class FragGrenadeTests
         Assert.Equal(new Vector(0, 0, 1), made.Normal);
         Assert.Equal((byte)'M', made.Material);
     }
+
+    //-------------------------------------------------------------------------
+    // CGrenadeFrag::VPhysicsUpdate's ray (grenade_frag.cpp:230-277).
+    //-------------------------------------------------------------------------
+
+    private static readonly EntityHandle Struck = new(0x0002_0007u);
+
+    /// <summary>A block whose head holds <paramref name="group"/>, the engine group the ray's filter reads.</summary>
+    private static byte[] BlockInGroup(int group)
+    {
+        var block = new byte[EngineBlock.SizeBytes];
+        System.Runtime.InteropServices.MemoryMarshal.Write(
+            block.AsSpan(EngineBlockMarks.OffsetInBlockOf(nameof(EngineBlockHead.CollisionGroup))), in group);
+        return block;
+    }
+
+    /// <summary>
+    /// The face the ray meets: oblique (-0.6, 0.8, 0), so a reflection about it, (+112, +384, 0) before the 0.2, tells
+    /// itself from a plain reverse, (-400, 0, 0).
+    /// </summary>
+    private static readonly Vector Oblique = new(-0.6f, 0.8f, 0f);
+
+    /// <summary>The frag flying at +x into what the ray meets half a tick ahead, on the <see cref="Oblique"/> face.</summary>
+    private static Rig Flying(int struckGroup, float fraction = 0.5f)
+    {
+        var rig = Spawned();
+        Of(rig).ThrownBy(Thrower, 2.5f);
+        rig.Engine.Returns("Entities.GetVelocity", new Vector(400f, 0f, 0f))
+                  .Returns("Entities.GetAngularVelocity", new Vector(10f, 20f, 30f))
+                  .Returns("Frame.GetFrameTime", 0.015f)
+                  .Returns("EntityPhysics.GetMass", 1f)
+                  .Returns("Entities.GetEngineBlock", BlockInGroup(struckGroup))
+                  .Returns("WorldQuery.TraceLine", new TraceResult(true, fraction, Floor, Oblique, Struck));
+        return rig;
+    }
+
+    /// <summary>
+    /// A player (COLLISION_GROUP_PLAYER, which the frag's WEAPON group never meets and NONE does) its ray meets is
+    /// bonked for 0.1 crush from the thrower, and the frag bounces off him at 0.2, its spin reversed and halved.
+    /// </summary>
+    [Fact]
+    public void ItsRayBouncesItOffAPlayerItsGroupPassesThrough()
+    {
+        var rig = Flying((int)EngineCollisionGroup.Player);
+
+        Of(rig).OnPhysicsUpdate();
+
+        EngineCall bonk = rig.Engine.Last("Damage.ApplyAt")!.Value;
+        Assert.Equal((Struck, Thrower, Grenade.BonkDamage, DamageType.Crush),
+                     (bonk.ArgAs<EntityHandle>(0), bonk.ArgAs<EntityHandle>(1), bonk.ArgAs<float>(2), bonk.ArgAs<DamageType>(3)));
+        // Reflected about the face, -2 n (v.n) + v = (112, 384, 0), then the 0.2 restitution.
+        Vector bounced = rig.Engine.Last("Entities.SetVelocity")!.Value.ArgAs<Vector>(1);
+        Assert.Equal(112f * Grenade.Restitution, bounced.X, 3);
+        Assert.Equal(384f * Grenade.Restitution, bounced.Y, 3);
+        Assert.Equal(0f, bounced.Z, 3);
+        Assert.Equal(new Vector(-5f, -10f, -15f), rig.Engine.Last("Entities.SetAngularVelocity")!.Value.ArgAs<Vector>(1));
+    }
+
+    /// <summary>What the frag's own group meets in the solver (the default group: a crate) is no ray bounce.</summary>
+    [Fact]
+    public void ItsRayLeavesWhatItsGroupAlreadyMeets()
+    {
+        var rig = Flying((int)EngineCollisionGroup.None);
+
+        Of(rig).OnPhysicsUpdate();
+
+        Assert.False(rig.Engine.Called("Damage.ApplyAt"));
+        Assert.False(rig.Engine.Called("Entities.SetVelocity"));
+    }
+
+    /// <summary>A ray starting inside a player bounces the frag straight back once, not again while it stays inside.</summary>
+    [Fact]
+    public void ARayStartingInsideAPlayerBouncesItBackOnce()
+    {
+        var rig = Flying((int)EngineCollisionGroup.Player, fraction: 0f);
+
+        Of(rig).OnPhysicsUpdate();
+        Of(rig).OnPhysicsUpdate();
+
+        Assert.Equal(1, rig.Engine.CountOf("Entities.SetVelocity"));
+        Assert.Equal(new Vector(-400f * Grenade.Restitution, 0f, 0f), rig.Engine.Last("Entities.SetVelocity")!.Value.ArgAs<Vector>(1));
+        Assert.False(rig.Engine.Called("Damage.ApplyAt"));
+    }
+
 }

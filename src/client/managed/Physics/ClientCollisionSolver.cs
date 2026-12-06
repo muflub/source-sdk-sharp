@@ -35,8 +35,10 @@ public interface IClientCollisionFacts
 /// c6-input). An object with no owner word -- the world, which this build
 /// gives no game data -- collides, as stock's <c>!pEntity</c> arm answers.
 /// </summary>
-public sealed class ClientCollisionSolver(IClientCollisionFacts facts) : IClientCollisionSolverDecisions
+public sealed class ClientCollisionSolver(IClientCollisionFacts facts, CollisionGroups groups) : IClientCollisionSolverDecisions
 {
+    private readonly CollisionGroups _groups = groups;
+
     /// <summary>FVPHYSICS_PART_OF_RAGDOLL.</summary>
     private const ushort PartOfRagdoll = 0x0008;
 
@@ -93,7 +95,7 @@ public sealed class ClientCollisionSolver(IClientCollisionFacts facts) : IClient
         }
 
         // Obey collision group rules
-        if (!CollisionRules.ShouldCollide(facts.GroupOf(owner0), facts.GroupOf(owner1)))
+        if (!_groups.Collide(facts.GroupOf(owner0), facts.GroupOf(owner1)))
             return 0;
 
         if ((flags0 & PartOfRagdoll) != 0 && (flags1 & PartOfRagdoll) != 0 && !facts.RagdollCollide)

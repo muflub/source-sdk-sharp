@@ -49,6 +49,7 @@ public class CollisionGroupParityTests
             ["SS_COLLISION_GROUP_PROJECTILE"]   = (int)CollisionGroup.Projectile,
             ["SS_COLLISION_GROUP_BREAKABLE_GLASS"] = (int)CollisionGroup.BreakableGlass,
             ["SS_COLLISION_GROUP_PASSABLE_DOOR"] = (int)CollisionGroup.PassableDoor,
+            ["SS_COLLISION_GROUP_PLAYER"]       = (int)CollisionGroup.Player,
         };
 
         Assert.True(native.Count == expected.Count,
@@ -155,7 +156,7 @@ public class CollisionGroupParityTests
     /// </summary>
     [RepoSourceFact("src/public/const.h",
                     "src/sourcesharp/game/server/shell_entityapi.cpp")]
-    public void TheCollisionGroupTableIsManyToOneAndCannotNameThePlayersGroup()
+    public void TheCollisionGroupTableIsManyToOneAndCannotNameADissolvingGroup()
     {
         string engineHeader = FindRelative(Path.Combine("src", "public", "const.h"));
         string table = FindRelative(Path.Combine("src", "sourcesharp", "game", "server",
@@ -194,13 +195,14 @@ public class CollisionGroupParityTests
         Assert.True(named.Count < engineGroups.Count,
                     $"the table is many-to-one: it names {named.Count} of the engine's {engineGroups.Count}");
 
-        // And the one that matters to a savegame: the group a player is in.
-        Assert.True(engineGroups.Contains("COLLISION_GROUP_PLAYER"),
-                    $"const.h declares COLLISION_GROUP_PLAYER (found {engineGroups.Count} groups)");
+        // And one a saved entity can be in that the table cannot name: a
+        // dissolving entity's group would come back as COLLISION_GROUP_NONE.
+        Assert.True(engineGroups.Contains("COLLISION_GROUP_DISSOLVING"),
+                    $"const.h declares COLLISION_GROUP_DISSOLVING (found {engineGroups.Count} groups)");
 
-        Assert.True(!named.Contains("COLLISION_GROUP_PLAYER"),
-                    "the table cannot name the group a player is in, so a saved "
-                    + "player's group would come back as COLLISION_GROUP_NONE");
+        Assert.True(!named.Contains("COLLISION_GROUP_DISSOLVING"),
+                    "the table cannot name a dissolving entity's group, so a saved "
+                    + "one would come back as COLLISION_GROUP_NONE");
     }
 
     /// <summary>

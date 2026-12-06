@@ -402,6 +402,10 @@ public sealed class SsPlayer : AnimatingEntity
         SetModel(_wardrobe?.ForSpawn(Handle) ?? PlayerModel);
         Health = SpawnHealth;
 
+        // CBasePlayer::Spawn's SetCollisionGroup( COLLISION_GROUP_PLAYER ) (player.cpp:5134): the group the game rules'
+        // player arms read (a mod's grenades never meet it).
+        SetCollisionGroup(CollisionGroup.Player);
+
         // NOT State.Health: the native sync owns that word — see the field.
         _killed = false;
         State.Alive  = true;

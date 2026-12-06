@@ -1061,6 +1061,19 @@ public sealed class RecordingEngine :
     SurfaceTraceResult IEngineWorldQuery.TraceBoxInGroup(Vector start, Vector end, Vector mins, Vector maxs, uint contentsMask, EntityHandle ignore, int collisionGroup) => Record<SurfaceTraceResult>("WorldQuery.TraceBoxInGroup", start, end, mins, maxs, contentsMask, ignore, collisionGroup);
     EntityHullTrace IEngineWorldQuery.EntityTraceHull(EntityHandle entity, Vector start, Vector end, Vector mins, Vector maxs, uint mask, int collisionGroup) => Record<EntityHullTrace>("WorldQuery.EntityTraceHull", entity, start, end, mins, maxs, mask, collisionGroup);
     TraceResult IEngineWorldQuery.TraceLine(Vector start, Vector end, TraceMask mask, EntityHandle ignore) => Record<TraceResult>("WorldQuery.TraceLine", start, end, mask, ignore);
+    // A fact that stubs the group trace answers from it; one that stubs only the line or the box a flyer sweeps
+    // answers from that (and records it), so a flight in its own group reads the world the fact built.
+    TraceResult IEngineWorldQuery.TraceEntityInGroup(Vector start, Vector end, Vector hull, TraceMask mask, EntityHandle ignore, int collisionGroup)
+    {
+        Add(new EngineCall("WorldQuery.TraceEntityInGroup", [start, end, hull, mask, ignore, collisionGroup]));
+        if (_answers.ContainsKey("WorldQuery.TraceEntityInGroup"))
+            return Value<TraceResult>("WorldQuery.TraceEntityInGroup");
+        IEngineWorldQuery world = this;
+        if (hull.X == 0f && hull.Y == 0f && hull.Z == 0f)
+            return world.TraceLine(start, end, mask, ignore);
+        SurfaceTraceResult box = world.TraceBox(start, end, hull * -1f, hull, mask, ignore);
+        return new TraceResult(box.Hit, box.Fraction, box.End, box.Normal, box.Entity);
+    }
     SurfaceTraceResult IEngineWorldQuery.TraceLineSurface(Vector start, Vector end, TraceMask mask, EntityHandle ignore) => Record<SurfaceTraceResult>("WorldQuery.TraceLineSurface", start, end, mask, ignore);
     ClientTraceResult IEngineWorldQuery.ClientTraceLine(Vector start, Vector end, TraceMask mask) => Record<ClientTraceResult>("WorldQuery.ClientTraceLine", start, end, mask);
     // THE FILTER AND THE PASS ENTITY ARE RECORDED, not dropped: a test that

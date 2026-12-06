@@ -136,7 +136,7 @@ public sealed class TFRescueBoltFacts
             DeclaredConVars.Holding<SvGravityConVar>("600"), DeclaredConVars.Fresh<MoversBlockedConVar>(),
             DeclaredConVars.Fresh<MoversPushedConVar>(), rig.Engine, motionDirectory,
             new PhysicsPushedEntities(new EnginePushWorld(rig.Engine, rig.Engine, rig.Engine, motionDirectory),
-                                      motionLog));
+                                      motionLog, CollisionGroups.Shared()));
 
         var scopes = rig.Services.Resolve<TFDamageScopes>()!;
         var arrow = new TFArrow(rig.Engine, motion, rig.Engine, scopes,
@@ -281,7 +281,7 @@ public sealed class TFRescueBoltFacts
             DeclaredConVars.Holding<SvGravityConVar>("600"), DeclaredConVars.Fresh<MoversBlockedConVar>(),
             DeclaredConVars.Fresh<MoversPushedConVar>(), rig.Engine, motionDirectory,
             new PhysicsPushedEntities(new EnginePushWorld(rig.Engine, rig.Engine, rig.Engine, motionDirectory),
-                                      motionLog));
+                                      motionLog, CollisionGroups.Shared()));
         var scopes = rig.Services.Resolve<TFDamageScopes>()!;
         var arrow = new TFArrow(rig.Engine, motion, rig.Engine, scopes,
                                 rig.Services.Resolve<DamageHitGroups>()!,

@@ -140,6 +140,9 @@ public sealed class EntityMotion
         /// <c>CONTENTS_HITBOX</c> in it a player is his hitboxes, without it his hull.</summary>
         public TraceMask Mask = TraceMask.Shot;
 
+        /// <summary>The group its sweep is in (UTIL_TraceEntity's entity group); NONE sweeps as the plain line or box.</summary>
+        public int CollisionGroup;
+
         /// <summary>
         /// It flies through players: a FSOLID_NOT_SOLID flyer's sweep, which
         /// PhysicsCheckSweep makes without CONTENTS_MONSTER. See <see cref="PassCharacters"/>.
@@ -199,7 +202,7 @@ public sealed class EntityMotion
     /// </summary>
     public void Launch(EntityHandle entity, Vector velocity, float gravityScale,
                        int bounces, EntityHandle owner, Vector spin = default, Vector hull = default,
-                       TraceMask mask = TraceMask.Shot)
+                       TraceMask mask = TraceMask.Shot, int collisionGroup = 0)
     {
         // COMPARED AGAINST None RATHER THAN ASKED IsValid, here and at every
         // other handle test in this file. EntityHandle.IsValid is a NATIVE CALL
@@ -220,6 +223,7 @@ public sealed class EntityMotion
         mover.Incoming = velocity;
         mover.Hull = hull;
         mover.Mask = mask;
+        mover.CollisionGroup = collisionGroup;
         mover.Kind = gravityScale != 0f ? MotionKind.Toss : MotionKind.Fly;
     }
 
@@ -499,10 +503,14 @@ public sealed class EntityMotion
         // zero, on the very first frame. A rocket exploded the instant it was
         // fired and a bolt was removed before it was ever drawn.
         // UTIL_TraceEntity: the entity's own box, or a point for one with none.
+        // In the flyer's own group when it has one: stock's filter takes the entity's group (a TF rocket passes
+        // grenades), and NONE's sweep is the plain line or box.
         Vector hull = mover.Hull;
-        TraceResult trace = hull.X != 0f || hull.Y != 0f || hull.Z != 0f
-            ? Swept(_world.TraceBox(input.Origin, step.Destination, hull * -1f, hull, mover.Mask, handle))
-            : _world.TraceLine(input.Origin, step.Destination, mover.Mask, handle);
+        TraceResult trace = mover.CollisionGroup != 0
+            ? _world.TraceEntityInGroup(input.Origin, step.Destination, hull, mover.Mask, handle, mover.CollisionGroup)
+            : hull.X != 0f || hull.Y != 0f || hull.Z != 0f
+                ? Swept(_world.TraceBox(input.Origin, step.Destination, hull * -1f, hull, mover.Mask, handle))
+                : _world.TraceLine(input.Origin, step.Destination, mover.Mask, handle);
 
         // AND ITS OWNER, which the filter cannot be told about — see the type's
         // remarks and abi-requests/2f.md. A rocket fired at the floor spawns

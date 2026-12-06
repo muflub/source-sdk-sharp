@@ -2968,6 +2968,9 @@ internal sealed unsafe partial class EngineWorldQuery
     public SurfaceTraceResult TraceBoxInGroup(Vector start, Vector end, Vector mins, Vector maxs, uint contentsMask, EntityHandle ignore, int collisionGroup)
         => E.TraceBox(start, end, mins, maxs, contentsMask, ignore, collisionGroup);
 
+    public TraceResult TraceEntityInGroup(Vector start, Vector end, Vector hull, TraceMask mask, EntityHandle ignore, int collisionGroup)
+        => E.TraceEntityInGroup(start, end, hull, mask, ignore, collisionGroup);
+
     public EntityHullTrace EntityTraceHull(EntityHandle entity, Vector start, Vector end, Vector mins, Vector maxs, uint mask, int collisionGroup)
         => E.EntityTraceHull(entity, start, end, mins, maxs, mask, collisionGroup);
 

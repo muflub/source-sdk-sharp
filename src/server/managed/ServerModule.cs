@@ -805,6 +805,11 @@ public sealed class ServerModule : ISideModule, IServerModule, IConVarHost, IHie
         // asked by the trace filter between the pass checks and the group
         // matrix; a mod registering none leaves the filter as stock answers it.
         _services.AddFactory<IHooks<IEntityCollideRule>>(locator => new Hooks<IEntityCollideRule>(locator, log));
+        // The side's one collision-group matrix: the mod's ICollisionGroupRules
+        // arms over the shared predicate, taken once the mods are in (read
+        // right after their scan below), and read by the trace filter, the
+        // solver and the pusher. A mod registering none has the shared matrix.
+        _services.AddInstance(CollisionGroups.After(_services));
         // The per-client transmit arm (tf2 F06): a mod's ITransmitRule chain,
         // asked by CheckTransmit for the entities its FULLCHECK flag opted in;
         // a mod registering none leaves every edict to the PVS check.
@@ -1807,7 +1812,7 @@ public sealed class ServerModule : ISideModule, IServerModule, IConVarHost, IHie
             _services.Require<IEngineEntityPhysics>()));
         var pairs = new EntityPairCollisions(solverWorld, solverObjects);
         _services.AddInstance(pairs);
-        _physicsSolver = new PhysicsSolver(solverWorld, solverObjects, new PhysicsSolverRules(), pairs,
+        _physicsSolver = new PhysicsSolver(solverWorld, solverObjects, new PhysicsSolverRules(_services.Require<CollisionGroups>()), pairs,
                                            new PhysicsPenetrationLedger(), _services.Require<IGameClock>(),
                                            ev => _physicsRouter?.Post(ev), impacts,
                                            () => _services.Require<IEngineFrame>().TickCount(), DeveloperMessage);
@@ -2156,6 +2161,10 @@ public sealed class ServerModule : ISideModule, IServerModule, IConVarHost, IHie
         _modServices = SideServices.Register(_services, Side.Server, LoadedAssemblies.Types(typeof(ServerModule).Assembly, Log));
         if (_modServices.Count > 0)
             Log.Msg($"[SourceSharp] registered {_modServices.Count} mod service contract(s)\n");
+
+        // THE COLLISION GROUPS, resolved once now the mods are in: two owners
+        // fail here, naming both, and the width is said out loud.
+        Log.Msg($"[SourceSharp] collision groups: {_services.Require<CollisionGroups>().Count}\n");
 
         // THE JOIN POLICY, resolved once now the mods are in (tf2 stage 0.5),
         // for the movement rules' reason: a single-owner hook asked before the
@@ -3468,7 +3477,7 @@ public sealed class ServerModule : ISideModule, IServerModule, IConVarHost, IHie
         // The server's traces (plan_server_native_v2 T4f): IEngineTrace::
         // TraceRay through its forwarder, over the trace filter libss_fwd_server
         // builds in a managed block, which the managed trace rule answers.
-        _traceFilter = ServerTraceRouting.Build(_engine, _services, vtables, CollisionRules.BuildMatrix(), _services.Require<IFwdModelInfo>(),
+        _traceFilter = ServerTraceRouting.Build(_engine, _services, vtables, _services.Require<CollisionGroups>().Rows(), _services.Require<IFwdModelInfo>(),
                                                 _services.Require<IFwdEngineTrace>(), out string tracesWhy);
         if (_traceFilter is null)
             Log.Warning($"[SourceSharp/Server] no trace filter, so the server traces nothing: {tracesWhy}\n");

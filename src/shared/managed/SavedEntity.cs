@@ -441,8 +441,8 @@ public sealed class SavedEntity
 /// lookup falls back to row 0) and reads every other one back as
 /// <see cref="CollisionGroup.None"/>. So saving a group and restoring it would
 /// write <c>COLLISION_GROUP_NONE</c> over whatever the entity actually had,
-/// for 17 of the 22 — including <c>COLLISION_GROUP_PLAYER</c>, which is what
-/// the player this section exists to bring back is in. That is not a field
+/// for most of the 22 — a dissolving entity's <c>COLLISION_GROUP_DISSOLVING</c>
+/// among them. That is not a field
 /// left unrestored; it is a field CORRUPTED by the restore, which is worse
 /// than the bug the section was built to fix. The binding is no longer the
 /// obstacle: three of the nine calls the section uses are a second spelling on

@@ -18,9 +18,27 @@ enum SourceSharpCollisionGroup_t
 	SS_COLLISION_GROUP_PROJECTILE = 5,
 	SS_COLLISION_GROUP_BREAKABLE_GLASS = 6,
 	SS_COLLISION_GROUP_PASSABLE_DOOR = 7,
+	SS_COLLISION_GROUP_PLAYER = 8,
 };
 
-// The first row of a table is the neutral one, and every lookup falls back to it.
+// A mod's own groups, which have no SourceSharp name: the engine's numbers from
+// LAST_SHARED_COLLISION_GROUP up to the widest m_CollisionGroup the wire carries
+// (STANDALONE_COLLISION_GROUP_BITS, 0..31), passed through both ways as they are,
+// so the number on the entity is the mod's stock one (TF2's TF_COLLISIONGROUP_GRENADES
+// is 20). The .cpp that holds the real table checks both ends against the engine's.
+enum
+{
+	SS_COLLISION_GROUP_MOD_FIRST = 20,
+	SS_COLLISION_GROUP_MOD_LAST = 31,
+};
+
+inline bool CollisionGroup_IsModGroup(int nGroup)
+{
+	return nGroup >= SS_COLLISION_GROUP_MOD_FIRST && nGroup <= SS_COLLISION_GROUP_MOD_LAST;
+}
+
+// The first row of a table is the neutral one, and every lookup falls back to it;
+// a mod group the table does not name passes through.
 struct CollisionGroupName_t
 {
 	int nSourceSharp;
@@ -38,10 +56,14 @@ inline int CollisionGroup_ToEngine(int nGroup, const CollisionGroupName_t* pName
 			return pNames[i].nEngine;
 	}
 
+	if (CollisionGroup_IsModGroup(nGroup))
+		return nGroup;
+
 	return pNames[0].nEngine;
 }
 
-// Many-to-one: an engine group with no name here reads as the neutral one.
+// Many-to-one: an engine group with no name here reads as the neutral one, and a
+// mod group as itself.
 inline int CollisionGroup_FromEngine(int nEngineGroup, const CollisionGroupName_t* pNames, int nCount)
 {
 	if (!pNames || nCount <= 0)
@@ -52,6 +74,9 @@ inline int CollisionGroup_FromEngine(int nEngineGroup, const CollisionGroupName_
 		if (pNames[i].nEngine == nEngineGroup)
 			return pNames[i].nSourceSharp;
 	}
+
+	if (CollisionGroup_IsModGroup(nEngineGroup))
+		return nEngineGroup;
 
 	return pNames[0].nSourceSharp;
 }

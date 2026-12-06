@@ -1057,6 +1057,30 @@ internal sealed unsafe partial class EngineSide
     }
 
     /// <summary>
+    /// A flying entity's sweep in its own collision group (UTIL_TraceEntity): a line, as <see cref="TraceLine"/>,
+    /// for a zero hull, else the box <see cref="TraceBox(Vector, Vector, Vector, Vector, TraceMask, EntityHandle)"/>
+    /// sweeps, with <paramref name="collisionGroup"/> where those trace in <c>COLLISION_GROUP_NONE</c>.
+    /// </summary>
+    public TraceResult TraceEntityInGroup(Vector start, Vector end, Vector hull, TraceMask mask, EntityHandle ignore, int collisionGroup)
+    {
+        if (Tracer.Target is not { } tracer)
+            return new TraceResult(false, 1f, end, Vector.Zero, EntityHandle.None);
+
+        long cost = CostMeter.Start();
+        if (hull.X == 0f && hull.Y == 0f && hull.Z == 0f)
+        {
+            ServerTrace line = tracer.Line(start, end, (uint)TraceMasks.Line(mask), new EntityHandle(Skippable(ignore)), collisionGroup);
+            TraceCost.Target!.Line.Stop(cost);
+            return ServerTraceResults.Line(line);
+        }
+
+        ServerTrace box = tracer.Hull(start, end, hull * -1f, hull, (uint)TraceMasks.Hull(mask), new EntityHandle(Skippable(ignore)), collisionGroup);
+        TraceCost.Target!.Hull.Stop(cost);
+        SurfaceTraceResult surface = ServerTraceResults.Surface(box);
+        return new TraceResult(surface.Hit, surface.Fraction, surface.End, surface.Normal, surface.Entity);
+    }
+
+    /// <summary>
     /// A box swept as the other <see cref="TraceBox(Vector, Vector, Vector, Vector, TraceMask, EntityHandle)"/>
     /// is, with the engine's own contents mask and a collision group (UTIL_TraceHull with one):
     /// the filter passes what the group does not collide with.

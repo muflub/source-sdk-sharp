@@ -289,7 +289,7 @@ public static partial class TestServices
         // binds entities into, which is what a frame needs.
         var motionDirectory = new EntityDirectory(new RecordingLog());
         services.AddInstance(new EntityMotion(new RecordingLog(), engine, engine, DeclaredConVars.Holding<SvGravityConVar>("600"), DeclaredConVars.Fresh<MoversBlockedConVar>(), DeclaredConVars.Fresh<MoversPushedConVar>(), engine, motionDirectory,
-            new PhysicsPushedEntities(new EnginePushWorld(engine, engine, engine, motionDirectory), new RecordingLog())));
+            new PhysicsPushedEntities(new EnginePushWorld(engine, engine, engine, motionDirectory), new RecordingLog(), CollisionGroups.Shared())));
 
         // The cross-level global state table (plan_entity.md Phase 4 exit).
         // A REAL one, for SoundEnt's reason and one more: two map entities take

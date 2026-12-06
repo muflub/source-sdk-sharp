@@ -174,6 +174,9 @@ public static partial class TestServices
         services.AddInstance<ILog>(new RecordingLog());
         services.AddInstance(new ConsoleLines());
 
+        // The side's collision-group matrix, as a mod that registers no rules has it (CollisionGroups.Resolve).
+        services.AddInstance(CollisionGroups.Shared());
+
         // What sends a user message by key: a side's registry over its engine
         // in the game (plan_side_isolation §2.2a), the recorder here, so a send
         // lands in the same ordered log as everything else.

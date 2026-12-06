@@ -95,6 +95,26 @@ public unsafe class PlayerShadowTests
         Assert.Equal(0, _queue.Depth(handle));
     }
 
+    /// <summary>
+    /// CBasePlayer::Spawn's SetCollisionGroup( COLLISION_GROUP_PLAYER ) (player.cpp:5134): the group the game rules'
+    /// player arms read. Left in COLLISION_GROUP_NONE, a TF2 grenade's solver met every player on his box.
+    /// </summary>
+    [Fact]
+    public void SpawningPutsThePlayerInThePlayersGroup()
+    {
+        var engine = Rig();
+        var player = new SsPlayer(engine, engine, TestServices.Impacts(engine), TestServices.Fluid(), TestServices.InfiniteAux(), TestServices.PrintDamage(),
+                                shadows: new RecordingPlayerShadows(engine));
+        player.BindAreas(TestServices.Areas(engine));
+        player.State.BindLocal();
+
+        player.OnSpawn();
+
+        EngineCall? set = engine.Last("EntityPhysics.SetCollisionGroup");
+        Assert.True(set is not null, "the spawn set no collision group");
+        Assert.Equal(CollisionGroup.Player, set!.Value.ArgAs<CollisionGroup>(1));
+    }
+
     [Fact]
     public void SpawningAsksForAPhysicsShadow()
     {

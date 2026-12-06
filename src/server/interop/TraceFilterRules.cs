@@ -103,8 +103,11 @@ public sealed class TraceFilterRules
     /// </summary>
     public const int TraceEverything = 0;
 
-    /// <summary>LAST_SHARED_COLLISION_GROUP: the matrix's width.</summary>
+    /// <summary>LAST_SHARED_COLLISION_GROUP: the narrowest matrix, the shared groups alone.</summary>
     public const int GroupCount = 20;
+
+    /// <summary>The widest: a row is a 32-bit word (a mod's groups end below 32, the wire's 5 bits).</summary>
+    public const int MaxGroupCount = 32;
 
     /// <summary>
     /// The engine's static-prop handle mask as a serial: a static prop's
@@ -119,16 +122,16 @@ public sealed class TraceFilterRules
     private readonly IHooks<IEntityCollideRule> _collideRules;
 
     /// <param name="candidates">The blocks and the model table.</param>
-    /// <param name="collisionRows">CollisionRules.BuildMatrix(): bit b of row a
-    /// is "group a collides with group b".</param>
+    /// <param name="collisionRows">The side's CollisionGroups rows: bit b of row a
+    /// is "group a collides with group b", the shared groups and the mod's.</param>
     /// <param name="collideRules">The registered <see cref="IEntityCollideRule"/> chain; with no rule registered, stock's answer alone.</param>
     public static TraceFilterRules Over(ITraceCandidates candidates, uint[] collisionRows, IHooks<IEntityCollideRule> collideRules)
     {
         ArgumentNullException.ThrowIfNull(candidates);
         ArgumentNullException.ThrowIfNull(collideRules);
         ArgumentNullException.ThrowIfNull(collisionRows);
-        if (collisionRows.Length != GroupCount)
-            throw new ArgumentException($"the collision matrix has {GroupCount} rows, not {collisionRows.Length}", nameof(collisionRows));
+        if (collisionRows.Length < GroupCount || collisionRows.Length > MaxGroupCount)
+            throw new ArgumentException($"the collision matrix has {GroupCount} to {MaxGroupCount} rows, not {collisionRows.Length}", nameof(collisionRows));
         return new TraceFilterRules(candidates, (uint[])collisionRows.Clone(), collideRules);
     }
 
@@ -215,13 +218,13 @@ public sealed class TraceFilterRules
     }
 
     /// <summary>
-    /// <c>CGameRules::ShouldCollide</c> as the matrix answers it: true for a
+    /// The game rules' <c>ShouldCollide</c> as the matrix answers it: true for a
     /// group outside the table, as stock's predicate is for anything it does not
     /// name.
     /// </summary>
     public bool GroupsCollide(int group0, int group1)
     {
-        if ((uint)group0 >= GroupCount || (uint)group1 >= GroupCount)
+        if ((uint)group0 >= (uint)_rows.Length || (uint)group1 >= (uint)_rows.Length)
             return true;
 
         return (_rows[group0] & (1u << group1)) != 0;

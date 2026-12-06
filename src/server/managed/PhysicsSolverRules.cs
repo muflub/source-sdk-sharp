@@ -72,8 +72,8 @@ public enum CollisionRefusal
 /// in stock's order, over two <see cref="CollisionSide"/>s and the pair's
 /// <see cref="CollisionPairFacts"/>: the managed port of native's
 /// SourceSharpCollisionRuleTable::Evaluate (physics_shell.h), with that table's
-/// stock defaults as constants and the group matrix
-/// <see cref="CollisionRules.ShouldCollide"/> builds.
+/// stock defaults as constants and the side's group matrix
+/// (<see cref="CollisionGroups"/>).
 ///
 /// <para>
 /// THE ORDER IS LOAD-BEARING: a pair both mutually static and force-collided
@@ -107,37 +107,35 @@ public sealed class PhysicsSolverRules
     public const int MoveTypeVPhysics = 6;
     public const int MoveTypePush = 7;
 
-    private readonly uint[] _groupRows;
+    private readonly CollisionGroups _groups;
 
-    public PhysicsSolverRules() : this(CollisionRules.BuildMatrix())
+    /// <summary>Over <paramref name="groups"/>, the side's matrix.</summary>
+    public PhysicsSolverRules(CollisionGroups groups)
     {
-    }
-
-    /// <summary>The group matrix: row g0, bit g1 is "g0 collides with g1".</summary>
-    public PhysicsSolverRules(uint[] groupRows)
-    {
-        _groupRows = (uint[])groupRows.Clone();
+        _groups = groups;
     }
 
     /// <summary>
-    /// The group matrix alone (CGameRules::ShouldCollide). A group it cannot
+    /// The group matrix alone (the game rules' ShouldCollide). A group it cannot
     /// index collides, as stock's answer for a group it did not name.
     /// </summary>
-    public bool GroupsCollide(int g0, int g1)
-    {
-        if ((uint)g0 >= (uint)_groupRows.Length || (uint)g1 >= (uint)_groupRows.Length)
-            return true;
-        return (_groupRows[g0] & (1u << g1)) != 0;
-    }
+    public bool GroupsCollide(int g0, int g1) => _groups.Collide(g0, g1);
 
     /// <summary>How many of the first <paramref name="groups"/> rows let their group collide with anything.</summary>
     public int RowsSet(int groups)
     {
+        CollisionGroups matrix = _groups;
         int set = 0;
-        for (int g = 0; g < groups && g < _groupRows.Length; g++)
+        for (int g = 0; g < groups && g < matrix.Count; g++)
         {
-            if (_groupRows[g] != 0)
-                set++;
+            for (int b = 0; b < matrix.Count; b++)
+            {
+                if (matrix.Collide(g, b))
+                {
+                    set++;
+                    break;
+                }
+            }
         }
 
         return set;

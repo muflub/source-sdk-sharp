@@ -35,7 +35,7 @@ public class PhysicsSolverPenetrationTests
 
     public PhysicsSolverPenetrationTests()
     {
-        _solver = new PhysicsSolver(_world, _objects, new PhysicsSolverRules(), new EntityPairCollisions(_world, _objects),
+        _solver = new PhysicsSolver(_world, _objects, new PhysicsSolverRules(CollisionGroups.Shared()), new EntityPairCollisions(_world, _objects),
                                     new PhysicsPenetrationLedger(), _clock, _posted.Add, new RecordingCrushes(), () => 0, _ => { });
         _objects.Owned(Obj(A), A);
         _objects.Owned(Obj(B), B);

@@ -50,6 +50,15 @@ public interface IEngineWorldQuery
     /// </summary>
     SurfaceTraceResult TraceBoxInGroup(Vector start, Vector end, Vector mins, Vector maxs, uint contentsMask, EntityHandle ignore, int collisionGroup);
 
+    /// <summary>
+    /// A flying entity's sweep in its own collision group: stock's <c>UTIL_TraceEntity</c>, whose
+    /// <c>CTraceFilterEntity</c> takes the entity's <c>GetCollisionGroup()</c> (a TF rocket's flight passes
+    /// grenades). A <paramref name="hull"/> of zero is a line, as <see cref="TraceLine"/> is (its hitboxes);
+    /// any other the box <see cref="TraceBox"/> sweeps (±<paramref name="hull"/>). Group
+    /// <c>COLLISION_GROUP_NONE</c> answers what those two do.
+    /// </summary>
+    TraceResult TraceEntityInGroup(Vector start, Vector end, Vector hull, TraceMask mask, EntityHandle ignore, int collisionGroup);
+
     /// <inheritdoc cref="EngineSide.EntityTraceHull"/>
     EntityHullTrace EntityTraceHull(EntityHandle entity, Vector start, Vector end, Vector mins, Vector maxs,
                                     uint mask, int collisionGroup);

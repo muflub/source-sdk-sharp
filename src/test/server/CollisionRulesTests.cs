@@ -18,7 +18,7 @@ public class CollisionRulesTests
     /// The table shell_gamerules.cpp held until T6 part 3 retired it with the
     /// slot that overwrote it (nothing native asked it).
     /// </summary>
-    private static readonly uint[] StockRows =
+    internal static readonly uint[] StockRows =
     [
         0x000FABFFu, // COLLISION_GROUP_NONE
         0x00020001u, // COLLISION_GROUP_DEBRIS

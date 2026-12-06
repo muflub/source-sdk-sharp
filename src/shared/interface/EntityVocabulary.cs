@@ -202,6 +202,27 @@ public enum CollisionGroup
     /// (CGameRules::ShouldCollide), and nothing else changes.
     /// </summary>
     PassableDoor = 7,
+
+    /// <summary>
+    /// A player: <c>COLLISION_GROUP_PLAYER</c>, which <c>CBasePlayer::Spawn</c>
+    /// puts every player in (player.cpp:5134). The group the game rules'
+    /// player arms read: a player's body passes weapons, debris and pushaway
+    /// props, and a mod's own (TF2's grenades never meet one).
+    /// </summary>
+    Player = 8,
+
+    /// <summary>
+    /// The first of a mod's own groups, which have no name here: from this
+    /// value up to <see cref="ModLast"/> the number IS the engine's
+    /// (<c>LAST_SHARED_COLLISION_GROUP</c> onward), passed through the native
+    /// switch both ways, so the entity holds the mod's stock number. The mod
+    /// names them in its own assembly and answers for them through
+    /// <see cref="SourceSharp.Shared.ICollisionGroupRules"/>.
+    /// </summary>
+    ModFirst = 20,
+
+    /// <summary>The last mod group: the widest <c>m_CollisionGroup</c> the wire carries (5 bits).</summary>
+    ModLast = 31,
 }
 
 /// <summary>

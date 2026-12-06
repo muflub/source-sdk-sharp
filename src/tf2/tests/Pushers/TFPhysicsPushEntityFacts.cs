@@ -329,7 +329,7 @@ public sealed class TFPhysicsPushEntityFacts
 
         var hook = new TFPhysicsPushEntities(world, TrainEngine(), new CrossRooms { Answers = false },
                                              new FakeMapPlayers(), TrainEngine(), Escort());
-        var pushed = new PhysicsPushedEntities(world, new RecordingLog()) { Hook = hook };
+        var pushed = new PhysicsPushedEntities(world, new RecordingLog(), CollisionGroups.Shared()) { Hook = hook };
 
         Assert.Equal(1, pushed.BeginLinear(mover, null, new Vector(-6f, 0f, 0f), new Vector(24f, 10f, 0f),
                                            QAngle.Zero, unblockableByPlayer: false));
@@ -353,7 +353,7 @@ public sealed class TFPhysicsPushEntityFacts
         var player = new EntityHandle(PlayerBits);
         BuildTrack(world);
 
-        var pushed = new PhysicsPushedEntities(world, new RecordingLog());
+        var pushed = new PhysicsPushedEntities(world, new RecordingLog(), CollisionGroups.Shared());
 
         Assert.Equal(1, pushed.BeginLinear(mover, null, new Vector(-6f, 0f, 0f), new Vector(24f, 10f, 0f),
                                            QAngle.Zero, unblockableByPlayer: false));
@@ -381,7 +381,7 @@ public sealed class TFPhysicsPushEntityFacts
 
         var hook = new TFPhysicsPushEntities(world, TrainEngine(), new CrossRooms(), new FakeMapPlayers(),
                                              TrainEngine(), convars.Declared<TFGameModePayloadConVar>());
-        var pushed = new PhysicsPushedEntities(world, new RecordingLog()) { Hook = hook };
+        var pushed = new PhysicsPushedEntities(world, new RecordingLog(), CollisionGroups.Shared()) { Hook = hook };
 
         Assert.Equal(1, pushed.BeginLinear(mover, null, new Vector(-6f, 0f, 0f), new Vector(24f, 10f, 0f),
                                            QAngle.Zero, unblockableByPlayer: false));

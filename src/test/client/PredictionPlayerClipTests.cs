@@ -13,7 +13,7 @@ namespace SourceSharp.Tests;
 internal static class PlayerClips
 {
     public static PredictionPlayerClip None()
-        => new(new PredictionPlayerClipTests.Players(), Fake(), new PredictionPlayerClipTests.Rules(), () => 0);
+        => new(new PredictionPlayerClipTests.Players(), Fake(), new PredictionPlayerClipTests.Rules(), () => 0, CollisionGroups.Shared());
 }
 
 /// <summary>
@@ -67,7 +67,7 @@ public class PredictionPlayerClipTests
                 Pass.Hold("1");
 
             var standalones = new Players(Mover, Other, Resource);
-            Clip = new PredictionPlayerClip(standalones, Engine, new Rules(new ClientTeammatesPassRule(Pass, standalones)), () => 2);
+            Clip = new PredictionPlayerClip(standalones, Engine, new Rules(new ClientTeammatesPassRule(Pass, standalones)), () => 2, CollisionGroups.Shared());
             Clip.BeginCommand(new MoveConstants { HullMin = HullMin, HullMax = HullMax, DuckHullMin = HullMin,
                                                   DuckHullMax = new Vector(16f, 16f, 36f) });
         }
@@ -204,7 +204,7 @@ public class PredictionPlayerClipTests
         other.State.BindLocal();
         other.State.Origin = new Vector(64f, 0f, 0f);
         other.State.Alive = true;
-        var clip = new PredictionPlayerClip(new Players(mover, other), engine, new Rules(), () => 2);
+        var clip = new PredictionPlayerClip(new Players(mover, other), engine, new Rules(), () => 2, CollisionGroups.Shared());
         Vector end = new(100f, 0f, 0f);
 
         MoveTrace tr = clip.Clip(MoveTrace.Clear(end), mover.Handle, Vector.Zero, end, HullMin, HullMax, MaskPlayerSolid,
@@ -288,7 +288,7 @@ public class PredictionPlayerClipTests
     {
         var engine = Fake().Returns("EntityRender.IsDormant", false);
         var crate = new EntityHandle(0x0002_00EEu);
-        var clip = new PredictionPlayerClip(new Players(), engine, new Rules(), () => 0, clips: new Clips(new Wall(40f, crate)));
+        var clip = new PredictionPlayerClip(new Players(), engine, new Rules(), () => 0, CollisionGroups.Shared(), clips: new Clips(new Wall(40f, crate)));
         clip.BeginCommand(new MoveConstants { HullMin = HullMin, HullMax = HullMax, DuckHullMin = HullMin, DuckHullMax = new Vector(16f, 16f, 36f) });
         Vector end = new(100f, 0f, 0f);
 
@@ -304,7 +304,7 @@ public class PredictionPlayerClipTests
     public void A_clip_member_that_stops_nothing_leaves_the_world_answer()
     {
         var engine = Fake().Returns("EntityRender.IsDormant", false);
-        var clip = new PredictionPlayerClip(new Players(), engine, new Rules(), () => 0, clips: new Clips(new Wall(400f, EntityHandle.None)));
+        var clip = new PredictionPlayerClip(new Players(), engine, new Rules(), () => 0, CollisionGroups.Shared(), clips: new Clips(new Wall(400f, EntityHandle.None)));
         clip.BeginCommand(new MoveConstants { HullMin = HullMin, HullMax = HullMax, DuckHullMin = HullMin, DuckHullMax = new Vector(16f, 16f, 36f) });
         Vector end = new(100f, 0f, 0f);
 

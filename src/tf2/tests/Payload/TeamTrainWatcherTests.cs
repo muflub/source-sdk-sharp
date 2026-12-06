@@ -980,7 +980,7 @@ public sealed class TeamTrainWatcherTests
                                        rig.Engine, directory,
                                        new PhysicsPushedEntities(
                                            new EnginePushWorld(rig.Engine, rig.Engine, rig.Engine, directory),
-                                           log))
+                                           log, CollisionGroups.Shared()))
         {
             Parenting = new Hierarchy(world),
         };
