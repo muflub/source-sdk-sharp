@@ -320,7 +320,9 @@ Survive and retreat:
 - Glance behind for Spies every 3-6 s while beaming **(measure)** (the beam holds without aim, [W1]: it checks
   the stick rule only, `TFMedigunWeapon.cs:550-557`, aim rechecked once a second).
 
-Class keep: a Medic over 25 % charge does not change class on respawn (stock `tf_bot.cpp:1164-1171`).
+Class keep: a living Medic over 25 % charge, the medigun in his hands, does not change class in his respawn room's
+re-evaluation (stock `tf_bot.cpp:1164-1171`, `tf_bot_behavior.cpp:152-173`; `ai_bot_reevaluate_class_in_spawnroom`, lane
+r5med); a dead Medic may change, as in stock (no active weapon).
 Composition: a Medic once the team has 4, one per 4 (stock `tf_bot.cpp:826`, `:840`).
 
 ### 4.5 Per-archetype deltas

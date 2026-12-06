@@ -125,6 +125,31 @@ From batch 14's lane reviews and the landing (round 2 wave 3), one row each with
 lane named.
 
 - r5dem2 (review b22 D2, D3): a jump's water is the takeoff's nav cell (`JumpWater`), its surface only to a voxel (16 u: the `.nav3d` floor leaf is a run of wet voxels, and the surface lies in its top one). One wet voxel prices dry, two a wade with the surface at its lowest, three or more are refused. The stretch's blast goes off 42.8 u over its start (`JumpPlannerTests.TheStretchsBlastGoesOffAboveAnyWade`, at the tip of tf2ai-R5-dem2), so stock's test (the unit over the feet under the surface) prices it dry in any wade; a recipe that fires before it rises (the up family's early shots) is priced by the voxel-coarse surface, which may misprice water between 1 and 16 u deep. Still open: the surface's own height (sense it, or read the water brush's top), the route links' pass (searched dry: `JumpPlaces` asks with no water), a `.navhull` level (no table: dry), and water movement in the simulator, which a takeoff deeper than a wade would need instead of its refusal (owner: the jump lane).
+- r5med: the class pick's room test runs every frame for every living bot (`TFBotClassPick.Seat`: `rooms.InRespawnRoom`, a walk of
+  the rooms with a brush test each, and `GetActiveWeapon` for a Medic; pinned bots pay it unused). Measure it with lane fast's
+  counters; if it counts, ask only for unpinned bots and at most every 0.5 s (the draw is 1 to 2 s).
+- r5med (review §7): the Pocket's route floor (`TFMedicPocket.PocketRouteFloor`) acts on any beam, bonded or not, and shuts links
+  landing within 450 u of the Medic too: tell `NoLinkFloor` only once `_pocketBonded` or while the latch holds, and watch
+  `ai.jump.link.refused.pocket` and the Pocket's first arrival.
+- r5med (review §7): the pocket's 540 u hysteresis keys on the chosen patient (`TFMedicPocket.PocketPick`, `_patient.Id == _pocket`),
+  not on a beam that has connected: key it on the HUD's beam patient (`_beamSlot == _pocket.Slot`).
+- r5med (review §7): the class pick never reads what `joinclass` answered (`TFBotClassPick.Ask`): a refused living change (a
+  stalemate, a class limit, a gate) still starts the window and the stay and counts in `changes` and `reevaluated`, and in setup is
+  asked again every draw. Read the player's class on the next frames and take the stamps back when it did not change.
+- r5med (review §7): `/ai/classes`' `held` and `kept_*` count each draw of a living bot in the room (a death counted once): count once
+  per visit to the room, or name the change where the routes are read.
+- r5med: a heard Medic call is answered again in the second after its caller was healed whole (`TFMedicHeal.Called`: the answered
+  call clears `_caller`, so `call.Speaker != _caller` takes the same call once more), a one-decide flick back to the caller; key the
+  answer on the call's tick, not on the caller.
+- r5med: the user's Über push (2026-12-05) still does not fire live. At 2dfa4b804d (dedicated, ts 1, `tools/ai-tf-class --class medic
+  --extra "+ai_tf_medic_trace 2"`, 4 pinned Medics of 8 bots: two Medics, a Soldier and a Scout a team; six runs a map):
+  - cp_granary: the stock-gun Medic held a full bar for 1,828 decides; the advance (`Advance`) was true on 139, the lead on 68 %,
+    but the team around the patient (`TeamAround`: two teammates besides him and the Medic within 750 u) on 5, and all three on none.
+    With the Medic himself counted as one of the two, advance, team and lead held on 18 decides. Rule on the team test.
+  - ctf_2fort: no bar was said full in six runs; the beam is on 13 % of alive decides (cp_granary 25 %) because the Medic has no
+    patient on 64-75 % of decides (cp_granary 38-46 %), not for chasing Scouts (a Scout was his patient on 4-7 % of decides). Our pick
+    ranks as stock's `CSelectPrimaryPatient` does (tf_bot_medic_heal.cpp:60-74, :173-200); stock retreats to spawn without one.
+    Read why no teammate is known (the Soldier dead, the Scout away) before changing the seek.
 
 ## Two derived jump edges on ctf_2fort no body can take (2026-11-24)
 
