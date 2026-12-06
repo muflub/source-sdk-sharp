@@ -293,6 +293,23 @@ public sealed class TFProjectileEntityFacts
         Assert.Equal(1, rig.Engine.CountOf("Entities.Remove"));
     }
 
+    /// <summary>
+    /// PipebombTouch blows up only on an enemy we can damage (tf_weapon_grenade_pipebomb.cpp:757-821): a teammate's
+    /// box touch, which the trigger now delivers, leaves the pipe flying.
+    /// </summary>
+    [Fact]
+    public void The_pipes_touch_passes_a_teammate()
+    {
+        var rig = VictimAtSixty();
+        GrenadeContacts.ServerTeams(rig.Engine, (ProjectileRig.Player, TFTeam.Red), (ProjectileRig.Victim, TFTeam.Red));
+        var pipe = ThrownPipe(rig);
+
+        pipe.OnTouch(ProjectileRig.Victim);
+
+        Assert.Equal(0, rig.Engine.CountOf("Entities.Remove"));
+        Assert.False(rig.Engine.Called("Damage.TakeDamageAnswered"));
+    }
+
     [Fact]
     public void The_pipes_touch_explodes_on_an_enemy_building()
     {

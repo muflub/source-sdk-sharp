@@ -1281,7 +1281,7 @@ public class TFBlastApplierFacts
         sticky.ThrownBy(ProjectileRig.Player, new Vector(2400f, 0f, 0f), 90f, 146f,
                         TFWeaponId.Pipebomblauncher, "tf_weapon_pipebomblauncher", critical: false);
         rig.Engine.Returns("Entities.GetIndex", 0); // the toucher is the world
-        sticky.OnTouch(new EntityHandle(0x0001_0000u)); // the world: it sticks
+        GrenadeContacts.Collide(sticky, new EntityHandle(0x0001_0000u)); // the world: it sticks
         rig.Queue.Run(); // the pin waits for the step's end
         Assert.Equal(1, rig.Engine.CountOf("EntityPhysics.EnableMotion"));
 
@@ -1484,7 +1484,7 @@ public class TFGrenadePhysicsFacts
                         TFWeaponId.Pipebomblauncher, "tf_weapon_pipebomblauncher", critical: false);
         rig.Engine.Returns("Entities.GetIndex", 0);
 
-        sticky.OnTouch(new EntityHandle(0x0001_0000u)); // the world, entry 0
+        GrenadeContacts.Collide(sticky, new EntityHandle(0x0001_0000u)); // the world, entry 0
         rig.Queue.Run(); // the pin waits for the step's end
 
         var motion = rig.Engine.Last("EntityPhysics.EnableMotion");
@@ -1505,7 +1505,7 @@ public class TFGrenadePhysicsFacts
         sticky.ThrownBy(ProjectileRig.Player, new Vector(2400f, 0f, 0f), 90f, 146f,
                         TFWeaponId.Pipebomblauncher, "tf_weapon_pipebomblauncher", critical: false);
         rig.Engine.Returns("Entities.GetIndex", 0);
-        sticky.OnTouch(new EntityHandle(0x0001_0000u)); // the world: it sticks
+        GrenadeContacts.Collide(sticky, new EntityHandle(0x0001_0000u)); // the world: it sticks
         sticky.ArmDetonateOnPulse();
 
         sticky.OnThink(); // the arm think
@@ -1529,7 +1529,7 @@ public class TFGrenadePhysicsFacts
         rig.Engine.Returns("Entities.GetIndex", 42);
         rig.Engine.Returns("Entities.GetClassName", "prop_dynamic");
 
-        sticky.OnTouch(new EntityHandle(0x0002_0000u | 42)); // a prop_dynamic
+        GrenadeContacts.Collide(sticky, new EntityHandle(0x0002_0000u | 42)); // a prop_dynamic
         rig.Queue.Run(); // the pin waits for the step's end
 
         var motion = rig.Engine.Last("EntityPhysics.EnableMotion");
@@ -1561,7 +1561,7 @@ public class TFGrenadePhysicsFacts
         sticky.ThrownBy(ProjectileRig.Player, new Vector(2400f, 0f, 0f), 90f, 146f,
                         TFWeaponId.Pipebomblauncher, "tf_weapon_pipebomblauncher", critical: false);
 
-        sticky.OnTouch(new EntityHandle(0x0001_0000u)); // the world: it sticks
+        GrenadeContacts.Collide(sticky, new EntityHandle(0x0001_0000u)); // the world: it sticks
         rig.Queue.Run(); // the pin waits for the step's end
         Assert.Equal(1, rig.Engine.CountOf("EntityPhysics.EnableMotion"));
 
@@ -1571,11 +1571,11 @@ public class TFGrenadePhysicsFacts
         Assert.Equal(2, rig.Engine.CountOf("EntityPhysics.EnableMotion")); // re-animated
 
         rig.Engine.Returns("Clock.Now", 10.5f);
-        sticky.OnTouch(new EntityHandle(0x0001_0000u)); // the sleep time still runs
+        GrenadeContacts.Collide(sticky, new EntityHandle(0x0001_0000u)); // the sleep time still runs
         Assert.Equal(2, rig.Engine.CountOf("EntityPhysics.EnableMotion"));
 
         rig.Engine.Returns("Clock.Now", 11.5f);
-        sticky.OnTouch(new EntityHandle(0x0001_0000u)); // past it: re-sticks
+        GrenadeContacts.Collide(sticky, new EntityHandle(0x0001_0000u)); // past it: re-sticks
         rig.Queue.Run(); // the re-pin waits for the step's end too
         var restuck = rig.Engine.Last("EntityPhysics.EnableMotion");
         Assert.NotNull(restuck);
@@ -1596,9 +1596,69 @@ public class TFGrenadePhysicsFacts
         var sticky = rig.Sticky();
         sticky.OnSpawn();
 
-        sticky.OnTouch(new EntityHandle(0x0002_0000u | 42));
+        GrenadeContacts.Collide(sticky, new EntityHandle(0x0002_0000u | 42));
 
         Assert.Equal(0, rig.Engine.CountOf("EntityPhysics.EnableMotion"));
+    }
+
+    /// <summary>
+    /// StickybombTouch does nothing to a player (tf_weapon_grenade_pipebomb.cpp:699-716, a raid boss's arm only): his box
+    /// touch, which the trigger delivers, neither sticks nor sets off the sticky, where a solver contact with a dynamic
+    /// prop sticks it (VPhysicsCollision, :916-930).
+    /// </summary>
+    [Fact]
+    public void AStickyTouchedByAPlayerNeitherSticksNorGoesOff()
+    {
+        var rig = new ProjectileRig();
+        rig.Engine.Returns("Clock.Now", 100f);
+        rig.Engine.Returns("Entities.GetIndex", 3);
+        rig.Engine.Returns("Entities.IsPlayer", true);
+        rig.Engine.Returns("Entities.GetClassName", "player");
+        var sticky = rig.Sticky();
+        sticky.OnSpawn();
+
+        sticky.OnTouch(ProjectileRig.Victim);
+        rig.Queue.Run(); // a pin would wait for the step's end
+
+        Assert.Equal(0, rig.Engine.CountOf("EntityPhysics.EnableMotion"));
+        Assert.Equal(0, rig.Engine.CountOf("Entities.Remove"));
+
+        var propRig = new ProjectileRig();
+        propRig.Engine.Returns("Clock.Now", 100f);
+        propRig.Engine.Returns("Entities.GetIndex", 42);
+        propRig.Engine.Returns("Entities.GetClassName", "prop_dynamic");
+        propRig.Engine.Returns("Entities.GetParent", EntityHandle.None);
+        var stuck = propRig.Sticky();
+        stuck.OnSpawn();
+        GrenadeContacts.Collide(stuck, new EntityHandle(0x0002_0000u | 42));
+        propRig.Queue.Run();
+        Assert.True(propRig.Engine.CountOf("EntityPhysics.EnableMotion") > 0, "the positive arm: a dynamic prop's collision sticks it");
+    }
+
+    /// <summary>
+    /// The trigger reports any box that overlaps the sticky's: a turned or hollow prop_dynamic's surrounding box, whose
+    /// corners and middle hold nothing. A sticky passing through that empty part is touched, and does not freeze there:
+    /// stock's StickybombTouch is empty (:699-716) and only the solver's contact with the prop's shape sticks it.
+    /// </summary>
+    [Fact]
+    public void AStickyPassingThroughADynamicPropsEmptyBoxDoesNotFreeze()
+    {
+        var rig = new ProjectileRig();
+        rig.Engine.Returns("Clock.Now", 100f);
+        rig.Engine.Returns("Entities.GetIndex", 42);
+        rig.Engine.Returns("Entities.GetClassName", "prop_dynamic");
+        rig.Engine.Returns("Entities.GetParent", EntityHandle.None);
+        var sticky = rig.Sticky();
+        sticky.OnSpawn();
+
+        sticky.OnTouch(new EntityHandle(0x0002_0000u | 42));
+        rig.Queue.Run();
+
+        Assert.Equal(0, rig.Engine.CountOf("EntityPhysics.EnableMotion"));
+
+        GrenadeContacts.Collide(sticky, new EntityHandle(0x0002_0000u | 42));
+        rig.Queue.Run();
+        Assert.True(rig.Engine.CountOf("EntityPhysics.EnableMotion") > 0, "the positive arm: the same prop's collision sticks it");
     }
 
     [Fact]
@@ -1614,7 +1674,7 @@ public class TFGrenadePhysicsFacts
         var sticky = rig.Sticky();
         sticky.OnSpawn();
 
-        sticky.OnTouch(new EntityHandle(0x0002_0000u | 42));
+        GrenadeContacts.Collide(sticky, new EntityHandle(0x0002_0000u | 42));
 
         Assert.Equal(0, rig.Engine.CountOf("EntityPhysics.EnableMotion"));
     }
@@ -1629,7 +1689,7 @@ public class TFGrenadePhysicsFacts
         var sticky = rig.Sticky();
         sticky.OnSpawn();
 
-        sticky.OnTouch(new EntityHandle(0x0002_0000u | 42));
+        GrenadeContacts.Collide(sticky, new EntityHandle(0x0002_0000u | 42));
         rig.Queue.Run(); // the pin waits for the step's end
 
         var motion = rig.Engine.Last("EntityPhysics.EnableMotion");
@@ -2140,7 +2200,7 @@ public class TFStickyDetonateFacts
         var rig = new ProjectileRig();
         rig.Engine.Returns("Entities.GetIndex", 0); // the toucher is the world
         var sticky = Airborne(rig);
-        sticky.OnTouch(new EntityHandle(0x0001_0000u));
+        GrenadeContacts.Collide(sticky, new EntityHandle(0x0001_0000u));
 
         sticky.Detonate();
 

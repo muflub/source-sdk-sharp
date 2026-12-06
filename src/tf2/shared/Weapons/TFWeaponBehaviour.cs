@@ -1011,7 +1011,8 @@ public class TFWeaponBehaviour(TFWeaponParts parts, AttributeHooks attributes) :
     /// base true for every TF row but those whose stock class overrides it
     /// (the melee base's lock, <see cref="TFMeleeBehaviour.CanHolster"/>).
     /// </summary>
-    public virtual bool CanHolster(in WeaponAttackContext attack) => true;
+    public virtual bool CanHolster(in WeaponAttackContext attack)
+        => ScriptOf(attack.Type) is not { } script || Parts.Hooks.CanHolster(Context(in attack, script), in attack);
 
     /// <summary>
     /// <c>CTFShotgun_Revenge::Holster</c> (tf_weapon_shotgun.cpp:168-179): the
@@ -1021,6 +1022,10 @@ public class TFWeaponBehaviour(TFWeaponParts parts, AttributeHooks attributes) :
     /// </summary>
     public virtual void Holster(in WeaponAttackContext attack)
     {
+        // The chain's own holster arms (the honourbound blade's toll, CTFWeaponBase::Holster).
+        if (ScriptOf(attack.Type) is { } held)
+            Parts.Hooks.Holster(Context(in attack, held), in attack);
+
         // The Shortstop's holster resets the pending push with the time
         // (CTFPistol_ScoutPrimary::Holster, tf_weapon_pistol.cpp:218-223).
         if (ScriptOf(attack.Type) is { Id: TFWeaponId.HandgunScoutPrimary })
@@ -1042,6 +1047,10 @@ public class TFWeaponBehaviour(TFWeaponParts parts, AttributeHooks attributes) :
     /// </summary>
     public virtual void Deploy(in WeaponAttackContext attack)
     {
+        // The chain's own deploy arms (the honourbound blade's kill count, CTFWeaponBase::Deploy).
+        if (ScriptOf(attack.Type) is { } drawn)
+            Parts.Hooks.Deploy(Context(in attack, drawn), in attack);
+
         if (ScriptOf(attack.Type) is not { } script || script.Id != TFWeaponId.SentryRevenge)
             return;
 

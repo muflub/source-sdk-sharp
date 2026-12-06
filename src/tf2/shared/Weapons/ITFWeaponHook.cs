@@ -160,6 +160,18 @@ public interface ITFWeaponHook : IOrderedHook
     /// </summary>
     bool CanDeploy(in TFWeaponHookContext weapon, in WeaponAttackContext attack) => true;
 
+    /// <summary>
+    /// Whether the weapon in the hands may leave them — the behaviour's <c>CanHolster</c> through the chain:
+    /// <c>CTFWeaponBase::CanHolster</c>'s own arms (the honourbound blade's, tf_weaponbase.cpp:1162-1181). Any false vetoes.
+    /// </summary>
+    bool CanHolster(in TFWeaponHookContext weapon, in WeaponAttackContext attack) => true;
+
+    /// <summary>Told as the weapon leaves the hands (<c>CTFWeaponBase::Holster</c>, tf_weaponbase.cpp:1195-1215).</summary>
+    void Holster(in TFWeaponHookContext weapon, in WeaponAttackContext attack) { }
+
+    /// <summary>Told as the weapon comes into the hands, over the deploy's timers (<c>CTFWeaponBase::Deploy</c>, tf_weaponbase.cpp:1317-1325).</summary>
+    void Deploy(in TFWeaponHookContext weapon, in WeaponAttackContext attack) { }
+
     /// <summary>Told after a primary attack has fired.</summary>
     void AfterFire(in TFWeaponHookContext weapon, in WeaponAttackContext attack) { }
 
@@ -890,6 +902,54 @@ public sealed class TFWeaponHookChain(IHooks<ITFWeaponHook>? hooks = null, ILog?
             }
         }
         return deploy;
+    }
+
+    /// <summary>Every hook is asked, as <see cref="CanDeploy"/>; any false keeps the weapon in the hands.</summary>
+    public bool CanHolster(in TFWeaponHookContext weapon, in WeaponAttackContext attack)
+    {
+        bool holster = true;
+        foreach (var hook in All)
+        {
+            try
+            {
+                holster &= hook.CanHolster(in weapon, in attack);
+            }
+            catch (Exception e)
+            {
+                Report(hook, nameof(ITFWeaponHook.CanHolster), e);
+            }
+        }
+        return holster;
+    }
+
+    public void Holster(in TFWeaponHookContext weapon, in WeaponAttackContext attack)
+    {
+        foreach (var hook in All)
+        {
+            try
+            {
+                hook.Holster(in weapon, in attack);
+            }
+            catch (Exception e)
+            {
+                Report(hook, nameof(ITFWeaponHook.Holster), e);
+            }
+        }
+    }
+
+    public void Deploy(in TFWeaponHookContext weapon, in WeaponAttackContext attack)
+    {
+        foreach (var hook in All)
+        {
+            try
+            {
+                hook.Deploy(in weapon, in attack);
+            }
+            catch (Exception e)
+            {
+                Report(hook, nameof(ITFWeaponHook.Deploy), e);
+            }
+        }
     }
 
     public void AfterFire(in TFWeaponHookContext weapon, in WeaponAttackContext attack)

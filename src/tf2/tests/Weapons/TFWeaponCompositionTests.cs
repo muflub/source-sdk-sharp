@@ -316,6 +316,7 @@ public sealed class TFWeaponCompositionTests
             h => Assert.IsType<TFKingReloadHook>(h),
             h => Assert.IsType<TFHealedReloadHook>(h),
             h => Assert.IsType<TF2.Server.Weapons.TFRevengeHook>(h),
+            h => Assert.IsType<TF2.Server.Weapons.TFHonorBoundHook>(h),
             h => Assert.IsType<TF2.Server.Weapons.TFKnifeServerHook>(h),
             h => Assert.IsType<TFWrenchHook>(h));
     }

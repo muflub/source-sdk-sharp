@@ -49,6 +49,21 @@ public sealed class TFCleaverFacts
             => Advanced.Add((player, className, seconds));
     }
 
+    /// <summary>The cleaver's body is a trigger on the ±2 box, as the jar's it derives from (tf_weapon_grenade_pipebomb.cpp:533).</summary>
+    [Fact]
+    public void A_cleaver_touches_on_its_box_as_a_trigger()
+    {
+        var rig = new Rig();
+        rig.Cleaver.OnSpawn();
+        rig.Cleaver.OnPhysicsCreated();
+        EngineCall? solidity = rig.Base.Engine.AllOf("Entities.SetSolidity").LastOrDefault(c => c.ArgAs<EntityHandle>(0) == rig.Cleaver.Handle);
+        Assert.True(solidity is not null, "the cleaver set no solidity");
+        Assert.Equal((SolidType.BoundingBox, SolidFlags.Trigger), (solidity!.Value.ArgAs<SolidType>(1), solidity.Value.ArgAs<SolidFlags>(2)));
+        EngineCall? bounds = rig.Base.Engine.AllOf("Entities.SetBounds").LastOrDefault(c => c.ArgAs<EntityHandle>(0) == rig.Cleaver.Handle);
+        Assert.True(bounds is not null, "the cleaver set no box");
+        Assert.Equal(new Vector(2f, 2f, 2f), bounds!.Value.ArgAs<Vector>(2));
+    }
+
     /// <summary>The cleaver spawns in TF_COLLISIONGROUP_GRENADES (tf_weaponbase_grenadeproj.cpp:278), as the pipe.</summary>
     [Fact]
     public void A_cleaver_spawns_in_the_grenade_group()

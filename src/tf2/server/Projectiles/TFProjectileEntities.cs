@@ -363,7 +363,9 @@ public sealed class TFRocket : FlyingProjectile, ITFOwnedProjectile
 ///
 /// <para>
 /// The bounce is the prop shell's, as the core <see cref="Grenade"/>'s is;
-/// stock's <c>FSOLID_TRIGGER</c> (:533) is why touch reaches it at all.
+/// stock's <c>FSOLID_TRIGGER</c> (:533) is why touch reaches it on a player's
+/// bounding box at all: the solver never meets him (its group), and the ray
+/// (<see cref="OnPhysicsUpdate"/>) is the other way.
 /// </para>
 /// </summary>
 [ScriptedEntity(TFProjectileEntityNames.Pipebomb, ScriptedEntityKind.Prop)]
@@ -491,13 +493,25 @@ public sealed class TFPipebomb : ScriptedEntity, ITFOwnedProjectile
     /// <summary>What the client's trail mirror reads.</summary>
     [NetState] public TFPipebombNetState State = new();
 
+    /// <summary>The body made: <see cref="TFGrenadeRay.TriggerTheBody"/>, stock's SOLID_BBOX with FSOLID_TRIGGER alone.</summary>
+    public override void OnPhysicsCreated() => TFGrenadeRay.TriggerTheBody(Entities, Handle);
+
+    /// <summary>
+    /// Stock's touch runs every frame of an overlap (the engine's touch links call Touch each frame the trigger still
+    /// overlaps), not only on its start: a jar or cleaver still inside a teammate's box when the 0.25 s grace ends
+    /// bursts then.
+    /// </summary>
+    public override bool TouchEveryTick => true;
+
     public override void OnSpawn()
     {
         SetModel(Model);
         Physics.SetGravity(Handle, TFProjectileDefs.PipebombGravity);
         Physics.SetFriction(Handle, TFProjectileDefs.PipebombFriction);
-        // Spawn's TF_COLLISIONGROUP_GRENADES (tf_weaponbase_grenadeproj.cpp:278): no player's body or movement meets it, the ray does.
+        // Spawn's TF_COLLISIONGROUP_GRENADES (tf_weaponbase_grenadeproj.cpp:278): no player's body or movement meets it in the
+        // solver; the box touch and the ray do.
         SetCollisionGroup((CollisionGroup)TFCollisionGroup.Grenades);
+        TFGrenadeRay.TouchOnTheBox(Entities, Handle);
     }
 
     /// <summary>
@@ -588,8 +602,10 @@ public sealed class TFPipebomb : ScriptedEntity, ITFOwnedProjectile
     /// reflected off the hit normal (:781), times
     /// <see cref="TFProjectileDefs.PipebombElasticity"/> (:784), an enemy half
     /// again (:786-789), the angular velocity reversed and halved (:791). The
-    /// thrower is a miss. It is the only way the pipe meets a player: its group
-    /// never meets one in the solver (TFCollisionGroupRules).
+    /// thrower is a miss. It is one of stock's two ways the pipe meets a player:
+    /// the other is the touch its FSOLID_TRIGGER body gets on his bounding box
+    /// (:533, the engine's TriggerMoved, which asks no collision group); the
+    /// solver never meets him (TFCollisionGroupRules).
     /// </summary>
     public override void OnPhysicsUpdate()
     {
@@ -1005,13 +1021,25 @@ public sealed class TFStickybomb : ScriptedEntity, ITFOwnedProjectile
     /// </summary>
     public int DeflectedCount { get; private set; }
 
+    /// <summary>The body made: <see cref="TFGrenadeRay.TriggerTheBody"/>, stock's SOLID_BBOX with FSOLID_TRIGGER alone.</summary>
+    public override void OnPhysicsCreated() => TFGrenadeRay.TriggerTheBody(Entities, Handle);
+
+    /// <summary>
+    /// Stock's touch runs every frame of an overlap (the engine's touch links call Touch each frame the trigger still
+    /// overlaps), not only on its start: a jar or cleaver still inside a teammate's box when the 0.25 s grace ends
+    /// bursts then.
+    /// </summary>
+    public override bool TouchEveryTick => true;
+
     public override void OnSpawn()
     {
         SetModel(Model);
         Physics.SetGravity(Handle, TFProjectileDefs.PipebombGravity);
         Physics.SetFriction(Handle, TFProjectileDefs.PipebombFriction);
-        // Spawn's TF_COLLISIONGROUP_GRENADES (tf_weaponbase_grenadeproj.cpp:278): no player's body or movement meets it, the ray does.
+        // Spawn's TF_COLLISIONGROUP_GRENADES (tf_weaponbase_grenadeproj.cpp:278): no player's body or movement meets it in the
+        // solver; the box touch and the ray do.
         SetCollisionGroup((CollisionGroup)TFCollisionGroup.Grenades);
+        TFGrenadeRay.TouchOnTheBox(Entities, Handle);
         // PreArmThink books the arm at the live time
         // (tf_weapon_grenade_pipebomb.cpp:1144, GetLiveTime :1186-1210): the
         // launch's stamped total, or the bare convar for an unstamped bomb.
@@ -1039,17 +1067,13 @@ public sealed class TFStickybomb : ScriptedEntity, ITFOwnedProjectile
     public override bool TouchedByAnything => true;
 
     /// <summary>
-    /// The engine-touch door to the same stick the collision below decides: a
-    /// contact the engine's own touch dispatch names reaches here, and the
-    /// rule is the one stock states once for both doors
-    /// (<c>VPhysicsCollision</c>, <c>tf_weapon_grenade_pipebomb.cpp:916-928</c>).
+    /// Stock's <c>StickybombTouch</c> (<c>tf_weapon_grenade_pipebomb.cpp:699-716</c>): nothing outside raid mode, which
+    /// this build has none of. The stick is the collision's alone (<see cref="OnVPhysicsCollision"/>, :916-930): the
+    /// trigger's touch reports whatever box overlaps the sticky's, a turned or hollow prop's empty corners and a
+    /// player's body among them, and none of those is a contact.
     /// </summary>
     public override void OnTouch(EntityHandle toucher)
     {
-        if (_stuck || _spent || toucher == EntityHandle.None)
-            return;
-
-        StickOnContact(toucher);
     }
 
     /// <summary>
@@ -1165,9 +1189,9 @@ public sealed class TFStickybomb : ScriptedEntity, ITFOwnedProjectile
     /// velocity off the hit normal (:781), absorbs
     /// <see cref="TFProjectileDefs.PipebombElasticity"/> (:784) and, an enemy
     /// hit, half again (:786-789), with the angular velocity reversed and
-    /// halved (:791). The pipe's own arm of this is its
-    /// <c>PipebombTouch</c>: the enemy contact the solver's touch already
-    /// detonates on, so the live effect of the ray is the sticky's bounce.
+    /// halved (:791). Stock's ray touches what it strikes first (:774), which is
+    /// the sticky's <see cref="OnTouch"/>, a no-op: the ray's live effect here
+    /// is the bounce.
     ///
     /// <para>
     /// The filter passes the grenade and its thrower (:727) — the muzzle
@@ -1561,6 +1585,9 @@ public sealed class TFSyringe : FlyingProjectile, ITFOwnedProjectile
 {
     /// <summary>CTFBaseProjectile::Spawn's COLLISION_GROUP_PROJECTILE (tf_projectile_base.cpp:125): a player's movement passes it (tf_gamerules.cpp:18015-18020).</summary>
     protected override int FlightCollisionGroup => (int)EngineCollisionGroup.Projectile;
+
+    /// <summary>The same group named for the entity: the engine's 13 is SourceSharp's <see cref="CollisionGroup.Projectile"/>.</summary>
+    protected override CollisionGroup? SpawnCollisionGroup => CollisionGroup.Projectile;
 
     private readonly TFDamageScopes Scopes;
     private readonly DamageHitGroups HitGroups;
@@ -3368,6 +3395,16 @@ public sealed class TFJar : ScriptedEntity, ITFOwnedProjectile
     /// <summary>Who threw it, the splash's attribution: the thrower while there is one, else the jar itself.</summary>
     private EntityHandle Attribution => Entities.IsValid(_thrower) ? _thrower : Handle;
 
+    /// <summary>The body made: <see cref="TFGrenadeRay.TriggerTheBody"/>, stock's SOLID_BBOX with FSOLID_TRIGGER alone.</summary>
+    public override void OnPhysicsCreated() => TFGrenadeRay.TriggerTheBody(Entities, Handle);
+
+    /// <summary>
+    /// Stock's touch runs every frame of an overlap (the engine's touch links call Touch each frame the trigger still
+    /// overlaps), not only on its start: a jar or cleaver still inside a teammate's box when the 0.25 s grace ends
+    /// bursts then.
+    /// </summary>
+    public override bool TouchEveryTick => true;
+
     public override void OnSpawn()
     {
         SetModel(ProjectileModel);
@@ -3375,8 +3412,10 @@ public sealed class TFJar : ScriptedEntity, ITFOwnedProjectile
         // own numbers as the pipe's: the solver flies the body under the environment's gravity, which reads neither.
         Physics.SetGravity(Handle, TFProjectileDefs.PipebombGravity);
         Physics.SetFriction(Handle, TFProjectileDefs.PipebombFriction);
-        // Spawn's TF_COLLISIONGROUP_GRENADES (tf_weaponbase_grenadeproj.cpp:278): no player's body or movement meets it, the ray does.
+        // Spawn's TF_COLLISIONGROUP_GRENADES (tf_weaponbase_grenadeproj.cpp:278): no player's body or movement meets it in the
+        // solver; the box touch and the ray do.
         SetCollisionGroup((CollisionGroup)TFCollisionGroup.Grenades);
+        TFGrenadeRay.TouchOnTheBox(Entities, Handle);
 
         // The shatter, heard before it is seen — both precached at spawn as
         // stock's Precache is (<c>tf_weapon_jar.cpp:118-123</c>).
@@ -3807,6 +3846,16 @@ public sealed class TFCleaver : ScriptedEntity, ITFOwnedProjectile
     /// <summary>The cleaver is thrown by its thrower — the thrower stock's grenade arm answers with.</summary>
     public int OwnerIndex => _thrower.EntryIndex;
 
+    /// <summary>The body made: <see cref="TFGrenadeRay.TriggerTheBody"/>, stock's SOLID_BBOX with FSOLID_TRIGGER alone.</summary>
+    public override void OnPhysicsCreated() => TFGrenadeRay.TriggerTheBody(Entities, Handle);
+
+    /// <summary>
+    /// Stock's touch runs every frame of an overlap (the engine's touch links call Touch each frame the trigger still
+    /// overlaps), not only on its start: a jar or cleaver still inside a teammate's box when the 0.25 s grace ends
+    /// bursts then.
+    /// </summary>
+    public override bool TouchEveryTick => true;
+
     public override void OnSpawn()
     {
         SetModel(TFProjectileDefs.CleaverModel);
@@ -3814,8 +3863,10 @@ public sealed class TFCleaver : ScriptedEntity, ITFOwnedProjectile
         // the environment's gravity, which reads neither.
         Physics.SetGravity(Handle, TFProjectileDefs.PipebombGravity);
         Physics.SetFriction(Handle, TFProjectileDefs.PipebombFriction);
-        // Spawn's TF_COLLISIONGROUP_GRENADES (tf_weaponbase_grenadeproj.cpp:278): no player's body or movement meets it, the ray does.
+        // Spawn's TF_COLLISIONGROUP_GRENADES (tf_weaponbase_grenadeproj.cpp:278): no player's body or movement meets it in the
+        // solver; the box touch and the ray do.
         SetCollisionGroup((CollisionGroup)TFCollisionGroup.Grenades);
+        TFGrenadeRay.TouchOnTheBox(Entities, Handle);
 
         // Both arms' sounds, precached at spawn as stock's Precache is
         // (<c>tf_weapon_jar.cpp:963-970</c>).

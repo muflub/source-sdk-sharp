@@ -102,11 +102,20 @@ public abstract class FlyingProjectile : AnimatingEntity
     protected virtual TraceMask SweepMask => TraceMask.Shot;
 
     /// <summary>
-    /// The collision group it spawns in and sweeps in (stock's <c>SetCollisionGroup</c> at Spawn and
-    /// <c>UTIL_TraceEntity</c>'s entity group): <c>COLLISION_GROUP_NONE</c> (0) by default, which neither sets
-    /// one nor changes the sweep. A mod's projectile answers its mod's group (a TF rocket's).
+    /// The engine's group its sweep is in (<c>UTIL_TraceEntity</c>'s entity group): <c>COLLISION_GROUP_NONE</c>
+    /// (0) by default, which leaves the sweep as it was. A mod's projectile answers its mod's group (a TF rocket's).
+    /// An engine number, not one of <see cref="CollisionGroup"/>'s names: the two agree only for 0 and a mod's own
+    /// groups (20..31), so the entity's group is <see cref="SpawnCollisionGroup"/>.
     /// </summary>
     protected virtual int FlightCollisionGroup => 0;
+
+    /// <summary>
+    /// The group the entity is put in at spawn (stock's <c>SetCollisionGroup</c> in its Spawn), in SourceSharp's
+    /// names: by default the flight group when it is a mod's own (it crosses the native switch as itself), else
+    /// none is set. A shared group is named here (the syringe's <see cref="CollisionGroup.Projectile"/>).
+    /// </summary>
+    protected virtual CollisionGroup? SpawnCollisionGroup
+        => FlightCollisionGroup >= (int)CollisionGroup.ModFirst ? (CollisionGroup)FlightCollisionGroup : null;
 
     /// <summary>
     /// Whether something this struck is flown past rather than gone off on: a
@@ -130,8 +139,8 @@ public abstract class FlyingProjectile : AnimatingEntity
         if (hull.X != 0f || hull.Y != 0f || hull.Z != 0f)
             Entities.SetBounds(Handle, hull * -1f, hull);
 
-        if (FlightCollisionGroup != 0)
-            SetCollisionGroup((CollisionGroup)FlightCollisionGroup);
+        if (SpawnCollisionGroup is { } group)
+            SetCollisionGroup(group);
     }
 
     /// <summary>

@@ -212,6 +212,44 @@ public sealed class TFJarFacts
         Assert.Equal(1, rig.Engine.CountOf("Entities.Remove"));
     }
 
+    /// <summary>
+    /// The touch runs every frame of an overlap, as stock's: a dry teammate the jar is still inside when the grace ends
+    /// (tf_weapon_jar.cpp:517-533) is hit on that frame, through the directory's frame of touches, without a second
+    /// arrival.
+    /// </summary>
+    [Fact]
+    public void A_teammate_standing_in_the_jar_when_the_grace_ends_is_hit()
+    {
+        var (rig, jar) = LandedJar();
+        jar.Handle = ProjectileRig.ProjectileHandle;
+        rig.Directory.Instance = jar;
+        float now = 10f;
+        rig.Engine.Returns("Players.GetTeam", 2) // the same side, thrower and touched
+                  .ReturnsEachCall("Clock.Now", () => now)
+                  .Returns("Entities.GetParent", EntityHandle.None)
+                  .Returns("Entities.GetOrigin", Vector.Zero)
+                  .Returns("Entities.GetAngles", Vector.Zero)
+                  .Returns("WorldQuery.TraceLine", new TraceResult(false, 1f, Vector.Zero, Vector.Zero, EntityHandle.None))
+                  .Ignores("Entities.SetOrigin", "Entities.SetVelocity", "Entities.SetAngles");
+
+        var directory = new EntityDirectory(new RecordingLog());
+        directory.Bind(jar.Handle, jar);
+        directory.TouchRouting = (receiver, toucher, edge) =>
+        {
+            if (edge != EntityDirectory.TouchEdge.End && receiver == jar.Handle)
+                jar.OnTouch(toucher);
+        };
+        var overlap = new[] { new OverlapPair(jar.Handle, ProjectileRig.Victim) };
+
+        now = 10.05f; // inside the grace: the arrival passes him
+        directory.TouchFrame(overlap);
+        Assert.Equal(0, rig.Engine.CountOf("Entities.Remove"));
+
+        now = 10f + TFProjectileDefs.CollideWithTeammatesDelay + 0.05f; // still inside him, the grace over
+        directory.TouchFrame(overlap);
+        Assert.Equal(1, rig.Engine.CountOf("Entities.Remove"));
+    }
+
     [Fact]
     public void The_dry_teammate_is_flown_through()
     {

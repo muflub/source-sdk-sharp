@@ -228,7 +228,7 @@ public class TFAirBlastFacts
             rig.Engine.Calls[^1].Args[0] is EntityHandle h && h == FlameRig.Player ? 2 : 3);
         rig.StickyVars.ForceFromBullet.Hold("0.7");
         rig.StickyVars.ForceToMove.Hold("80");
-        rig.Stickybomb.OnTouch(new EntityHandle(0x0001_0000u)); // the world: it sticks
+        GrenadeContacts.Collide(rig.Stickybomb, new EntityHandle(0x0001_0000u)); // the world: it sticks
 
         rig.Effects.AirBlast(Attack(), Script());
 

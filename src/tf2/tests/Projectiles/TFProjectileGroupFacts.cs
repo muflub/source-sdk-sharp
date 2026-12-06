@@ -70,7 +70,29 @@ public sealed class TFProjectileGroupFacts
     {
         var rig = new ProjectileRig();
         rig.Syringe().OnSpawn();
-        Assert.Equal((int)EngineCollisionGroup.Projectile, SpawnedGroup(rig));
+        // SourceSharp's name (5), which the native switch maps to the engine's COLLISION_GROUP_PROJECTILE (13).
+        Assert.Equal((int)CollisionGroup.Projectile, SpawnedGroup(rig));
+    }
+
+    [Fact]
+    public void A_syringe_sweeps_in_the_engines_projectile_group()
+    {
+        var rig = new ProjectileRig();
+        var syringe = rig.Syringe();
+        syringe.Handle = ProjectileRig.ProjectileHandle;
+        rig.Directory.Instance = syringe;
+        rig.Engine.Returns("Entities.GetParent", EntityHandle.None)
+                  .Returns("Entities.GetOrigin", Vector.Zero)
+                  .Returns("WorldQuery.TraceEntityInGroup", new TraceResult(false, 1f, Vector.Zero, Vector.Zero, EntityHandle.None))
+                  .Ignores("Entities.SetOrigin");
+
+        rig.MotionDirectory.Bind(ProjectileRig.ProjectileHandle, syringe);
+        syringe.FiredBy(ProjectileRig.Player, new Vector(1000f, 0f, 0f));
+        rig.Motion.RunFrame(0.015f);
+
+        EngineCall? swept = rig.Engine.Last("WorldQuery.TraceEntityInGroup");
+        Assert.True(swept is not null, "the syringe made no sweep in its group");
+        Assert.Equal((int)EngineCollisionGroup.Projectile, swept!.Value.ArgAs<int>(5));
     }
 
     [Fact]
@@ -92,5 +114,68 @@ public sealed class TFProjectileGroupFacts
         EngineCall? swept = rig.Engine.Last("WorldQuery.TraceEntityInGroup");
         Assert.True(swept is not null, "the rocket made no sweep in its group");
         Assert.Equal(TFCollisionGroup.Rockets, swept!.Value.ArgAs<int>(5));
+    }
+
+    // ---- the box touch: stock's FSOLID_TRIGGER on a ±2 box (tf_weapon_grenade_pipebomb.cpp:533, grenadeproj.cpp:275) ----
+
+    private static void AssertTouchesOnItsBox(ProjectileRig rig, EntityHandle self)
+    {
+        EngineCall? solidity = rig.Engine.AllOf("Entities.SetSolidity").LastOrDefault(c => c.ArgAs<EntityHandle>(0) == self);
+        Assert.True(solidity is not null, "the grenade set no solidity");
+        Assert.Equal((SolidType.BoundingBox, SolidFlags.Trigger), (solidity!.Value.ArgAs<SolidType>(1), solidity.Value.ArgAs<SolidFlags>(2)));
+
+        EngineCall? bounds = rig.Engine.AllOf("Entities.SetBounds").LastOrDefault(c => c.ArgAs<EntityHandle>(0) == self);
+        Assert.True(bounds is not null, "the grenade set no box");
+        Assert.Equal((new Vector(-2f, -2f, -2f), new Vector(2f, 2f, 2f)), (bounds!.Value.ArgAs<Vector>(1), bounds.Value.ArgAs<Vector>(2)));
+    }
+
+    [Fact]
+    public void A_pipe_touches_on_its_box_as_a_trigger()
+    {
+        var rig = new ProjectileRig();
+        var pipe = rig.Pipebomb();
+        pipe.OnSpawn();
+        pipe.OnPhysicsCreated();
+        AssertTouchesOnItsBox(rig, pipe.Handle);
+    }
+
+    [Fact]
+    public void A_sticky_touches_on_its_box_as_a_trigger()
+    {
+        var rig = new ProjectileRig();
+        var sticky = rig.Sticky();
+        sticky.OnSpawn();
+        sticky.OnPhysicsCreated();
+        AssertTouchesOnItsBox(rig, sticky.Handle);
+    }
+
+    [Fact]
+    public void A_jar_touches_on_its_box_as_a_trigger()
+    {
+        var rig = new ProjectileRig();
+        var jar = rig.Jar();
+        jar.OnSpawn();
+        jar.OnPhysicsCreated();
+        AssertTouchesOnItsBox(rig, jar.Handle);
+    }
+
+    /// <summary>
+    /// Stock's order: the Spawn's SOLID_BBOX with FSOLID_NOT_STANDABLE before the body (grenadeproj.cpp:269-270), then
+    /// VPhysicsInitNormal( SOLID_BBOX, 0 ) clears the flags (:280) and the pipebomb Spawn adds FSOLID_TRIGGER (:533): the
+    /// made body is SOLID_BBOX with the trigger alone.
+    /// </summary>
+    [Fact]
+    public void The_body_ends_a_bounding_box_with_the_trigger_alone()
+    {
+        var rig = new ProjectileRig();
+        var pipe = rig.Pipebomb();
+
+        pipe.OnSpawn();
+        EngineCall spawned = rig.Engine.AllOf("Entities.SetSolidity").Last(c => c.ArgAs<EntityHandle>(0) == pipe.Handle);
+        Assert.Equal((SolidType.BoundingBox, SolidFlags.NotStandable), (spawned.ArgAs<SolidType>(1), spawned.ArgAs<SolidFlags>(2)));
+
+        pipe.OnPhysicsCreated();
+        EngineCall made = rig.Engine.AllOf("Entities.SetSolidity").Last(c => c.ArgAs<EntityHandle>(0) == pipe.Handle);
+        Assert.Equal((SolidType.BoundingBox, SolidFlags.Trigger), (made.ArgAs<SolidType>(1), made.ArgAs<SolidFlags>(2)));
     }
 }

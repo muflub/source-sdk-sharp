@@ -127,7 +127,8 @@ public class TFMeleeBehaviour(TFWeaponParts parts) : TFWeaponBehaviour(parts)
     {
         int owner = attack.Weapon.OwnerIndex;
         return !(owner > 0 && Parts.Owners.ConditionsOf(owner) is { } conditions
-                 && conditions.Has(TFCond.CannotSwitchFromMelee));
+                 && conditions.Has(TFCond.CannotSwitchFromMelee))
+               && base.CanHolster(in attack);
     }
 
     public override bool BeforePrimaryAttack(in WeaponAttackContext attack)
