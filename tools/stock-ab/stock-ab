@@ -95,6 +95,15 @@ SETTLE_SECONDS = 2.5
 PAIR_GAP_SECONDS = 0.6
 
 
+def _displays():
+    """tools/displays.py, by path."""
+    import importlib.util as _iu
+    spec = _iu.spec_from_file_location("displays", os.path.join(ROOT, "tools", "displays.py"))
+    mod = _iu.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
 def log(message):
     print("stock-ab: " + message, flush=True)
 
@@ -1061,7 +1070,10 @@ def main():
         if opts.command == "build":
             build(os.path.abspath(opts.sdk), opts.mode)
             return 0
-        return run(opts)
+        # Both games (stock's hl2_linux64 -windowed and source#) run with the displays awake: KWin 6.6.7 maps no X11
+        # window while they are DPMS-off. One hold for the whole A/B, taken before either starts.
+        with _displays().Awake(say=lambda text: log(text)):
+            return run(opts)
     except (RunError, subprocess.CalledProcessError) as error:
         log("FAILED: %s" % error)
         return 2

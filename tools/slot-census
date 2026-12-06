@@ -439,7 +439,10 @@ def main():
     subprocess.run([os.path.join(ROOT, "tools", "box-ready"), "gate", "--wait"],
                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     try:
-        rows, comments = measure(live_gate(), scratch, a.map, a.rest)
+        lgm = live_gate()
+        # A listen server and its client: with the displays awake (live-gate's tools/displays.py).
+        with lgm._displays().Awake(say=lambda text: print("== " + text, flush=True)):
+            rows, comments = measure(lgm, scratch, a.map, a.rest)
         text = write_tsv(rows, comments)
         with open(a.out, "w") as fh:
             fh.write(text)

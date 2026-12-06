@@ -366,18 +366,6 @@ that fails on PCHs older than an upgraded system header (`tools/build/pch_heal.p
 `farm/<config>/src/buildcpptests NAME` still fails until a `make debug` runs (review r5-flaky5 S6). **Next:** wrap its
 build the same way, or note in its usage that `make debug` heals.
 
-## Windowed launchers that do not wake the displays yet (2026-12-06)
-
-KWin 6.6.7 (commit 578d3ba5) maps no X11 window while the displays are DPMS-off, and SDL2 waits for the map with no
-timeout, so a listen game started with the screens asleep never opens its socket. `tools/displays.py` keeps them
-awake for a run (woken, idle-inhibited, put back as found): the Makefile's headless / run / run-debug / run-release
-/ join launches (and through make headless, `tools/ai-scenario` and `tools/ai-tf-class --listen`),
-`tools/live-gate`, `tools/tf2-gate`, `tools/daily-gate`, `tools/concurrent-start`; `tools/box-ready check|gate`
-wakes them and `tools/kwin-bg-rule --probe` names them as a stall's cause. Still starting windowed games without
-it: `tools/debug-api run`, `tools/stock-ab/stock-ab`, `tools/loadprof/lp`, `tools/client-only-probe`,
-`tools/movemath-gate` and `tools/probes/{c0-session,g0-census}`. **Next:** wrap each launch in
-`python3 tools/displays.py wrap --`, or a scan beside local_launch.py's that fails a windowed launcher without it.
-
 ## Games that still need the Steam client (2026-12-05)
 
 Every dedicated game started through `make dedicated` (by hand, by `tools/ai-scenario` and `tools/ai-tf-class`, by

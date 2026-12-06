@@ -161,6 +161,13 @@ def take_the_level_down_and_back(g):
 
 
 def main(argv):
+    """The bisect's listen game runs with the displays awake (live-gate's tools/displays.py): KWin 6.6.7 maps no X11
+    window while they are DPMS-off, and the game then never opens its socket."""
+    with lg._displays().Awake(say=lambda text: print("== " + text, flush=True)):
+        return _main(argv)
+
+
+def _main(argv):
     ap = argparse.ArgumentParser()
     ap.add_argument("--steps", default=",".join(lg.RUN_ORDER[:-1]),
                     help="comma-separated live-gate step ids to run each round")

@@ -6080,13 +6080,13 @@ def self_test():
                     return False
             return _A()
     order = []
-    saved = globals()["_displays"], globals()["run_gate"]
+    saved = lg._displays, globals()["run_gate"]
     try:
-        globals()["_displays"] = lambda: _FakeDisplays(order)
+        lg._displays = lambda: _FakeDisplays(order)
         globals()["run_gate"] = lambda selected: order.append("run") or 0
         rc_main = main(["--steps", "join"])
     finally:
-        globals()["_displays"], globals()["run_gate"] = saved
+        lg._displays, globals()["run_gate"] = saved
     check(order == ["awake", "run", "restored"] and rc_main == 0,
           "the gate's games run with the displays awake, put back afterwards: %r" % order)
     check("bots-sentrykill" not in DEFAULT_STEPS and select_steps("bots-sentrykill") == ["bots-sentrykill"]
@@ -6117,17 +6117,6 @@ def self_test():
     return checked, failed
 
 
-def _displays():
-    """tools/displays.py, by path: the displays kept awake for a run of windowed games (KWin 6.6.7 maps no X11 window
-    while they are DPMS-off, and the game then never opens its socket)."""
-    import importlib.util as _iu
-    path = os.path.join(os.path.dirname(os.path.realpath(__file__)), "displays.py")
-    spec = _iu.spec_from_file_location("displays", path)
-    mod = _iu.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
-
-
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="tools/tf2-gate")
     ap.add_argument("--steps", default="",
@@ -6146,7 +6135,8 @@ def main(argv=None):
     selected = select_steps(args.steps)
     if selected is None:
         return 2
-    with _displays().Awake(say=lambda text: print("== " + text, flush=True)):
+    # The gate's two listen games always launch (run.launch), whatever steps are named: displays awake.
+    with lg._displays().Awake(say=lambda text: print("== " + text, flush=True)):
         return run_gate(selected)
 
 

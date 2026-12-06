@@ -295,7 +295,8 @@ if [[ "${1:-status}" == "run" ]]; then
     # launcher execs hl2.sh, which may or may not exec the engine in turn — and
     # killing only the pid we know about would leave the game running behind a
     # closed launcher on the days it does not.
-    setsid "$LAUNCHER" "${GAME_ARGS[@]}" > "$LOG" 2>&1 &
+    # With the displays awake (tools/displays.py): KWin maps no X11 window while they are DPMS-off.
+    setsid python3 "$ROOT/tools/displays.py" wrap -- "$LAUNCHER" "${GAME_ARGS[@]}" > "$LOG" 2>&1 &
     GAME_PID=$!
 
     cleanup() {

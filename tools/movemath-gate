@@ -116,7 +116,8 @@ fi
 CMAKEGRAPH="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/cmakegraph.py"
 MOD_DIR="$GAME_DIR/mods/test"
 # source#, which takes the mod from mods.yaml beside it: no -game.
-LAUNCH=( "./source#" )
+# With the displays awake (tools/displays.py): KWin maps no X11 window while they are DPMS-off.
+LAUNCH=( python3 "$ROOT/tools/displays.py" wrap -- "./source#" )
 
 MAP=dm_lockdown
 JUMPS=8

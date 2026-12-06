@@ -286,19 +286,22 @@ def _displays():
     return mod
 
 
-# The kinds that start a windowed game, whose window KWin 6.6.7 maps only while the displays are on.
-WINDOWED = ("check", "gate")
+# The kind that starts a windowed game, whose window KWin 6.6.7 maps only while the displays are on. `check` is
+# make check's readiness (no game), `dedicated` has no window.
+WINDOWED = ("gate",)
 
 
-def wake_displays(kind, runner=None, say=print):
-    """For a windowed kind, the displays asleep (DPMS off) are named and turned on (tools/displays.py wake: nothing held,
-    nothing restored -- the run that follows holds them awake itself). True when they were asleep."""
+def name_displays(kind, runner=None, say=print):
+    """For a windowed kind, displays asleep (DPMS off) are NAMED, never woken: every launch path wakes them itself and
+    puts them back after (tools/displays.py), and a wake here would leave them on with nothing put back. True when
+    they were asleep."""
     if kind not in WINDOWED:
         return False
-    displays = _displays()
-    found = displays.wake(runner, say=lambda text: say("box-ready %s: %s %s (an X11 window maps only while they are on)"
-                                                      % (time.strftime("%H:%M:%S"), kind, text)))
-    return bool(displays.asleep(found))
+    state = _displays().status(runner)
+    if state and state.startswith("displays asleep"):
+        say("box-ready %s: %s: %s; the launch wakes them (tools/displays.py)" % (time.strftime("%H:%M:%S"), kind, state))
+        return True
+    return False
 
 
 def self_test():
@@ -326,14 +329,15 @@ def self_test():
             return None
     off = "dpms mode for screen DP-1: off\ndpms mode for screen DP-3: off\n"
     said, screens = [], _Screens(off)
-    ok(wake_displays("gate", screens, said.append) and screens.calls == ["show", "on"]
+    ok(name_displays("gate", screens, said.append) and screens.calls == ["show"]
        and any("displays asleep (DPMS off): DP-1, DP-3" in s for s in said),
-       "gate names sleeping displays and turns them on: %r %r" % (screens.calls, said))
-    screens = _Screens(off)
-    ok(not wake_displays("dedicated", screens, said.append) and screens.calls == [],
-       "a dedicated server's gate has no window, and leaves the displays alone")
+       "gate names sleeping displays and does not wake them (the launch does): %r %r" % (screens.calls, said))
+    for kind in ("check", "dedicated"):
+        screens = _Screens(off)
+        ok(not name_displays(kind, screens, said.append) and screens.calls == [],
+           "%s starts no window and leaves the displays alone" % kind)
     screens = _Screens(off.replace("off", "on"))
-    ok(not wake_displays("gate", screens, said.append) and screens.calls == ["show"], "awake displays are only read")
+    ok(not name_displays("gate", screens, said.append) and screens.calls == ["show"], "awake displays are only read")
     mi = "MemTotal:       65429716 kB\nMemAvailable:   27715376 kB\n"
     ok(abs(mem_available_gib(mi) - 26.43) < 0.01, "MemAvailable is read in GiB")
     ok(mem_available_gib("MemTotal: 1 kB\n") is None, "no MemAvailable line reads as None")
@@ -426,7 +430,7 @@ def main(argv):
             return 2
         count = int(argv[at + 1])
     need, cores, need_gpu = need_for(kind), cores_for(kind), gpu_need_for(kind, count)
-    wake_displays(kind)
+    name_displays(kind)
     streak = 0
     while True:
         avail, games, idle = measure()

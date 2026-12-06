@@ -203,8 +203,17 @@ def main():
         log("launch: " + " ".join(argv))
         with open(os.path.join(out, "launch.txt"), "w") as f:
             f.write(" ".join(argv) + "\n")
-        proc = subprocess.Popen(argv, cwd=game, env=env, stdout=open(os.path.join(out, "stdout.txt"), "w"),
-                                stderr=subprocess.STDOUT)
+        # With the displays awake (tools/displays.py): source# is then the wrap's child, and the instance dir
+        # is named by source#'s pid, not proc.pid (launcher_pid).
+        proc = subprocess.Popen([sys.executable, os.path.join(ROOT, "tools", "displays.py"), "wrap", "--"] + argv, cwd=game, env=env,
+                                stdout=open(os.path.join(out, "stdout.txt"), "w"), stderr=subprocess.STDOUT)
+
+        def launcher_pid():
+            try:
+                kids = subprocess.run(["pgrep", "-P", str(proc.pid), "-x", "source#"], capture_output=True, text=True).stdout.split()
+            except OSError:
+                kids = []
+            return int(kids[0]) if kids else proc.pid
 
         def console_text():
             try:
@@ -277,7 +286,7 @@ def main():
                 # pid>/<mod> (src/launcher/Launcher.cs, InstanceBase), not the
                 # tree's mods/test.
                 inst_base = env.get("SOURCESHARP_INSTANCE_ROOT") or "/tmp/ssi-" + getpass.getuser()
-                shot_dirs = [shots, os.path.join(inst_base, str(proc.pid), "test", "screenshots")]
+                shot_dirs = [shots, os.path.join(inst_base, str(launcher_pid()), "test", "screenshots")]
 
                 def jpgs():
                     return {p for d in shot_dirs for p in glob.glob(os.path.join(d, "*.jpg"))}
