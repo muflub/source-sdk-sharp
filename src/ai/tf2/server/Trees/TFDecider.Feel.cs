@@ -14,13 +14,14 @@ namespace SourceSharp.Ai.TF2.Trees;
 /// and a rocket jump keeps the health floor wherever it lands (<see cref="JumpHealth"/>, lane G9), and a fighting Soldier
 /// sidesteps only by Agility's share, a coin for each side, with no hop, crouch or cover (<see cref="Fight"/>, lane Gfight),
 /// and every bot's searches take the one shortest way, with no field of its own (<see cref="Routes"/>, lane Groutes: read by
-/// <see cref="Nav.TFRouteVariation"/>, not the decider).
+/// <see cref="Nav.TFRouteVariation"/>, not the decider), and a Soldier shoots a sentry and its Engineer with no thought of
+/// a blast that reaches both (<see cref="Splash"/>, lane r3sol).
 /// </summary>
 public readonly record struct TFFeelSwitches(bool Carrier, bool Search, bool Aim, bool Retreat, bool FriendGate, bool Glance, bool Prefire = true,
-                                             bool JumpHealth = true, bool Fight = true, bool Routes = true)
+                                             bool JumpHealth = true, bool Fight = true, bool Routes = true, bool Splash = true)
 {
     /// <summary>Every part on: the layer as it is.</summary>
-    public static TFFeelSwitches All => new(true, true, true, true, true, true, true, true, true, true);
+    public static TFFeelSwitches All => new(true, true, true, true, true, true, true, true, true, true, true);
 }
 
 /// <summary>

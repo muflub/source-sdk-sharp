@@ -198,7 +198,15 @@ public sealed class TFFeelSwitchTests
     internal static TFFeelSwitchConVars Switches(string? off = null)
         => new(ConVar<TFFeelCarrierConVar>(off), ConVar<TFFeelSearchConVar>(off), ConVar<TFFeelAimConVar>(off), ConVar<TFFeelRetreatConVar>(off),
                ConVar<TFFeelFriendGateConVar>(off), ConVar<TFFeelGlanceConVar>(off), ConVar<TFFeelPrefireConVar>(off), ConVar<TFFeelJumpHealthConVar>(off),
-               ConVar<TFFeelFightConVar>(off), ConVar<TFFeelRoutesConVar>(off));
+               ConVar<TFFeelFightConVar>(off), ConVar<TFFeelRoutesConVar>(off), ConVar<TFFeelSplashConVar>(off));
+
+    /// <summary>Lane r3sol: <c>ai_tf_feel_splash</c> at 0 switches off the Soldier's splash on a sentry's Engineer and nothing else.</summary>
+    [Fact]
+    public void TheSplashConVarAtZeroSwitchesOffTheSplashAndNoOther()
+    {
+        Assert.Equal(TFFeelSwitches.All with { Splash = false }, Switches(off: "ai_tf_feel_splash").Read());
+        Assert.Equal(TFFeelSwitches.All, Switches().Read());
+    }
 
     [Fact]
     public void AsDeclaredEveryPartIsOn()

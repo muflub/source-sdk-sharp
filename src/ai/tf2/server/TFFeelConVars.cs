@@ -61,14 +61,22 @@ public sealed class TFFeelFightConVar : BoolConVar { }
 public sealed class TFFeelRoutesConVar : BoolConVar { }
 
 /// <summary>
-/// The feel layer's switches as the ten convars stand now. <see cref="TFBotGame"/> reads them when
+/// <c>ai_tf_feel_splash</c> (lane r3sol, the user's 2026-11-26 ask): 0 and a Soldier shoots a sentry, and a sentry's Engineer,
+/// as before: no rocket at the floor between them (<see cref="TFFeelSwitches.Splash"/>, TFSoldierSplash.cs).
+/// </summary>
+[ConVar("ai_tf_feel_splash", "1", Help = "0: a Soldier does not aim its rockets to splash a sentry's Engineer; for bots added afterwards", Flags = ConVarFlags.Cheat)]
+public sealed class TFFeelSplashConVar : BoolConVar { }
+
+/// <summary>
+/// The feel layer's switches as the eleven convars stand now. <see cref="TFBotGame"/> reads them when
 /// it makes a bot's decider, which keeps them for its life.
 /// </summary>
 [SideService(Side.Server)]
 public sealed class TFFeelSwitchConVars(TFFeelCarrierConVar carrier, TFFeelSearchConVar search, TFFeelAimConVar aim, TFFeelRetreatConVar retreat,
                                         TFFeelFriendGateConVar friendGate, TFFeelGlanceConVar glance, TFFeelPrefireConVar prefire,
-                                        TFFeelJumpHealthConVar jumpHealth, TFFeelFightConVar fight, TFFeelRoutesConVar routes)
+                                        TFFeelJumpHealthConVar jumpHealth, TFFeelFightConVar fight, TFFeelRoutesConVar routes,
+                                        TFFeelSplashConVar? splash = null)
 {
     public TFFeelSwitches Read() => new(carrier.Value, search.Value, aim.Value, retreat.Value, friendGate.Value, glance.Value, prefire.Value, jumpHealth.Value,
-                                        fight.Value, routes.Value);
+                                        fight.Value, routes.Value, splash?.Value ?? true);
 }

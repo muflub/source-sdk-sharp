@@ -1270,4 +1270,5 @@ src/tf2/server/Projectiles/TFGrenadeRay.cs	ports CTFWeaponBaseGrenadeProj::VPhys
 src/tf2/shared/Rules/TFCollisionGroups.cs	ports the TF collision groups (tf_shareddefs.h:1315-1329) and CTFGameRules::ShouldCollide (tf_gamerules.cpp:18000-18116)
 src/tf2/server/Buildings/TFObjectCollide.cs	ports CBaseObject::ShouldCollide's player-movement team arm (baseobject_shared.cpp:464-490)
 src/ai/tf2/server/Classes/TFDemomanSentry.cs	ports CTFBotStickybombSentrygun (tf_bot_stickybomb_sentrygun.cpp) and the Demoman arm of CTFBotDestroyEnemySentry with FindStickybombAim and ComputeCornerAttackSpot (tf_bot_destroy_enemy_sentry.cpp)
+src/ai/tf2/server/Classes/TFSoldierSplash.cs	ports CTFRadiusDamageInfo::CalculateFalloff and ApplyToEntity distance (tf_gamerules.cpp), sentry and dispenser bounds (tf_obj_sentrygun.cpp, tf_obj_dispenser.cpp)
 src/tf2/server/Weapons/TFHonorBound.cs	ports CTFWeaponBase::CanHolster, Holster and Deploy honourbound arms (tf_weaponbase.cpp), IncrementKillCountSinceLastDeploy (tf_player.cpp)

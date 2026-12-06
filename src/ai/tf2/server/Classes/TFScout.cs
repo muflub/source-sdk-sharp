@@ -7,6 +7,9 @@
 using System.Collections.Immutable;
 using SourceSharp.Abi;
 using SourceSharp.Ai.TF2.Senses;
+using SourceSharp.Server;
+using SourceSharp.Shared;
+using TF2.Server.Econ;
 using TF2.Server.Player;
 using TF2.Shared;
 using TF2.Shared.Player;
@@ -36,11 +39,15 @@ public static class TFScoutClass
     /// </summary>
     public static ImmutableArray<AbilityRow> Abilities() => [];
 
-    /// <summary>The archetypes' names (scout.md §2, §4.1).</summary>
-    public const string Flanker = "Flanker", Bonk = "Bonk", ForceANature = "FaN", BabyFace = "BFB";
+    /// <summary>The archetypes' names (scout.md §2, §4.1; round 3: round2.md §5's Milkman and Bonk Boy, scout.md §2 H's cleaver harasser).</summary>
+    public const string Flanker = "Flanker", Bonk = "Bonk", ForceANature = "FaN", BabyFace = "BFB", Milkman = "Milkman", BonkBoy = "BonkBoy",
+                        Harasser = "Harasser";
 
     /// <summary>The stock Scattergun, Pistol and Bat (each standing for its reskins); Bonk! Atomic Punch; the Force-a-Nature; the Baby Face's Blaster.</summary>
     public const int Scattergun = 13, Pistol = 23, Bat = 0, BonkDrink = 46, FaNGun = 45, BabyFaceGun = 772;
+
+    /// <summary>Round 3's items: the Shortstop, the Soda Popper, the Winger, the Atomizer, Mad Milk, the Holy Mackerel, the Flying Guillotine.</summary>
+    public const int Shortstop = 220, SodaPopper = 448, Winger = 449, Atomizer = 450, MadMilk = 222, HolyMackerel = 221, Cleaver = 812;
 
     /// <summary>
     /// The Scout's archetypes (C.3.1, scout.md §4.1-4.2), drawn by the bot's seed and weight. Flanker is stock (the comp
@@ -56,7 +63,16 @@ public static class TFScoutClass
         new TFArchetype(Bonk, 20f, [new(TFLoadoutSlot.Primary, [Scattergun]), new(TFLoadoutSlot.Secondary, [BonkDrink]), new(TFLoadoutSlot.Melee, [Bat])]),
         new TFArchetype(ForceANature, 20f, [new(TFLoadoutSlot.Primary, [FaNGun]), new(TFLoadoutSlot.Secondary, [Pistol]), new(TFLoadoutSlot.Melee, [Bat])]),
         new TFArchetype(BabyFace, 1f, [new(TFLoadoutSlot.Primary, [BabyFaceGun]), new(TFLoadoutSlot.Secondary, [Pistol]), new(TFLoadoutSlot.Melee, [Bat])]),
+        new TFArchetype(Milkman, NewWeight, [new(TFLoadoutSlot.Primary, [Shortstop, FaNGun, SodaPopper]), new(TFLoadoutSlot.Secondary, [MadMilk]), new(TFLoadoutSlot.Melee, [HolyMackerel, Bat])]),
+        new TFArchetype(BonkBoy, NewWeight, [new(TFLoadoutSlot.Primary, [SodaPopper]), new(TFLoadoutSlot.Secondary, [Winger]), new(TFLoadoutSlot.Melee, [Atomizer])]),
+        new TFArchetype(Harasser, NewWeight, [new(TFLoadoutSlot.Primary, [Scattergun]), new(TFLoadoutSlot.Secondary, [Cleaver]), new(TFLoadoutSlot.Melee, [Bat])]),
     ]);
+
+    /// <summary>
+    /// Round 3's archetypes start low (the brief: a new archetype is raised only on its measured A/B against the stock one,
+    /// same run, same build): 2 of 87 each.
+    /// </summary>
+    public const float NewWeight = 2f;
 
     /// <summary>What the foundation composes: the class, its ready flag, its rows, its archetypes.</summary>
     public static TFClassSpec Spec() => new(TFClass.Scout, Ready, Abilities(), Archetypes());
@@ -119,18 +135,53 @@ public static class TFScoutClass
 
     /// <summary>A full drink meter (stock's tf_bot.cpp:4593 gate), and how long the drink may take to come out and be drunk before the bot gives up on it.</summary>
     public const float DrinkFull = 100f, DrinkPatienceSeconds = 2f;
+
+    /// <summary>
+    /// The Milkman (round2.md §5: "plays safer and stays with the team": no pistol, "he will most likely die if left
+    /// behind"): closes on a target only with a teammate in sight within <see cref="MilkmanMateNear"/>, else holds his range;
+    /// weighs the team's place <see cref="MilkmanTeamLean"/> and the points at a Soldier's (no Scout lean); goes for a pack under
+    /// <see cref="MilkmanHurtShare"/> of his health. Starting values to measure.
+    /// </summary>
+    public const float MilkmanMateNear = 800f, MilkmanTeamLean = 1.3f, MilkmanHurtShare = 0.6f;
+
+    /// <summary>
+    /// The Bonk Boy (round2.md §5: "jumps much more than a normal Scout"; its counters Heavies and sentries): its fight hops
+    /// <see cref="BonkBoyHopLift"/> times as often, doubled even against splash; a Heavy within <see cref="BonkBoyHeavyNear"/>
+    /// at <see cref="BonkBoyHeavyBonus"/>; the Soda Popper's hype drunk with a target in sight within <see cref="HypeNear"/>
+    /// (scout.md §2 F: a fight within 800 u starting).
+    /// </summary>
+    public const float BonkBoyHopLift = 1.6f, BonkBoyHeavyNear = 1000f, BonkBoyHeavyBonus = -0.6f, HypeNear = 800f;
+
+    /// <summary>A hitscan class's answer to a Soldier in the air off a blast (round2.md §6: the Paratrooper and Trolldier's counter): his priority up.</summary>
+    public const float AirborneBonus = 0.3f;
+
+    /// <summary>
+    /// A charging knight (round2.md §6: "any class steps out of a charging knight's line"): an enemy Demoman in sight within
+    /// <see cref="KnightNear"/> running faster than <see cref="KnightSpeed"/> (stock's charge is 750 u/s, a Demoman's run 280)
+    /// at the bot, within <see cref="KnightLineDegrees"/> of the line to it. Every client sees the run.
+    /// </summary>
+    public const float KnightNear = 900f, KnightSpeed = 500f, KnightLineDegrees = 15f;
 }
 
 /// <summary>
 /// The Scout's own HUD numbers (P7, scout.md §4.7 item 4): the drink meter (<c>m_flEnergyDrinkMeter</c>, its HUD's Bonk
-/// bar), the hype meter, and whether it is phased (Bonk's own screen effect). Its own player's state only.
+/// bar), the hype meter, and whether it is phased (Bonk's own screen effect); and (round 3) the effect bar of a thrown
+/// secondary, Mad Milk's or the Flying Guillotine's (<c>scout.bar</c>, 0..1: the item meter under the health), from the
+/// weapon in hand or, holstered, the meter and stamp its client is sent run on at the item's recharge. Its own player's
+/// state only.
 /// </summary>
 // A hook of the meters chain: registered as itself, the container adds it to every chain it implements (an As list would
 // claim ITFHudMeters alone, beside TFMedigunMeters's claim: "registered twice" at the side's composition).
 [SideService(Side.Server)]
-public sealed class TFScoutMeters(ITFPlayerData players, ITFPlayerConditions conditions) : ITFHudMeters, IOrderedHook
+public sealed class TFScoutMeters(ITFPlayerData players, ITFPlayerConditions conditions, ITFOwnKit kits, IEnginePlayers enginePlayers,
+                                  IEntityDirectory directory, IEngineEnvironment environment) : ITFHudMeters, IOrderedHook
 {
-    public const string Drink = "scout.drink", Hype = "scout.hype", Phased = "scout.phased";
+    public const string Drink = "scout.drink", Hype = "scout.hype", Phased = "scout.phased", Bar = "scout.bar";
+
+    /// <summary>The thrown secondaries whose effect bar <see cref="Bar"/> shows.</summary>
+    public const string MilkClass = "tf_weapon_jar_milk", CleaverClass = "tf_weapon_cleaver";
+
+    private readonly Dictionary<int, (int Version, int Kind, float Seconds)> _bars = new();
 
     /// <summary>
     /// The chain's order must be unique per reader (Hooks.All refuses two at one number, and live that stopped every bot's
@@ -147,6 +198,35 @@ public sealed class TFScoutMeters(ITFPlayerData players, ITFPlayerConditions con
         into.Add(new TFMeter(Drink, state.EnergyDrinkMeter));
         into.Add(new TFMeter(Hype, state.HypeMeter));
         into.Add(new TFMeter(Phased, conditions.InCond(bot, TFCond.Phase) ? 1f : 0f));
+        (int kind, float seconds) = BarOf(bot.EntryIndex);
+        if (kind < 0)
+            return;
+        float now = environment.Globals.IsAvailable ? environment.Globals.CurTime : 0f;
+        if (directory.Get(enginePlayers.GetActiveWeaponEntity(bot)) is SsWeapon { State: { } held } && held.WeaponTypeId == kind)
+            into.Add(new TFMeter(Bar, Math.Clamp(held.ItemMeter, 0f, 1f)));
+        else if (state.CarriedSlotOf(kind) is >= 0 and var slot)
+            into.Add(new TFMeter(Bar, Shown(state.ItemMeters[slot], state.ItemMeterTimes[slot], now, seconds)));
+    }
+
+    /// <summary>A holstered bar: the meter it went away with, run on since <paramref name="stamp"/> over <paramref name="seconds"/>, held at full.</summary>
+    public static float Shown(float meter, float stamp, float now, float seconds)
+        => Math.Clamp(meter + Math.Max(0f, now - stamp) / Math.Max(seconds, 0.01f), 0f, 1f);
+
+    /// <summary>The kind of the bot's thrown secondary and its recharge (stock's effect-bar override), or -1; again only when the kit's version moves.</summary>
+    private (int Kind, float Seconds) BarOf(int index)
+    {
+        int version = kits.Version(index);
+        if (_bars.TryGetValue(index, out var known) && known.Version == version)
+            return (known.Kind, known.Seconds);
+        (int kind, float seconds) = (-1, 0f);
+        foreach (TFOwnKitItem item in kits.KitOf(index))
+        {
+            if (item.WeaponKind >= 0 && item.ItemClass is MilkClass or CleaverClass)
+                (kind, seconds) = (item.WeaponKind, TFItemMeter.EffectBarSeconds(item.ItemClass == MilkClass ? TFWeaponId.JarMilk : TFWeaponId.Cleaver));
+        }
+
+        _bars[index] = (version, kind, seconds);
+        return (kind, seconds);
     }
 }
 
@@ -166,13 +246,13 @@ public sealed partial class TFDecider
     /// a swing's reach) the bot backs off and reloads, as stock does a barrage weapon at clip 1 or less
     /// (tf_bot_tactical_monitor.cpp:266-281).</para>
     /// </summary>
-    private sealed class ScoutPlay(TFDecider d) : ClassPlay(d, TFClass.Scout)
+    private sealed partial class ScoutPlay(TFDecider d) : ClassPlay(d, TFClass.Scout)
     {
         private AiRandom? _scoutHopRng;
         private int _scoutPrimaryClip = -1, _scoutPrimaryReserve = -1, _scoutDashStage, _scoutDashSide;
         private bool _scoutGunEmpty;
         private bool _scoutDrinking;
-        private Tick _scoutDrinkSince;
+        private Tick _scoutDrinkSince, _scoutDodgeAt;
         private bool _scoutWasPhased;
         private long _scoutDrinks, _scoutGunSwaps, _scoutHops, _scoutDashes, _scoutWithheld, _scoutShots, _scoutShotUnits;
 
@@ -238,6 +318,12 @@ public sealed partial class TFDecider
 
         public override void Engage()
         {
+            if (Throwing)
+            {
+                ThrowAim(ThrownKind.Milk);
+                return;
+            }
+
             D.GeneralEngage();
             if (D._action.Kind == ActionKind.Fire && D._targetDist > Reach())
             {
@@ -255,14 +341,16 @@ public sealed partial class TFDecider
 
         public override bool FightInSight()
         {
+            if (OutOfTheCharge())
+                return true;
             float far = FarEdge();
-            float approach = D._targetDist > far ? 0.8f : 0f;
-            int before = D._fightStep.Changes;
+            float approach = D._targetDist > far && ClosesAlone() ? 0.8f : 0f;
+            int before = D._fightStep.Changes, walls = D.WallTurns;
             if (D.Feel.Fight)
                 D.FightStep(approach);
             else
                 D.Strafe(approach);
-            Dodge(before);
+            Dodge(before, walls);
             D._verdict = approach > 0f ? "closing" : approach < 0f ? "backing off" : "holding range";
             return true;
         }
@@ -271,9 +359,13 @@ public sealed partial class TFDecider
         /// The double-jump dodge: a hop at a change of side (the general step's own, or one of the Scout's by distance), then
         /// on the next decide the jump let go (the step goes on without it), and on the one after, still in the air, pressed
         /// again toward the other side: the Scout's air dash (stock CheckJumpButton dashes on a fresh press in the air).
+        /// A change of side is the rhythm's draw: a wall's turn (<see cref="TFDecider.WallTurns"/>) begins no hop, as the general
+        /// step's does not (a hop from a stand at a wall is still air; the P7 review's C5). The stages run on consecutive decides
+        /// of the footwork only (<see cref="DodgeLapsed"/>).
         /// </summary>
-        private void Dodge(int changesBefore)
+        private void Dodge(int changesBefore, int wallsBefore)
         {
+            _scoutDodgeAt = D._now;
             bool grounded = (D._self.Flags & SelfFlags.Grounded) != 0;
             if (_scoutDashStage == 1)
             {
@@ -294,10 +386,11 @@ public sealed partial class TFDecider
             }
 
             bool hopped = D._move.Kind == MoveKind.Jump, watched = Watched();
-            if (!hopped && watched && D._fightStep.Changes != changesBefore && grounded && !D.Busy && D._move.Kind == MoveKind.Strafe)
+            bool drawn = D._fightStep.Changes != changesBefore && D.WallTurns == wallsBefore;
+            if (!hopped && watched && drawn && grounded && !D.Busy && D._move.Kind == MoveKind.Strafe)
             {
                 float share = D._targetDist < TFScoutClass.HopNearUnits ? TFScoutClass.HopNear : D._targetDist < TFScoutClass.HopMidUnits ? TFScoutClass.HopMid : 0f;
-                if (HopRng.NextFloat() < share * FightStepWeight(in D._p))
+                if (HopRng.NextFloat() < share * HopLift * FightStepWeight(in D._p))
                 {
                     AiVector dir = D._move.Direction;
                     D._move = new MoveIntent(MoveKind.Jump, MoveSpeed.Run, 1, D._self.Origin + dir * FightHopUnits, default, default, default, default, false, 0);
@@ -311,7 +404,9 @@ public sealed partial class TFDecider
             AiVector toTarget = new AiVector(D._targetPos.X - D._self.Origin.X, D._targetPos.Y - D._self.Origin.Y, 0f).Normalised();
             AiVector way = (D._move.Corner0 - D._self.Origin) with { Z = 0f };
             _scoutDashSide = way.X * -toTarget.Y + way.Y * toTarget.X >= 0f ? 1 : -1;
-            bool splash = D._target is { } t && t.ClassBelieved is (int)TFClass.Soldier or (int)TFClass.Demoman && D._targetDist < TFScoutClass.SplashNear;
+            // The Bonk Boy fights airborne against Soldiers and Demomen (scout.md §2 F): no splash guard.
+            bool splash = Archetype != TFScoutClass.BonkBoy && D._target is { } t && t.ClassBelieved is (int)TFClass.Soldier or (int)TFClass.Demoman
+                          && D._targetDist < TFScoutClass.SplashNear;
             _scoutDashStage = !watched || splash || Archetype == TFScoutClass.BabyFace ? 0 : 1;
         }
 
@@ -337,7 +432,7 @@ public sealed partial class TFDecider
                 _scoutGunEmpty = D._self.Clip == 0 && D._self.Reserve == 0;
             // A weapon change wins over this decide's shot (the general hands wait for a decide with none): a Scattergun firing at
             // 800 u is the reason to take the Pistol out.
-            if (_scoutDrinking || D._action.Kind is not (ActionKind.None or ActionKind.Fire) || D.Busy)
+            if (_scoutDrinking || Throwing || D._action.Kind is not (ActionKind.None or ActionKind.Fire) || D.Busy)
                 return;
             if (D._targetSighted && DryAnswer())
                 return;
@@ -442,12 +537,26 @@ public sealed partial class TFDecider
             _scoutGunSwaps++;
         }
 
+        /// <summary>
+        /// A dodge's stage left from a decide whose footwork was not the Scout's (another branch, the dry fight): dropped, or a
+        /// drop or a nav jump later resumed it with one sideways jump in the air (the P7 review's C5). OneShots runs every live
+        /// decide after the tree, so a stage not set or advanced this decide is stale.
+        /// </summary>
+        private void DodgeLapsed()
+        {
+            if (_scoutDashStage != 0 && _scoutDodgeAt != D._now)
+                _scoutDashStage = 0;
+        }
+
         public override void OneShots()
         {
+            DodgeLapsed();
             bool phased = Phased;
             if (phased && !_scoutWasPhased)
                 _scoutDrinks++;
             _scoutWasPhased = phased;
+            if (ThrowOneShot() || HypeOneShot())
+                return;
             if (Archetype != TFScoutClass.Bonk || DrinkKind is not (>= 0 and var drink))
                 return;
             if (_scoutDrinking)
@@ -475,20 +584,23 @@ public sealed partial class TFDecider
 
         public override float Weigh(string branch) => branch switch
         {
-            PointsBranch => TFScoutClass.PointsLean,
+            PointsBranch => Archetype == TFScoutClass.Milkman ? 1f : TFScoutClass.PointsLean,
             Fetch => Archetype == TFScoutClass.BabyFace ? TFScoutClass.BabyFaceFetchLean : TFScoutClass.FetchLean,
+            TeamBranch when Archetype == TFScoutClass.Milkman => TFScoutClass.MilkmanTeamLean,
             _ => 1f,
         };
 
         public override float TargetBonus(KnownActor target, bool sighted, float distance) => target.ClassBelieved switch
         {
             (int)TFClass.Sniper or (int)TFClass.Demoman => TFScoutClass.PickBonus,
+            (int)TFClass.HeavyWeapons when Archetype == TFScoutClass.BonkBoy && distance < TFScoutClass.BonkBoyHeavyNear => TFScoutClass.BonkBoyHeavyBonus,
             (int)TFClass.HeavyWeapons when distance < TFScoutClass.HeavyNear => TFScoutClass.AvoidBonus,
             (int)TFClass.Pyro when distance < TFScoutClass.PyroNear => TFScoutClass.AvoidBonus,
+            (int)TFClass.Soldier when sighted && BlastAirborne(target) => TFScoutClass.AirborneBonus,
             _ => 0f,
         };
 
-        public override float HurtShare => TFScoutClass.HurtShare;
+        public override float HurtShare => Archetype == TFScoutClass.Milkman ? TFScoutClass.MilkmanHurtShare : TFScoutClass.HurtShare;
 
         public override void Count(List<KeyValuePair<string, long>> into)
         {
@@ -499,6 +611,8 @@ public sealed partial class TFDecider
             into.Add(new("scout.withheld", _scoutWithheld));
             into.Add(new("scout.primary_shots", _scoutShots));
             into.Add(new("scout.primary_units", _scoutShotUnits));
+            ThrowCounts(into);
+            StyleCounts(into);
         }
 
         public override void Died()
@@ -507,6 +621,7 @@ public sealed partial class TFDecider
             _scoutDrinking = false;
             _scoutDashStage = 0;
             _scoutWasPhased = false;
+            ThrowDied();
         }
     }
 }

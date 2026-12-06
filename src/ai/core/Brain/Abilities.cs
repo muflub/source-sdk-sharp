@@ -71,9 +71,11 @@ public readonly record struct AbilityBody(AiVector Origin, AiVector Velocity, Ai
 /// the bot's intent has the command back. <paramref name="Weapon"/> is a weapon the command selects, as a
 /// <see cref="ActionKind.SelectWeapon"/> one-shot names it, or null (the default, so <c>default</c> selects nothing): a
 /// program's commands are the bot's alone while it runs, so a weapon its game lends in flight (round 2's S1: a Soldier's
-/// melee taken out in a rocket jump) is selected here.
+/// melee taken out in a rocket jump) is selected here. <paramref name="Planned"/>: the view is one the bot's own program
+/// planned (a rocket jump's landing, known before the takeoff), so the applier pursues it with no reaction to wait: nothing
+/// new was seen. Off (the default) for every other look, which is a new thing to react to.
 /// </summary>
-public readonly record struct AbilityCommand(AiAngles View, int Look, AiVector Wish, int Buttons, bool Over = false, int? Weapon = null)
+public readonly record struct AbilityCommand(AiAngles View, int Look, AiVector Wish, int Buttons, bool Over = false, int? Weapon = null, bool Planned = false)
 {
     /// <summary>The command that ends a program.</summary>
     public static AbilityCommand Done => new(default, 0, default, 0, Over: true);

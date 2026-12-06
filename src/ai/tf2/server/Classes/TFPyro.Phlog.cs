@@ -81,6 +81,6 @@ public sealed partial class TFDecider
             return true;
         }
 
-        public override float Weigh(string branch) => (IsPhlog && branch == Fight && Boosted ? BoostedFight : 1f) * GuardWeigh(branch);
+        public override float Weigh(string branch) => (IsPhlog && branch == Fight && Boosted ? BoostedFight : 1f) * GuardWeigh(branch) * PybroWeigh(branch) * SharkWeigh(branch);
     }
 }

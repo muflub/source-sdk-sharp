@@ -76,12 +76,20 @@ public sealed partial class TFDecider
         /// <summary>The Guard's place: back to its charge when further than <see cref="GuardLeash"/>.</summary>
         public override float PlaceUtility()
         {
+            if (IsPybro)
+                return PybroUtility();
+            if (IsShark)
+                return SharkUtility();
             PickCharge();
             return IsGuard && _charge != ActorId.None && D._self.Origin.DistanceTo(_chargeAt) > GuardLeash ? GuardPlaceUtility : 0f;
         }
 
         public override bool GoPlace()
         {
+            if (IsPybro)
+                return GoPybro();
+            if (IsShark)
+                return GoShark();
             if (!IsGuard || _charge == ActorId.None)
                 return false;
             D.GoTo(_chargeAt, MoveSpeed.Run);

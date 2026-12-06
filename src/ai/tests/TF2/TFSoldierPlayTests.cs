@@ -348,6 +348,31 @@ public sealed class TFSoldierPlayTests
     [Fact]
     public void AShortShotgunOutInALullIsLoaded() => Assert.Equal(ActionKind.Reload, LullWithTheShotgunOut(3).Action.Kind);
 
+    /// <summary>
+    /// A short shotgun out in a lull with the launcher left at 1 of 4 and no rockets in reserve: the shotgun is loaded; the launcher,
+    /// with nothing to load, is no reason to swap back (the review's C5).
+    /// </summary>
+    [Fact]
+    public void ALauncherWithNothingToLoadDoesNotCallTheShortShotgunAway()
+    {
+        var f = Field(StockKit());
+        f.Step(TFField.Self(Mid, clip: 1, reserve: 0), TFField.Ctf(), EnemyAt(800f));
+        IntentCommand i = default;
+        for (int n = 0; n < 40 && i.Action.Kind == ActionKind.None; n++)
+            i = f.Step(TFField.Self(Mid, clip: 2, weapon: TFField.Shotgun), TFField.Ctf());
+        Assert.Equal(ActionKind.Reload, i.Action.Kind);
+    }
+
+    /// <summary>A shotgun left short with no shells in reserve is not taken out in the lull: there is nothing to load (the review's C5).</summary>
+    [Fact]
+    public void AShortShotgunWithNoShellsStaysAway()
+    {
+        var f = Field(StockKit());
+        f.Step(TFField.Self(Mid, clip: 2, reserve: 0, weapon: TFField.Shotgun), TFField.Ctf(), EnemyAt(400f));
+        for (int n = 0; n < 40; n++)
+            Assert.False(Selects(f.Step(TFField.Self(Mid, clip: 4), TFField.Ctf()), TFField.Shotgun));
+    }
+
     /// <summary>A full shotgun out in a lull gives way to the launcher (the control of the fact above).</summary>
     [Fact]
     public void AFullShotgunOutInALullGivesWayToTheLauncher() => Assert.True(Selects(LullWithTheShotgunOut(6), TFField.Launcher));

@@ -227,6 +227,55 @@ public sealed class TFScoutPlayTests
         Assert.Equal(0, air);
     }
 
+    /// <summary>
+    /// By a wall (8 u from the floor's south edge), every sidestep at its turn: a turn at the wall begins no Scout hop, as it
+    /// begins no hop of the general step's (the P7 review's C5: the dodge read every change of side as the rhythm's), while
+    /// the drawn changes still begin some.
+    /// </summary>
+    [Fact]
+    public void AWallsTurnBeginsNoScoutHop()
+    {
+        var byWall = new AiVector(1000f, 8f, 0f);
+        var f = new TFField(slot: 3, mates: [1, 2], seed: SeedFor(TFScoutClass.Flanker), weapons: Weapons, tune: p => p with { StrafeWeight = 0.7f }) { Hud = Flanker() };
+        var watcher = new ActorFacts(Enemy, byWall + new AiVector(200f, 0f, 0f), default, Scattergun, ActorActivity.None, 1f, TFField.Blue, (int)TFClass.Pyro,
+                                     Facing: new AiAngles(0f, 180f, 0f));
+        int turns = 0, hopsAtTurns = 0, hops = 0;
+        for (int i = 0; i < 3000; i++)
+        {
+            int before = f.Decider.WallTurns;
+            IntentCommand c = f.StepDrawn(Self(Scattergun, at: byWall), TFField.Ctf(), watcher);
+            bool hop = c.Move.Kind == MoveKind.Jump;
+            hops += hop ? 1 : 0;
+            if (f.Decider.WallTurns == before)
+                continue;
+            turns++;
+            hopsAtTurns += hop ? 1 : 0;
+        }
+
+        Assert.True(turns > 100 && hopsAtTurns == 0 && hops > 0, $"{turns} turns, {hopsAtTurns} began with a hop, {hops} hops in all");
+    }
+
+    /// <summary>
+    /// A dodge's stage left by a decide whose footwork was another's (the Bonk runner's dry Scattergun out of a swing's reach
+    /// backs it off: the shared "launcher dry") is dropped: in the air on the next two decides no sideways second jump goes
+    /// out. The stage resumed there, a drop or a nav jump later sent it (the P7 review's C5).
+    /// </summary>
+    [Fact]
+    public void ADodgeLeftByAnotherBranchSendsNoLateDash()
+    {
+        TFField f = Scout(BonkKit(0f), TFScoutClass.Bonk);
+        var watching = new AiAngles(0f, 180f, 0f);
+        int i = 0;
+        while (f.StepDrawn(Self(Scattergun), TFField.Ctf(), EnemyAt(200f, TFClass.Pyro, watching)).Move.Kind != MoveKind.Jump)
+            Assert.True(++i < 2000, "no hop in 2,000 decides");
+        f.StepDrawn(Self(Scattergun, clip: 0), TFField.Ctf(), EnemyAt(200f, TFClass.Pyro, watching));
+        Assert.Equal("back off and load", f.Decider.Doing.Leaf);
+        SelfState up = Self(Scattergun) with { Flags = SelfFlags.Alive, Origin = Mid + new AiVector(0f, 0f, 40f) };
+        IntentCommand first = f.StepDrawn(up, TFField.Ctf(), EnemyAt(200f, TFClass.Pyro, watching));
+        IntentCommand second = f.StepDrawn(up, TFField.Ctf(), EnemyAt(200f, TFClass.Pyro, watching));
+        Assert.True(first.Move.Kind != MoveKind.Jump && second.Move.Kind != MoveKind.Jump, $"in the air: {first.Move.Kind}, then {second.Move.Kind}");
+    }
+
     /// <summary>The BFB runner never spends its boost on an air dash (scout.md §4.3 E: −75 % boost per air jump).</summary>
     [Fact]
     public void TheBabyFaceRunnerNeverDoublesAHop()
@@ -548,6 +597,48 @@ public sealed class TFScoutPlayTests
 
     /// <summary>The share alone decides (the Nerve's retreat off).</summary>
     private static void TFSkillSwitches(out TFFeelSwitches feel) => feel = TFFeelSwitches.All with { Retreat = false };
+
+    private static TFHud MilkmanKit() => Kit(null, Item(TFLoadoutSlot.Primary, 220, "tf_weapon_handgun_scout_primary", Scattergun),
+                                             Item(TFLoadoutSlot.Secondary, 222, "tf_weapon_jar_milk", Drink), StockBat);
+
+    /// <summary>The Milkman weighs the points as a Soldier does (no Scout lean: he stays with the team, round2.md §5).</summary>
+    [Fact]
+    public void TheMilkmanWeighsThePointsAsASoldierDoes()
+    {
+        ulong seed = SeedFor(TFScoutClass.Milkman);
+        var scout = new TFField(seed: seed, weapons: Weapons) { Hud = MilkmanKit() };
+        var soldier = new TFField(seed: seed, weapons: Weapons);
+        scout.Step(Self(Scattergun), TFField.Ctf());
+        soldier.Step(TFField.Self(Mid), TFField.Ctf());
+        Assert.Equal(1f, scout.Decider.Weigh(TFDecider.PointsBranch, 0.5f) / soldier.Decider.Weigh(TFDecider.PointsBranch, 0.5f), 3);
+    }
+
+    /// <summary>The Milkman weighs the team's place 1.3 times a Soldier's of the same seed; a Flanker as a Soldier does.</summary>
+    [Fact]
+    public void TheMilkmanWeighsTheTeamsPlaceMore()
+    {
+        float Ratio(string archetype, TFHud hud)
+        {
+            ulong seed = SeedFor(archetype);
+            var scout = new TFField(seed: seed, weapons: Weapons) { Hud = hud };
+            var soldier = new TFField(seed: seed, weapons: Weapons);
+            scout.Step(Self(Scattergun), TFField.Ctf());
+            soldier.Step(TFField.Self(Mid), TFField.Ctf());
+            return scout.Decider.Weigh(TFDecider.TeamBranch, 0.5f) / soldier.Decider.Weigh(TFDecider.TeamBranch, 0.5f);
+        }
+
+        Assert.Equal((TFScoutClass.MilkmanTeamLean, 1f), (MathF.Round(Ratio(TFScoutClass.Milkman, MilkmanKit()), 3), MathF.Round(Ratio(TFScoutClass.Flanker, Flanker()), 3)));
+    }
+
+    /// <summary>The Milkman in a lull at 55 % of his health goes for a pack (his share 0.6: no pistol, no sustain).</summary>
+    [Fact]
+    public void AMilkmanAtFiftyFivePercentGoesForAPack()
+    {
+        TFSkillSwitches(out TFFeelSwitches feel);
+        var hurt = new TFField(slot: 3, mates: [1, 2], seed: SeedFor(TFScoutClass.Milkman), weapons: Weapons, feel: feel) { Hud = MilkmanKit() };
+        hurt.StepDrawn(Self(Scattergun, health: 69), TFField.Ctf());
+        Assert.Equal("hurt", hurt.Decider.Doing.Verdict);
+    }
 
     /// <summary>The flag weighs a Flanker 1.1 times a Soldier's of the same seed (scout.md §4.3; 1.3 would beat a near fight everywhere).</summary>
     [Fact]

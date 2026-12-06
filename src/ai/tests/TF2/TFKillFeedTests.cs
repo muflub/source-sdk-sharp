@@ -28,7 +28,7 @@ public sealed class TFKillFeedTests
     {
         var feed = new HeardFeed();
         // Only the silent rule is asked of the notice, and with no scorer it reads nothing (no record, no attribute).
-        var tap = new TFKillFeedTap(feed, new global::TF2.Server.Combat.TFDeathNotice(null!, null!, null!, null!, null!, null!, null!, null!, null!, null!, null!, null!, null!));
+        var tap = new TFKillFeedTap(feed, new global::TF2.Server.Combat.TFDeathNotice(null!, null!, null!, null!, null!, null!, null!, null!, null!, null!, null!, null!, null!, null!));
         tap.Fill(new DeathNoticeFacts(Spy, EntityHandle.None, EntityHandle.None, EntityHandle.None, "world"), null!);
         Assert.Equal((Spy, EntityHandle.None, false), Assert.Single(feed.Lines));
         Assert.Equal(1, tap.Told);

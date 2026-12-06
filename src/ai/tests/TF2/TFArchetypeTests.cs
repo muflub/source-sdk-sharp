@@ -81,7 +81,7 @@ public sealed class TFArchetypeTests
     {
         TFArchetypeTable soldier = TFSoldierClass.Archetypes();
         var drawn = Enumerable.Range(0, 1000).Select(s => soldier.Draw((ulong)s)!.Name).GroupBy(n => n).ToDictionary(g => g.Key, g => g.Count());
-        Assert.Equal(soldier.Rows.Select(r => r.Name).Order(), drawn.Keys.Order());
+        Assert.Equal(soldier.Rows.Where(r => r.Weight > 0f).Select(r => r.Name).Order(), drawn.Keys.Order());
         Assert.Equal("Stock", drawn.MaxBy(kv => kv.Value).Key);
         Assert.Equal([18], soldier.Named("Stock")!.Prefer(TFLoadoutSlot.Primary).ToArray());
     }

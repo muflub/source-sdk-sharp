@@ -1,0 +1,347 @@
+using SourceSharp.Ai.TF2.Knowledge;
+using SourceSharp.Ai.TF2.Senses;
+using SourceSharp.Ai.TF2.Trees;
+using TF2.Server.Econ;
+using TF2.Shared;
+using Xunit;
+using static SourceSharp.Ai.Tests.TF2.TFPyroTests;
+
+namespace SourceSharp.Ai.Tests.TF2;
+
+/// <summary>
+/// The Pybro (round 2 §5): a Pyro keeping a teammate Engineer's nest. Back to it past 400 u, by it with nothing in sight,
+/// a flame puff at a teammate near it once each 10 s (the Spy check), the Homewrecker on a sapper.
+/// </summary>
+public sealed class TFPyroPybroTests
+{
+    private const int SentryId = 70;
+    private const int Homewrecker = 53;
+
+    private static readonly ActorId Engineer = new(6, 0x4000_0001);
+
+    private static TFHud PybroKit(bool homewrecker = true)
+        => new([Item(TFLoadoutSlot.Primary, 21, TFPyroClass.FlamethrowerClass, Flamer), Item(TFLoadoutSlot.Secondary, 12, "tf_weapon_shotgun", PyroShotgun),
+                homewrecker
+                    ? Item(TFLoadoutSlot.Melee, 153, "tf_weapon_fireaxe", Homewrecker, new TFOwnKitAttribute("set_dmg_apply_to_sapper", 1f))
+                    : Item(TFLoadoutSlot.Melee, 2, "tf_weapon_fireaxe", Axe)], [], []);
+
+    private static readonly WeaponKnowledge PybroWeapons = new([
+        .. Weapons.All,
+        new WeaponFacts(Homewrecker, "tf_weapon_fireaxe", 0, 0.8f, 0f, false, false, 0f),
+    ]);
+
+    private static TFField Pybro(string archetype = TFPyroClass.Pybro, bool homewrecker = true)
+        => new(seed: SeedOf(archetype), weapons: PybroWeapons, tune: Never) { Hud = PybroKit(homewrecker) };
+
+    private static ThingFacts Sentry(AiVector at, bool sapped = false)
+        => new(SentryId, ThingKind.Building, (int)TFThingType.Sentry, at, default, TFField.Red, Engineer.Slot, 1,
+               Flags: sapped ? (int)TFBuildingFlags.Sapped : 0);
+
+    private static long Counter(TFField f, string name) => f.Decider.ClassCounters().Where(c => c.Key == name).Sum(c => c.Value);
+
+    private static IntentCommand Steps(TFField f, int decides, SelfState self, ThingFacts[] things, ObjectiveKnowledge? objectives = null, params ActorFacts[] sighted)
+    {
+        IntentCommand last = default;
+        for (int n = 0; n < decides; n++)
+            last = f.StepSeeing(self, objectives, things, null, sighted);
+        return last;
+    }
+
+    [Fact]
+    public void ThePybroGoesBackToANestPastTheLeash()
+    {
+        TFField f = Pybro();
+        Steps(f, 5, Pyro(Mid), [Sentry(Mid + new AiVector(800f, 0f, 0f))], TFField.Ctf());
+        Assert.Equal("back to the nest", f.Decider.Doing.Verdict);
+    }
+
+    /// <summary>By its nest with nothing in sight, the objectives let go (CTF's fetch and defend weigh 0.3 while it keeps one).</summary>
+    [Fact]
+    public void ThePybroStandsByItsNestWithNothingInSight()
+    {
+        TFField f = Pybro();
+        Steps(f, 5, Pyro(Mid), [Sentry(Mid + new AiVector(200f, 0f, 0f))], TFField.Ctf());
+        Assert.Equal("by the nest", f.Decider.Doing.Verdict);
+    }
+
+    /// <summary>By the nest with nothing in sight it watches the sentry's middle, where a Spy's sapper sits (not the path's look).</summary>
+    [Fact]
+    public void ByTheNestWithNothingInSightThePybroWatchesTheNest()
+    {
+        TFField f = Pybro();
+        AiVector sentry = Mid + new AiVector(200f, 0f, 0f);
+        IntentCommand last = Steps(f, 5, Pyro(Mid), [Sentry(sentry)], TFField.Ctf());
+        Assert.Equal("by the nest", f.Decider.Doing.Verdict);
+        Assert.Equal(LookKind.Watch, last.Look.Kind);
+        Assert.True(last.Look.Point.DistanceTo(sentry + new AiVector(0f, 0f, 24f)) < 1f, $"watched {last.Look.Point}");
+    }
+
+    /// <summary>A sapper seen a moment ago still draws the Pybro while the building is out of view (the decider's 3 s hold).</summary>
+    [Fact]
+    public void ASapperSeenAMomentAgoStillDrawsThePybro()
+    {
+        TFField f = Pybro();
+        AiVector at = Mid + new AiVector(700f, 0f, 0f);
+        Steps(f, 2, Pyro(Mid), [Sentry(at, sapped: true)], TFField.Ctf());
+        Steps(f, 5, Pyro(Mid), [], TFField.Ctf());
+        Assert.Equal("to the sapper", f.Decider.Doing.Verdict);
+    }
+
+    /// <summary>A sapper not seen for longer than the hold is let go.</summary>
+    [Fact]
+    public void ASapperNotSeenPastTheHoldIsLetGo()
+    {
+        TFField f = Pybro();
+        AiVector at = Mid + new AiVector(700f, 0f, 0f);
+        Steps(f, 2, Pyro(Mid), [Sentry(at, sapped: true)], TFField.Ctf());
+        Steps(f, (int)(TFDecider.SappedHoldSeconds / (DecideSchedule.Period * 0.015f)) + 3, Pyro(Mid), [], TFField.Ctf());
+        Assert.NotEqual("to the sapper", f.Decider.Doing.Verdict);
+    }
+
+    [Fact]
+    public void AStockPyroLetsTheNestBe()
+    {
+        TFField f = Pybro(TFPyroClass.Stock);
+        Steps(f, 5, Pyro(Mid), [Sentry(Mid + new AiVector(200f, 0f, 0f))], TFField.Ctf());
+        Assert.NotEqual("by the nest", f.Decider.Doing.Verdict);
+        Assert.Equal(0, Counter(f, "pyro.nest_decides"));
+    }
+
+    /// <summary>A nest whose spot the Pybro looks at and sees empty for three decides (destroyed) is let go.</summary>
+    [Fact]
+    public void ANestNoLongerSeenWhereItStoodIsLetGo()
+    {
+        TFField f = Pybro();
+        Steps(f, 3, Pyro(Mid), [Sentry(Mid + new AiVector(200f, 0f, 0f))], TFField.Ctf());
+        Steps(f, 3, Pyro(Mid), [], TFField.Ctf());
+        long kept = Counter(f, "pyro.nest_decides");
+        Steps(f, 5, Pyro(Mid), [], TFField.Ctf());
+        Assert.Equal(kept, Counter(f, "pyro.nest_decides"));
+        Assert.NotEqual("by the nest", f.Decider.Doing.Verdict);
+    }
+
+    /// <summary>Two decides of its spot seen empty are not yet a gone nest (a draw can miss a decide).</summary>
+    [Fact]
+    public void ANestMissedForTwoDecidesIsKept()
+    {
+        TFField f = Pybro();
+        Steps(f, 3, Pyro(Mid), [Sentry(Mid + new AiVector(200f, 0f, 0f))], TFField.Ctf());
+        Steps(f, 2, Pyro(Mid), [], TFField.Ctf());
+        long kept = Counter(f, "pyro.nest_decides");
+        Steps(f, 1, Pyro(Mid), [Sentry(Mid + new AiVector(200f, 0f, 0f))], TFField.Ctf());
+        Assert.Equal(kept + 1, Counter(f, "pyro.nest_decides"));
+    }
+
+    /// <summary>A nest behind the Pybro (it looks away, at the choke) is out of its view, not gone (review r3pyr B1).</summary>
+    [Fact]
+    public void ANestOutOfViewIsKept()
+    {
+        TFField f = Pybro();
+        Steps(f, 3, Pyro(Mid), [Sentry(Mid + new AiVector(-200f, 0f, 0f))], TFField.Ctf());
+        long seen = Counter(f, "pyro.nest_decides");
+        Steps(f, 10, Pyro(Mid), [], TFField.Ctf());
+        Assert.Equal(seen + 10, Counter(f, "pyro.nest_decides"));
+    }
+
+    /// <summary>A nest let go is let go for a life: dead and back, the same sentry seen again is its nest once more.</summary>
+    [Fact]
+    public void ADeathForgetsTheLetGoNest()
+    {
+        TFField f = Pybro();
+        ThingFacts[] nest = [Sentry(Mid + new AiVector(200f, 0f, 0f))];
+        Steps(f, 3, Pyro(Mid), nest, TFField.Ctf());
+        Steps(f, 4, Pyro(Mid), [], TFField.Ctf());
+        Steps(f, 2, Pyro(Mid) with { Flags = SelfFlags.Grounded }, [], TFField.Ctf());
+        long before = Counter(f, "pyro.nest_decides");
+        Steps(f, 3, Pyro(Mid), nest, TFField.Ctf());
+        Assert.True(Counter(f, "pyro.nest_decides") > before);
+    }
+
+    /// <summary>A sapped sentry 80 u off is walked to: the Homewrecker's swing reaches from 60 u, not 90 (its 48 u line and 18 u hull).</summary>
+    [Fact]
+    public void ASapperOutOfTheSwingsReachIsWalkedCloser()
+    {
+        TFField f = Pybro();
+        Steps(f, 3, Pyro(Mid, weapon: Homewrecker), [Sentry(Mid + new AiVector(80f, 0f, 0f), sapped: true)], TFField.Ctf());
+        Assert.Equal(0, Counter(f, "pyro.sapper_swings"));
+        Assert.Equal("to the sapper", f.Decider.Doing.Verdict);
+    }
+
+    /// <summary>A sapped teleporter (12 u tall) gets the swing at its top, not a sentry's 24 u.</summary>
+    [Fact]
+    public void ASappedTeleporterIsSwungAtLow()
+    {
+        TFField f = Pybro();
+        AiVector at = Mid + new AiVector(50f, 0f, 0f);
+        var tele = new ThingFacts(SentryId + 1, ThingKind.Building, (int)TFThingType.TeleporterEntrance, at, default, TFField.Red, Engineer.Slot, 1,
+                                  Flags: (int)TFBuildingFlags.Sapped);
+        IntentCommand i = Steps(f, 3, Pyro(Mid, weapon: Homewrecker), [tele], TFField.Ctf());
+        Assert.Equal(ActionKind.Fire, i.Action.Kind);
+        Assert.Equal(at.Z + 6f, i.Look.Point.Z, 1f);
+    }
+
+    /// <summary>A teammate by the nest gets one puff of flame (the trigger held at him), and none again within 10 s.</summary>
+    [Fact]
+    public void ATeammateByTheNestIsPuffedOnce()
+    {
+        TFField f = Pybro();
+        ActorFacts mate = Drawn(Mate, Mid + new AiVector(150f, 0f, 0f), TFField.Red, TFClass.Engineer);
+        IntentCommand first = default;
+        for (int n = 0; n < 40; n++)
+        {
+            IntentCommand i = f.StepSeeing(Pyro(Mid), TFField.Ctf(), [Sentry(Mid + new AiVector(200f, 0f, 0f))], null, mate);
+            if (i.Action.Kind == ActionKind.Fire && first.Action.Kind == ActionKind.None)
+                first = i;
+        }
+
+        Assert.Equal(ActionKind.Fire, first.Action.Kind);
+        Assert.True(first.HoldsAtFriend);
+        Assert.Equal(Mate, first.Look.Actor);
+        Assert.Equal(1, Counter(f, "pyro.spy_checks"));
+    }
+
+    [Fact]
+    public void ATeammateFarFromTheNestIsNotPuffed()
+    {
+        TFField f = Pybro();
+        ActorFacts mate = Drawn(Mate, Mid + new AiVector(-150f, 0f, 0f), TFField.Red, TFClass.Engineer);
+        Steps(f, 20, Pyro(Mid), [Sentry(Mid + new AiVector(300f, 0f, 0f))], TFField.Ctf(), mate);
+        Assert.Equal(0, Counter(f, "pyro.spy_checks"));
+    }
+
+    [Fact]
+    public void ASappedSentryInReachBringsTheHomewreckerOut()
+    {
+        TFField f = Pybro();
+        IntentCommand i = Steps(f, 1, Pyro(Mid), [Sentry(Mid + new AiVector(50f, 0f, 0f), sapped: true)], TFField.Ctf());
+        Assert.Equal(ActionKind.SelectWeapon, i.Action.Kind);
+        Assert.Equal(SourceSharp.Ai.Server.EngineBotSelf.ByKind + Homewrecker, i.Action.WeaponSlot);
+    }
+
+    [Fact]
+    public void TheHomewreckerSwingsAtTheSappedSentry()
+    {
+        TFField f = Pybro();
+        AiVector at = Mid + new AiVector(50f, 0f, 0f);
+        IntentCommand i = Steps(f, 3, Pyro(Mid, weapon: Homewrecker), [Sentry(at, sapped: true)], TFField.Ctf());
+        Assert.Equal(ActionKind.Fire, i.Action.Kind);
+        Assert.True(i.HoldsAtFriend);
+        Assert.True(Counter(f, "pyro.sapper_swings") > 0);
+        Assert.Equal("off the sapper", f.Decider.Doing.Verdict);
+    }
+
+    [Fact]
+    public void AFarSapperIsWalkedTo()
+    {
+        TFField f = Pybro();
+        Steps(f, 3, Pyro(Mid), [Sentry(Mid + new AiVector(700f, 0f, 0f), sapped: true)], TFField.Ctf());
+        Assert.Equal("to the sapper", f.Decider.Doing.Verdict);
+    }
+
+    [Fact]
+    public void WithoutAHomewreckerTheSapperIsNotTheClassesPlace()
+    {
+        TFField f = Pybro(homewrecker: false);
+        Steps(f, 3, Pyro(Mid, weapon: Axe), [Sentry(Mid + new AiVector(50f, 0f, 0f), sapped: true)], TFField.Ctf());
+        Assert.Equal(0, Counter(f, "pyro.sapper_swings"));
+        Assert.NotEqual("off the sapper", f.Decider.Doing.Verdict);
+    }
+
+    [Fact]
+    public void ASapperSwungAtAndSeenGoneCountsAsRemoved()
+    {
+        TFField f = Pybro();
+        AiVector at = Mid + new AiVector(50f, 0f, 0f);
+        Steps(f, 3, Pyro(Mid, weapon: Homewrecker), [Sentry(at, sapped: true)], TFField.Ctf());
+        Assert.Equal(0, Counter(f, "pyro.sappers_removed"));
+        Steps(f, 2, Pyro(Mid, weapon: Homewrecker), [Sentry(at)], TFField.Ctf());
+        Assert.Equal(1, Counter(f, "pyro.sappers_removed"));
+    }
+
+    /// <summary>A sapper the Pybro walked to but never swung at, seen gone (someone else's wrench), is not his removal.</summary>
+    [Fact]
+    public void ASapperGoneBeforeTheSwingIsNotCountedRemoved()
+    {
+        TFField f = Pybro();
+        AiVector at = Mid + new AiVector(700f, 0f, 0f);
+        Steps(f, 3, Pyro(Mid), [Sentry(at, sapped: true)], TFField.Ctf());
+        Assert.Equal("to the sapper", f.Decider.Doing.Verdict);
+        Steps(f, 2, Pyro(Mid), [Sentry(at)], TFField.Ctf());
+        Assert.Equal(0, Counter(f, "pyro.sappers_removed"));
+    }
+
+    /// <summary>One sapped building answered over several decides is one sapper read.</summary>
+    [Fact]
+    public void ASapperAnsweredOverManyDecidesIsReadOnce()
+    {
+        TFField f = Pybro();
+        Steps(f, 5, Pyro(Mid), [Sentry(Mid + new AiVector(700f, 0f, 0f), sapped: true)], TFField.Ctf());
+        Assert.Equal(1, Counter(f, "pyro.sappers_read"));
+    }
+
+    /// <summary>The Pybro's own kill of a Spy by its nest is counted; the same kill far from the nest is not.</summary>
+    [Fact]
+    public void ASpyKilledByTheNestIsCounted()
+    {
+        Assert.Equal(1, SpyKill(Mid + new AiVector(250f, 0f, 0f)));
+        Assert.Equal(0, SpyKill(Mid + new AiVector(-900f, 0f, 0f)));
+    }
+
+    private static long SpyKill(AiVector spyAt)
+    {
+        TFField f = Pybro();
+        ThingFacts[] nest = [Sentry(Mid + new AiVector(200f, 0f, 0f))];
+        ActorFacts spy = Drawn(Enemy, spyAt, TFField.Blue, TFClass.Spy);
+        Steps(f, 4, Pyro(Mid), nest, TFField.Ctf(), spy);
+        var tick = new Tick(f.Memory.Board.Of(Enemy, make: false)?.LastSeenTick.Value + 1 ?? 1);
+        f.StepSeeing(Pyro(Mid), TFField.Ctf(), nest, [AiEvent.KillFeed(f.Bot, tick, Enemy, f.Bot)]);
+        f.StepSeeing(Pyro(Mid), TFField.Ctf(), nest, null);
+        return Counter(f, "pyro.nest_spy_kills");
+    }
+
+    /// <summary>No sentry seen yet: the Pybro keeps by a teammate Engineer in sight, back to him past the leash.</summary>
+    [Fact]
+    public void WithNoNestSeenThePybroKeepsByATeammateEngineer()
+    {
+        TFField f = Pybro();
+        ActorFacts engineer = Drawn(Engineer, Mid + new AiVector(800f, 0f, 0f), TFField.Red, TFClass.Engineer);
+        Steps(f, 5, Pyro(Mid), [], TFField.Ctf(), engineer);
+        Assert.Equal("back to the nest", f.Decider.Doing.Verdict);
+        Assert.True(Counter(f, "pyro.engineer_decides") > 0);
+    }
+
+    /// <summary>A teammate of another class is no Engineer to keep by.</summary>
+    [Fact]
+    public void ATeammateHeavyIsNoNest()
+    {
+        TFField f = Pybro();
+        Steps(f, 5, Pyro(Mid), [], TFField.Ctf(), Drawn(Engineer, Mid + new AiVector(800f, 0f, 0f), TFField.Red, TFClass.HeavyWeapons));
+        Assert.Equal(0, Counter(f, "pyro.engineer_decides"));
+    }
+
+    /// <summary>Once his sentry is seen the nest is the sentry, not the Engineer.</summary>
+    [Fact]
+    public void ASentrySeenTakesOverFromTheEngineer()
+    {
+        TFField f = Pybro();
+        ActorFacts engineer = Drawn(Engineer, Mid + new AiVector(800f, 0f, 0f), TFField.Red, TFClass.Engineer);
+        Steps(f, 3, Pyro(Mid), [], TFField.Ctf(), engineer);
+        long following = Counter(f, "pyro.engineer_decides");
+        Steps(f, 5, Pyro(Mid), [Sentry(Mid + new AiVector(200f, 0f, 0f))], TFField.Ctf(), engineer);
+        Assert.Equal(following, Counter(f, "pyro.engineer_decides"));
+        Assert.Equal("by the nest", f.Decider.Doing.Verdict);
+    }
+
+    /// <summary>An Engineer out of sight is kept 5 s, then let go.</summary>
+    [Fact]
+    public void AnEngineerOutOfSightIsLetGo()
+    {
+        TFField f = Pybro();
+        Steps(f, 3, Pyro(Mid), [], TFField.Ctf(), Drawn(Engineer, Mid + new AiVector(800f, 0f, 0f), TFField.Red, TFClass.Engineer));
+        Steps(f, 20, Pyro(Mid), [], TFField.Ctf());
+        long kept = Counter(f, "pyro.engineer_decides");
+        Assert.True(kept > 3, $"kept {kept}");
+        Steps(f, 80, Pyro(Mid), [], TFField.Ctf());
+        Assert.True(Counter(f, "pyro.engineer_decides") < kept + 40, $"still {Counter(f, "pyro.engineer_decides")}");
+    }
+}

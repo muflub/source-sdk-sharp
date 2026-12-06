@@ -22,7 +22,7 @@ public sealed class TFPyroMapTests
         => TFMapKnowledge.Build("cp_test", new MapEntities(lump, null), new WeaponKnowledge([]), default, BodyKnowledge.Default())
                          .TeamZones.Count(z => z.Kind == ZoneKind.Hurt);
 
-    /// <summary>cp_foundry's pits hurt 20,000 a second: a hurt zone, its bounds the brush's.</summary>
+    /// <summary>cp_foundry's trigger_hurt volumes (overhead, not pits) hurt 20,000 a second: a hurt zone, its bounds the brush's.</summary>
     [Fact]
     public void AKillingTriggerHurtIsAHurtZone()
     {

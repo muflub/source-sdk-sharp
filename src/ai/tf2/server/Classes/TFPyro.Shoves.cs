@@ -20,6 +20,9 @@ public sealed partial class TFDecider
     /// so a shove that must send him a given way waits until the Pyro stands on the far side of him from it ("aligned").
     /// In order:
     /// <list type="number">
+    /// <item>Charge: a Demoman charging with his shield (a Demoman drawn running past <see cref="ChargeSeenSpeed"/>, which only
+    /// the charge reaches); the push ends the charge where it is (stock's <c>InterruptCharge</c> on the push), so his crit
+    /// swing never lands (round 2 §6's counter). Watched from <see cref="ChargeTurnReach"/>, the press within the push's reach.</item>
     /// <item>Split: an Übered pair, a Medic and the one he heals both invulnerable within the beam's stick range; the
     /// one whose push takes him away from the other.</item>
     /// <item>Objective: an enemy within <see cref="OnPointUnits"/> of a point the Pyro's team owns or a point being captured,
@@ -73,18 +76,31 @@ public sealed partial class TFDecider
         /// <summary>A step from one cell to the next along the walk rises or falls at most this (a stair's step, the step-up height).</summary>
         public const float StepRise = 18f;
 
-        private long _capShoves, _uberSplits, _envShoves, _fallShoves;
+        /// <summary>
+        /// A Demoman drawn running this fast on the flat is charging: his walk is 280 u/s (280 x 1.3 with every speed
+        /// boost) and the charge's 750 (TFMaxSpeed.MaxChargeSpeed), which every client sees.
+        /// </summary>
+        public const float ChargeSeenSpeed = 500f;
+
+        /// <summary>A charging Demoman is watched from this far (0.33 s of his charge past the push's reach): the view turns to him.</summary>
+        public const float ChargeTurnReach = ShoveRange + 250f;
+
+        private long _capShoves, _uberSplits, _envShoves, _fallShoves, _chargeShoves;
 
         /// <summary>Why a shove: the order <see cref="ChooseShove"/> ranks them in.</summary>
         private enum ShoveWhy : byte
         {
             None = 0,
+            Charge,
             Split,
             Objective,
             Lethal,
             Uber,
             Fall,
             Pushy,
+
+            /// <summary>A knight charging at the bot from past the push's reach: the view turns to him, below every shove that can be pressed now and below an extinguish (review r3pyr B5).</summary>
+            ChargeWatch,
         }
 
         /// <summary>
@@ -98,14 +114,16 @@ public sealed partial class TFDecider
             float cone = MathF.Cos(TFAirBlastDefs.AirBlastConeAngle * (MathF.PI / 180f));
             foreach (ref readonly ActorFacts f in D._view.Sighted)
             {
-                if (TeamRule.Friends(D._self.Team, f.Team) || D._self.Origin.DistanceTo(f.Origin) > ShoveRange)
+                float distance = D._self.Origin.DistanceTo(f.Origin);
+                if (TeamRule.Friends(D._self.Team, f.Team) || distance > ChargeTurnReach)
                     continue;
-                ShoveWhy why = WhyShove(in f);
+                ShoveWhy why = Charging(in f) && RunningAt(in f) ? (distance <= ShoveRange ? ShoveWhy.Charge : ShoveWhy.ChargeWatch)
+                    : distance > ShoveRange ? ShoveWhy.None : WhyShove(in f);
                 if (why == ShoveWhy.None || (best != ShoveWhy.None && why >= best))
                     continue;
                 best = why;
                 who = f;
-                inCone = (f.Origin + new AiVector(0f, 0f, 40f) - eye).Normalised().Dot(forward) >= cone;
+                inCone = distance <= ShoveRange && (f.Origin + new AiVector(0f, 0f, 40f) - eye).Normalised().Dot(forward) >= cone;
             }
 
             return best;
@@ -144,6 +162,25 @@ public sealed partial class TFDecider
             if (MathF.Abs(f.Velocity.Z) > GroundedSpeed)
                 return Consistent(0.5f, 0x4A55474C) < 0.5f ? ShoveWhy.Pushy : ShoveWhy.None;
             return Consistent(3f, 0x50555348) < 0.5f ? ShoveWhy.Pushy : ShoveWhy.None;
+        }
+
+        /// <summary>
+        /// Whether <paramref name="f"/> is a Demoman charging with his shield (<see cref="ChargeSeenSpeed"/>). The one place the
+        /// charge is read: at the merge with r3dem this becomes <c>(f.Conditions &amp; ActorConditions.Charging) != 0</c>, the
+        /// drawn condition, and the speed test goes.
+        /// </summary>
+        private static bool Charging(in ActorFacts f)
+            => (TFClass)f.Class == TFClass.Demoman && new AiVector(f.Velocity.X, f.Velocity.Y, 0f).Length >= ChargeSeenSpeed;
+
+        /// <summary>A charge is at the bot when its flat run points within this of the way to the bot (a cosine, about 37 degrees).</summary>
+        public const float ChargeHeadingCos = 0.8f;
+
+        /// <summary>Whether <paramref name="f"/> runs at the bot: his flat velocity's way against the way from him to the bot (<see cref="ChargeHeadingCos"/>).</summary>
+        private bool RunningAt(in ActorFacts f)
+        {
+            var run = new AiVector(f.Velocity.X, f.Velocity.Y, 0f);
+            var toMe = new AiVector(D._self.Origin.X - f.Origin.X, D._self.Origin.Y - f.Origin.Y, 0f);
+            return run.LengthSquared > 1f && toMe.LengthSquared > 1f && run.Normalised().Dot(toMe.Normalised()) >= ChargeHeadingCos;
         }
 
         /// <summary>The flat way a shove from where the Pyro stands sends <paramref name="at"/>.</summary>
@@ -337,6 +374,7 @@ public sealed partial class TFDecider
             _capShoves += why == ShoveWhy.Objective ? 1 : 0;
             _envShoves += why == ShoveWhy.Lethal ? 1 : 0;
             _fallShoves += why == ShoveWhy.Fall ? 1 : 0;
+            _chargeShoves += why == ShoveWhy.Charge ? 1 : 0;
         }
 
         private void CountShoves(List<KeyValuePair<string, long>> into)
@@ -345,6 +383,7 @@ public sealed partial class TFDecider
             into.Add(new("pyro.uber_splits", _uberSplits));
             into.Add(new("pyro.env_shoves", _envShoves));
             into.Add(new("pyro.fall_shoves", _fallShoves));
+            into.Add(new("pyro.charge_shoves", _chargeShoves));
         }
     }
 }

@@ -89,12 +89,28 @@ public class TFJumpsTests
         public ExperienceSlot? Snapshots { get; init; }
     }
 
-    private static Rig Service(bool script = true, ITFLevelEntities? placed = null, string? cache = null, string? skip = null, ExperienceSlot? snapshots = null)
+    private static Rig Service(bool script = true, ITFLevelEntities? placed = null, string? cache = null, string? skip = null, ExperienceSlot? snapshots = null,
+                               TFBlastLinks? published = null)
     {
         var log = new Log();
         var nav = new Navigation { CacheDirectory = cache };
-        return new Rig(new TFJumps(Sims(), new global::TF2.Shared.TFWeaponScripts(log, new LauncherScript(script)), Classes(), nav, log, placed,
+        return new Rig(new TFJumps(Sims(), new global::TF2.Shared.TFWeaponScripts(log, new LauncherScript(script)), Classes(), nav, log, placed, published: published,
                                    skip: DeclaredConVars.Holding<TFLinksSkipConVar>(skip), snapshots: snapshots), nav, log);
+    }
+
+    /// <summary>
+    /// A bot's jump floor said to the service's book reaches the links it publishes, where the navigation profile budgets that bot's
+    /// route by it (lane r3sol: a roamer's 70; the review's F2, the wire between the decider and <c>TFNavProfile.LinksFor</c>).
+    /// </summary>
+    [Fact]
+    public void AFloorSaidToTheBookReachesThePublishedLinks()
+    {
+        var published = new TFBlastLinks();
+        Rig rig = Service(published: published);
+        var bot = new SourceSharp.Ai.ActorId(4, 1);
+        Assert.Equal(90f, published.Floors.Of(bot.Slot, 90f));
+        rig.Jumps.Book.Floor(bot, 70f);
+        Assert.Equal(70f, published.Floors.Of(bot.Slot, 90f));
     }
 
     /// <summary>The service with the level's navigation set and its desk open.</summary>

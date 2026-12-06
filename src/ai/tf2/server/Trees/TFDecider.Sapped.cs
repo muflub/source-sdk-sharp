@@ -68,18 +68,26 @@ public sealed partial class TFDecider
     /// </summary>
     private bool SappedFriendly(out AiVector at)
     {
-        at = default;
+        bool found = SappedBuilding(out KnownBuilding sapped);
+        at = sapped.At;
+        return found;
+    }
+
+    /// <summary><see cref="SappedFriendly(out AiVector)"/>, naming the building (the Pybro's Homewrecker aims by its kind and counts its sapper off by its id).</summary>
+    private bool SappedBuilding(out KnownBuilding sapped)
+    {
+        sapped = default;
         float best = SappedAnswerReach;
         foreach (KnownBuilding b in FriendlyBuildings)
         {
             bool inView = b.Last == _now;
-            bool sapped = inView ? (b.Flags & (int)TFBuildingFlags.Sapped) != 0
-                                 : TraySapped(in b) || ((b.Flags & (int)TFBuildingFlags.Sapped) != 0 && SecondsSince(b.Last) <= SappedHoldSeconds);
-            if (!sapped)
+            bool isSapped = inView ? (b.Flags & (int)TFBuildingFlags.Sapped) != 0
+                                   : TraySapped(in b) || ((b.Flags & (int)TFBuildingFlags.Sapped) != 0 && SecondsSince(b.Last) <= SappedHoldSeconds);
+            if (!isSapped)
                 continue;
             float d = _self.Origin.DistanceTo(b.At);
             if (d < best)
-                (best, at) = (d, b.At);
+                (best, sapped) = (d, b);
         }
 
         return best < SappedAnswerReach;

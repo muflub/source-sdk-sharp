@@ -54,7 +54,7 @@ public static class TFMapKnowledge
     /// <summary>
     /// A <c>trigger_hurt</c> hurts this much a second or more: a full-health Heavy's 300 within the second its two half-second
     /// hits take (SourceSharp's TriggerHurt, stock's HurtThink: half a second's damage every half second). Death pits ask far more
-    /// (cp_foundry's are 20,000).
+    /// (cp_foundry's overhead ones are 20,000).
     /// </summary>
     public const float LethalHurtPerSecond = 300f;
 

@@ -34,13 +34,15 @@ public sealed class TFSoldierArchetypeTests
 
     // ------------------------------------------------------------------ the table
 
-    /// <summary>The table holds the four archetypes the review's ship order puts first, each drawn by some seed.</summary>
+    /// <summary>The table holds the four archetypes the review's ship order puts first and the Soldierai, each drawn by some seed; the Paratrooper is pin-only (weight 0) and never drawn.</summary>
     [Fact]
     public void EveryArchetypeIsDrawnBySomeSeed()
     {
         TFArchetypeTable table = TFSoldierClass.Archetypes();
-        var drawn = Enumerable.Range(0, 400).Select(s => table.Draw((ulong)s)!.Name).ToHashSet();
-        Assert.Equal(new[] { TFSoldierClass.Bannerman, TFSoldierClass.DirectHitter, TFSoldierClass.Roamer, TFSoldierClass.Stock }.Order(), drawn.Order());
+        var drawn = Enumerable.Range(0, 2000).Select(s => table.Draw((ulong)s)!.Name).ToHashSet();
+        Assert.Equal(new[] { TFSoldierClass.Bannerman, TFSoldierClass.DirectHitter, TFSoldierClass.Roamer, TFSoldierClass.Stock,
+                             TFSoldierClass.Soldierai }.Order(), drawn.Order());
+        Assert.NotNull(table.Named(TFSoldierClass.Paratrooper));
     }
 
     /// <summary>The stock Soldier is the heaviest row, so it is what most bots are (the A/B's fastest and most damaging).</summary>
@@ -70,11 +72,16 @@ public sealed class TFSoldierArchetypeTests
         Assert.Equal(127, table.Named(TFSoldierClass.DirectHitter)!.Prefer(TFLoadoutSlot.Primary)[0]);
     }
 
-    /// <summary>No archetype names an item the bots may not draw: the Rocket Jumper (237), the Half-Zatoichi (357), the Escape Plan (775, filtered at load).</summary>
+    /// <summary>
+    /// No archetype names an item the bots may not draw: the Rocket Jumper (237, filtered at load: it cannot carry), the Escape
+    /// Plan (775: no rule yet drops it with an enemy in sight), the Beggar's Bazooka (730: the bot has no load-and-release play;
+    /// removed in round 1 and not given a row). The Half-Zatoichi (357) may be named since its honourbound toll is the game's
+    /// (TFHonorBound, lane r3sol).
+    /// </summary>
     [Fact]
     public void NoArchetypeNamesAnItemBotsMayNotDraw()
     {
-        int[] barred = [237, 357, 775];
+        int[] barred = [237, 730, 775];
         foreach (TFArchetype a in TFSoldierClass.Archetypes().Rows)
         {
             foreach (TFArchetypeSlot s in a.Slots)
