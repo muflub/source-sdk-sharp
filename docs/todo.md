@@ -97,13 +97,16 @@ was not the cause. Owner: whoever takes bot-game speed next.
 
 From batch 13's lane reviews (round 2 wave 3), one row each with its change pointer. Owner: the class lane named.
 
-- r3sol: the Direct Hit's sentry focus is entered little. Lane r5sol led its look onto the gun (5b35df41ff) and set its
-  view gate at the gun's half width (f5c22d4397); A/B at 85055e6b3c, cp_granary, dedicated, 6 runs an arm: Soldier-scored
-  sentry kills 1.7+-1.7 focus on, 0.7+-0.5 off (not significant); direct rockets 3.5 a run [5 3 0 0 4 9], held decides
-  9.5 a run at 14.7 degrees off (19.6 before the lead). The branch is small: in the first A/B the focus arm held 40 of its
-  155 loaded decides and the off arm took 203, two runs of six never entered it, and a run killed a sentry with no direct
-  rocket, so most Soldier sentry kills come from outside it. More would need the Soldiers to seek the sentry's scene
-  (`TFSoldierSplash.cs`, `Scene`; `TFSoldierPlay.cs`, `Shell`). The default stays 1 (user 2026-11-26).
+- r3sol: the Direct Hit's sentry focus is entered little. Lane r5sol led its look onto the gun (5b35df41ff), set its
+  view gate at the gun's half width (f5c22d4397), sent a Direct Hit Soldier to shell a sentry guarding his objective
+  (e44970cdea), chose the shelling spot by the sight table's long-line pass (6c7ec5be0a, 59d60f0498) and closed review
+  r5-sol5's holes in it (4163aabd9f, ebfff9a448). A/B at ebfff9a448, cp_granary, Nest Engineers, dedicated, 6 runs an
+  arm: Soldier-scored sentry kills 1.8+-1.1 focus on, 1.3+-0.9 off (not significant; 2.0 and 1.3 at 59d60f0498); 3.0
+  direct rockets a run. Give-ups a run, on and off: no spot the table finds 6.0 and 6.2, reached blind 2.3 and 1.7,
+  never reached 0.3 and 0, shelled past 15 s about 0; the spot saw the gun 0.3 and 0.5 times. A nest is built where
+  nothing outside its range sees it. Next: a spot inside the range round a corner (the gun's facing is not in a bot's
+  view: `ThingFacts` has no angles), or the table's "no spot" split by why (no sight, not walked to). The default stays
+  1 (user 2026-11-26).
 - r5pyr: a friendly building's swing (the wrench's, the Homewrecker's on a sapper) traces its line ignoring only the swinger, where stock's `CTraceFilterIgnorePlayers` ignores every player (`tf_weapon_wrench.cpp:170-186`): an Engineer hugging his sentry stops a Pybro's swing at the sapper (`TFSapperUse.PickFriendlyBuilding`, the buildings' game side). Next: trace the line on past a struck player from its end, ignoring him, a few times; a hull blocked by a player falls to the reach pick below it; `BuildingsRig` answers `IsPlayer` per handle and honours the ignore handle, with a fact for an Engineer on the line.
 - r5pyr: the Pyro's push flight lets an airborne body climb a kerb up to a step over its feet (`TFPyro.Shoves.cs` `Fly`, the wall test `solid > q.Z + StepRise`), where in the air a body steps up nothing (stock's `AirMove` has no step move). Input: `ARailingAtTheRimStopsTheBody`'s layout with the rail 20 u high instead of 32: a level push leaves at 592 u/s flat and 100 u/s up, the feet are 5.8 u up at the rail 54 u on, and 20 is under 23.8, so the body lands on the rail, slides off and reads Lethal. Walling that rail needs an airborne tolerance under 14.2 u. The free space cannot give one: it is the nav's 16 u voxel columns (`VoxelColumns.FromNav`), each with one floor height per span, so over a walkable slope (normal z down to the nav's `FloorNormalZ`, about 45 degrees) a column's floor lies up to 16 u from the floor under the body's point, and an airborne tolerance under that walls a body flying low over a slope. The nav3d reader gives no per-leaf slope (MapFormats 1.0.8). Next: a flat-floor flag or floor normal per leaf in the nav3d (map-tools), then a tolerance of a few units over flat columns and the step over sloped ones, with a fact on the 20 u rail and one on a 45-degree slope (review r5pyr2, finding 5).
 - r5snp: a Sniper's first spot is drawn before it knows of its team's other Snipers: on cp_granary (two Marksmen on
