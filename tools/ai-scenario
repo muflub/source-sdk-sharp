@@ -1617,6 +1617,17 @@ def make_builds(root, config, nobuild):
     return out
 
 
+def make_says_nobuild(root, config, nobuild):
+    """Whether `make -n dedicated` and `make -n headless` say the build was skipped, with NOBUILD=<nobuild> (None: unset):
+    [dedicated's, headless's]. NOBUILD also comes from the environment, so the launch line says so."""
+    out = []
+    for target in ("dedicated", "headless"):
+        argv = ["make", "-n", "-C", root, target, "CONFIG=" + config] + ([] if nobuild is None else ["NOBUILD=" + nobuild])
+        p = subprocess.run(argv, capture_output=True, text=True)
+        out.append("NOBUILD=1: no build first" in p.stdout)
+    return out
+
+
 def self_test():
     """The launch's own pieces, each seen red by hand against a mutant (.scratch/r4fast-mutations.log): exit 1 on a failure."""
     fails = []
@@ -1744,6 +1755,8 @@ def self_test():
     check(make_builds(ROOT, "debug", None) == [True, True], "make dedicated and make headless build the tree first")
     check(make_builds(ROOT, "debug", "1") == [False, False], "with NOBUILD=1 they launch the tree as built")
     check(make_builds(ROOT, "debug", "0") == [True, True], "NOBUILD=0 builds, as unset does")
+    check(make_says_nobuild(ROOT, "debug", "1") == [True, True] and make_says_nobuild(ROOT, "debug", None) == [False, False],
+          "a launch with NOBUILD=1 says it skipped the build; one without says nothing")
     check("DEDICATED_MAP=cp_granary" in ded and "DEDICATED_PORT=27300" in ded, "the dedicated launch names the map and the port: %r" % (ded,))
     args = [a for a in ded if a.startswith("DEDICATED_ARGS=")]
     words = args[0][len("DEDICATED_ARGS="):].split() if len(args) == 1 else []

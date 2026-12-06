@@ -94,11 +94,8 @@ From batch 13's lane reviews (round 2 wave 3), one row each with its change poin
 - r3pyr: the Pybro's sapper swing, its reach and how long it holds (`TFPyro.Pybro.cs`, `6e59017de2`).
 - r3pyr: a one-team Pyroshark A/B with a cap on its wait (`TFPyro.cs`, the Pyroshark pin-only at `62c829c680`).
 - r3pyr: the build stamp in `tools/ai-tf-class`'s report, so a measure names the DLLs it ran.
-- r3snp: mutants for the four facts never seen red and for the 750 u attack-back clause of the spot band.
 - r3snp: the Bushwacka holds or closes during a crit jar instead of backing off, `CritJarReach` inside what the
   swing reaches, a fact on the footwork and six runs re-measured (`TFSniper.cs`, `2645aed242`).
-- r3snp: the mutation harness and `make debug` share one lock, or the build refuses a dirty tree (B2 was built with
-  a mutant in it).
 - r3snp: Ready's ctf_2fort half, still to measure (the hand-back's open item; the lane's tip `f75e75b310` here).
 - r3sct: the cleaver's aim when the dragged solve has no answer (a raised or far target): the drag-free arc at the
   capped speed with the dragged flight's extra fall, or no throw; `CleaverFar` inside the solver's reach; facts for a

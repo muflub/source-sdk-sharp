@@ -516,6 +516,7 @@ headless: BACKGROUND ?= 1
 headless: INSTANCE ?= 1
 headless: $(LAUNCH_BUILD)
 	$(call require-setup,$(CONFIG))
+	$(if $(filter 1,$(NOBUILD)),@echo "==> NOBUILD=1: no build first; launching the $(CONFIG) build as it stands")
 	@mkdir -p $(RUN_TMP)
 	@echo "==> running $(MAP) from $(GAME) headless (temp dir $(RUN_TMP))"
 	@cd $(GAME) && . $(GPU_OFFLOAD) && TMPDIR=$(RUN_TMP) $(LAUNCH) $(LAUNCH_MOD) $(HEADLESS_ARGS) -toolgame +map $(MAP); \
@@ -534,6 +535,7 @@ HOST_LOCAL_FILE ?= $(HOST_ROOT)/bin/local/local-host.json
 
 dedicated: $(LAUNCH_BUILD)
 	$(call require-setup,$(CONFIG))
+	$(if $(filter 1,$(NOBUILD)),@echo "==> NOBUILD=1: no build first; launching the $(CONFIG) build as it stands")
 	@mkdir -p $(RUN_TMP)
 	@echo "==> dedicated $(DEDICATED_MOD) on $(DEDICATED_MAP), port $(DEDICATED_PORT)$(if $(HOSTED), hosted by $(HOST_LOCAL_FILE), unhosted)"
 	@cd $(GAME) && TMPDIR=$(RUN_TMP) $(LAUNCH) -mod $(DEDICATED_MOD) -dedicated $(DEDICATED_ARGS) -port $(DEDICATED_PORT) \

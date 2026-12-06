@@ -3140,4 +3140,9 @@ def main(argv):
 
 
 if __name__ == "__main__":
+    # Every arm under the tree's mutation lock (tools/mutation-lock), so no `make debug` builds a mutant into a game; --list
+    # writes nothing.
+    if os.environ.get("SS_MUTATION_LOCK_HELD") != "1" and "--list" not in sys.argv[1:]:
+        lock = os.path.join(ROOT, "tools", "mutation-lock")
+        os.execv(lock, [lock, "run", "--say", "tools/ai-mutations", "--", sys.executable, os.path.abspath(__file__)] + sys.argv[1:])
     sys.exit(main(sys.argv[1:]))

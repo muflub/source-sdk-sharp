@@ -32,6 +32,11 @@ set -euo pipefail
 # src/buildsourcesharp, and it must run from THERE, so the unresolved path
 # decides the working directory.
 script=$(readlink -f -- "$0")
+# The tree's mutation lock (tools/mutation-lock): no build while a harness has a mutant in the tree, and no mutant is
+# written while this builds. Whichever comes second waits.
+if [[ "${SS_MUTATION_LOCK_HELD:-}" != 1 ]]; then
+    exec "$(dirname -- "$script")/../mutation-lock" run --say "the build" -- "$0" "$@"
+fi
 pushd "$(dirname -- "$0")" > /dev/null
 FARM_SRC="$(pwd)"
 FARM="$(dirname -- "$FARM_SRC")"

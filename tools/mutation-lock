@@ -1,0 +1,194 @@
+#!/usr/bin/env python3
+"""One lock for a tree's mutants and its builds: bin/mutation.lock.
+
+A mutation harness writes a mutant into a source file, builds and runs the facts, and restores the file. A build that
+starts in that window compiles the mutant into the DLLs a game then runs (lane r3snp's build B2 was made with a mutant
+in TFSniper.cs, review r3-snp finding 1). So each holds this tree's lock while it works: tools/mutate-managed,
+tools/mutate-native and tools/ai-mutations for the whole of a mutant's life, the build (tools/build/buildsourcesharp,
+so `make debug`) while it builds. Whichever comes second waits, and says what it waits for.
+
+  tools/mutation-lock run [--say WHAT] [--timeout S] -- CMD ARGS...   run CMD holding the lock (a lane's own harness too)
+  tools/mutation-lock --self-test
+
+The lock is flock(2) on bin/mutation.lock in the tree this script is in (from its own location, never a worktree path),
+so it dies with its holder. CMD runs with SS_MUTATION_LOCK_HELD=1 in its environment, and a run under a holder does not
+take the lock again: a harness's own build (or `make debug` inside a held run) goes on at once. --timeout S gives up
+after S seconds (exit 75) where the default waits as long as it takes.
+
+Wired: tools/mutate-managed, tools/mutate-native, tools/ai-mutations and tools/build/buildsourcesharp. NOT covered:
+- every managed project builds into bin/<config>/bin/managed, so a harness's own `dotnet build` / `dotnet test` puts
+  the mutant DLL in the game dir for the mutant's life, and a game launched then with `-o debug` (no build) runs it;
+- a test leg (`make ai-test`, `make managed-test`) started from another session, which builds outside the lock;
+- another tree: the variable names no tree, so a holder of this tree's lock that builds another tree skips that
+  tree's lock, and an exported SS_MUTATION_LOCK_HELD=1 turns the lock off.
+A frozen batch still means no build, test or mutant in its tree until it ends.
+"""
+import fcntl
+import os
+import signal
+import subprocess
+import sys
+import tempfile
+import time
+
+ROOT = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
+HELD = "SS_MUTATION_LOCK_HELD"
+GAVE_UP = 75
+
+
+def lock_path(root=ROOT):
+    return os.path.join(root, "bin", "mutation.lock")
+
+
+def acquire(path, say="", timeout=None, out=sys.stderr):
+    """An open file holding the exclusive lock on `path`, or None when `timeout` seconds passed first."""
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    f = open(path, "a")
+    try:
+        fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        return f
+    except BlockingIOError:
+        pass
+    print("mutation-lock: %s waits for %s (a mutant in the tree, or a build)" % (say or "this run", path), file=out, flush=True)
+    end = None if timeout is None else time.monotonic() + timeout
+    while True:
+        try:
+            fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            return f
+        except BlockingIOError:
+            if end is not None and time.monotonic() >= end:
+                f.close()
+                return None
+            time.sleep(0.2)
+
+
+def call(cmd, env):
+    """CMD's exit status (128 + the signal for one a signal ended), with SIGTERM and SIGHUP sent on to it and SIGINT left
+    to the process group: a kill of this wrapper alone (make signals its direct child) ends the command before the lock
+    goes, never leaving it running unlocked."""
+    child = subprocess.Popen(cmd, env=env)
+    forward = lambda sig, _frame: child.send_signal(sig)
+    before = {sig: signal.signal(sig, forward) for sig in (signal.SIGTERM, signal.SIGHUP)}
+    before[signal.SIGINT] = signal.signal(signal.SIGINT, lambda _sig, _frame: None)
+    try:
+        rc = child.wait()
+    finally:
+        for sig, handler in before.items():
+            signal.signal(sig, handler)
+    return 128 - rc if rc < 0 else rc
+
+
+def run(cmd, say="", timeout=None, path=None, env=None):
+    """CMD's exit status, run holding the lock (or at once under a holder); GAVE_UP when the wait timed out."""
+    env = dict(os.environ if env is None else env)
+    if env.get(HELD) == "1":
+        return call(cmd, env)
+    held = acquire(path or lock_path(), say, timeout)
+    if held is None:
+        print("mutation-lock: gave up after %gs" % timeout, file=sys.stderr)
+        return GAVE_UP
+    try:
+        env[HELD] = "1"
+        return call(cmd, env)
+    finally:
+        held.close()
+
+
+def self_test():
+    """A held lock makes a run wait (and give up at its timeout); a free one, or a run under the holder, goes at once."""
+    fails = []
+    with tempfile.TemporaryDirectory() as d:
+        path = os.path.join(d, "bin", "mutation.lock")
+        free = run(["true"], "free", timeout=1, path=path, env={k: v for k, v in os.environ.items() if k != HELD})
+        if free != 0:
+            fails.append("a run on a free lock exited %d" % free)
+        holder = acquire(path, "holder", timeout=1)
+        if holder is None:
+            fails.append("the holder could not take a free lock")
+        else:
+            # Another process: flock locks belong to the open file, so the child's own open must wait.
+            t0 = time.monotonic()
+            p = subprocess.run([sys.executable, os.path.realpath(__file__), "_probe", path, "0.6"], capture_output=True, text=True,
+                               env={k: v for k, v in os.environ.items() if k != HELD})
+            waited = time.monotonic() - t0
+            if p.returncode != GAVE_UP or waited < 0.5 or "waits for" not in p.stderr:
+                fails.append("a run on a held lock exited %d after %.2fs (want %d after >= 0.5s): %s" % (p.returncode, waited, GAVE_UP, p.stderr.strip()))
+            nested = run(["true"], "nested", timeout=0.3, path=path, env=dict(os.environ, **{HELD: "1"}))
+            if nested != 0:
+                fails.append("a run under the holder exited %d" % nested)
+            holder.close()
+            p = subprocess.run([sys.executable, os.path.realpath(__file__), "_probe", path, "1"], capture_output=True, text=True,
+                               env={k: v for k, v in os.environ.items() if k != HELD})
+            if p.returncode != 0:
+                fails.append("a run after the holder let go exited %d: %s" % (p.returncode, p.stderr.strip()))
+        # CMD runs told the lock is held (so a build under it does not wait for its own holder).
+        told = run([sys.executable, "-c", "import os, sys; sys.exit(0 if os.environ.get(%r) == '1' else 3)" % HELD], "told", timeout=1,
+                   path=path, env={k: v for k, v in os.environ.items() if k != HELD})
+        if told != 0:
+            fails.append("CMD under a free lock did not see %s=1 (exit %d)" % (HELD, told))
+        clean = {k: v for k, v in os.environ.items() if k != HELD}
+        # CMD's exit status comes back (a failed build is no success).
+        status = run(["sh", "-c", "exit 7"], "status", timeout=1, path=path, env=clean)
+        if status != 7:
+            fails.append("a run of a command exiting 7 exited %d" % status)
+        # A `run` holds the lock while its CMD runs, by handshake: the command prints its pid once it runs (after the lock is
+        # taken) and waits on its stdin; a probe meanwhile gives up. A SIGTERM to the wrapper alone then ends the command too.
+        holder = subprocess.Popen([sys.executable, os.path.realpath(__file__), "_hold", path], env=clean, stdin=subprocess.PIPE,
+                                  stdout=subprocess.PIPE, text=True)
+        pid = None
+        try:
+            line = holder.stdout.readline().strip()
+            pid = int(line) if line.isdigit() else None
+            p = subprocess.run([sys.executable, os.path.realpath(__file__), "_probe", path, "0.3"], capture_output=True, text=True, env=clean)
+            if pid is None or p.returncode != GAVE_UP:
+                fails.append("a run of a waiting command did not hold the lock (pid %r, probe exit %d)" % (pid, p.returncode))
+            holder.terminate()
+            try:
+                rc = holder.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                rc = None
+            alive = pid is not None and os.path.exists("/proc/%d" % pid)
+            if alive or rc != 128 + signal.SIGTERM:
+                fails.append("a SIGTERM to the wrapper left its command %s (wrapper exit %r)" % ("running" if alive else "gone", rc))
+        finally:
+            if holder.stdin:
+                holder.stdin.close()
+            if pid is not None and os.path.exists("/proc/%d" % pid):
+                os.kill(pid, signal.SIGKILL)
+            if holder.poll() is None:
+                holder.kill()
+                holder.wait()
+    for f in fails:
+        print("mutation-lock self-test: " + f, file=sys.stderr)
+    print("mutation-lock self-test: %s" % ("FAIL" if fails else "ok (8 cases)"))
+    return 1 if fails else 0
+
+
+def main(argv):
+    if argv == ["--self-test"]:
+        return self_test()
+    if argv[:1] == ["_probe"] and len(argv) == 3:
+        return run(["true"], "probe", timeout=float(argv[2]), path=argv[1])
+    if argv[:1] == ["_hold"] and len(argv) == 2:
+        return run(["sh", "-c", "echo $$; read x"], "holder", path=argv[1])
+    if argv[:1] != ["run"] or "--" not in argv:
+        print(__doc__, file=sys.stderr)
+        return 2
+    opts, cmd = argv[1:argv.index("--")], argv[argv.index("--") + 1:]
+    say, timeout = "", None
+    while opts:
+        if opts[0] == "--say" and len(opts) > 1:
+            say, opts = opts[1], opts[2:]
+        elif opts[0] == "--timeout" and len(opts) > 1:
+            timeout, opts = float(opts[1]), opts[2:]
+        else:
+            print("mutation-lock: unknown option %s" % opts[0], file=sys.stderr)
+            return 2
+    if not cmd:
+        print("mutation-lock: no command after --", file=sys.stderr)
+        return 2
+    return run(cmd, say, timeout)
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
