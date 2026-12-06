@@ -109,6 +109,37 @@ public sealed class HitPlacementTests
         Assert.Empty(m.Board.Investigations.ToArray());
     }
 
+    /// <summary>Lane r4hit's counters: a hit nobody was seen to take, placed, is counted, and its investigation is known for a hit's.</summary>
+    [Fact]
+    public void ABlindHitPlacedIsCountedAndItsPlaceKnownForAHits()
+    {
+        BotMemory m = Memory();
+        m.Step(new Tick(10), View(10, false), [Hit(10, HitCues.Ding | HitCues.Placed, ActorId.None)]);
+        Investigation sound = Assert.Single(m.Board.Investigations.ToArray());
+        Assert.Equal((1, 0, true), (m.BlindHitsPlaced, m.BodiesPlacedByHit, m.FromBlindHit(in sound)));
+    }
+
+    /// <summary>A cry of pain heard from nobody known is a place to look into the same kind as a hit's, and no hit's.</summary>
+    [Fact]
+    public void APainHeardFromNobodyIsNoHitsPlace()
+    {
+        BotMemory m = Memory();
+        m.Step(new Tick(10), View(10, false), [AiEvent.SoundHeard(Bot, new Tick(10), SoundKind.Pain, Shown, 1f, ActorId.None, -1)]);
+        Investigation sound = Assert.Single(m.Board.Investigations.ToArray());
+        Assert.Equal((SoundKind.Pain, 0, false), (sound.Kind, m.BlindHitsPlaced, m.FromBlindHit(in sound)));
+    }
+
+    /// <summary>An enemy out of sight placed by a hit on his body is counted; one in sight is not placed, and not counted.</summary>
+    [Fact]
+    public void ABodyPlacedByAHitIsCountedAndOneInSightIsNot()
+    {
+        BotMemory seen = Memory();
+        seen.Step(new Tick(1), View(1, true), [AiEvent.SightGained(Bot, new Tick(1), Them, Lost, default, 1f), Hit(1, HitCues.Number | HitCues.Placed)]);
+        BotMemory lost = SeenThenLost();
+        lost.Step(new Tick(40), View(40, false), [Hit(40, HitCues.Number | HitCues.Placed)]);
+        Assert.Equal((0, 1, 0), (seen.BodiesPlacedByHit, lost.BodiesPlacedByHit, lost.BlindHitsPlaced));
+    }
+
     [Fact]
     public void ABuildingsHitIsKeptForItsStepOnly()
     {

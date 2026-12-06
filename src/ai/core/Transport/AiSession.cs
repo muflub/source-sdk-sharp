@@ -50,6 +50,9 @@ public sealed class AiCounters
     /// <summary>Ticks on which the main thread waited for a step old enough that its callouts were due (B.4's determinism).</summary>
     public long CalloutWaits { get; internal set; }
 
+    /// <summary>Steps the main thread waited for under <see cref="AiSession.Lockstep"/>: not finished when a later tick took them back.</summary>
+    public long LockstepWaits { get; internal set; }
+
     /// <summary>Steps handed over and not yet taken back (a pool's backlog).</summary>
     public int InFlight { get; internal set; }
 
@@ -133,6 +136,24 @@ public sealed class AiSession
 
     /// <summary>Where steps run. Changed only while no step is in flight (after <see cref="Drain"/> with wait, or <see cref="Abandon"/>).</summary>
     public IAiTransport Transport { get; set; }
+
+    /// <summary>
+    /// Lockstep (<c>ai_lockstep 1</c>): a step handed over at a tick is taken back at the first take-back of a later tick,
+    /// waited for if no worker has finished it, and never sooner. Pooled, when an intent lands is otherwise the wall clock's:
+    /// how far the workers got while the main thread ran the tick. On a timescaled server the ticks come faster than the
+    /// workers do, so its bots would act later in game time than at the real speed; in lockstep every intent lands one
+    /// tick after its step was handed over, at any speed and thread count. Inline it changes nothing: a step is done when handed over.
+    /// </summary>
+    public bool Lockstep { get; set; }
+
+    /// <summary>
+    /// Under <see cref="Lockstep"/>, pooled: the game's own work the brains ask for off the main thread (a jump planner),
+    /// settled each tick once the earlier ticks' steps are back and before this tick's are handed over. Null: none.
+    /// </summary>
+    public Action? LockstepSettle { get; set; }
+
+    // The tick of the newest Publish: in lockstep, the steps handed over at it are the next tick's to take back.
+    private Tick _publishing;
 
     public SnapshotRing Snapshots { get; }
 
@@ -257,6 +278,14 @@ public sealed class AiSession
     public void Publish(AiSnapshot snapshot)
     {
         Snapshots.Publish(snapshot);
+        _publishing = snapshot.Tick;
+        if (Lockstep && !Transport.Inline)
+        {
+            // Every step of an earlier tick back, then what they asked of the game's own workers answered.
+            Drain();
+            LockstepSettle?.Invoke();
+        }
+
         bool held = Stepping && StepTicks <= 0;
         if (!held)
             _sink.Snapshot(snapshot);
@@ -352,11 +381,18 @@ public sealed class AiSession
     /// <see cref="SpinWait.SpinUntil(Func{bool})"/>: a lambda over the peeked
     /// step is a closure made each time the drain loop's condition runs.
     /// </summary>
-    private static void WaitFor(BrainStepJob job)
+    private static void WaitFor(BrainStepJob job, bool lockstep = false)
     {
         SpinWait spin = default;
         while (job.State is JobState.Queued or JobState.Running)
-            spin.SpinOnce();
+        {
+            // A lockstep wait is due every tick and lasts microseconds: SpinOnce's Sleep(1) past its threshold would cost a
+            // whole millisecond (half a tick at eight times the speed), so it only yields.
+            if (lockstep)
+                spin.SpinOnce(sleep1Threshold: -1);
+            else
+                spin.SpinOnce();
+        }
     }
 
     /// <summary>Takes back every step handed over at or before <paramref name="through"/>, waiting for one that has not finished.</summary>
@@ -422,24 +458,32 @@ public sealed class AiSession
     /// still the slot's) and goes to the recording, its time to the counters.
     /// Stops at the first unfinished step. With <paramref name="wait"/> it
     /// waits for every step handed over (the facts and the replay tool; never
-    /// the game).
+    /// the game). In <see cref="Lockstep"/> it takes back every step handed
+    /// over before the newest published tick, waiting for one not finished,
+    /// and none handed over at that tick.
     /// </summary>
     public void Drain(bool wait = false)
     {
         while (_handed.TryPeek(out BrainStepJob? job))
         {
+            // In lockstep a step is due at the first take-back after its tick, and not before; inline it is done already.
+            bool lockstep = Lockstep && !wait && !Transport.Inline;
+            if (lockstep && job.Tick >= _publishing)
+                return;
             JobState state = job.State;
             if (state is JobState.Queued or JobState.Running)
             {
-                if (!wait)
+                if (!wait && !lockstep)
                     return;
+                if (lockstep)
+                    Counters.LockstepWaits++;
                 if (job.Lane.Start() && !Transport.Dispatch(job.Lane))
                 {
                     job.Lane.Idle();
                     throw new InvalidOperationException("a step waits on a transport that runs nothing");
                 }
 
-                WaitFor(job);
+                WaitFor(job, lockstep);
                 continue;
             }
 

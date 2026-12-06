@@ -74,6 +74,40 @@ public sealed class NavChangeTests : IDisposable
         return new LoadedNav(name, new NavFile(NavFile.Hull, $"maps/{name}.navhull", src, new NoSpace()), d, new MapEntities([], null), "bsp", "nav", false, 0);
     }
 
+    private sealed class CountedWork : IAiLockstepWork
+    {
+        public int Settles { get; private set; }
+
+        public void Settle() => Settles++;
+    }
+
+    /// <summary>
+    /// The session follows <c>ai_lockstep</c> with the game's lockstep work it was given: on, its settle is that work's,
+    /// and runs; off again, there is none (review r4-fast 1: the work reached no session in a game).
+    /// </summary>
+    [Fact]
+    public void FollowingLockstepWiresTheGamesWorkToTheSessionsSettle()
+    {
+        IEnginePlayers nobody = FakeEngine.Of<IEnginePlayers>((m, _) => m.Name == "GetHandle" ? EntityHandle.None : throw FakeEngine.Unasked(m));
+        var lockstep = DeclaredConVars.FreshAt<AiLockstepConVar>("1");
+        var work = new CountedWork();
+        var ai = new ServerAiSession(new Rooms(), new Game(), nobody, new Quiet(), DeclaredConVars.Fresh<AiThreadsConVar>(),
+                                     DeclaredConVars.FreshAt<AiSyncConVar>("0"), lockstepConVar: lockstep, lockstepWork: work);
+        Assert.Null(ai.Session.LockstepSettle);
+
+        ai.FollowSync();
+
+        Assert.True(ai.Session.Lockstep);
+        Assert.NotNull(ai.Session.LockstepSettle);
+        ai.Session.LockstepSettle!();
+        Assert.Equal(1, work.Settles);
+        var off = new ServerAiSession(new Rooms(), new Game(), nobody, new Quiet(), DeclaredConVars.Fresh<AiThreadsConVar>(),
+                                      DeclaredConVars.FreshAt<AiSyncConVar>("0"), lockstepConVar: DeclaredConVars.FreshAt<AiLockstepConVar>("0"), lockstepWork: work);
+        off.FollowSync();
+        Assert.False(off.Session.Lockstep);
+        Assert.Null(off.Session.LockstepSettle);
+    }
+
     private static ServerAiSession Session(Rooms nav, Quiet log)
     {
         IEnginePlayers nobody = FakeEngine.Of<IEnginePlayers>((m, _) => m.Name == "GetHandle" ? EntityHandle.None : throw FakeEngine.Unasked(m));

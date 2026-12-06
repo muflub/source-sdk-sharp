@@ -138,12 +138,13 @@ public sealed class TFPrefireTests
         Assert.False(Prefired(intents[^1]));
     }
 
+    /// <summary>Nearer than stock lets a rocket burst on the world (146; 250 u went once the user's ruling of 2026-11-27 took the 320 u near range away).</summary>
     [Fact]
     public void TooNearForItsOwnBlastItHolds()
     {
         TFField f = Sure();
         SelfState self = TFField.Self(Mid);
-        SeeThenLose(f, self, 250f);
+        SeeThenLose(f, self, 120f);
         Assert.DoesNotContain(Run(f, _ => self, 12), Prefired);
         Assert.True(Refused(f, TFPrefireRefusal.Near) > 0);
     }
@@ -300,6 +301,32 @@ public sealed class TFPrefireTests
     {
         TFField f = Fired((f, k) => k == 4 ? [AiEvent.HitSeen(f.Bot, new Tick(f.Tick + 1), Enemy, default, 60f, HitCues.Number)] : []);
         Assert.Equal((1, 0, 0), (f.Decider.PrefireHits, f.Decider.PrefireSelfHurt, f.Decider.PrefireKills));
+    }
+
+    /// <summary>A splash round the corner is a hit sound naming nobody (lane r3hit's sense): it is a hit, though no body was shown.</summary>
+    [Fact]
+    public void AHitNobodyWasSeenToTakeInTheRocketsWindowIsAHitAndNoBodyHit()
+    {
+        TFField f = Fired((f, k) => k == 4 ? [AiEvent.HitSeen(f.Bot, new Tick(f.Tick + 1), ActorId.None, Mid + new AiVector(600f, 0f, 0f), 0f, HitCues.Ding | HitCues.Placed)] : []);
+        Assert.Equal((1, 0), (f.Decider.PrefireHits, f.Decider.PrefireBodyHits));
+    }
+
+    [Fact]
+    public void AnEnemysBodyShownHurtInTheRocketsWindowIsABodyHitToo()
+    {
+        TFField f = Fired((f, k) => k == 4 ? [AiEvent.HitSeen(f.Bot, new Tick(f.Tick + 1), Enemy, default, 60f, HitCues.Number)] : []);
+        Assert.Equal((1, 1), (f.Decider.PrefireHits, f.Decider.PrefireBodyHits));
+    }
+
+    /// <summary>A hit nobody was seen to take before the rocket went is none of the rocket's.</summary>
+    [Fact]
+    public void AHitNobodyWasSeenToTakeBeforeTheRocketIsNotItsHit()
+    {
+        TFField f = Sure();
+        SeeThenLose(f, TFField.Self(Mid), 600f);
+        f.StepHearing(TFField.Self(Mid), null, [AiEvent.HitSeen(f.Bot, new Tick(f.Tick + 1), ActorId.None, Mid + new AiVector(-600f, 0f, 0f), 0f, HitCues.Ding | HitCues.Placed)]);
+        FireOnce(f, 30, (_, _) => []);
+        Assert.Equal((1, 0), (f.Decider.PrefireRockets, f.Decider.PrefireHits));
     }
 
     [Fact]

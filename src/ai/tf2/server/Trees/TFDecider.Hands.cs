@@ -1,6 +1,16 @@
+using SourceSharp.Abi;
+using TF2.Server.Projectiles;
+using TF2.Shared.Combat;
 using TF2.Shared;
 
 namespace SourceSharp.Ai.TF2.Trees;
+
+/// <summary>
+/// <c>ai_tf_soldier_rocket_selfdmg_max</c>: above 0, a Soldier bot fires no rocket whose expected self-damage is over it
+/// (<see cref="TFDecider.RocketSelfDamageMax"/>); 0, as shipped, no cap. Read when a bot is added.
+/// </summary>
+[ConVar("ai_tf_soldier_rocket_selfdmg_max", "0", Help = "Above 0: a Soldier bot fires no rocket whose expected self-damage is over this; 0: no cap (the 50 health floor alone); for bots added afterwards", Flags = ConVarFlags.Cheat)]
+public sealed class TFSoldierRocketSelfDamageMaxConVar : FloatConVar { }
 
 /// <summary>
 /// The general hands (plan_bots_teams_tf2 C.3, P6 step 6; moved out of the Soldier's file for P7): fire at what is
@@ -110,6 +120,85 @@ public sealed partial class TFDecider
     /// <summary>Whether the bot holds its primary: for a Soldier, its launcher, whichever it carries (the rocket jump's own read).</summary>
     private bool HoldingLauncher => PrimaryKind >= 0 && _self.ActiveWeapon == PrimaryKind;
 
+    /// <summary>
+    /// A Soldier's rocket close by (the user's ruling, 2026-11-27: "The soldier should fire close even if taking a small amount
+    /// of damage"): fired when what its blast is expected to take off him leaves at least this (<see cref="Jump.JumpHealthRule.HardFloor"/>,
+    /// 50: a rocket's splash at the edge of its radius with a margin, the least a planned jump may land with). Stock's bot has
+    /// no health rule for a close shot; it fires at a player or a sentry however near (tf_bot_behavior.cpp:1421-1443).
+    /// </summary>
+    public const float CloseRocketHealthFloor = Jump.JumpHealthRule.HardFloor;
+
+    /// <summary>The stock launcher's rocket (tf_weapon_rocketlauncher.txt's Damage); the kit's share scales it (<see cref="BlastCostShare"/>).</summary>
+    public const float StockRocketDamage = 90f;
+
+    /// <summary>
+    /// What a rocket bursting <paramref name="blastDistance"/> from the bot's body takes off him, as stock deals a Soldier his own
+    /// blast: the attacker's own radius (<c>TF_ROCKET_RADIUS_FOR_RJS</c>, 121, tf_weaponbase_rocket.h:25) with the launcher's half
+    /// falloff (<c>DMG_HALF_FALLOFF</c>, <see cref="TFRadiusDamage.AtDistance"/>), nothing past it; scaled by the kit's share for
+    /// a shot (<see cref="ShotCostShare"/>: the Rocket Jumper's none, the Direct Hit's 1.25; not the Gunboats' 0.4, which a
+    /// blast that hurts someone else does not get) and, in the air, by <c>tf_damagescale_self_soldier</c>
+    /// (0.6, tf_player.cpp:8921, :9155).
+    /// </summary>
+    private float ShotCostShare => Kit is { } kit ? Nav.TFJumpBudget.ShotShare(kit.Kit) : 1f;
+
+    public float RocketSelfDamage(float blastDistance)
+    {
+        float radius = TFProjectileDefs.RocketRadiusForRocketJumps;
+        if (blastDistance >= radius)
+            return 0f;
+        float damage = StockRocketDamage * ShotCostShare;
+        float falloff = TFRadiusDamage.Falloff(DamageType.Blast | TFDamageBits.HalfFalloff, damage, radius);
+        float self = TFRadiusDamage.AtDistance(damage, radius, falloff, blastDistance);
+        return (_self.Flags & SelfFlags.Grounded) != 0 ? self : self * TFRadiusDamage.DamageScaleSelfSoldier;
+    }
+
+    /// <summary>
+    /// How far a burst at <paramref name="at"/> is from the bot as the game scores a player's blast: the nearer of his origin
+    /// and his body's middle (<see cref="TFRadiusDamage.VictimDistance"/>, stock's tf_gamerules.cpp:5803-5806).
+    /// </summary>
+    public float BlastDistance(AiVector at) => MathF.Min(_self.Origin.DistanceTo(at), BodyMiddle.DistanceTo(at));
+
+    /// <summary>What a burst at <paramref name="at"/> is expected to take off him (<see cref="RocketSelfDamage"/> at <see cref="BlastDistance"/>).</summary>
+    public float RocketSelfDamageAt(AiVector at) => RocketSelfDamage(BlastDistance(at));
+
+    /// <summary>
+    /// How much nearer than its aim a rocket at someone bursts (review r4-hit finding 1): on the near face of his hull, half a
+    /// standing player's 48 u width short of his middle.
+    /// </summary>
+    public const float CloseRocketHullMargin = 24f;
+
+    /// <summary>How far the Soldier closes on the burst over a close rocket's flight: his 240 u/s run over about an eighth of a second.</summary>
+    public const float CloseRocketClosingMargin = 30f;
+
+    /// <summary>The margin of a rocket at someone in sight: the hull's and the closing's.</summary>
+    public const float CloseRocketShotMargin = CloseRocketHullMargin + CloseRocketClosingMargin;
+
+    /// <summary>
+    /// Whether a Soldier may fire a rocket aimed at <paramref name="at"/>: what it is expected to take off him, with the burst
+    /// <paramref name="margin"/> nearer than the aim (<see cref="CloseRocketShotMargin"/> at someone, <see cref="CloseRocketClosingMargin"/>
+    /// at a floor), leaves him <see cref="CloseRocketHealthFloor"/> on his HUD's health. A kit whose blasts cost him nothing
+    /// is never refused for nearness.
+    /// </summary>
+    public bool CloseRocketPays(AiVector at, float margin)
+    {
+        float self = RocketSelfDamage(MathF.Max(0f, BlastDistance(at) - margin));
+        if (self <= 0f)
+            return true;
+        if (RocketSelfDamageMax > 0f && self > RocketSelfDamageMax)
+            return false;
+        return _self.Health - self >= CloseRocketHealthFloor;
+    }
+
+    /// <summary>
+    /// The most one rocket's expected self-damage may be (<c>ai_tf_soldier_rocket_selfdmg_max</c>, review r4-hit finding 3:
+    /// a reading of the ruling's "a small amount" the user has not made); 0, as shipped, is no cap: only
+    /// <see cref="CloseRocketHealthFloor"/> bounds it.
+    /// </summary>
+    public float RocketSelfDamageMax { get; set; }
+
+    /// <summary>Close shots refused by <see cref="CloseRocketPays"/>, in sight (the hands) and at a believed place (the prefire).</summary>
+    public int CloseRocketRefusals { get; private set; }
+
     /// <summary>Whether the weapon in hand is the kit's melee: it is fought at reach, not at range.</summary>
     private bool HoldingMelee => Kit is { } kit && kit.TryWielded(TFLoadoutSlot.Melee, out Senses.TFKitItem m) && m.WeaponKind == _self.ActiveWeapon;
 
@@ -196,7 +285,10 @@ public sealed partial class TFDecider
         _look = new LookIntent(LookKind.Actor, aim, _target.Id, feet ? AimPoint.Feet : AimPoint.Body, lead, 0);
 
         float reach = HoldingMelee ? MeleeReach : _self.ActiveWeapon == _shotgun ? ShotgunReach : FireReach;
-        if (_targetDist > reach || (splash && _targetDist < SelfBlastUnits) || (own.HasClip && _self.Clip <= 0))
+        // A Soldier's rocket by what its blast would take off him (the user's ruling of 2026-11-27); any other flat blast as before.
+        bool tooNear = splash && (_class == TFClass.Soldier ? !CloseRocketPays(aim, CloseRocketShotMargin) : _targetDist < SelfBlastUnits);
+        CloseRocketRefusals += tooNear && _class == TFClass.Soldier && _targetDist <= reach ? 1 : 0;
+        if (_targetDist > reach || tooNear || (own.HasClip && _self.Clip <= 0))
             return;
         _action = new ActionIntent(ActionKind.Fire, FireStyle.Spray, 0, 0);
         Shots++;

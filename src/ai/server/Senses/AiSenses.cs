@@ -19,7 +19,8 @@ namespace SourceSharp.Ai.Server.Senses;
 [SideService(Side.Server)]
 public sealed class ServerAiSession(IAiNavigation nav, IBotGame game, IEnginePlayers players, ILog log, AiThreadsConVar threads,
                                    AiSyncConVar syncConVar, SourceSharp.Ai.Server.Skills.ISkillCurveSource? curves = null,
-                                   SourceSharp.Ai.Server.Experience.ExperienceService? experience = null) : IGameLifecycle
+                                   SourceSharp.Ai.Server.Experience.ExperienceService? experience = null,
+                                   AiLockstepConVar? lockstepConVar = null, IAiLockstepWork? lockstepWork = null) : IGameLifecycle
 {
     private readonly AiWorkerPool _pool = new() { CpuClock = ThreadCpuClock.Micros() };
     private readonly InlineTransport _inline = new();
@@ -82,9 +83,17 @@ public sealed class ServerAiSession(IAiNavigation nav, IBotGame game, IEnginePla
         Session.Transport = sync ? _inline : _pooled ??= new PooledTransport(_pool);
     }
 
-    /// <summary>Follows <c>ai_sync</c>: a change takes effect at the next tick's senses.</summary>
+    /// <summary>Follows <c>ai_sync</c> and <c>ai_lockstep</c>: a change takes effect at the next tick's senses.</summary>
     public void FollowSync()
     {
+        bool lockstep = lockstepConVar?.Value ?? false;
+        if (lockstep != Session.Lockstep)
+        {
+            Session.Lockstep = Drives.Lockstep = lockstep;
+            Session.LockstepSettle = lockstep && lockstepWork is not null ? lockstepWork.Settle : null;
+            log.Msg(lockstep ? "[SourceSharp/Ai] the AI runs in lockstep (ai_lockstep 1)\n" : "[SourceSharp/Ai] the AI takes back what its workers finished (ai_lockstep 0)\n");
+        }
+
         if (syncConVar.Value != Sync)
         {
             SetSync(syncConVar.Value);

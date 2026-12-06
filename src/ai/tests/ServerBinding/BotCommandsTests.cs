@@ -111,6 +111,19 @@ public class BotCommandsTests
         Assert.Equal(0L, bots.Applier.Refused(IntentRefusal.UnknownBot) + bots.Applier.Refused(IntentRefusal.StaleSerial));
     }
 
+    /// <summary>
+    /// A scripted act given a point looks at it (lane r4hit: the corner scenario's aim, which the view read just after a
+    /// teleport cannot give: the eye can still be the old); without one it looks 1,000 u along the view.
+    /// </summary>
+    [Fact]
+    public void AScriptedActGivenAPointLooksThere()
+    {
+        var self = new BotSelfFacts(true, false, new AiVector(10f, 20f, 0f), new AiVector(10f, 20f, 64f), new AiAngles(0f, 90f, 0f));
+        AiVector plain = AiBots.ScriptedLook(self, null), given = AiBots.ScriptedLook(self, new AiVector(385f, 440f, 16f));
+        Assert.True(plain.DistanceTo(new AiVector(10f, 1020f, 64f)) < 0.5f, $"the control: along the view, north ({plain})");
+        Assert.Equal(new AiVector(385f, 440f, 16f), given);
+    }
+
     /// <summary>An engine interface the commands must not reach: any call is a failure.</summary>
     public class Unasked : DispatchProxy
     {

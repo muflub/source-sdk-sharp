@@ -58,6 +58,35 @@ Entries by owner (the file keeps its order; this is the index):
 - **Not open work**: the rulings and divergences kept only here, and the
   closed entries still cited, in the last two sections.
 
+## Bot games faster than real time (lane r4fast, 2026-11-28)
+
+Measured at 3e782abf80 (debug), cp_granary and ctf_2fort, 8 bots, `tools/ai-tf-class --class soldier`, six runs an arm
+(`.scratch/r4eq2` in the lane's worktree). A dedicated server in lockstep plays as the listen server does at the real
+speed on ctf_2fort (stuck lines 23±6 against 25±5, kills 13.5±3.3 against 11.7±3.5); at host_timescale 8 (5.6-6.4 times
+the real speed) ctf_2fort's bots were stuck 43±21 times. Owner: whoever takes bot-game speed next.
+
+- The engine runs several ticks a frame once a dedicated server is behind its timescale: `ai.budget.frames` against
+  ticks was 399/400 at 1, 786/802 at 2, 774/1603 at 4 and 40/2002 at 8 (the engine's `numticks`, up to
+  `MAX_FRAMETIME * host_timescale`). Work done once a frame then falls behind: `PlayerClientData` runs every player's
+  `PreThink` at `OnPreClientUpdate` (`src/server/managed/PlayerClientData.cs`), once a frame where stock's runs once a
+  usercmd, and `serverGameDLL->Think` (the managed `EngineThink`) is the final tick's. **Next:** the engine's
+  `IVEngineServer::SetDedicatedServerBenchmarkMode(true)` runs one tick a frame with no wait (it also sets `sv_stressbots 1`, to put back): a FORWARD row on `EngineServerVtbl` and a cheat
+  command to set it, in place of host_timescale.
+- Stock's `CheckStuck` throttles its unstick tries by the wall clock (`engine->Time()`, `Movement.cs`
+  `CheckStuckMinTime`, the `Time` forward row), so at N times the speed a wedged player tries 1/N as often a game
+  second: the doors of 2fort's spawns held bots at timescale 8. **Next:** in the fast mode above, the movement's time
+  from the game's clock.
+- `PlayerClientData`'s once-a-frame `PreThink` is a divergence from stock at the real speed
+  too, wherever a frame runs two ticks (a listen server at fps_max 60 under 66.7 ticks a second). **Next:** read stock's
+  `CBasePlayer::PreThink` callers and move it to the player's command.
+- `make headless` and `make dedicated` build the tree first (`$(CONFIG)` prerequisite), so games launched together race
+  one dotnet build: one of 16 concurrent dedicated games died in `GenerateRuntimeConfigurationFiles` (IOException),
+  and after a commit every launch rebuilds (the build stamp). **Next:** a launch target with no build prerequisite for
+  the tools, which build once before a batch.
+- Concurrent games of one tree append to one `mods/<id>/console.log`, so a run's line counts (`object_destroyed_lines`,
+  `<arm>.stuck.log`) include the other games' lines; the per-bot counts of `/ai/classes` are each game's own.
+  **Next:** an instance's console log of its own, read by `Game.lines`.
+
 ## TF2 bots: batch 13's open items (2026-11-27)
 
 From batch 13's lane reviews (round 2 wave 3), one row each with its change pointer. Owner: the class lane named.
@@ -90,6 +119,48 @@ lane named.
 - r3spy: the sap's look by recognition time (`TFSpySap.cs`, `SapLookSeconds`: the bot's recognition and 0.1 s, the
   landing's change for the lane's fixed 0.75 s) is unmeasured live; under the fixed 0.75 s the unguarded-nest arm
   went from 3.5 to 0.5 saps a run, so re-measure that arm and the guarded one on one build.
+- r3spy: stock names the scorer's Medic as `object_destroyed`'s assister when no sapper is on (`tf_obj.cpp:2357-2366`);
+  the port names only the sapper's owner (`TFObjectAnnouncer.KilledBy`, `TFBaseObject.cs`).
+- r3spy: the Engineer's `engineer.sentry_up_s` counts a sapped gun's time as up (`TFEngineer.cs`); skip it while sapped.
+- r3spy: the Engineer-first hold ignores the let-go (`TFSpySap.cs`, `EngineerFirst`): an Engineer between and facing the
+  Spy holds the sap with no swing while he stands there, where stock suspends into `CTFBotSpyAttack`.
+- r3spy: Your Eternal Reward's weight, 0.05 like the Kunai's and the Cloak and Dagger's; the lane recommends 0.10
+  (`TFSpy.cs`, the table of `e2f49e55c0`).
+- r4hit: a sentry is learnt from a hit (`SentriesFoundByHit`) only when the hit's number shows over it while the bot's
+  sight line to it is blocked (the number's line is brush-only, tf_hud_account.cpp:622-625; sight's mask stops at
+  props and moveables, not players). Building hits are told since the hurt-hook fix (pinned ctf_2fort Demoman/Engineer,
+  6 runs an arm: 8 and 3 building hits, against 0), but none found a sentry the bot had not seen, and no live stage has
+  yet hidden one from sight and shown its number (a spawned prop_dynamic crate in front of it did not).
+- r4hit: the hit shot's repeat at the same floor misses a body its first blast threw (`hitcorner`, Soldier 600 u off:
+  8 hit-shot rockets, 0 hits). Aim the repeat where the body was thrown (the blast's push from the hit place), or
+  let it go to the search.
+- r4hit: one HL2MP A/B of the sense (the r3hit row's last part), not run.
+- r4hit (review r4-hit, small): the close-rocket rule's 0.6 applies whenever the Soldier is not grounded
+  (`TFDecider.RocketSelfDamage`); the game also needs him out of water (`TFRadiusDamage.cs:804`, stock
+  tf_player.cpp:8921), so a swimming Soldier's blast is underestimated by 40%. Read a water flag from his HUD.
+- r4hit (review): the prefire's costly branch (`TFDecider.Prefire.cs`, `costly`) was nearly unreachable when measured
+  from the body middle alone; the feet distance and the 30 u closing margin now reach it (fact
+  `AHitShotThatWouldBurstInsideTheRadiusAfterHisClosingIsRefusedUnderTheFloor`). Check it still counts as the review
+  meant once a live corner run with the margin is taken.
+- r4hit (review): `_hitShotNext` is set only after a hit-shot rocket (`TFDecider.Prefire.cs`); a blind hit made by a
+  belief rocket or one fired in sight is drawn inside the launcher's refire, and the press is held until it fires (at
+  most a give-up). Set it from any rocket of the launcher.
+- r4hit (review): the point-blank swap (`TFSoldierPlay.FightHands`) tests the target's place, the engage the led, erred
+  aim; no fact fails without the swap's new rule (`r-swap-160` is green, equivalent only while the engage fires
+  first). Give the swap the engage's aim point and a fact where the engage is held for another reason.
+- r4hit (review): a blind hit whose place is refused (Turn, Near) holds the belief and danger shots for the hit's
+  1.5 s (`TFDecider.Prefire.cs`, `hitFirst` returns before the other arms); fall through to them when the hit's
+  place is not in reach.
+- r3med: the spawn-room class re-evaluation (stock's `tf_bot_reevaluate_class_in_spawnroom`,
+  `tf_bot_behavior.cpp:152-173`), without which the Medic's class keep never acts (`TFMedicClassKeep.cs`).
+- r3med: the Medic's `Push()` (`TFMedicHeal.cs`, the Über pop's push) changed as the lane's hand-back proposes.
+- r3med: a Pocket whose beam is lost with his Medic out of view holds 5 s at his own last beamed place
+  (`TFMedicPocket.cs`, `MedicPlace`, `GoPocketPlace`); he should look for the Medic, or let go.
+- r3med: the Pocket's jump hold refuses a blast link after `JumpPays` accepted it, so the route is not told
+  (`TFDecider.Soldier.cs`, `PocketHoldsJump`); tell it through `Jumps.Floor`/`LinkRefused`, or veto only the book's jumps.
+- r3med: no hysteresis at the beam's 450 u reach (`TFMedicPocket.cs`): hold a taken pocket to `BeamHold` (540 u).
+- landing: the Demoman's sentry laying could end on the feed's building line (`AiEventKind.BuildingDestroyed`, now
+  fired) instead of two unseen sets (`TFDemomanSentry.cs`, the `LayingEnds` divergences row).
 
 ## Two derived jump edges on ctf_2fort no body can take (2026-11-24)
 

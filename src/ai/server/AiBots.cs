@@ -304,29 +304,36 @@ public sealed class AiBots : IFrameLifecycle
     /// A scripted action for the bot called <paramref name="name"/> (the
     /// scenario harness's, §6.6): fire for <paramref name="seconds"/>, stand
     /// doing nothing for as long (<see cref="ActionKind.None"/>), or a one-shot
-    /// reload or weapon select, holding where it stands and looks.
+    /// reload or weapon select, holding where it stands and looking where it
+    /// looks, or at <paramref name="lookAt"/> when given (a scenario's aim that a
+    /// view read just after a teleport cannot give: the eye can still be the old).
     /// </summary>
-    public string? Act(string name, ActionKind kind, float seconds, int slot)
+    public string? Act(string name, ActionKind kind, float seconds, int slot, AiVector? lookAt = null)
     {
         int at = _bots.FindIndex(b => string.Equals(b.Name, name, StringComparison.OrdinalIgnoreCase));
         if (at < 0)
             return $"no bot called '{name}'";
         AiBot bot = _bots[at];
-        BotSelfFacts self = _self.Read(_applier.PlayerOf(bot.Id));
-        float yaw = self.View.Yaw * (MathF.PI / 180f), pitch = self.View.Pitch * (MathF.PI / 180f);
-        AiVector lookAt = self.Eye + new AiVector(MathF.Cos(yaw) * MathF.Cos(pitch), MathF.Sin(yaw) * MathF.Cos(pitch), -MathF.Sin(pitch)) * 1000f;
+        AiVector looks = ScriptedLook(_self.Read(_applier.PlayerOf(bot.Id)), lookAt);
         int tick = _frame.TickCount();
         int until = tick + (kind is ActionKind.Fire or ActionKind.None ? Math.Max(1, (int)MathF.Round(seconds / 0.015f)) : 2);
         _acts.RemoveAll(a => a.Bot == bot.Id);
         _gotos.RemoveAll(g => g.Bot == bot.Id);
         _drives.RemoveAll(d => d.Bot == bot.Id);
-        _acts.Add(new ScriptedAct(bot.Id, until, lookAt, kind switch
+        _acts.Add(new ScriptedAct(bot.Id, until, looks, kind switch
         {
             ActionKind.Fire => new ActionIntent(ActionKind.Fire, FireStyle.Tap, 0, 0),
             ActionKind.None => ActionIntent.None,
             _ => new ActionIntent(kind, FireStyle.Tap, slot, ++_oneShot),
         }));
         return null;
+    }
+
+    /// <summary>Where a scripted act looks: at <paramref name="lookAt"/> when given, else 1,000 u along the view from the eye.</summary>
+    public static AiVector ScriptedLook(in BotSelfFacts self, AiVector? lookAt)
+    {
+        float yaw = self.View.Yaw * (MathF.PI / 180f), pitch = self.View.Pitch * (MathF.PI / 180f);
+        return lookAt ?? self.Eye + new AiVector(MathF.Cos(yaw) * MathF.Cos(pitch), MathF.Sin(yaw) * MathF.Cos(pitch), -MathF.Sin(pitch)) * 1000f;
     }
 
     private readonly List<ScriptedAct> _acts = new();

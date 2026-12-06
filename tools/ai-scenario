@@ -12,6 +12,9 @@
   tools/ai-scenario prefire [--trials 30] [--skills skills=a,b,...] [--config debug] [--keep]
   tools/ai-scenario camp [--minutes 5] [--config debug] [--keep]
   tools/ai-scenario spectator [--config debug] [--keep]
+  tools/ai-scenario hitcorner [--trials 20] [--arms 1,0] [--seconds 10] [--soldier 700,232] [--config debug] [--keep] [--listen | --timescale N]
+  tools/ai-scenario sentrykill [--config debug] [--keep] [--listen | --timescale N]
+  tools/ai-scenario --self-test
 
 Starts a headless game on the map (`make headless`, its own instance, temp
 dir, dev-API directory and port), records the AI session (`ai_record`), adds
@@ -24,7 +27,16 @@ scripted target through the bots' own command path (`ai_bot_act`,
                                         expects), the hearing truth lines, the
                                         map source's sha256 and ai.sense.us
 
-which the scenario facts replay (SsAiScenarioTests). The map is per-tree
+which the scenario facts replay (SsAiScenarioTests). NEVER compare a dedicated server's number with an earlier listen
+server's (or the reverse): they are separate baselines (lane r4fast's cp_granary arms differed), and a report names its
+mode. Each game writes its console to a log of its own (+con_logfile ssg-<port>-<token>.log, removed at stop), so games
+of one tree at once count only their own lines. The bot-only scenarios (hitcorner, sentrykill) run on a dedicated
+server with no client by default (`make dedicated`, the same instance, temp dir, dev-API directory and port; `--listen`
+for the listen server, `--dedicated` says the default); every other scenario has the listen client in it (a scripted
+player, the spectator, or an actor the bots sense in a committed recording) and refuses --dedicated. `--timescale N` runs a dedicated server at
+host_timescale N (not proven to play the same above 1: tools/ai-tf-class's DEFAULT_TIMESCALE), its AI in lockstep
+(ai_lockstep 1) above 1 only; the two scenarios wait and time out in game time (Game.sleep and Game.now, the server's tick), so their
+seconds are game seconds at any speed. The map is per-tree
 build output: `make map MAP=ss_ai_<name>` first; a missing map is a failure.
 The game is killed by its PID at the end (--keep leaves it up).
 
@@ -63,10 +75,28 @@ scripted client. Both are read with `tools/ai-replay tactics`, which they call.
 `spectator` (§4.1, ruling 2026-11-02): the client plays until a bot knows it, goes to
 spectate, is flown through the bots, then comes back: while it watches no bot may list it,
 be about it or hit it; back in play one must take it up. Exit 1 if any fails.
+
+`hitcorner` (lane r4hit, the bots' hit feedback): the tf2 mod on ss_ai_tf_jump (`make map MAP=ss_ai_tf_jump`,
+`make ai-nav-tf MAP=ss_ai_tf_jump`), a red Soldier and a blue Heavy, the flags and the capture zone removed (nothing
+on the bots' HUD). Each trial respawns both (full health, a full clip), holds the Heavy just inside the low lane, round
+the west end of the wall between the lanes, and puts the Soldier in the run lane looking at the court's floor by the
+wall's end, the Heavy out of its sight; it fires one rocket there and is let go for --seconds. It is told nothing else.
+One game per arm (`ai_bot_hit_use` 1 or 0), each --trials trials. Per trial, from /ai/hits, /ai/prefire, the Soldier's
+doing record and the Heavy's health: the hits told and how (a number, or the hit sound naming nobody), the hits placed
+(bodies, blind), the searches of a hit's place begun and reached, the hit shots' chances, aims and rockets, the
+prefire's rockets and hits, the Soldier's branches, and its next damage on the Heavy after the first rocket's and how
+long until it. Writes bin/<config>/ai-hitcorner/<utc>-<sha>/use<N>.jsonl and prints a table per arm.
+
+`sentrykill` (lane r4hit): the tf2 mod on ss_ai_tf_jump, a red Soldier and a blue Engineer; once the Engineer's sentry
+stands, he is held, and the Soldier (held looking away until then) is put down the run lane facing it and fires at its
+base until it falls. Prints what the console and /ai/hits showed: the "[TF2/Build] object_destroyed:" line (exit 1
+without it), the building lines, the hits told meanwhile (buildings: the hits on it the Soldier's client showed), what
+the Soldier remembered of sentries before his first rocket, and his own row after (sentries_known, sentries_found).
 """
 import collections
 import hashlib
 import json
+import math
 import os
 import random
 import re
@@ -85,13 +115,128 @@ def sha256(path):
         return hashlib.sha256(f.read()).hexdigest()
 
 
+# A tool's dedicated server (`dedicated=True`): `make dedicated`'s recipe with these flags in place of DEDICATED_ARGS. The
+# listen server's are `make headless`'s RUN_ARGS; a dedicated server has no window, no client and no GPU, so it carries
+# none of the client's (-windowed, -novid, -background, +fps_max) and is not sourced through tools/gpu-offload.
+#   -instance -toolgame   a game dir of its own and no file of the user's play, as every tool's game (tools/local_launch.py)
+#   +sv_lan 1             a LAN server: no Steam game-server logon, nothing advertised
+#   +sv_cheats 1          the scenarios' and harnesses' cheat commands (ai_bot_act, host_timescale)
+DEDICATED_FLAGS = "-debugapi -debugapisocket -condebug -nomessagebox -nocrashdialog -assertlog -instance -toolgame +sv_lan 1"
+# The server's tick, TF2's and HL2MP's (66.7 a second): game time is ticks times this, at any host_timescale.
+TICK_S = 0.015
+# The game executables a Game may kill by its PID: the listen server's and the dedicated server's.
+GAME_EXES = (b"hl2_linux64", b"srcds_linux64")
+
+
+def game_log_name(port, token):
+    """The game's own console log (+con_logfile), a name no other game of the tree uses: console.log is the tree's,
+    appended to by every game started from it at once, so lines counted from it were other games' too (review r4-fast 4)."""
+    return "ssg-%s-%s.log" % (port, token)
+
+
+def launch_command(root, config, map_name, port, extra="", mod=None, dedicated=False, logfile=None):
+    """The make command line that starts a scenario's game: `make headless` (a listen server and its client) or, with
+    dedicated, `make dedicated` (no client); with logfile, the game also writes its console to a file of its own."""
+    tail = "+maxplayers 8 +sv_cheats 1%s%s" % (" " + extra if extra else "", " +con_logfile " + logfile if logfile else "")
+    if dedicated:
+        return ["make", "-C", root, "dedicated", "CONFIG=" + config, "DEDICATED_MOD=" + (mod or "test"), "DEDICATED_MAP=" + map_name,
+                "DEDICATED_PORT=" + str(port), "DEDICATED_ARGS=%s %s" % (DEDICATED_FLAGS, tail)]
+    args = "$(RUN_ARGS) -assertlog -port %s %s" % (port, tail)
+    return ["make", "-C", root, "headless", "CONFIG=" + config, "MAP=" + map_name, "HEADLESS_ARGS=" + args] + (["RUN_MOD_ID=" + mod] if mod else [])
+
+
+def ready_patterns(map_name, dedicated=False):
+    """The console lines a started game has printed once it is ready: the bots know the map, and on a listen server its
+    own client is in (a dedicated server has none)."""
+    know = r"\[SourceSharp/Ai\] %s: the bots know" % re.escape(map_name)
+    return [know] if dedicated else [know, r"client 1 active"]
+
+
+def is_game(cmdline):
+    """Whether a process's /proc cmdline is a game's (a listen or a dedicated server's): what stop() may kill."""
+    return any(exe in cmdline for exe in GAME_EXES)
+
+
+def wait_ticks(seconds):
+    """A game-time wait's length in server ticks: at least one."""
+    return max(1, int(round(seconds / TICK_S)))
+
+
+def wait_wall(ticks, timescale):
+    """The wall-clock cap of a wait of `ticks` at `timescale`: four times its length at that speed, plus 30 s for a stalled
+    frame, at most the dev API's 600 s (a longer wait is asked for in pieces)."""
+    return min(600.0, ticks * TICK_S / timescale * 4.0 + 30.0)
+
+
+# The dev API's longest /wait (DebugApiServer.MaxWaitTicks): a longer one is refused with a 400.
+MAX_WAIT_TICKS = 100000
+# How long one dev-API read may take before curl gives up on a game that stopped answering its socket.
+READ_MAX_S = 120.0
+
+
+def wait_pieces(ticks, timescale):
+    """A game-time wait of `ticks` as the /wait pieces it is asked in: each at most MAX_WAIT_TICKS and short enough that
+    its wall cap (wait_wall) stays under the dev API's 600 s."""
+    piece = max(1, min(MAX_WAIT_TICKS, int(600.0 / 4.0 * timescale / TICK_S)))
+    pieces = []
+    while ticks > 0:
+        pieces.append(min(ticks, piece))
+        ticks -= pieces[-1]
+    return pieces
+
+
+def curl_argv(sock, path, max_time):
+    """A dev-API read's curl line: bounded by --max-time, so a game that stops answering fails the read, never hangs it."""
+    return ["curl", "-s", "--max-time", "%g" % max_time, "--unix-socket", sock, "http://x" + path]
+
+
+def mode_label(dedicated, timescale, lockstep):
+    """What kind of game a number came from, for report.json's "mode": "listen", or "dedicated ts N" with " lockstep" when
+    the AI ran in it. Numbers of different modes are separate baselines, never compared with each other."""
+    if not dedicated:
+        return "listen" + (" lockstep" if lockstep else "")
+    return "dedicated ts %g%s" % (timescale, " lockstep" if lockstep else "")
+
+
+def lockstep_for(dedicated, timescale, lockstep=None):
+    """Whether a game runs the AI in lockstep (ai_lockstep 1): as asked, else on a dedicated server faster than the real
+    speed only. Lockstep lands each intent a tick later than the pooled game does at the real speed and is never late, so
+    at timescale 1 it is off: the dedicated game's AI timing is then the listen game's (review r4-fast finding 2)."""
+    return dedicated and timescale != 1.0 if lockstep is None else bool(lockstep)
+
+
+def own_level(counters, map_name):
+    """Whether a game's own /ai/counters say its level is up: its navigation is this map's and built. The console log is the
+    tree's, appended to by every game started from it, so another game's "the bots know" line is no proof of this one's."""
+    return (isinstance(counters, dict) and str(counters.get("nav.map", "")).lower() == map_name.lower()
+            and counters.get("nav.building") == 0 and counters.get("nav.cells", 0) > 0)
+
+
+def links_settled(state):
+    """Whether a TF2 level's blast links (/ai/jumps "links.state") are done being found: read, found or faulted. Found on a
+    worker at the level's start, 10.8 s for cp_granary with no cache; a timescaled game set going before them would play
+    eight times as many game seconds without them."""
+    return isinstance(state, str) and state.startswith(("read from the cache", "found", "faulted"))
+
+
+def next_sample_tick(tick0, k):
+    """The server tick of the k-th game second after tick0: when a once-a-game-second sampler reads next."""
+    return tick0 + int(round(k / TICK_S))
+
+
 class Game:
-    def __init__(self, map_name, config, extra="", mod=None):
+    def __init__(self, map_name, config, extra="", mod=None, dedicated=False, timescale=1.0, lockstep=None):
         self.map = map_name
         self.config = config
         self.extra = extra
         # The mod to launch (make's RUN_MOD_ID); None is the Makefile's own (the test mod).
         self.mod = mod
+        # A dedicated server (no client) in place of the listen server: only for bot-only games, which read nothing of a client.
+        self.dedicated = dedicated
+        # host_timescale: game seconds per wall second (a cheat; the scenarios' line sets sv_cheats 1). The harnesses wait
+        # in game time (sleep, now, until_tick), so a run's length and its waits are the same game seconds at any speed.
+        self.timescale = float(timescale)
+        self.lockstep = lockstep_for(dedicated, self.timescale, lockstep)
         self.api_dir = os.environ.get("AI_SCENARIO_API_DIR", "/tmp/ss-ais-%s" % USER)
         self.tmp = os.environ.get("AI_SCENARIO_TMPDIR", "/tmp/ss-ais-tmp-%s" % USER)
         self.port = os.environ.get("AI_SCENARIO_PORT", "27265")
@@ -100,14 +245,15 @@ class Game:
         self.pid = None
         self.console = None
         self.mark = 0
+        import secrets
+        self.logname = game_log_name(self.port, secrets.token_hex(3))
+        self.logpath = None
 
     def start(self):
         before = set(os.listdir(self.api_dir))
         env = dict(os.environ, DEBUG_API_DIR=self.api_dir, DEBUG_API_UI_PORT=str(int(self.port) + 1), TMPDIR=self.tmp)
-        args = "$(RUN_ARGS) -assertlog -port %s +maxplayers 8 +sv_cheats 1%s" % (self.port, " " + self.extra if self.extra else "")
         self.log = open(os.path.join(self.tmp, "ai-scenario-%s.log" % self.map), "w")
-        mod = ["RUN_MOD_ID=" + self.mod] if self.mod else []
-        self.make = subprocess.Popen(["make", "-C", ROOT, "headless", "CONFIG=" + self.config, "MAP=" + self.map, "HEADLESS_ARGS=" + args] + mod,
+        self.make = subprocess.Popen(launch_command(ROOT, self.config, self.map, self.port, self.extra, self.mod, self.dedicated, self.logname),
                                      env=env, stdout=self.log, stderr=subprocess.STDOUT)
         deadline = time.time() + 600
         while time.time() < deadline:
@@ -122,21 +268,66 @@ class Game:
             raise SystemExit("ai-scenario: no dev-API socket in %s" % self.api_dir)
         cmd = open("/proc/%d/cmdline" % self.pid, "rb").read().split(b"\0")
         game_dir = cmd[cmd.index(b"-game") + 1].decode()
-        self.console = os.path.join(game_dir, "console.log")
-        # The console log is appended to by every game of this tree (the
-        # instance links it), so this run's lines are those after its size
-        # now, when this game has its socket and has not loaded the map: an
-        # earlier game's lines are no truth of this one.
+        # The game's own log (+con_logfile), which the instance links into the tree's mod dir under its own name: only this
+        # game writes it, so every line read from it is this game's, whatever else runs from the tree at once.
+        self.console = os.path.join(game_dir, self.logname)
+        self.logpath = os.path.join(os.path.dirname(os.path.realpath(os.path.join(game_dir, "console.log"))), self.logname)
+        self.mark = 0
+        for pattern in ready_patterns(self.map, self.dedicated):
+            self.wait_for(pattern, 300)
+        deadline, counters = time.time() + 300, None
+        while time.time() < deadline:
+            try:
+                counters = self.json("/ai/counters")
+            except ValueError:
+                counters = None
+            if own_level(counters, self.map):
+                break
+            time.sleep(0.5)
+        else:
+            raise SystemExit("ai-scenario: the game's own level never came up: %r" % ({k: v for k, v in (counters or {}).items() if k.startswith("nav.")},))
+        self.settings()
+
+    def settings(self):
+        """The speed and the AI's lockstep, set and read back: a cheat refused (or a convar missing) fails the run, never
+        runs it at another speed. A listen server at the real speed out of lockstep is today's game and is left alone. A
+        dedicated tf2 game first waits for the level's blast links (links_settled), at the real speed."""
+        if self.dedicated and self.mod == "tf2":
+            deadline, state = time.time() + 300, None
+            while time.time() < deadline:
+                try:
+                    state = self.json("/ai/jumps").get("links.state")
+                except (ValueError, AttributeError):
+                    state = None
+                if links_settled(state):
+                    break
+                time.sleep(0.5)
+            else:
+                raise SystemExit("ai-scenario: the blast links were still %r after 300 s" % state)
+        wanted = []
+        if self.timescale != 1.0 or self.dedicated:
+            wanted.append(("host_timescale", self.timescale))
+        if self.lockstep or self.dedicated:
+            wanted.append(("ai_lockstep", 1.0 if self.lockstep else 0.0))
+        for name, value in wanted:
+            self.cmd("%s %g" % (name, value))
+            got = self.convar(name)
+            try:
+                ok = float(got) == value
+            except (TypeError, ValueError):
+                ok = False
+            if not ok:
+                raise SystemExit("ai-scenario: %s is %r, not %g, after setting it" % (name, got, value))
+
+    def convar(self, name):
         try:
-            self.mark = os.path.getsize(self.console)
-        except FileNotFoundError:
-            self.mark = 0
-        self.wait_for(r"\[SourceSharp/Ai\] %s: the bots know" % re.escape(self.map), 300)
-        self.wait_for(r"client 1 active", 300)
+            return json.loads(self.api("convar", name)).get("value")
+        except ValueError:
+            return None
 
     def lines(self):
         try:
-            with open(self.console, "rb") as f:
+            with open(self.logpath or self.console, "rb") as f:
                 f.seek(self.mark)
                 return f.read().decode(errors="replace").splitlines()
         except FileNotFoundError:
@@ -160,14 +351,46 @@ class Game:
     def cmd(self, text):
         self.api("cmd", text)
 
-    def json(self, path):
+    def json(self, path, max_time=READ_MAX_S):
         env = dict(os.environ, DEBUG_API_DIR=self.api_dir, DEBUG_API_PID=str(self.pid))
         sock = os.path.join(self.api_dir, "%d.sock" % self.pid)
-        out = subprocess.run(["curl", "-s", "--unix-socket", sock, "http://x" + path], env=env, capture_output=True, text=True).stdout
+        out = subprocess.run(curl_argv(sock, path, max_time), env=env, capture_output=True, text=True).stdout
         return json.loads(out)
 
-    def tick(self):
-        return self.json("/ai/counters")["tick"]
+    def tick(self, tries=60):
+        """The server's tick from /ai/counters; a busy frame's answer without one (the dev API's timeout) is asked again,
+        half a second apart, so a run's game-time waits outlast a hitch."""
+        last = None
+        for _ in range(tries):
+            try:
+                last = self.json("/ai/counters")
+                if isinstance(last, dict) and isinstance(last.get("tick"), int):
+                    return last["tick"]
+            except ValueError as e:
+                last = str(e)
+            time.sleep(0.5)
+        raise SystemExit("ai-scenario: /ai/counters gave no tick in %d tries: %r" % (tries, str(last)[:300]))
+
+    def now(self):
+        """The game's time in seconds, from the server's tick: what the harnesses' deadlines and run lengths are kept in."""
+        return self.tick() * TICK_S
+
+    def sleep(self, seconds):
+        """Waits `seconds` of game time (the dev API's /wait, once a server tick), whatever host_timescale is."""
+        for n in wait_pieces(wait_ticks(seconds), self.timescale):
+            wall = wait_wall(n, self.timescale)
+            try:
+                out = self.json("/wait?ticks=%d&wall=%g" % (n, wall), max_time=wall + 30.0)
+            except ValueError as e:  # curl gave up, or the answer was no JSON
+                out = str(e)
+            if not (isinstance(out, dict) and out.get("ok")):
+                raise SystemExit("ai-scenario: a wait of %d ticks failed: %r" % (n, out))
+
+    def until_tick(self, tick):
+        """Waits until the server's tick reaches `tick` (at once if it has)."""
+        now = self.tick()
+        if tick > now:
+            self.sleep((tick - now) * TICK_S)
 
     def teleport(self, slot, x, y, z, yaw=0.0):
         out = self.api("teleport", "pos=%g,%g,%g" % (x, y, z + 1), "ang=0,%g,0" % yaw, "player=%d" % slot, "settle=1", "timeout=200")
@@ -178,9 +401,14 @@ class Game:
         if keep or self.pid is None:
             return
         args = open("/proc/%d/cmdline" % self.pid, "rb").read() if os.path.exists("/proc/%d" % self.pid) else b""
-        if b"hl2_linux64" in args:
+        if is_game(args):
             os.kill(self.pid, signal.SIGTERM)
         self.make.wait(timeout=60)
+        if self.logpath and os.path.basename(self.logpath) == self.logname:
+            try:
+                os.remove(self.logpath)
+            except FileNotFoundError:
+                pass
 
 
 def bots_by_name(game):
@@ -866,13 +1094,484 @@ def habit(config, keep, minutes):
     return 0
 
 
+HITCORNER_MAP = "ss_ai_tf_jump"
+# The run lane's Soldier and the low lane's Heavy, round the west end of the wall between them (x 400, y 448 to 464,
+# TFAiTestMaps.Jump), and where the rocket goes: the court's floor by the wall's end, which the Soldier sees and whose
+# blast reaches the Heavy. The Heavy's every point is behind the wall from the Soldier's eye.
+HITCORNER_SOLDIER, HITCORNER_HEAVY, HITCORNER_FLOOR = (700.0, 232.0, 16.0), (410.0, 520.0, 16.0), (370.0, 435.0, 16.0)
+HITCORNER_EYE = 68.0
+
+
+def hitcorner_view(soldier=HITCORNER_SOLDIER):
+    """The Soldier's yaw and pitch (down positive) from its eye to the floor by the wall's end."""
+    dx, dy = HITCORNER_FLOOR[0] - soldier[0], HITCORNER_FLOOR[1] - soldier[1]
+    drop = soldier[2] + HITCORNER_EYE - HITCORNER_FLOOR[2]
+    return math.degrees(math.atan2(dy, dx)), math.degrees(math.atan2(drop, math.hypot(dx, dy)))
+
+
+def hitcorner_health(game, slot):
+    try:
+        return json.loads(game.api("ent", "index=%d" % slot)).get("health", 0)
+    except ValueError:
+        return 0
+
+
+def hitcorner_alive(game, slot, seconds=30):
+    deadline = game.now() + seconds
+    while game.now() < deadline:
+        if hitcorner_health(game, slot) > 0:
+            return True
+        game.sleep(0.5)
+    return False
+
+
+def hitcorner_round(game, after_restart=False, seconds=40):
+    """The round's state (/ai/points); with after_restart, waits through a Preround to RoundRunning."""
+    deadline, restarted = game.now() + seconds, not after_restart
+    while game.now() < deadline:
+        state = game.json("/ai/points").get("round", {}).get("state")
+        restarted = restarted or state == "Preround"
+        if restarted and state == "RoundRunning":
+            return state
+        game.sleep(0.5)
+    raise SystemExit("ai-scenario: the round never ran again after the wait for players")
+
+
+def hitcorner_row(game, soldier):
+    hits = game.json("/ai/hits")
+    mine = [b for b in hits.get("bots", []) if b["slot"] == soldier]
+    pre = [b for b in game.json("/ai/prefire").get("bots", []) if b["slot"] == soldier]
+    row = {k: v for k, v in hits.items() if k != "bots" and k in ("told", "numbers", "anonymous")}
+    row.update({k: v for k, v in (mine[0] if mine else {}).items() if k not in ("slot", "name", "read")})
+    row.update({"prefire_" + k: (pre[0] if pre else {}).get(k, 0) for k in ("chances", "rockets", "hits", "body_hits", "give_ups")})
+    row.update({"refused_" + r["reason"]: r["decides"] for r in (pre[0] if pre else {}).get("refused", [])})
+    return row
+
+
+def hitcorner_trial(game, soldier, heavy, seconds, at=HITCORNER_SOLDIER):
+    """One trial: both respawned and placed, one rocket, let go. What the counters, the Soldier's doing and the Heavy's health showed after it."""
+    yaw, pitch = hitcorner_view(at)
+    if game.json("/ai/points").get("round", {}).get("state") != "RoundRunning":
+        game.sleep(5)
+        return {"fault": "the round is not running"}
+    # Both fresh: a death and the respawn at once (mp_disable_respawn_times 1) give full health and a full clip, the launcher
+    # in hand; then both held and placed.
+    for slot in (soldier, heavy):
+        game.api("hurt", "#%d" % slot, "1000")
+    game.sleep(0.5)
+    if not (hitcorner_alive(game, soldier) and hitcorner_alive(game, heavy)):
+        return {"fault": "a bot did not come back alive"}
+    game.cmd("ai_bot_act HitHeavy hold 60")
+    game.cmd("ai_bot_act HitSoldier hold 60")
+    game.teleport(heavy, *HITCORNER_HEAVY, yaw=90.0)
+    out = game.api("teleport", "pos=%g,%g,%g" % (at[0], at[1], at[2] + 1), "ang=%g,%g,0" % (pitch, yaw),
+                   "player=%d" % soldier, "settle=1", "timeout=200")
+    if '"ok":true' not in out:
+        return {"fault": "the Soldier's teleport failed: " + out[:200]}
+    # Held looking at the floor by the wall's end, and the Heavy north up the lane (the acts' point: a view read just after a
+    # teleport can still have the old eye).
+    floor = "%g %g %g" % HITCORNER_FLOOR
+    game.cmd("ai_bot_act HitSoldier hold 8 " + floor)
+    game.cmd("ai_bot_act HitHeavy hold %g %g 2000 60" % (seconds + 8, HITCORNER_HEAVY[0]))
+    game.sleep(4.0)
+    view = game.json("/ai/bot/%d/perception" % soldier)
+    seen = [c for c in view.get("candidates", []) if c.get("slot") == heavy and c.get("sees")]
+    off = max(abs((view.get("yaw", 0) - yaw + 180) % 360 - 180), abs(view.get("pitch", 0) - pitch))
+    if off > 3.0:
+        return {"fault": "the Soldier's view is %.1f degrees off the floor by the wall's end (yaw %s, pitch %s, eye %s; wanted %.1f, %.1f)" %
+                (off, view.get("yaw"), view.get("pitch"), view.get("eye"), yaw, pitch)}
+    before, health0, tick0 = hitcorner_row(game, soldier), hitcorner_health(game, heavy), game.tick()
+    game.cmd("ai_bot_act HitSoldier fire 0.2 " + floor)
+    first = follow = None
+    told, doing = [], []
+    last_told, last_health = before["told"], health0
+    # The Heavy is held and never fires, so whatever the Soldier loses in the window is his own blasts'.
+    own = last_own = hitcorner_health(game, soldier)
+    self_damage = 0
+    end = game.now() + seconds
+    while game.now() < end:
+        tick, health, row = game.tick(), hitcorner_health(game, heavy), hitcorner_row(game, soldier)
+        mine = hitcorner_health(game, soldier)
+        self_damage += max(0, last_own - max(mine, 0)) if last_own > 0 else 0
+        last_own = mine
+        d = game.json("/ai/bot/%d" % soldier).get("record", {}).get("doing", {})
+        now = [d.get("branch", ""), d.get("leaf", ""), d.get("verdict", ""), d.get("prefire", "")]
+        if not doing or doing[-1][1:] != now:
+            doing.append([tick - tick0] + now)
+        if row["told"] > last_told:
+            told.append((tick - tick0, row["numbers"] - before["numbers"], row["anonymous"] - before["anonymous"]))
+        if health < last_health:
+            if first is None:
+                first = (tick - tick0, last_health - health)
+            elif follow is None:
+                follow = (tick - tick0, last_health - health)
+        last_told, last_health = row["told"], health
+        game.sleep(0.1)
+    game.cmd("ai_bot_act HitSoldier hold 60")
+    if game.json("/ai/points").get("round", {}).get("state") != "RoundRunning":
+        return {"fault": "the round ended in the trial"}
+    after = hitcorner_row(game, soldier)
+    delta = {k: after[k] - before.get(k, 0) for k in after}
+    # A hit within 1.5 s of the press is the rocket's (its flight is about a third of a second).
+    stim = first is not None and first[0] * 0.015 <= 1.5
+    return {"seen_before": bool(seen), "stimulus_hit": stim, "view_off": round(off, 2), "first": first, "follow": follow,
+            "follow_s": round((follow[0] - first[0]) * 0.015, 2) if stim and follow else None,
+            "told": told, "delta": delta, "heavy_health": [health0, last_health], "doing": doing,
+            "soldier_health": [own, last_own], "self_damage": self_damage, "soldier_died": last_own <= 0}
+
+
+def hitcorner_arm(config, keep, use, trials, seconds, out, at=HITCORNER_SOLDIER, dedicated=False, timescale=1.0):
+    # Respawns at once (stock's mp_disable_respawn_times): a Heavy put back at full health by a death costs no wave's wait.
+    game = Game(HITCORNER_MAP, config, "+maxplayers 8 +mp_disable_respawn_times 1 +ai_bot_hit_use %d" % use, mod="tf2", dedicated=dedicated,
+                timescale=timescale)
+    rows = []
+    try:
+        game.start()
+        game.cmd("ai_bot_add HitSoldier hard team=2 class=soldier archetype=Stock")
+        game.cmd("ai_bot_add HitHeavy hard team=3 class=heavy")
+        game.sleep(3)
+        slots = bots_by_name(game)
+        if "HitSoldier" not in slots or "HitHeavy" not in slots:
+            raise SystemExit("ai-scenario: the bots did not come in: %s" % sorted(slots))
+        game.cmd("ai_bot_act HitHeavy hold 60")
+        game.cmd("ai_bot_act HitSoldier hold 60")
+        # The wait for players ends with a restart that puts everyone back at the spawns (about 31 s in): end it now, and
+        # begin once the round runs again.
+        game.cmd("mp_waitingforplayers_cancel 1")
+        hitcorner_round(game, after_restart=True)
+        # Nothing on the HUD: the flags and the capture zone go, so the bot is told nothing but what its rocket shows.
+        for cls in ("item_teamflag", "func_capturezone"):
+            if '"ok":true' not in game.api("remove", "class=" + cls):
+                raise SystemExit("ai-scenario: %s was not removed" % cls)
+        with open(os.path.join(out, "use%d.jsonl" % use), "w") as f:
+            for trial in range(trials):
+                row = hitcorner_trial(game, slots["HitSoldier"], slots["HitHeavy"], seconds, at)
+                row.update(use=use, trial=trial)
+                f.write(json.dumps(row) + "\n")
+                f.flush()
+                rows.append(row)
+                print("ai-scenario: hitcorner use=%d trial %d: %s" % (use, trial, json.dumps({k: row.get(k) for k in ("fault", "seen_before", "stimulus_hit", "follow_s")})))
+    finally:
+        game.stop(keep)
+    return rows
+
+
+def hitcorner_table(use, rows):
+    good = [r for r in rows if not r.get("fault") and r.get("stimulus_hit") and not r.get("seen_before")]
+    def total(k):
+        return sum(r["delta"].get(k, 0) for r in good)
+    follows = sorted(r["follow_s"] for r in good if r.get("follow_s") is not None)
+    hurt = [r.get("self_damage", 0) for r in good]
+    blind = sum(1 for r in good if r["told"] and r["told"][0][2] > 0)
+    lines = ["use=%d: %d trials, %d with the rocket's hit and the Heavy unseen before it (%d of those told by the hit sound naming nobody)" %
+             (use, len(rows), len(good), blind),
+             "  told %d (numbers %d, anonymous %d); placed: blind %d, bodies %d; searches %d, reached %d; hit shots: chances %d, aims %d, rockets %d; prefire rockets %d, hits %d, body hits %d" %
+             (total("told"), total("numbers"), total("anonymous"), total("blind_placed"), total("bodies_placed"), total("hit_searches"),
+              total("hit_searches_reached"), total("hit_shot_chances"), total("hit_shot_aims"), total("hit_shot_rockets"), total("prefire_rockets"),
+              total("prefire_hits"), total("prefire_body_hits")),
+             "  prefire decides refused: near %d, far %d, old %d, turn %d, clip %d, blocked %d; presses given up %d" %
+             (total("refused_near"), total("refused_far"), total("refused_old"), total("refused_turn"), total("refused_clip"), total("refused_blocked"),
+              total("prefire_give_ups")),
+             "  the Soldier's own blasts took %d in all (%d trials hurt, worst %d, %d deaths)" %
+             (sum(hurt), sum(1 for h in hurt if h > 0), max(hurt or [0]), sum(1 for r in good if r.get("soldier_died"))),
+             "  a next damage on the Heavy after the rocket's in %d of %d trials; seconds until it: %s" %
+             (len(follows), len(good), " ".join("%.2f" % x for x in follows) or "-")]
+    if follows:
+        lines.append("  median %.2f s, mean %.2f s" % (follows[len(follows) // 2], sum(follows) / len(follows)))
+    faults = [r.get("fault") for r in rows if r.get("fault")]
+    if faults:
+        lines.append("  faults: %s" % faults)
+    return "\n".join(lines)
+
+
+def hitcorner(config, keep, trials, arms, seconds, at=HITCORNER_SOLDIER, dedicated=False, timescale=1.0):
+    sha = subprocess.run(["git", "-C", ROOT, "rev-parse", "--short=10", "HEAD"], capture_output=True, text=True).stdout.strip()
+    out = os.path.join(ROOT, "bin", config, "ai-hitcorner", "%s-%s" % (time.strftime("%Y%m%dT%H%M%SZ", time.gmtime()), sha))
+    os.makedirs(out, exist_ok=True)
+    tables = []
+    for use in arms:
+        rows = hitcorner_arm(config, keep, use, trials, seconds, out, at, dedicated, timescale)
+        tables.append(hitcorner_table(use, rows))
+    report = "ai-scenario: hitcorner at %s, %s, the Soldier at (%g %g), %d trials an arm, %g s each, mode %s: %s\n%s\n" % (
+        sha, HITCORNER_MAP, at[0], at[1], trials, seconds, mode_label(dedicated, timescale, lockstep_for(dedicated, timescale)), out, "\n".join(tables))
+    with open(os.path.join(out, "report.txt"), "w") as f:
+        f.write(report)
+    print(report, end="")
+    return 0
+
+
+def sentrykill(config, keep, dedicated=False, timescale=1.0):
+    game = Game(HITCORNER_MAP, config, "+maxplayers 8 +mp_disable_respawn_times 1", mod="tf2", dedicated=dedicated, timescale=timescale)
+    out = {}
+    try:
+        game.start()
+        game.cmd("ai_bot_add SentrySoldier hard team=2 class=soldier archetype=Stock")
+        game.cmd("ai_bot_add SentryEngineer hard team=3 class=engineer")
+        game.sleep(3)
+        slots = bots_by_name(game)
+        game.cmd("mp_waitingforplayers_cancel 1")
+        hitcorner_round(game, after_restart=True)
+        # Looking west, away from the run lane where the Engineer builds: the Soldier is told nothing of the sentry.
+        game.cmd("ai_bot_act SentrySoldier hold 300 -2000 136 60")
+
+        def standing():
+            return [e for e in json.loads(game.api("ents", "obj_sentrygun")).get("entities", []) if e.get("health", 0) > 0]
+
+        deadline = game.now() + 240
+        while game.now() < deadline and not standing():
+            game.sleep(2)
+        if not standing():
+            raise SystemExit("ai-scenario: no sentry was built in 240 s")
+        game.sleep(8)  # built up
+        sx, sy, sz = standing()[0]["origin"]
+        # Down the run lane from the sentry, out of its range (1100), within a rocket's reach of the floor (1500).
+        at = (max(150.0, sx - 1250.0), 232.0, 16.0)
+        game.cmd("ai_bot_act SentryEngineer hold 300")
+        mark, hits0, t0 = len(game.lines()), game.json("/ai/hits"), game.now()
+        # What the Soldier knew of sentries before his first rocket (after he was put there, facing the sentry).
+        game.api("teleport", "pos=%g,%g,%g" % (at[0], at[1], at[2] + 1), "ang=0,%g,0" % math.degrees(math.atan2(sy - at[1], sx - at[0])),
+                 "player=%d" % slots["SentrySoldier"], "settle=1", "timeout=100")
+        game.sleep(1.0)
+        out["known_before_fire"] = [b.get("sentries_known") for b in game.json("/ai/hits").get("bots", []) if b["slot"] == slots["SentrySoldier"]]
+        while game.now() - t0 < 60 and standing():
+            hitcorner_alive(game, slots["SentrySoldier"])
+            game.api("teleport", "pos=%g,%g,%g" % (at[0], at[1], at[2] + 1), "ang=0,0,0", "player=%d" % slots["SentrySoldier"], "settle=1", "timeout=100")
+            game.cmd("ai_bot_act SentrySoldier fire 3 %g %g %g" % (sx, sy, sz + 10))
+            game.sleep(3.2)
+        lines = game.lines()[mark:]
+        hits = game.json("/ai/hits")
+        out = {**out, "destroyed": not standing(), "seconds": round(game.now() - t0, 1),
+               "object_destroyed": [l for l in lines if "[TF2/Build] object_destroyed:" in l],
+               "building_lines": [l for l in lines if "[TF2/Build]" in l][-6:],
+               "hits": {k: hits[k] - hits0.get(k, 0) for k in hits if k != "bots" and isinstance(hits[k], int)},
+               "soldier_hits": [b for b in hits.get("bots", []) if b["slot"] == slots["SentrySoldier"]]}
+    finally:
+        game.stop(keep)
+    print(json.dumps(out, indent=1))
+    return 0 if out.get("object_destroyed") else 1
+
+# The scenarios that read nothing of a client: bots only, so a dedicated server can run them. Every other scenario's
+# listen client is in it (a scripted player, the spectator, an actor the bots sense in the committed recordings).
+BOT_ONLY = ("hitcorner", "sentrykill")
+# A bot-only scenario's default speed on its dedicated server: the real one (lane r4fast's step 4: faster is not proven to
+# play the same; tools/ai-tf-class's DEFAULT_TIMESCALE says why).
+SCENARIO_TIMESCALE = 1.0
+
+
+def scenario_mode(which, listen, dedicated, timescale):
+    """(dedicated, timescale) for a scenario's flags, or why they are refused: a bot-only scenario runs on a dedicated
+    server unless --listen, at --timescale or SCENARIO_TIMESCALE; every other one on the listen server at the real speed."""
+    if which not in BOT_ONLY:
+        if dedicated or timescale not in (None, 1.0):
+            return ("--dedicated and --timescale are for the bot-only scenarios (%s); %s reads the listen server's client"
+                    % (", ".join(BOT_ONLY), which))
+        return False, 1.0
+    if listen:
+        if dedicated or timescale not in (None, 1.0):
+            return "--listen runs at the real speed and is no dedicated server: no --timescale, no --dedicated"
+        return False, 1.0
+    return True, SCENARIO_TIMESCALE if timescale is None else timescale
+
+
+def self_test():
+    """The launch's own pieces, each seen red by hand against a mutant (.scratch/r4fast-mutations.log): exit 1 on a failure."""
+    fails = []
+
+    def check(ok, what):
+        if not ok:
+            fails.append(what)
+
+    listen = launch_command("/r", "debug", "cp_granary", 27300, "+maxplayers 16", "tf2")
+    check(listen == ["make", "-C", "/r", "headless", "CONFIG=debug", "MAP=cp_granary",
+                     "HEADLESS_ARGS=$(RUN_ARGS) -assertlog -port 27300 +maxplayers 8 +sv_cheats 1 +maxplayers 16", "RUN_MOD_ID=tf2"],
+          "the listen server's launch is make headless's, as before: %r" % (listen,))
+    check(launch_command("/r", "debug", "ss_ai_sight", 27300)[-1] == "HEADLESS_ARGS=$(RUN_ARGS) -assertlog -port 27300 +maxplayers 8 +sv_cheats 1",
+          "the test mod's listen launch names no mod and no extra")
+    ded = launch_command("/r", "debug", "cp_granary", 27300, "+maxplayers 16", "tf2", dedicated=True)
+    check(ded[:6] == ["make", "-C", "/r", "dedicated", "CONFIG=debug", "DEDICATED_MOD=tf2"], "the dedicated launch is make dedicated on the mod: %r" % (ded,))
+    check("DEDICATED_MAP=cp_granary" in ded and "DEDICATED_PORT=27300" in ded, "the dedicated launch names the map and the port: %r" % (ded,))
+    args = [a for a in ded if a.startswith("DEDICATED_ARGS=")]
+    words = args[0][len("DEDICATED_ARGS="):].split() if len(args) == 1 else []
+    check(len(args) == 1, "one DEDICATED_ARGS replaces make's default (its timed log and +maxplayers 8)")
+    for flag in ("-instance", "-toolgame", "-debugapi", "-debugapisocket", "-condebug", "-assertlog"):
+        check(flag in words, "the dedicated server carries %s" % flag)
+    check(" ".join(words).endswith("+sv_lan 1 +maxplayers 8 +sv_cheats 1 +maxplayers 16"), "LAN, cheats and the caller's extra last: %r" % (words,))
+    for flag in ("$(RUN_ARGS)", "-windowed", "-background", "+fps_max", "-novid"):
+        check(flag not in words, "the dedicated server carries none of a client's flags (%s)" % flag)
+    check(not any(a.startswith(("HEADLESS_ARGS=", "RUN_MOD_ID=", "MAP=")) for a in ded), "the dedicated launch sets nothing of make headless")
+    log = ["[SourceSharp/Ai] cp_granary: the bots know 24 item spawns", "client 1 active"]
+    for dedicated, want in ((False, 2), (True, 1)):
+        pats = ready_patterns("cp_granary", dedicated)
+        check(len(pats) == want and all(any(re.search(p, l) for l in log) for p in pats),
+              "ready patterns (dedicated %s) are %d and match the game's lines: %r" % (dedicated, want, pats))
+    check(not any("client" in p for p in ready_patterns("cp_granary", True)), "a dedicated server waits for no client")
+    check(not any(re.search(p, "[SourceSharp/Ai] ctf_2fort: the bots know 3") for p in ready_patterns("cp_granary", True)),
+          "another map's line is not this one's")
+    check(is_game(b"/x/bin/debug/engines/dedicated/srcds_linux64\0-game\0/tmp/ssi/1/tf2") and is_game(b"/x/hl2_linux64\0-game"),
+          "the listen and the dedicated servers' executables are games stop() kills")
+    check(not is_game(b"make\0-C\0/r\0dedicated") and not is_game(b"bash\0tools/ai-scenario"), "make and a shell are no game")
+    check(set(BOT_ONLY) == {"hitcorner", "sentrykill"}, "only the bot-only scenarios take a dedicated server")
+    check(scenario_mode("hitcorner", False, False, None) == (True, 1.0) and scenario_mode("sentrykill", False, True, 4.0) == (True, 4.0),
+          "a bot-only scenario runs on a dedicated server at the real speed by default, at --timescale when given")
+    check(scenario_mode("hitcorner", True, False, None) == (False, 1.0), "--listen runs a bot-only scenario on today's listen server")
+    check(isinstance(scenario_mode("hitcorner", True, False, 2.0), str) and isinstance(scenario_mode("hitcorner", True, True, None), str),
+          "--listen with a speed or --dedicated is refused")
+    check(scenario_mode("sight", False, False, None) == (False, 1.0) and scenario_mode("jank", False, False, None) == (False, 1.0),
+          "every other scenario stays on the listen server")
+    check([mode_label(False, 1.0, False), mode_label(True, 1.0, False), mode_label(True, 8.0, True)] == ["listen", "dedicated ts 1", "dedicated ts 8 lockstep"],
+          "a report's mode names the server, the speed and lockstep")
+    check(isinstance(scenario_mode("sight", False, True, None), str) and isinstance(scenario_mode("tdm", False, False, 8.0), str),
+          "a scenario with the listen client refuses --dedicated and --timescale")
+    check(all(links_settled(s) for s in ("read from the cache", "found", "found; not cached: disk full", "faulted: X: y"))
+          and not any(links_settled(s) for s in ("finding", "waiting for the simulator", "no navigation", None)),
+          "the blast links are settled once read, found or faulted, and not while being found")
+
+    up = {"nav.map": "cp_granary", "nav.building": 0, "nav.cells": 170273}
+    check(own_level(up, "cp_granary") and own_level(dict(up, **{"nav.map": "CP_Granary"}), "cp_granary"), "a game whose nav is the map's and built is up")
+    check(not own_level(dict(up, **{"nav.map": "ctf_2fort"}), "cp_granary") and not own_level(dict(up, **{"nav.building": 1}), "cp_granary")
+          and not own_level(dict(up, **{"nav.cells": 0}), "cp_granary") and not own_level(None, "cp_granary"),
+          "another map's, a building or an empty navigation, or no answer, is not this game's level up")
+
+    class Fake(Game):
+        """A Game with no process: its commands and dev-API calls recorded, its convars as set (or as `stuck` holds them)."""
+        def __init__(self, dedicated, timescale, mod="tf2", lockstep=None, stuck=None):
+            Game.__init__(self, "m", "debug", mod=mod, dedicated=dedicated, timescale=timescale, lockstep=lockstep)
+            self.sent, self.values, self.stuck, self.tick_now, self.waits = [], {}, stuck or {}, 1000, []
+
+        def cmd(self, text):
+            self.sent.append(text)
+            name, value = text.split()
+            self.values[name] = self.stuck.get(name, value)
+
+        def convar(self, name):
+            return self.values.get(name)
+
+        def json(self, path, max_time=READ_MAX_S):
+            if path == "/ai/jumps":
+                return {"links.state": "read from the cache"}
+            if path.startswith("/wait?"):
+                q = dict(kv.split("=") for kv in path.split("?")[1].split("&"))
+                self.waits.append((int(q["ticks"]), float(q["wall"])))
+                self.tick_now += int(q["ticks"])
+                return {"ok": True}
+            return {"tick": self.tick_now}
+
+    os.environ.setdefault("AI_SCENARIO_API_DIR", "/tmp/ss-ais-selftest-%s" % USER)
+    os.environ.setdefault("AI_SCENARIO_TMPDIR", "/tmp/ss-ais-selftest-tmp-%s" % USER)
+    listen = Fake(False, 1.0)
+    listen.settings()
+    check(listen.sent == [] and not listen.lockstep, "a listen server at the real speed is left as it is: %r" % listen.sent)
+    fast = Fake(True, 8.0)
+    fast.settings()
+    check(fast.sent == ["host_timescale 8", "ai_lockstep 1"], "a dedicated game at 8 sets the speed and lockstep: %r" % fast.sent)
+    real = Fake(True, 1.0)
+    real.settings()
+    check(real.sent == ["host_timescale 1", "ai_lockstep 0"], "a dedicated game at the real speed says so and is out of lockstep: %r" % real.sent)
+    free = Fake(True, 4.0, lockstep=0)
+    free.settings()
+    check(free.sent == ["host_timescale 4", "ai_lockstep 0"], "--lockstep 0 turns it off on a dedicated game: %r" % free.sent)
+    for stuck in ({"host_timescale": "1"}, {"ai_lockstep": "0"}):
+        try:
+            Fake(True, 8.0, stuck=stuck).settings()
+            check(False, "a %s the server did not take fails the run" % list(stuck))
+        except SystemExit:
+            pass
+    slow = Fake(True, 8.0)
+    slow.sleep(300.0)
+    check(sum(n for n, _ in slow.waits) == 20000 and all(w <= 600 for _, w in slow.waits), "300 game seconds is 20000 ticks of /wait, each capped: %r" % slow.waits)
+    check(slow.waits == [(20000, 180.0)], "at 8 times the speed the wait's wall cap is a quarter of the real speed's: %r" % slow.waits)
+    long = Fake(True, 1.0)
+    long.sleep(300.0)
+    check(len(long.waits) >= 2 and sum(n for n, _ in long.waits) == 20000 and all(w <= 600 for _, w in long.waits),
+          "300 game seconds at the real speed is asked in pieces under the dev API's 600 s cap, 20000 ticks in all: %r" % long.waits)
+    check(slow.now() == (1000 + 20000) * TICK_S, "now is the server's tick in game seconds")
+    slow.until_tick(21000 + 67)
+    check(slow.tick_now == 21067 and slow.waits[-1][0] == 67, "until_tick waits the ticks left: %r" % slow.waits[-1:])
+    n = len(slow.waits)
+    slow.until_tick(5)
+    check(len(slow.waits) == n, "until_tick at a tick passed waits for nothing")
+
+    class Busy(Fake):
+        """A game whose first answers are a busy frame's (the dev API's timeout, no tick)."""
+        def __init__(self, busy):
+            Fake.__init__(self, True, 8.0)
+            self.busy = busy
+
+        def json(self, path, max_time=READ_MAX_S):
+            if path == "/ai/counters" and self.busy > 0:
+                self.busy -= 1
+                return {"error": "timeout"}
+            return Fake.json(self, path, max_time)
+
+    check(Busy(2).tick(tries=3) == 1000, "a busy frame's answer without a tick is asked again")
+    for ts in (1.0, 8.0, 16.0, 64.0):
+        pieces = wait_pieces(10 ** 6, ts)
+        check(sum(pieces) == 10 ** 6 and max(pieces) <= MAX_WAIT_TICKS and all(wait_wall(n, ts) <= 600 for n in pieces),
+              "a long wait at %g is pieces of at most %d ticks, each under the 600 s wall cap: %r" % (ts, MAX_WAIT_TICKS, pieces[:3]))
+    check(wait_pieces(67, 8.0) == [67] and wait_pieces(0, 1.0) == [], "a short wait is one piece, none no piece")
+    for dedicated in (False, True):
+        argv = launch_command("/r", "debug", "cp_granary", 27300, "+maxplayers 16", "tf2", dedicated, game_log_name(27300, "ab12cd"))
+        last = argv[-2] if not dedicated else argv[-1]
+        check(last.endswith("+maxplayers 16 +con_logfile ssg-27300-ab12cd.log"), "a game writes a log of its own (dedicated %s): %r" % (dedicated, last))
+    check(game_log_name(27300, "a") != game_log_name(27310, "a") and game_log_name(27300, "a") != game_log_name(27300, "b")
+          and game_log_name(1, "x").endswith(".log") and "/" not in game_log_name(1, "x"), "two games' logs never share a name")
+    import tempfile
+    with tempfile.TemporaryDirectory() as d:
+        mine, other = Fake(True, 1.0), Fake(True, 1.0)
+        for g, who in ((mine, "Mine"), (other, "Other")):
+            g.logpath = os.path.join(d, g.logname)
+            with open(g.logpath, "w") as f:
+                f.write("[SourceSharp/Ai] bot 2 (%s) is stuck at (1 2 3)\n" % who)
+        check(mine.lines() == ["[SourceSharp/Ai] bot 2 (Mine) is stuck at (1 2 3)"], "a game reads only its own log's lines: %r" % mine.lines())
+    argv = curl_argv("/s/1.sock", "/wait?ticks=5", 42.0)
+    check(argv[:4] == ["curl", "-s", "--max-time", "42"] and argv[-1] == "http://x/wait?ticks=5", "every dev-API read is bounded in time: %r" % (argv,))
+
+    class Refused(Fake):
+        """A game whose /wait answers a refusal (the dev API's 400 body) or nothing at all (curl gave up)."""
+        def __init__(self, answer):
+            Fake.__init__(self, True, 1.0)
+            self.answer = answer
+
+        def json(self, path, max_time=READ_MAX_S):
+            if path.startswith("/wait?"):
+                if self.answer is None:
+                    raise ValueError("Expecting value: line 1 column 1 (char 0)")
+                return self.answer
+            return Fake.json(self, path, max_time)
+
+    for answer in ({"ok": False, "error": "ticks is a count of server ticks, 0 to 100000"}, None):
+        try:
+            Refused(answer).sleep(1.0)
+            check(False, "a refused or unanswered wait fails the run: %r" % (answer,))
+        except SystemExit:
+            pass
+    try:
+        Busy(5).tick(tries=2)
+        check(False, "a game that never answers a tick fails the run")
+    except SystemExit:
+        pass
+    for f in fails:
+        print("FAIL: " + f)
+    print("ai-scenario self-test: %d checks failed" % len(fails))
+    return 1 if fails else 0
+
+
 def main(argv):
-    if not argv or argv[0] not in ("sight", "hearing", "duel", "routes", "nav", "tdm", "jank", "live", "traits", "habit", "prefire", "camp", "spectator"):
+    if argv == ["--self-test"]:
+        return self_test()
+    if not argv or argv[0] not in ("sight", "hearing", "duel", "routes", "nav", "tdm", "jank", "live", "traits", "habit", "prefire", "camp", "spectator",
+                                   "hitcorner", "sentrykill"):
         print(__doc__)
         return 2
     which = argv[0]
     config = argv[argv.index("--config") + 1] if "--config" in argv else "debug"
     keep = "--keep" in argv
+    mode = scenario_mode(which, "--listen" in argv, "--dedicated" in argv,
+                         float(argv[argv.index("--timescale") + 1]) if "--timescale" in argv else None)
+    if isinstance(mode, str):
+        print("ai-scenario: " + mode)
+        return 2
+    dedicated, timescale = mode
     if which == "jank":
         return jank(config, keep, float(argv[argv.index("--minutes") + 1]) if "--minutes" in argv else 5.0,
                     int(argv[argv.index("--streaks") + 1]) if "--streaks" in argv else 1,
@@ -887,6 +1586,14 @@ def main(argv):
         return habit(config, keep, minutes)
     if which == "spectator":
         return spectator(config, keep)
+    if which == "sentrykill":
+        return sentrykill(config, keep, dedicated, timescale)
+    if which == "hitcorner":
+        return hitcorner(config, keep, int(argv[argv.index("--trials") + 1]) if "--trials" in argv else 20,
+                         [int(x) for x in (argv[argv.index("--arms") + 1] if "--arms" in argv else "1,0").split(",")],
+                         float(argv[argv.index("--seconds") + 1]) if "--seconds" in argv else 10.0,
+                         tuple([float(v) for v in argv[argv.index("--soldier") + 1].split(",")] + [HITCORNER_SOLDIER[2]]) if "--soldier" in argv else HITCORNER_SOLDIER,
+                         dedicated, timescale)
     if which == "camp":
         return camp(config, keep, minutes)
     if which == "prefire":

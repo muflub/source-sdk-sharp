@@ -91,6 +91,27 @@ public sealed class JumpDesk(JumpBook book, JumpTally tally, Func<double>? cpu =
         return done;
     }
 
+    /// <summary>
+    /// Everything asked so far done before it returns (<c>ai_lockstep 1</c>, from the main thread): worked here, or waited
+    /// for while the task is at it. Answers how many pieces it did itself.
+    /// </summary>
+    public int Settle()
+    {
+        int done = 0;
+        SpinWait spin = default;
+        while (true)
+        {
+            done += Work();
+            if (Volatile.Read(ref _working) == 0 && !Pending)
+                return done;
+            // A worker is at it: yield, never SpinOnce's Sleep(1), for a wait due every tick.
+            spin.SpinOnce(sleep1Threshold: -1);
+        }
+    }
+
+    /// <summary>Whether anything is waiting to be worked: a stretch asked of an open level, or a jump to fly again.</summary>
+    private bool Pending => (Volatile.Read(ref _planner) is not null && book.Asks > 0) || !_flown.IsEmpty;
+
     private int Drain()
     {
         int done = 0;

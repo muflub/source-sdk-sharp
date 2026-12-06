@@ -61,8 +61,8 @@ namespace SourceSharp.Ai.TF2.Jump;
 /// each beside the game's.
 /// </para>
 /// </summary>
-[SideService(Side.Server, As = [typeof(INavLinkReports)])]
-public sealed class TFJumps : IFrameLifecycle, IGameLifecycle, IDebugRouteProvider, IOrderedHook, IAbilityPrograms, INavLinkReports
+[SideService(Side.Server, As = [typeof(INavLinkReports), typeof(IAiLockstepWork)])]
+public sealed class TFJumps : IFrameLifecycle, IGameLifecycle, IDebugRouteProvider, IOrderedHook, IAbilityPrograms, INavLinkReports, IAiLockstepWork
 {
     /// <summary>Its place in the game's lifecycle: only its end matters (<see cref="OnShutdown"/>).</summary>
     public int LifecycleOrder => ModStages.First + 920;
@@ -198,6 +198,9 @@ public sealed class TFJumps : IFrameLifecycle, IGameLifecycle, IDebugRouteProvid
 
     /// <summary>There is work: one task does it. From any thread.</summary>
     private void Cue() => Task.Run(_desk.Work);
+
+    /// <summary>Under <c>ai_lockstep 1</c>: every stretch asked and every jump to fly again done before the tick's decides (<see cref="JumpDesk.Settle"/>).</summary>
+    public void Settle() => _desk.Settle();
 
     /// <summary>Follows the level's navigation: another one (or none) closes the desk, and its simulator opens it when its free space has been read.</summary>
     public void OnPreThink(float frameTime)

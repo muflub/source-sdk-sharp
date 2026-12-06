@@ -54,13 +54,54 @@ public sealed class TFSoldierPlayTests
 
     // ------------------------------------------------------------------ point blank, dry, melee
 
-    /// <summary>A target inside the launcher's own blast is not held fire at: the loaded shotgun comes out (research mistake 1).</summary>
+    /// <summary>
+    /// A target so near the rocket would leave him under the floor (at 90 health, 60 u off) is not held fire at: the loaded
+    /// shotgun comes out (research mistake 1; the user's ruling of 2026-11-27 measures "near" by the blast's cost).
+    /// </summary>
     [Fact]
     public void AtPointBlankTheLoadedShotgunComesOut()
     {
         var f = Field(StockKit());
-        IntentCommand i = f.Step(TFField.Self(Mid, clip: 4), TFField.Ctf(), EnemyAt(120f));
+        IntentCommand i = f.Step(TFField.Self(Mid, health: 90, clip: 4), TFField.Ctf(), EnemyAt(60f));
         Assert.True(Selects(i, TFField.Shotgun), $"{i.Action}");
+    }
+
+    /// <summary>
+    /// The Rocket Jumper's blasts cost him nothing (<c>no_self_blast_dmg</c>): at 90 health and 60 u off, where the stock
+    /// launcher gives way to the shotgun, he fires (the user's ruling of 2026-11-27: no nearness refusal without self-damage).
+    /// </summary>
+    [Fact]
+    public void ARocketJumperFiresAtPointBlankWhereTheStockLauncherSwaps()
+    {
+        TFKitItem jumper = Item(TFLoadoutSlot.Primary, 237, "tf_weapon_rocketlauncher", TFField.Launcher, new TFOwnKitAttribute("no_self_blast_dmg", 2f));
+        IntentCommand stock = Field(StockKit()).Step(TFField.Self(Mid, health: 90, clip: 4), TFField.Ctf(), EnemyAt(60f));
+        TFField field = Field(Kit(jumper, Shotgun, Shovel));
+        var free = new List<ActionKind>();
+        for (int k = 0; k < 4; k++)
+            free.Add(field.Step(TFField.Self(Mid, health: 90, clip: 4), TFField.Ctf(), EnemyAt(60f)).Action.Kind);
+        Assert.True(Selects(stock, TFField.Shotgun), $"the control: the stock launcher swaps ({stock.Action})");
+        Assert.Contains(ActionKind.Fire, free);
+        Assert.DoesNotContain(ActionKind.SelectWeapon, free);
+    }
+
+    /// <summary>
+    /// The Gunboats' 0.4 is a jump's: a rocket that hurts an enemy takes the whole blast off him (review r4-hit finding 2;
+    /// stock tf_gamerules.cpp:7449-7456). At 100 health with an enemy 60 u off the expected cost is the stock launcher's,
+    /// about 68, which would leave him 32: he does not fire the rocket.
+    /// </summary>
+    [Fact]
+    public void TheGunboatsDoNotCheapenACloseShot()
+    {
+        TFField boats = Field(Kit(Launcher, Gunboats, Shovel)), stock = Field(StockKit());
+        boats.Step(TFField.Self(Mid, health: 100, clip: 4), TFField.Ctf(), EnemyAt(400f));
+        stock.Step(TFField.Self(Mid, health: 100, clip: 4), TFField.Ctf(), EnemyAt(400f));
+        AiVector near = Mid + new AiVector(60f, 0f, 0f);
+        Assert.True(stock.Decider.RocketSelfDamageAt(near) > 50f, $"the stimulus: a close blast costs the stock kit over 50 ({stock.Decider.RocketSelfDamageAt(near)})");
+        Assert.Equal(stock.Decider.RocketSelfDamageAt(near), boats.Decider.RocketSelfDamageAt(near), 0.01f);
+        var acts = new List<ActionKind>();
+        for (int k = 0; k < 4; k++)
+            acts.Add(boats.Step(TFField.Self(Mid, health: 100, clip: 4), TFField.Ctf(), EnemyAt(60f)).Action.Kind);
+        Assert.DoesNotContain(ActionKind.Fire, acts);
     }
 
     /// <summary>At point blank with no secondary gun (a banner), the melee weapon comes out.</summary>
@@ -68,7 +109,7 @@ public sealed class TFSoldierPlayTests
     public void AtPointBlankWithNoGunTheShovelComesOut()
     {
         var f = Field(Kit(Launcher, BuffBanner, Shovel));
-        IntentCommand i = f.Step(TFField.Self(Mid, clip: 4), TFField.Ctf(), EnemyAt(100f));
+        IntentCommand i = f.Step(TFField.Self(Mid, health: 90, clip: 4), TFField.Ctf(), EnemyAt(100f));
         Assert.True(Selects(i, TFField.Shovel), $"{i.Action}");
     }
 

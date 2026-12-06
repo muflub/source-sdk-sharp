@@ -168,7 +168,7 @@ public sealed class TFSoldierParaTests
         (TFField f, _) = As(TFSoldierClass.Paratrooper);
         IntentCommand i = default;
         for (int n = 0; n < 6 && i.Action.Kind != ActionKind.SelectWeapon; n++)
-            i = f.StepDrawn(TFField.Self(Mid, clip: 4), TFField.Ctf(), Foe(Enemy, 2148f, TFClass.Soldier));
+            i = f.StepDrawn(TFField.Self(Mid, health: 90, clip: 4), TFField.Ctf(), Foe(Enemy, 2148f, TFClass.Soldier));
         Assert.Equal((ActionKind.SelectWeapon, SourceSharp.Ai.Server.EngineBotSelf.ByKind + TFField.Shovel), (i.Action.Kind, i.Action.WeaponSlot));
     }
 

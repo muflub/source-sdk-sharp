@@ -95,6 +95,7 @@ All of round 1 and round 2's shared hooks are on main:
 | 11 | round 2 wave 2: S1 (the hands in flight: Market Gardener, B.A.S.E. Jumper), S4 (enemy conditions, recording format 12), S14 (CTF guards, defend spots, failed hops); the Engineer (Ready), Medic and Sniper class lanes; grenades fly as stock's (physics bodies, stock's spin, ray and contact rules), the Flying Guillotine, func_nobuild and trigger_hurt read | `597fd806a` |
 | 12 | round 2 wave 3, first three lanes: collision groups with stock's numbers (TF's 20 to 27, players in COLLISION_GROUP_PLAYER, grenades meet players by the ray and the trigger touch); the Heavy (defend spots, the Fat Scout and the Boxer, the friend gate's held spin, `ClassPlay.AirborneBonus`); the Demoman (every sticky he launched known, flanking knights, trimps, stock's sentry kill); the shared step out of a charge's line | the coordinator's fast-forward of `tf2ai-B12` |
 | 13 | round 2 wave 3, five lanes: S14's path wall margin; the Sniper (bow draw tally, Jarate and the Bushwacka's crit, airborne jumpers first, stock's spot band); the Soldier (splash on a sentry's Engineer, the Direct Hit on the sentry, the Market Gardener's planned look); the Half-Zatoichi's honourbound; the Pyro (the push as stock's, the pit kill's credit, the Pybro, the Pyroshark pin-only); the Scout (Mad Milk and the cleaver thrown, the Sandman's ball, Crit-a-Cola's mark); a switch to an empty weapon refused | the coordinator's fast-forward of `tf2ai-B13` |
+| 14 | round 2 wave 3, the last three lanes: the Medic (stock's class keep, inert here; the Pocket, pin-only); the honest hit sense (what the bot's client showed of its hit, recording format 13, the hit sound on); the Spy (the alias identity, stock's sapper rules, round 2's styles, the building credit and `object_destroyed`; the touched-victim rule off) | the coordinator's fast-forward of `tf2ai-B14` |
 
 Ready (the composition fields them): Scout, Soldier, Pyro, Demoman, Heavy, Spy, Engineer. Not ready, playing when
 pinned: Medic, Sniper. Their leftovers and the open game gaps are in [round2.md](round2.md) §3, §5 and §8.
@@ -102,8 +103,8 @@ pinned: Medic, Sniper. Their leftovers and the open game gaps are in [round2.md]
 Every round 2 shared hook (S1 to S14) is on main. S12's hurt zones are now read from `trigger_hurt`; granary and
 2fort have none, and cp_foundry's four hang over its floor (no pits); the Pyro's pit kill was shown on cp_mossrock.
 Round 2's class lanes so far: Engineer, Medic, Sniper (batch 11); Heavy, Demoman and the collision groups (batch 12);
-S14, Sniper, Soldier, Pyro and Scout (batch 13). Still in wave 3's lanes: Spy, Medic and the hit feedback (r3hit).
-The rulings of batches 12 and 13 are in [round2.md](round2.md) §9; batch 13's open items are rows in
+S14, Sniper, Soldier, Pyro and Scout (batch 13); Medic, the hit feedback and Spy (batch 14), the last of wave 3.
+The rulings of batches 12 to 14 are in [round2.md](round2.md) §9; batches 13 and 14's open items are rows in
 `docs/todo.md`.
 
 ### More rulings, 2026-11-22

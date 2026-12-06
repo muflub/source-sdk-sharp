@@ -180,6 +180,32 @@ public sealed class BotMemory
     /// </summary>
     public (AiVector At, Tick Tick) LastBlindHit { get; private set; }
 
+    /// <summary>
+    /// The hits placed (lane r4hit's counters): enemies out of sight placed by a hit on their body
+    /// (<see cref="PlacedByHit"/>), and hits nobody was seen to take placed at the bot's own blast (<see cref="LastBlindHit"/>).
+    /// </summary>
+    public int BodiesPlacedByHit { get; private set; }
+
+    public int BlindHitsPlaced { get; private set; }
+
+    // The last blind hits placed, as many as the board holds investigations: which of its investigations a hit made.
+    private readonly (AiVector At, Tick Tick)[] _blindHits = new (AiVector, Tick)[Blackboard.InvestigationCapacity];
+    private int _blindHitNext;
+
+    /// <summary>Whether <paramref name="sound"/> is the place to look into that a hit nobody was seen to take made (not a sound heard).</summary>
+    public bool FromBlindHit(in Investigation sound)
+    {
+        if (sound.Source.IsValid || sound.Kind != SoundKind.Pain)
+            return false;
+        foreach ((AiVector at, Tick tick) in _blindHits)
+        {
+            if (tick.Value > 0 && tick == sound.Tick && at == sound.Position)
+                return true;
+        }
+
+        return false;
+    }
+
     /// <summary>How wide a hit's place narrows an unseen enemy's belief: the number floats over his body (tf_hud_account.cpp:630-639).</summary>
     public const float HitPlaceWidth = 64f;
 
@@ -946,6 +972,9 @@ public sealed class BotMemory
             if (placed)
             {
                 LastBlindHit = (e.Position, e.Tick);
+                BlindHitsPlaced++;
+                _blindHits[_blindHitNext] = LastBlindHit;
+                _blindHitNext = (_blindHitNext + 1) % _blindHits.Length;
                 // Someone took it there: a place to look into, as a cry of pain heard there is.
                 Board.Investigate(new Investigation(e.Position, 1f, e.Tick, SoundKind.Pain, ActorId.None), e.Tick, Dt);
             }
@@ -978,6 +1007,7 @@ public sealed class BotMemory
     {
         // The hit hurt him, so he lives: whatever the bot last knew (a kill feed's line follows a killing hit and says so again).
         a.Dead = false;
+        BodiesPlacedByHit++;
         a.LastHitPos = at;
         a.LastHitTick = tick;
         a.LastKnownCell = CellAt(at);

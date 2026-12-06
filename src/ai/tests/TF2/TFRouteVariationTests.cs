@@ -354,6 +354,34 @@ public sealed class TFRouteVariationTests
         return (v, g, g.Cell(start).Centre);
     }
 
+    /// <summary>
+    /// In lockstep (<c>ai_lockstep 1</c>) a life's first ask waits for its goal's corridors and comes back with its corridor's
+    /// field, the one a later ask has; out of lockstep the first ask, made while they are still being found, is the team's own.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task InLockstepTheFirstAskWaitsForTheCorridors(bool locked)
+    {
+        var (g, start, goal, _) = Loop(40, 17, 8);
+        Assert.True(SkillPresets.TryGet("normal", out SkillProfile? normal));
+        var v = new TFRouteVariation(Feed(g.Cell(goal).Centre), DeclaredConVars.FreshAt<SourceSharp.Ai.Server.Senses.AiLockstepConVar>(locked ? "1" : "0"));
+        v.Seat([new AiBot(Bot, "b", normal!) { SeedIndex = 6 }], true);
+        v.Note(Bot.Slot, true);
+        AiVector at = g.Cell(start).Centre;
+
+        NavHazardAllowance first = v.For(Bot.Slot, g, Blue, default, Plain(g), at);
+        await v.Settled().WaitAsync(TimeSpan.FromSeconds(30));
+        NavHazardAllowance later = v.For(Bot.Slot, g, Blue, default, Plain(g), at);
+
+        Assert.NotNull(later.Hazard);
+        Assert.Equal(locked ? 1 : 0, v.LockstepWaits);
+        if (locked)
+            Assert.Same(later.Hazard, first.Hazard);
+        else
+            Assert.Null(first.Hazard);
+    }
+
     /// <summary>What the bot's searches mind once its goal's corridors are found.</summary>
     private static async Task<NavHazardAllowance> Asked(TFRouteVariation v, NavGraph g, AiVector at, NavHazardAllowance minded = default)
     {

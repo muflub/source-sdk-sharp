@@ -20,6 +20,15 @@ public sealed class AiThreadsConVar : IntConVar { }
 public sealed class AiSyncConVar : BoolConVar { }
 
 /// <summary>
+/// <c>ai_lockstep</c> (lane r4fast): 1 takes each pooled brain step back one tick after it was handed over, waiting for a
+/// worker that has not finished it, and waits for a bot's drive step rather than leave it late; 0, the default, takes back
+/// whatever the workers have finished. On, when the bots act no longer depends on the wall clock, so a timescaled server
+/// (<c>host_timescale</c>) plays as it does at the real speed; the main thread pays the waits. A cheat as <c>ai_sync</c> is.
+/// </summary>
+[ConVar("ai_lockstep", "0", Help = "1 waits for the AI's workers each tick (a step lands one tick after it was handed over, a drive is never late): play no longer depends on the wall clock (timescaled bot games)", Flags = ConVarFlags.Cheat)]
+public sealed class AiLockstepConVar : BoolConVar { }
+
+/// <summary>
 /// <c>ai_budget</c> (user ruling 2026-11-03): 1 caps the bots' main-thread work at
 /// a floor plus the frame's unused time, a bot that does not fit waiting for a later
 /// frame; 0 runs everything every tick, as <c>ai_sync 1</c> always does. Off by default:

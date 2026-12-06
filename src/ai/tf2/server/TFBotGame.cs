@@ -20,7 +20,7 @@ namespace SourceSharp.Ai.TF2;
 [SideService(Side.Server, As = [typeof(IBotGame)])]
 public sealed class TFBotGame(WeaponCatalog catalog, TFWeaponScripts scripts, TFClassTable classes, TFPlacedEntities placed, TFBotGameView view,
                               TFFeelSwitchConVars feel, Jump.TFJumps? jumps = null, TFBotPins? pins = null, Nav.TFRouteDashes? dashes = null, Nav.TFWalkCosts? walks = null,
-                              Trees.TFScoutCleaverAimConVar? cleaverAim = null) : IBotGame
+                              Trees.TFScoutCleaverAimConVar? cleaverAim = null, Trees.TFSoldierRocketSelfDamageMaxConVar? rocketSelfDamageMax = null) : IBotGame
 {
     private readonly AbilityTable _abilities = TFAbilities.Table();
 
@@ -34,7 +34,7 @@ public sealed class TFBotGame(WeaponCatalog catalog, TFWeaponScripts scripts, TF
     /// </summary>
     public IDecider Decider(BrainSetup setup)
         => new Trees.TFDecider(setup, Classes()) { Feel = feel.Read(), Jumps = jumps?.Book, CourseEnds = _ends, Pin = pins?.Of(setup.Bot), RouteDashes = dashes, Walks = walks,
-                                     ScoutCleaverAim = cleaverAim?.Value ?? 1 };
+                                     ScoutCleaverAim = cleaverAim?.Value ?? 1, RocketSelfDamageMax = rocketSelfDamageMax?.Value ?? 0f };
 
     public AbilityTable Abilities => _abilities;
 

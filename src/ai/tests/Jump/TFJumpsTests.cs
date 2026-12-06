@@ -655,6 +655,26 @@ public class TFJumpsTests
         Assert.Contains(typeof(SourceSharp.Ai.Server.INavLinkReports), typeof(TFJumps).GetCustomAttributes(typeof(SideServiceAttribute), false).Cast<SideServiceAttribute>().SelectMany(a => a.As));
     }
 
+    /// <summary>
+    /// Under <c>ai_lockstep 1</c> the session settles the game's own work through whatever the container has as
+    /// <see cref="SourceSharp.Ai.Server.IAiLockstepWork"/>: in the tf2 mod's list that is the jumps (their desk), and the
+    /// session's constructor takes it. Without the registration the settle was never wired in a game (review r4-fast 1).
+    /// </summary>
+    [Fact]
+    public void TheTF2ListHasTheJumpsAsTheLockstepWorkTheSessionTakes()
+    {
+        var services = new ServiceContainer();
+        IReadOnlyList<Type> registered = SideServices.Register(services, Side.Server,
+            [.. typeof(global::TF2.Server.Player.TFServerActorFacts).Assembly.GetTypes(), .. typeof(SourceSharp.Ai.Server.AiBots).Assembly.GetTypes(), .. typeof(TFJumps).Assembly.GetTypes()]);
+        Assert.True(services.IsRegistered(typeof(SourceSharp.Ai.Server.IAiLockstepWork)), "nothing is registered as the lockstep work");
+        Assert.Equal([typeof(TFJumps)], registered
+                                            .Where(t => t.GetCustomAttributes(typeof(SideServiceAttribute), false).Cast<SideServiceAttribute>()
+                                                         .Any(a => a.As.Contains(typeof(SourceSharp.Ai.Server.IAiLockstepWork))))
+                                            .ToArray());
+        Assert.Contains(typeof(SourceSharp.Ai.Server.Senses.ServerAiSession).GetConstructors().Single().GetParameters(),
+                        p => p.ParameterType == typeof(SourceSharp.Ai.Server.IAiLockstepWork));
+    }
+
     [Fact]
     public void TheCountersRouteListsTheJumpsTheBookAndTheWorker()
     {

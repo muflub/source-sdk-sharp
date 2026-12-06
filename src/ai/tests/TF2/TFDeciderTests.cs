@@ -199,11 +199,12 @@ public sealed class TFDeciderTests
         Assert.Equal((AimPoint.Body, ActionKind.Fire), (i.Look.Aim, i.Action.Kind));
     }
 
+    /// <summary>At 90 health a rocket 100 u off would leave him about 40 (the user's ruling of 2026-11-27: at full health it goes).</summary>
     [Fact]
     public void ARocketIsNotFiredAtATargetInsideItsOwnBlast()
     {
         var f = new TFField();
-        IntentCommand i = f.Step(TFField.Self(Mid), TFField.Ctf(), (Enemy, Mid + new AiVector(100f, 0f, 0f), AiVector.Zero, TFField.Blue));
+        IntentCommand i = f.Step(TFField.Self(Mid, health: 90), TFField.Ctf(), (Enemy, Mid + new AiVector(100f, 0f, 0f), AiVector.Zero, TFField.Blue));
 
         Assert.Equal(LookKind.Actor, i.Look.Kind);
         Assert.NotEqual(ActionKind.Fire, i.Action.Kind);

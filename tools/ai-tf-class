@@ -4,9 +4,23 @@
   tools/ai-tf-class --class scout[,medic,...] [--archetype NAME] [--items 450[,..]] [--map cp_granary] [--bots 8] [--pinned 4]
                     [--seconds 300] [--control soldier] [--control-archetype NAME (a Soldier control: Stock)] [--arms arm,control]
                     [--config debug] [--extra "+convar value"] [--cmds "cmd;cmd"] [--tag TAG] [--keep]
+                    [--listen | --dedicated [--timescale N]] [--lockstep 0|1]
 
 Runs the map once per arm, each a headless tf2 game of its own (tools/ai-scenario's Game: its instance, temp dir,
-dev-API directory and port, from AI_SCENARIO_API_DIR, AI_SCENARIO_TMPDIR and AI_SCENARIO_PORT). In each arm
+dev-API directory and port, from AI_SCENARIO_API_DIR, AI_SCENARIO_TMPDIR and AI_SCENARIO_PORT): a listen server and its
+client (`make headless`) with --listen, or by default a dedicated server with no client (`make dedicated`; --dedicated says
+so), which reads nothing the listen client gives: every read below is the server's (the routes, the console log). It
+needs no GPU, so many run at once (lane r4fast, 3e782abf80: 16 dedicated games of 8 bots kept
+66.2 ticks a second or better; 4 listen games filled the 8 GiB GPU). --timescale N (dedicated only) runs
+it at host_timescale N, NOT proven to play the same above 1 (DEFAULT_TIMESCALE says why); every length is game time, so --seconds 300 is 300 game seconds at any speed (the samples' "t"
+is the server's tick in seconds, "wall" the wall clock's). Above timescale 1 a dedicated server runs the AI in lockstep
+(ai_lockstep 1: a step lands a tick after its hand-over, a drive is never late, a corridor search and the jump desk are
+waited for), so its play is the ticks' and not the wall clock's; at 1 it is out of lockstep, as the listen game is;
+--lockstep 0|1 says otherwise. Each arm's result has its "speed" (game and wall seconds) and the AI's
+lateness counters ("ai_counters"). NEVER compare a dedicated server's number with an earlier listen server's (or the
+reverse): they are separate baselines (lane r4fast's cp_granary arms differed); report.json's "mode" ("listen",
+"dedicated ts 1", "dedicated ts 8 lockstep") says which a number is, and an arm and its control in one call share it.
+Each game counts console lines from a log of its own, so many runs at once do not see each other's lines. In each arm
 --bots bots are added: the first --pinned of them pinned (`ai_bot_add <name> hard team=2|3 class=<c> archetype=<a>`),
 split between the teams, the rest picked by the composition. The arm pins --class (and --archetype, each a comma list taken
 in turn for a mixed team, and --items:
@@ -16,7 +30,9 @@ adds.
 
 Read through the dev API's routes, not the log: /ai/points once a second (the objectives, the capture areas, each
 bot's place), /ai/classes at the end (class, archetype, kit, ability uses by row, the class's own counters, stuck
-lines, the scoreboard's kills, deaths, damage, captures). A class lane's own counters (ClassPlay.Count: ubers
+lines, the scoreboard's kills, deaths, damage, captures), and /ai/hits at the end (what the bots' own hits showed them
+and did, summed: <arm>.hits.json and the result's "hits"); the console's building kill lines are counted
+("object_destroyed_lines"). A class lane's own counters (ClassPlay.Count: ubers
 popped, sentry seconds, backstabs) are in /ai/classes and come out in the table summed over the pinned bots, with
 no change here.
 
@@ -89,6 +105,21 @@ def owner_changes(samples):
 
 RUNNING = "RoundRunning"
 
+# A bot-only run's default (lane r4fast, step 4): a dedicated server at the real speed, out of lockstep, which measured as the
+# listen server does within the run-to-run spread on ctf_2fort. Not faster by default: at host_timescale 8 ctf_2fort's bots
+# were stuck twice as often (43±21 against 24±5, six runs each), because the engine then runs several ticks a frame
+# (40 frames for 2002 ticks) and once-a-frame work (each player's PreThink, at OnPreClientUpdate) falls behind, and stock's
+# CheckStuck throttles its unstick tries by the wall clock (engine->Time()). --listen runs today's listen server.
+DEFAULT_TIMESCALE = 1.0
+
+
+def mode_of(listen, dedicated, timescale):
+    """(dedicated, timescale) for the flags: a dedicated server unless --listen, at --timescale or the default; a listen
+    server only at the real speed (None: refused)."""
+    if listen:
+        return (False, 1.0) if timescale in (None, 1.0) and not dedicated else None
+    return True, DEFAULT_TIMESCALE if timescale is None else timescale
+
 
 def first_on_objective(samples, pinned):
     """The seconds from a round's start until a pinned bot first stands on an objective it may take, and that start.
@@ -151,9 +182,41 @@ def read_classes(fetch, tries=40, wait=0.25, sleep=time.sleep):
     return last, "/ai/classes never read every brain in %d tries" % tries
 
 
+def game_args(a):
+    """An arm's game: tools/ai-scenario's Game on the map, the tf2 mod with room for the bots, a dedicated server with --dedicated,
+    at --timescale, in lockstep as --lockstep says (unset: on above timescale 1 only)."""
+    return (a.map, a.config), {"extra": ("+maxplayers 16 " + a.extra).strip(), "mod": "tf2", "dedicated": a.dedicated,
+                               "timescale": a.timescale, "lockstep": a.lockstep}
+
+
+def sample_points(game, seconds, write, wall=time.time):
+    """/ai/points once a game second for `seconds` game seconds from now: each sample's "t" is the game seconds since the first,
+    from the server's tick (the sample's own, else the counters'), and "wall" the wall seconds, so a timescaled run's samples
+    are the same game seconds as a real-speed one's. Answers the samples, the ticks and the wall seconds the run took."""
+    tick0, w0, k, samples = game.tick(), wall(), 0, []
+    while True:
+        try:
+            s = game.json("/ai/points")
+        except Exception as e:  # a busy frame: the next second's sample
+            s = {"error": str(e)}
+        tick = (s.get("round") or {}).get("tick")
+        if not isinstance(tick, int):
+            tick = game.tick()
+        if (tick - tick0) * sc.TICK_S >= seconds:
+            break
+        s["t"], s["wall"] = round((tick - tick0) * sc.TICK_S, 2), round(wall() - w0, 2)
+        write(s)
+        samples.append(s)
+        k += 1
+        game.until_tick(sc.next_sample_tick(tick0, k))
+    return samples, tick - tick0, wall() - w0
+
+
 def run_arm(a, arm, cls, archetype, out, items=""):
-    game = sc.Game(a.map, a.config, extra=("+maxplayers 16 " + a.extra).strip(), mod="tf2")
-    result = {"arm": arm, "class": cls, "archetype": archetype or "", "ok": False}
+    where, how = game_args(a)
+    game = sc.Game(*where, **how)
+    result = {"arm": arm, "class": cls, "archetype": archetype or "", "ok": False, "dedicated": a.dedicated,
+              "mode": sc.mode_label(a.dedicated, a.timescale, sc.lockstep_for(a.dedicated, a.timescale, a.lockstep))}
     samples = []
     try:
         game.start()
@@ -171,20 +234,26 @@ def run_arm(a, arm, cls, archetype, out, items=""):
         # of the field, such as a Pyro kept by its team's nest.
         for c in [x.strip() for x in a.cmds.split(";") if x.strip()]:
             game.cmd(c)
-        t0 = time.time()
         with open(os.path.join(out, arm + ".points.jsonl"), "w") as f:
-            while time.time() - t0 < a.seconds:
-                t = time.time()
-                try:
-                    s = game.json("/ai/points")
-                except Exception as e:  # a busy frame: the next second's sample
-                    s = {"error": str(e)}
-                s["t"] = round(t - t0, 2)
-                f.write(json.dumps(s) + "\n")
-                samples.append(s)
-                time.sleep(max(0.0, 1.0 - (time.time() - t)))
+            samples, ticks, wall_s = sample_points(game, a.seconds, lambda s: f.write(json.dumps(s) + "\n"))
+        result["speed"] = {"timescale": a.timescale, "lockstep": game.lockstep, "ticks": ticks, "game_s": round(ticks * sc.TICK_S, 1),
+                           "wall_s": round(wall_s, 1), "game_per_wall": round(ticks * sc.TICK_S / wall_s, 2) if wall_s > 0 else None}
+        try:
+            result["ai_counters"] = {k: v for k, v in game.json("/ai/counters").items()
+                                  if k in ("ai.drive.late", "ai.drive.steps", "ai.lockstep", "ai.lockstep.brain_waits", "ai.lockstep.drive_waits",
+                                           "ai.steps.skipped", "ai.brain.steps", "ai.sync")}
+        except Exception as e:
+            result["ai_counters"] = {"error": str(e)}
         first, started = first_on_objective(samples, pinned)
         classes, unread = read_classes(lambda: game.json("/ai/classes"))
+        # What the bots' own hits showed them and did (/ai/hits, lane r3hit), and the buildings' kill lines the game printed.
+        try:
+            hits = game.json("/ai/hits")
+        except Exception as e:  # an older build without the route: no hits, said so
+            hits = {"error": str(e)}
+        with open(os.path.join(out, arm + ".hits.json"), "w") as f:
+            json.dump(hits, f, indent=1)
+        destroyed = sum(1 for line in game.lines() if "[TF2/Build] object_destroyed:" in line)
         fault = samples_fault(samples) or unread
         classes = classes if isinstance(classes, dict) else {}
         with open(os.path.join(out, arm + ".classes.json"), "w") as f:
@@ -210,6 +279,7 @@ def run_arm(a, arm, cls, archetype, out, items=""):
             "first_on_objective_s": first, "round_start_s": started, "points_changed": owner_changes(samples), "samples": len(samples),
             "pinned": summed, "abilities": abilities, "counters": counters, "clock": classes.get("clock", {}),
             "composition": sorted((b["name"], b.get("class")) for b in classes.get("bots", []) if b["name"] not in pinned),
+            "hits": {k: v for k, v in hits.items() if k != "bots"}, "object_destroyed_lines": destroyed,
         })
     finally:
         game.stop(a.keep)
@@ -309,6 +379,54 @@ def self_test():
     check([pin_words("soldier,engineer", "Soldierai", "", i) for i in (0, 1)] == [["class=soldier", "archetype=Soldierai"], ["class=engineer"]],
           "one archetype over a mixed pin is the first listed class's")
     check(control_archetype("soldier", "Roamer") == "Roamer" and control_archetype("scout", "") == "", "a named archetype or another class is left alone")
+    import types
+    for dedicated in (False, True):
+        where, how = game_args(types.SimpleNamespace(map="ctf_2fort", config="release", extra="+tf_bot_x 1", dedicated=dedicated, timescale=4.0,
+                                                     lockstep=None))
+        check(where == ("ctf_2fort", "release") and how == {"extra": "+maxplayers 16 +tf_bot_x 1", "mod": "tf2", "dedicated": dedicated,
+                                                             "timescale": 4.0, "lockstep": None},
+              "an arm's game is the map's on the tf2 mod with room for 16, dedicated, timescaled and locked as asked: %r %r" % (where, how))
+
+    class Clock:
+        """A game whose server runs `per_wall` ticks a wall second, and a wall clock that moves only when the harness waits."""
+        def __init__(self, per_wall, tick=1000):
+            self.tick_now, self.per_wall, self.wall_now, self.reads = tick, per_wall, 50.0, 0
+
+        def tick(self):
+            return self.tick_now
+
+        def json(self, path):
+            self.reads += 1
+            self.tick_now += 2  # a read takes a couple of ticks
+            return {"round": {"tick": self.tick_now}, "bots": [1]}
+
+        def until_tick(self, tick):
+            if tick > self.tick_now:
+                self.wall_now += (tick - self.tick_now) / self.per_wall
+                self.tick_now = tick
+
+        def wall(self):
+            return self.wall_now
+
+    for per_wall in (66.67, 533.3):
+        g = Clock(per_wall)
+        got, ticks, wall_s = sample_points(g, 10, lambda s: None, wall=g.wall)
+        ts = [s["t"] for s in got]
+        check(len(got) == 10 and ts == [round((sc.next_sample_tick(1000, i) - 1000 + 2) * 0.015, 2) for i in range(10)],
+              "ten game seconds sample once a game second at %g ticks a wall second, t in game seconds: %r" % (per_wall, ts))
+        check(ticks * 0.015 >= 10 and abs(wall_s - 10 * 66.67 / per_wall) < 0.05 * 10 * 66.67 / per_wall,
+              "the run's ticks cover the game seconds and its wall seconds are the speed's: %r %r" % (ticks, wall_s))
+    check(sc.next_sample_tick(100, 3) == 300 and sc.wait_ticks(0.1) == 7 and sc.wait_ticks(0) == 1, "a game second is 66.67 ticks; a wait is one tick at least")
+    check(sc.wait_wall(667, 8.0) < sc.wait_wall(667, 1.0) <= 600 and sc.wait_wall(10 ** 6, 1.0) == 600, "a wait's wall cap shrinks with the speed, at most 600 s")
+    check(not sc.lockstep_for(True, 1.0) and sc.lockstep_for(True, 8.0) and sc.lockstep_for(True, 2.0) and not sc.lockstep_for(False, 1.0)
+          and sc.lockstep_for(False, 1.0, 1) and sc.lockstep_for(True, 1.0, 1) and not sc.lockstep_for(True, 8.0, 0),
+          "lockstep is on for a dedicated server above the real speed only, off on a listen one, as --lockstep says")
+    check(mode_of(False, False, None) == (True, DEFAULT_TIMESCALE) and mode_of(False, True, None) == (True, DEFAULT_TIMESCALE),
+          "a bot-only run is a dedicated server at the default speed unless told otherwise")
+    check(DEFAULT_TIMESCALE == 1.0, "the default speed is the real one until a faster one is proven to play the same")
+    check(mode_of(False, False, 4.0) == (True, 4.0) and mode_of(False, True, 2.0) == (True, 2.0), "--timescale sets the dedicated server's speed")
+    check(mode_of(True, False, None) == (False, 1.0) and mode_of(True, False, 1.0) == (False, 1.0), "--listen is today's listen server at the real speed")
+    check(mode_of(True, False, 4.0) is None and mode_of(True, True, None) is None, "--listen with a speed or with --dedicated is refused")
     for f in fails:
         print("FAIL: " + f)
     print("ai-tf-class self-test: %d checks failed" % len(fails))
@@ -361,7 +479,15 @@ def main():
     ap.add_argument("--cmds", default="")
     ap.add_argument("--tag", default="")
     ap.add_argument("--keep", action="store_true")
+    ap.add_argument("--dedicated", action="store_true", help="a dedicated server with no client (the default)")
+    ap.add_argument("--listen", action="store_true", help="a listen server and its client, at the real speed, in place of the dedicated server")
+    ap.add_argument("--timescale", type=float, default=None, help="host_timescale on the dedicated server (default %g; faster is not proven to play the same)" % DEFAULT_TIMESCALE)
+    ap.add_argument("--lockstep", type=int, choices=(0, 1), default=None, help="ai_lockstep (default: on for a dedicated server above timescale 1)")
     a = ap.parse_args()
+    mode = mode_of(a.listen, a.dedicated, a.timescale)
+    if mode is None:
+        ap.error("--listen runs at the real speed and is no dedicated server: no --timescale, no --dedicated")
+    a.dedicated, a.timescale = mode
     stamp = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime())
     out = os.path.join(ROOT, "bin", a.config, "ai-class", "%s-%s" % (stamp, a.tag or a.cls))
     os.makedirs(out, exist_ok=True)
@@ -370,8 +496,14 @@ def main():
         cls, archetype = (a.cls, a.archetype) if arm == "arm" else (a.control, control_archetype(a.control, a.control_archetype))
         results.append(run_arm(a, arm, cls, archetype, out, a.items if arm == "arm" else ""))
     with open(os.path.join(out, "report.json"), "w") as f:
-        json.dump({"map": a.map, "bots": a.bots, "pinned": a.pinned, "seconds": a.seconds, "results": results}, f, indent=1)
-    print("ai-tf-class %s, %d bots (%d pinned), %gs a run: %s" % (a.map, a.bots, a.pinned, a.seconds, out))
+        json.dump({"map": a.map, "bots": a.bots, "pinned": a.pinned, "seconds": a.seconds, "dedicated": a.dedicated, "timescale": a.timescale,
+                   "mode": sc.mode_label(a.dedicated, a.timescale, sc.lockstep_for(a.dedicated, a.timescale, a.lockstep)), "results": results}, f, indent=1)
+    print("ai-tf-class %s, %d bots (%d pinned), %g game s a run, %s at timescale %g: %s" % (
+        a.map, a.bots, a.pinned, a.seconds, "dedicated" if a.dedicated else "listen server", a.timescale, out))
+    for r in results:
+        if r.get("speed"):
+            print("  %s: %s game s in %s wall s (%sx), lockstep %s" % (r["arm"], r["speed"]["game_s"], r["speed"]["wall_s"],
+                                                                     r["speed"]["game_per_wall"], r["speed"]["lockstep"]))
     print(table(results))
     for r in results:
         if not r.get("ok"):

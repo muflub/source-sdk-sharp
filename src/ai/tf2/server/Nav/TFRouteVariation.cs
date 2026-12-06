@@ -44,7 +44,7 @@ namespace SourceSharp.Ai.TF2.Nav;
 /// (<see cref="TFNavProfile.HazardFor(EntityHandle, int, NavGraph, NavObstacleState)"/>).
 /// </summary>
 [SideService(Side.Server)]
-public sealed class TFRouteVariation(TFObjectiveFeed objectives)
+public sealed class TFRouteVariation(TFObjectiveFeed objectives, SourceSharp.Ai.Server.Senses.AiLockstepConVar? lockstep = null)
 {
     /// <summary>The most a step costs over its own under a field: the ruling's 1.15 times (raised from 1.1, 2026-11-20).</summary>
     public const float MaxExtra = 0.15f;
@@ -121,6 +121,9 @@ public sealed class TFRouteVariation(TFObjectiveFeed objectives)
 
     /// <summary>How many fields have been composed: one a bot a life and goal (and one when the team's hazard is republished).</summary>
     public int Composes { get; private set; }
+
+    /// <summary>Asks that waited for their goal's corridors under <c>ai_lockstep 1</c>.</summary>
+    public int LockstepWaits { get; private set; }
 
     /// <summary>
     /// Seats <paramref name="all"/>, the bots now: a bot already in its slot keeps whether it has a field (the switch,
@@ -244,6 +247,14 @@ public sealed class TFRouteVariation(TFObjectiveFeed objectives)
             if (life.GoalId != goalId || (life.Set is { } old && old.GraphHash != graph.Hash))
                 (life.GoalId, life.Set, life.Choice, life.Composed) = (goalId, null, -1, null);
             life.Set ??= SetFor(team, goalId, goalAt, start, graph, obstacles);
+            // In lockstep (ai_lockstep 1) the corridors being found are waited for: whether a life takes its corridor from its
+            // first ask is then not the wall clock's (a timescaled server's ticks outrun the search).
+            if (lockstep is { Value: true } && !life.Set.Ready)
+            {
+                LockstepWaits++;
+                ((IAsyncResult)life.Set.Work).AsyncWaitHandle.WaitOne();
+            }
+
             if (!life.Set.Ready || life.Set.Corridors is not { Count: >= 2 } corridors)
                 return minded;
             if (life.Choice < 0)

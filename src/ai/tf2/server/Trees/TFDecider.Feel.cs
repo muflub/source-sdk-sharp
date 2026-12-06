@@ -405,9 +405,29 @@ public sealed partial class TFDecider
         return false;
     }
 
+    /// <summary>
+    /// Searches of a place a hit nobody was seen to take made (<see cref="BotMemory.FromBlindHit"/>, lane r4hit's counters):
+    /// begun (the search went for one), and reached (the bot came within <see cref="SoundSearch.ReachedUnits"/> of it).
+    /// </summary>
+    public int HitSearches { get; private set; }
+
+    public int HitSearchesReached { get; private set; }
+
+    // The hit's place the search last went for, and whether it was reached.
+    private Investigation _hitSearch;
+    private bool _hitSearchReached;
+
     /// <summary>The search's leaf: to the sound, which is settled once the bot is there.</summary>
     private bool GoSearch()
     {
+        if (_memory.Board.TryBestInvestigation(_now, _tick, out Investigation sound) && _memory.FromBlindHit(in sound))
+        {
+            if (sound != _hitSearch)
+                (_hitSearch, _hitSearchReached, HitSearches) = (sound, false, HitSearches + 1);
+            if (!_hitSearchReached && _self.Origin.DistanceTo(sound.Position) < SoundSearch.ReachedUnits)
+                (_hitSearchReached, HitSearchesReached) = (true, HitSearchesReached + 1);
+        }
+
         if (!SoundSearch.Next(_memory.Board, _now, _tick, _self.Origin, gettingNowhere: false, out AiVector at))
             return false;
         GoTo(at, MoveSpeed.Run);

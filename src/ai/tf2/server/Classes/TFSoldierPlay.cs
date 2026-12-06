@@ -18,8 +18,10 @@ public sealed partial class TFDecider
     /// rocket jump on the general play, and the hands by the bot's own kit, whatever launcher, secondary and melee it
     /// carries:
     /// <list type="bullet">
-    /// <item><b>Point blank.</b> A target inside the launcher's own blast (<see cref="SelfBlastUnits"/>) is not held fire
-    /// at: the secondary gun if it is loaded, else the melee weapon at its reach (research mistake 1).</item>
+    /// <item><b>Point blank.</b> A target so near that the rocket's blast would leave the Soldier under
+    /// <see cref="CloseRocketHealthFloor"/> (<see cref="CloseRocketPays"/>; the user's ruling of 2026-11-27, which replaced the
+    /// fixed 160 u) is not held fire at: the secondary gun if it is loaded, else the melee weapon at its reach (research
+    /// mistake 1).</item>
     /// <item><b>Dry.</b> A launcher empty with the target inside stock's <see cref="SoldierDrySwap"/>
     /// (<c>tf_bot.cpp:3377-3390</c>): the secondary gun if loaded, else the melee weapon when the target is within
     /// <see cref="SoldierMeleeSwap"/>, else the tree backs off to load. A banner or the Gunboats is no gun.</item>
@@ -213,7 +215,8 @@ public sealed partial class TFDecider
             if (active == launcher)
             {
                 bool dry = D._self.Clip <= 0;
-                bool near = dist < SelfBlastUnits || PyroCanReflect();
+                // Point blank is where the rocket would take too much off him (the user's ruling of 2026-11-27), not a fixed range.
+                bool near = !D.CloseRocketPays(D._targetPos, CloseRocketShotMargin) || PyroCanReflect();
                 if (!near && !(dry && dist < SoldierDrySwap))
                     return;
                 if (gun >= 0 && ClipOf(gun) > 0)

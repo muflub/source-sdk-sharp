@@ -281,7 +281,7 @@ Every other actor's `NameSlot` = its own slot, so the field means the same thing
 | class differs from the name's last-seen class | weak, scaled by Alertness | |
 | a bump (a solid "teammate", the walk-check, `plan:673`) | certain, as stock `RealizeSpy` on touch | |
 | hurt by a friend-drawn actor (`Damaged`) | certain | |
-| the bot's own shot or flame damaged a friend-drawn actor | certain | `DealtDamage`, `CombatTap.cs:138-141` |
+| the bot's own flames burned a friend-drawn actor (flames only: stock's client draws no blood on a disguise in the attacker's team) | certain | `HitSeen`, `HitCues.Burned`, `HitSense.OfPlayer` |
 | burning, Jarated or bleeding (stock always notices these) | strong | |
 | seen disguising (smoke) or placing a sapper | certain | |
 | a teammate's "Spy!" | strong | |

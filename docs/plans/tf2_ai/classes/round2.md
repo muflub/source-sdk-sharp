@@ -325,7 +325,9 @@ as batch 11 (`597fd806a`, 120 commits). Open after it:
   teleporter entrance off the Soldiers' walks (they pass 369-377 u from it); a stand's hold surviving decides that
   are not the stand's; the pad clock running through a repair; no list of given-up pad spots; a parented or
   team-filtered `trigger_hurt` read as everyone's fixed pit; the sentry covering flank routes.
-- **Medic** (not Ready: granary's blue captures fell outside the control's spread): the Pocket; the class keep.
+- **Medic** (not Ready: granary's blue captures fell outside the control's spread): the Pocket; the class keep. Both
+  landed in batch 14: the keep is inert without a spawn-room class re-evaluation, the Pocket is pin-only, and the Medic
+  stays not Ready.
 - **Sniper** (not Ready: kills, damage and first-on-objective well under the Soldier control): the Bushwacka (S4 is
   in); draws far outnumber arrows; the human-aim core waits on the user's recorded sessions.
 - **S1:** the Market Gardener's air swing shown only in facts (0 live swings); the parachute's live repeat; the
@@ -397,3 +399,24 @@ as batch 11 (`597fd806a`, 120 commits). Open after it:
     (the Scout's for a Soldier, the Sniper's with the rifle or the SMG in hand); the Pyro reads a charge from the
     drawn `ActorConditions.Charging`; the Bonk Boy flanks (`ClassPlay.Flanks`); the Sandman's ball and the
     ornament spawn in stock's `COLLISION_GROUP_PROJECTILE` (`CTFStunBall::Spawn` overrides the grenade base's group).
+- **2026-11-27, coordinator** (batch 14: r3med, r3hit, r3spy):
+  - the Medic's class keep is stock's `CanChangeClass` arm (more than a quarter charge on a living Medic), and inert
+    here: stock acts on it only in its spawn-room class re-evaluation (`tf_bot_behavior.cpp:152-173`), which the port
+    does not have; the Pocket (the Medic keeps his primary patient across decides and lives, with a Pocket Soldier) is
+    pin-only (weight 0, the stock Soldier 0.6) until a controlled measure on one build; the Medic stays not Ready;
+  - the hit sense is honest: a bot is told what its own client showed of its hit (`HitSeen`, kind 65: the damage
+    number in view, the hit sound, the crit's sound, blood or flames on the body), not the health left; recording
+    format 13 adds the kinds 63, 64 and 65 and reads a format 12 file unchanged; `ai_bot_hitsound` defaults to 1,
+    because most players turn hit sounds on (stock's `tf_dingalingaling` is 0); a body drawn as a teammate is given
+    away by the bot's flames only, as stock's client draws no blood on a disguise in the attacker's team; an HL2MP bot
+    gets what HL2MP's client shows (no damage number, no hit sound);
+  - the Spy stays Ready; a disguise is known by its name's row (a re-dress in sight keeps the mark, two Spies in one
+    name get a row each, a disguise in the bot's own name is a Spy on sight); the sapper follows stock's rules (the
+    nearest unsapped building within 500 u, none sapped twice, the Engineer between stabbed first); a building
+    destroyed credits its scorer and the sapper's owner the assist, and fires `object_destroyed`, which the bots' kill
+    feed reads (kind 64);
+  - at the merge: the touched-victim rule (`ai_tf_feel_spytouch`) ships off: in the lane's A/B on one build it cost
+    the Spy kills (7.5 to 5) and backstabs (7.5 to 4) and prevented no lock, and stock has no such rule; the sap's
+    look over a nest is the bot's own recognition and 0.1 s, not a fixed 0.75 s; `object_destroyed` is declared in
+    the event file the server loads (the core game's, with the fields of TF2's shipped one), where the lane's runs had
+    fired none.

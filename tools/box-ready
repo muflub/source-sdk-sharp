@@ -4,6 +4,7 @@
     tools/box-ready check            exit 0 if a `make check` / `make test` fits now
     tools/box-ready gate             exit 0 if a `make live-gate` fits now
     tools/box-ready gate --wait      poll until it fits (two ready readings in a row)
+    tools/box-ready dedicated [--wait]   the same for a bot-only dedicated game (tools/ai-tf-class's default)
     tools/box-ready --self-test
 
 WHY. Several worktrees share one box. Two `make test`s at once once committed
@@ -28,6 +29,11 @@ actually went wrong:
      10-01 21:22 cluster: managed 21-40 s and native 25-44 s against 10-18 s
      and 16-21 s idle), so both lanes waited longer than if one had queued.
 
+A DEDICATED bot game (`dedicated`: tools/ai-tf-class, ai-scenario hitcorner and sentrykill) renders nothing and holds no
+GPU memory, so it is not held to a gate's limit of one busy game: it needs its own measured memory and one idle core, and
+tolerates up to MAX_BUSY_GAMES_DEDICATED busy games (lane r4fast's step 5, 3e782abf80: 16 dedicated tf2 games of 8 bots
+at once each kept 66.2 ticks a second or better).
+
 What this does NOT cover: two runs that both start while memory is plentiful
 and then grow. The NEED figures are a run's measured peak use, so the second
 run sees the first's growth only once it has happened. A check's compile and
@@ -50,15 +56,19 @@ GAMES = ("hl2_linux64", "srcds_linux64")
 #          A full rebuild (32 compile jobs) is NOT measured; if one is killed
 #          by earlyoom, measure it and raise this.
 #   gate:  PROVISIONAL, not yet measured (its game is ~1.3 GiB RSS).
-NEED_GIB = {"check": 8.0, "gate": 6.0}
+#   dedicated: MEASURED 2026-11-28 at 3e782abf80 (debug, tf2, 8 bots): a srcds game's RSS 1.4-2.9 GiB over six
+#          concurrent runs; no GPU memory.
+NEED_GIB = {"check": 8.0, "gate": 6.0, "dedicated": 3.0}
 # Idle cores one run needs, of nproc (32 here): a routine `make test` runs
 # eight legs at once, four of them xUnit processes of up to 16 threads, and
 # kept the 1-minute load near 10-20 alone (2026-10-04); a gate's game is
 # about one core.
-NEED_CORES = {"check": 12.0, "gate": 2.0}
+NEED_CORES = {"check": 12.0, "gate": 2.0, "dedicated": 1.0}
 CPU_SAMPLE_S = 2.0
 BUSY_CORE_PCT = 50.0
 MAX_BUSY_GAMES = 1
+# Busy games a dedicated bot game starts beside: 12, below the 16 measured to keep their tick rate together.
+MAX_BUSY_GAMES_DEDICATED = 12
 SAMPLE_S = 5.0
 POLL_S = 15.0
 
@@ -94,7 +104,7 @@ def idle_cores(stat_before, stat_after):
     return (b[0][1] - a[0][1]) * b[1] / float(b[0][0] - a[0][0])
 
 
-def decide(avail_gib, need_gib, games, idle=None, need_cores=0.0):
+def decide(avail_gib, need_gib, games, idle=None, need_cores=0.0, max_busy=None):
     """(ready, reasons). games is [(pid, name, core_pct)]; idle is the idle
     cores over the sample (None: not measured). PURE."""
     reasons = []
@@ -113,9 +123,10 @@ def decide(avail_gib, need_gib, games, idle=None, need_cores=0.0):
             reasons.append("%s %d: its CPU use could not be sampled" % (name, pid))
         elif pct > BUSY_CORE_PCT:
             busy.append("%s %d at %.0f%% of a core" % (name, pid, pct))
-    if len(busy) > MAX_BUSY_GAMES:
+    limit = MAX_BUSY_GAMES if max_busy is None else max_busy
+    if len(busy) > limit:
         reasons.append("%d busy games (at most %d tolerated): %s"
-                       % (len(busy), MAX_BUSY_GAMES, ", ".join(busy)))
+                       % (len(busy), limit, ", ".join(busy)))
     return (not reasons, reasons)
 
 
@@ -184,6 +195,11 @@ def need_for(kind):
     return float(override) if override else NEED_GIB[kind]
 
 
+def busy_for(kind):
+    """The busy games a run of `kind` starts beside: a dedicated bot game's own limit, else a gate's."""
+    return MAX_BUSY_GAMES_DEDICATED if kind == "dedicated" else MAX_BUSY_GAMES
+
+
 def cores_for(kind):
     override = os.environ.get("BOX_READY_NEED_CORES")
     return float(override) if override else NEED_CORES[kind]
@@ -218,6 +234,13 @@ def self_test():
     ok(decide(30.0, 6.0, [], 20.0, 12.0)[0], "enough idle cores: ready")
     ok(not decide(30.0, 6.0, [], 5.0, 12.0)[0], "too few idle cores: not ready")
     ok(not decide(30.0, 6.0, [], None, 12.0)[0], "unmeasured CPU is not ready, never a pass")
+    two_busy = [(1, "hl2_linux64", 108.0), (2, "srcds_linux64", 95.0)]
+    ok(not decide(30.0, 6.0, two_busy, 20.0, 2.0, busy_for("gate"))[0], "a gate still waits behind two busy games")
+    ok(decide(30.0, 3.0, two_busy, 20.0, 1.0, busy_for("dedicated"))[0], "a dedicated bot game starts beside two busy games")
+    many = [(i, "srcds_linux64", 90.0) for i in range(MAX_BUSY_GAMES_DEDICATED + 1)]
+    ok(not decide(30.0, 3.0, many, 20.0, 1.0, busy_for("dedicated"))[0], "past its own limit a dedicated bot game waits too")
+    ok(not decide(2.0, need_for("dedicated"), [], 20.0, 1.0, busy_for("dedicated"))[0], "a dedicated game still needs its memory")
+    ok(NEED_GIB["gate"] > NEED_GIB["dedicated"] > 0 and NEED_CORES["dedicated"] > 0, "a dedicated game needs less than a gate, and some")
     st0 = "cpu  100 0 100 800 0 0 0 0 0 0\ncpu0 1\ncpu1 1\ncpu2 1\ncpu3 1\nintr 5\n"
     st1 = "cpu  200 0 200 1400 0 0 0 0 0 0\ncpu0 1\ncpu1 1\ncpu2 1\ncpu3 1\nintr 9\n"
     got = idle_cores(st0, st1)
@@ -241,7 +264,7 @@ def main(argv):
     if argv[1:2] == ["--self-test"]:
         return self_test()
     if len(argv) < 2 or argv[1] not in NEED_GIB:
-        print(__doc__.split("\n\n")[0] + "\n\nusage: tools/box-ready {check|gate} [--wait] | --self-test",
+        print(__doc__.split("\n\n")[0] + "\n\nusage: tools/box-ready {check|gate|dedicated} [--wait] | --self-test",
               file=sys.stderr)
         return 2
     kind, wait = argv[1], "--wait" in argv[2:]
@@ -249,7 +272,7 @@ def main(argv):
     streak = 0
     while True:
         avail, games, idle = measure()
-        ready, reasons = decide(avail, need, games, idle, cores)
+        ready, reasons = decide(avail, need, games, idle, cores, busy_for(kind))
         stamp = time.strftime("%H:%M:%S")
         if ready:
             streak += 1
