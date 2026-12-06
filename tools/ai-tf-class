@@ -286,6 +286,36 @@ def kills_by(lines, ids, names):
     return out
 
 
+BUILD_KEYS = ("hash", "at", "commit", "dirty", "freshness")
+
+
+def build_of(read):
+    """The build the game runs, from the dev API's /status (`read` answers its JSON): each half's content hash, write time,
+    commit, dirty flag and freshness, so a measure names the DLLs it ran. An unanswered or unknown half is an error, said so."""
+    try:
+        build = read().get("build") or {}
+    except Exception as e:
+        return {"error": str(e)}
+    got = {}
+    for half in ("native", "managed"):
+        h = build.get(half) or {}
+        if not h.get("known") or not h.get("hash"):
+            return {"error": "the %s half has no build stamp" % half}
+        got[half] = {k: h.get(k) for k in BUILD_KEYS}
+    return got
+
+
+def builds_seen(results):
+    """The distinct builds a report's arms ran (by the two halves' hashes): one for a frozen batch."""
+    seen = []
+    for r in results:
+        b = r.get("build") or {}
+        key = None if "error" in b or not b else (b["native"]["hash"], b["managed"]["hash"])
+        if key not in seen:
+            seen.append(key)
+    return seen
+
+
 def run_arm(a, arm, cls, archetype, out, items=""):
     where, how = game_args(a)
     game = sc.Game(*where, **how)
@@ -294,6 +324,7 @@ def run_arm(a, arm, cls, archetype, out, items=""):
     samples = []
     try:
         game.start()
+        result["build"] = build_of(lambda: game.json("/status"))
         names = []
         for i in range(a.bots):
             name = "P7%s%d" % ("Pin" if i < a.pinned else "Mix", i + 1)
@@ -588,6 +619,18 @@ def self_test():
     check(fast_refusal(True, False, None, True) and fast_refusal(False, False, 4.0, True) and not fast_refusal(False, False, None, True)
           and not fast_refusal(False, False, 1.0, True) and not fast_refusal(True, False, None, False),
           "--fast is refused with --listen and with a --timescale above 1, and taken alone")
+    half = {"known": True, "hash": "ab12", "at": 1, "parts": 3, "commit": "c0ffee", "dirty": False, "freshness": "Current", "path": "/x"}
+    stamped = build_of(lambda: {"build": {"native": half, "managed": dict(half, hash="cd34")}})
+    check(stamped == {"native": {"hash": "ab12", "at": 1, "commit": "c0ffee", "dirty": False, "freshness": "Current"},
+                      "managed": {"hash": "cd34", "at": 1, "commit": "c0ffee", "dirty": False, "freshness": "Current"}},
+          "the build is the two halves' stamps from /status: %r" % stamped)
+    check("error" in build_of(lambda: {"build": {"native": half, "managed": dict(half, known=False)}})
+          and "error" in build_of(lambda: {}) and "error" in build_of(lambda: 1 / 0),
+          "an unknown half, no build or no answer is an error, never a stamp")
+    one, other = {"build": stamped}, {"build": dict(stamped, managed=dict(stamped["managed"], hash="ef56"))}
+    check(builds_seen([one, one]) == [("ab12", "cd34")] and builds_seen([one, other]) == [("ab12", "cd34"), ("ab12", "ef56")]
+          and builds_seen([one, {"build": {"error": "x"}}]) == [("ab12", "cd34"), None],
+          "two arms of one build are one build; a rebuilt half or an unknown one is another")
     for f in fails:
         print("FAIL: " + f)
     print("ai-tf-class self-test: %d checks failed" % len(fails))
@@ -669,7 +712,8 @@ def main():
         json.dump({"map": a.map, "bots": a.bots, "pinned": a.pinned, "seconds": a.seconds, "dedicated": a.dedicated, "timescale": a.timescale,
                    "fast": a.fast,
                    "mode": sc.mode_label(a.dedicated, a.timescale, sc.lockstep_for(a.dedicated, a.timescale, a.lockstep, a.fast), a.fast),
-                   "steam": report_steam(results), "results": results}, f, indent=1)
+                   "steam": report_steam(results), "builds": [list(k) if k else None for k in builds_seen(results)],
+                   "results": results}, f, indent=1)
     print("ai-tf-class %s, %d bots (%d pinned), %g game s a run, %s %s: %s" % (
         a.map, a.bots, a.pinned, a.seconds, "dedicated" if a.dedicated else "listen server",
         "in the fast mode" if a.fast else "at timescale %g" % a.timescale, out))
@@ -678,6 +722,10 @@ def main():
             print("  %s: %s game s in %s wall s (%sx), lockstep %s" % (r["arm"], r["speed"]["game_s"], r["speed"]["wall_s"],
                                                                      r["speed"]["game_per_wall"], r["speed"]["lockstep"]))
     print(table(results))
+    builds = builds_seen(results)
+    print("  build: %s" % "; ".join("native %s managed %s" % (k[0][:12], k[1][:12]) if k else "unknown" for k in builds))
+    if len(builds) > 1 or None in builds:
+        print("ai-tf-class: the arms did not run one known build: their numbers are not one table")
     for r in results:
         if not r.get("ok"):
             print("ai-tf-class: arm %s failed: %s" % (r["arm"], r.get("fault") or "no pinned bot of the class was seen"))

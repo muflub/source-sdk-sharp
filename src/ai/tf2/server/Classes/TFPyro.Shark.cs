@@ -31,7 +31,7 @@ public sealed partial class TFDecider
         /// <summary>A wet target this near gets the Neon Annihilator (its swing's reach and a few steps).</summary>
         public const float SharkStrikeReach = 300f;
 
-        /// <summary>A wait in the water with nothing in sight lasts at most this long.</summary>
+        /// <summary>A wait for the water with nothing in sight lasts at most this long, its clock running from when the bot sets off for it (the walk there counts).</summary>
         public const float SharkWaitSeconds = 40f;
 
         /// <summary>After a wait that ran out, the Pyroshark plays the objectives this long before it waits again.</summary>

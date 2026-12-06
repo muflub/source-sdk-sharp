@@ -97,9 +97,12 @@ From batch 13's lane reviews (round 2 wave 3), one row each with its change poin
   155 loaded decides and the off arm took 203, two runs of six never entered it, and a run killed a sentry with no direct
   rocket, so most Soldier sentry kills come from outside it. More would need the Soldiers to seek the sentry's scene
   (`TFSoldierSplash.cs`, `Scene`; `TFSoldierPlay.cs`, `Shell`). The default stays 1 (user 2026-11-26).
-- r3pyr: the Pybro's sapper swing, its reach and how long it holds (`TFPyro.Pybro.cs`, `6e59017de2`).
-- r3pyr: a one-team Pyroshark A/B with a cap on its wait (`TFPyro.cs`, the Pyroshark pin-only at `62c829c680`).
-- r3pyr: the build stamp in `tools/ai-tf-class`'s report, so a measure names the DLLs it ran.
+- r3pyr: the Pybro's sapper swing is not shown live. Its reach (a teleporter's from the floor at its near top edge) and its 9 s hold are built (r5pyr, `66e030700d`), but at 8dd4768c05 (cp_granary, two Pybros and two Engineers red against two bots and two Spies blue, dedicated, 300 s, six runs; `tools/ai-tf-class --one-team`) the Pybros read 2 sappers, made 10 swing decides and removed none, so neither the swing nor the teleporter half is measured. Next: stage the sap (a cheat that saps a named building for a named Spy, or the Spy's errand to the Engineer's teleporter) and count `pyro.sappers_removed` over 20 saps of a sentry and 20 of a teleporter.
+- r5pyr: a friendly building's swing (the wrench's, the Homewrecker's on a sapper) traces its line ignoring only the swinger, where stock's `CTraceFilterIgnorePlayers` ignores every player (`tf_weapon_wrench.cpp:170-186`): an Engineer hugging his sentry stops a Pybro's swing at the sapper (`TFSapperUse.PickFriendlyBuilding`, the buildings' game side). Next: trace the line on past a struck player from its end, ignoring him, a few times; a hull blocked by a player falls to the reach pick below it; `BuildingsRig` answers `IsPlayer` per handle and honours the ignore handle, with a fact for an Engineer on the line.
+- r5pyr: false lethal pushes on cp_mossrock, cause not established (likely: a hurt zone is its trigger_hurt brush's bounding box, `TFMapKnowledge`, which over-covers a brush that is not a box; the flight's landing is the other suspect): on cp_mossrock east of trigger_hurt model 66, a Heavy at (1400 -712 -128) pushed west from 120 u was read lethal 13 times in 20 trials at a62560c1a7 and died 0 times, landing alive about (980 -1290 -306) (`.scratch/r5pyr-pit-20261205T203003Z`). Next: keep the brush's planes (the BSP's model brushes) in the zone and test a point against them in `TFPyro.Shoves.cs` `InHurt`, with a fact for a sloped brush whose box covers a floor it does not.
+- r5pyr: the airblast's view punch on the pushed player (`ApplyPunchImpulseX( RandomInt( 10, 15 ) )` unless `airblast_pushback_no_viewpunch`, tf_weapon_flamethrower.cpp:1702-1709) is not ported in `TFFlameEffects.DeflectPlayer`: the punch lives in `TFDamageLayer.Flinch`'s private path. Next: a punch seam the damage layer and the airblast share, with a fact.
+- r5pyr: the Pyro bot's shove cone and reach use the stock blast's 35 degrees and 128 u radius, not its own flamethrower's `mult_airblast_cone_scale` and `deflection_size_multiplier` (the game side wears them since this wave). Next: read both off the kit in `TFPyro.Shoves.cs` `ChooseShove` and `TFPyro.Airblast.cs`, with a fact each.
+- r5pyr: the Pyroshark's wait clock (`_sharkWaitFrom`, `_sharkAwayUntil`) is not cleared when the graph changes; if a decider outlives a level and the clock restarts, a start tick ahead of now never caps. Next: clear both with `_sharkGraph` in `SharkWater`, with a fact over two graphs.
 - r5snp: `tools/mutation-lock`'s lows (review r5-snp2 section 4):
   - a harness killed outright leaves its mutant in the file and the lock free, and the next build compiles it: the
     harness writes the mutated path into `bin/mutation.pending` and removes it on restore, and the build refuses while
@@ -110,6 +113,14 @@ From batch 13's lane reviews (round 2 wave 3), one row each with its change poin
     callers re-execs;
   - `SS_MUTATION_LOCK_HELD` names no tree (a holder building another tree skips its lock; an exported `=1` turns the
     lock off): set it to the lock's path and compare.
+- r5snp: a Sniper's first spot is drawn before it knows of its team's other Snipers: on cp_granary (two Marksmen on
+  red, six runs) every Sniper drew its first spot alone and learnt of the other only after (the dropped redraw's
+  counters, `sniper.first_redraws` 1 and `sniper.first_snipers` 2 in every run). With slots whose gap is a multiple of
+  the band's spots, the slot draw can then put both on one spot; the six runs showed none (0 of 6 within 100 u, with
+  and without a redraw). The idea: draw the first spot again while the bot has not reached it and its team's Snipers
+  change (kept at tag `archive/r5snp2-redraw`, with two facts). It comes back only with a measure that shows sharing
+  without it and none with it, and with the 2 of 6 runs where the lower-slot Sniper went "to the point" at 15 s
+  (`ObjectiveUnattended`) explained.
 - r5snp: the Sniper's small lows (review r5-snp2): the 0.6 s after a crit jar closes on whatever target is inside
   350 u, not only the jar's (`TFSniper.cs` `CritJarPending`: compare `_jarOn[0]`); with two or more Snipers the first
   spot is `rank % n` with no coin, so rank 0 starts at the band's first spot every life (`TFSniperClass.FirstSpot`).
