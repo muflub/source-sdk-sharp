@@ -382,7 +382,10 @@ in sight within 800 u or the route's next link is a double-jump edge longer than
 **G. Poker.**
 - Chip a sentry: remembered, no Engineer seen within 10 s, line of sight from outside `SentryRange` + 100. Fire the
   Pistol or Winger (buildings take no falloff, [Damage]).
-- Shove (`AltFire` on the Shortstop) a Pyro within 120 u, or an enemy on a point within 120 u.
+- Shove (`AltFire` on the Shortstop) a Pyro within 90 u, or an enemy on a point within 90 u, closing on him from the point (lane r5sct, 2026-12-05: 90 u is stock's sweep, a 16 u half hull 50 u along the aim from the eye, `tf_weapon_pistol.cpp:157,160`, meeting a 24 u half body; from 120 u a shove meets nobody). The 200 u near edge is the Poker's alone, and never off a point in play.
+- Measured (lane r5sct, `d59f6230e2`, cp_granary, four Pokers against four Flankers, 300 s dedicated, six pairs): the
+  Poker trails in every pair, kills 12 vs 35, damage 7,141 vs 11,213, captures 24 vs 27; 3-5 shoves a run; no chip
+  (no lone sentry in view). Its weight stays a new archetype's.
 
 **H. Cleaver.**
 - Throw at targets at 300–1,500 u: a cart pusher, or a fleeing target with health under 0.5.

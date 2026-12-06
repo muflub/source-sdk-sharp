@@ -54,7 +54,8 @@ public sealed class TFPerceptionCensusTests
         // sent, the rows its own HUD tray draws (a builder's own buildings, sapped or not), and no other slot's.
         // The experience feed's game (Part G, G.3; Q-G1 as ruled: the store learns from every player's
         // state) reads each player's real team and class as the key of a stored row: it answers the
-        // feed, which hands them to its worker, and nothing a bot's view is built from.
+        // feed, which hands them to its worker, and nothing a bot's view is built from. The cleaver A/B's per-throw log (lane
+        // r5sct) reads players' teams to name the enemy a throw was at: a console line for the measure, which no bot reads.
         Assert.Equal(new[] { typeof(TFBotGameView).FullName!, typeof(TFObjectiveFeed).FullName!, typeof(TFPlacedEntities).FullName!,
                              typeof(SourceSharp.Ai.TF2.Nav.TFNavProfile).FullName!, typeof(TFBotClassPick).FullName!,
                              typeof(SourceSharp.Ai.TF2.Senses.TFHudReader).FullName!,
@@ -63,7 +64,7 @@ public sealed class TFPerceptionCensusTests
                              typeof(SourceSharp.Ai.TF2.Trees.TFSniperMeters).FullName!, typeof(SourceSharp.Ai.TF2.Trees.TFSpyMeters).FullName!,
                              typeof(SourceSharp.Ai.TF2.Senses.TFTargetIdMeters).FullName!, typeof(SourceSharp.Ai.TF2.Trees.TFPyroMeters).FullName!,
                              typeof(SourceSharp.Ai.TF2.Senses.TFBuildingTrayMeters).FullName!,
-                             typeof(TFExperienceGame).FullName! }.Order(StringComparer.Ordinal), callers);
+                             typeof(TFExperienceGame).FullName!, typeof(SourceSharp.Ai.TF2.Trees.TFScoutCleaverLog).FullName! }.Order(StringComparer.Ordinal), callers);
     }
 
     /// <summary>The placements read no player: none of the mod's player facts, no team of a player.</summary>

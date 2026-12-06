@@ -77,6 +77,50 @@ public sealed class TFScoutStyleTests
 
     private static bool Selects(IntentCommand c, int kind) => c.Action.Kind == ActionKind.SelectWeapon && c.Action.WeaponSlot == EngineBotSelf.ByKind + kind;
 
+    /// <summary>
+    /// Each field's view: a real <see cref="HumanMotion"/> at the field's skill, stepped every tick between two decides toward
+    /// the look sent, with the applier's stimulus (<c>BotCommandApplier.StimulusOf</c>): a new stimulus waits the reaction. Per
+    /// fact (xUnit builds the class anew for each).
+    /// </summary>
+    private readonly Dictionary<TFField, HumanMotion> _views = [];
+
+    /// <summary>The angles that look from <paramref name="eye"/> at <paramref name="point"/> (pitch down positive, as a command's).</summary>
+    private static AiAngles AnglesTo(AiVector eye, AiVector point)
+    {
+        AiVector d = point - eye;
+        return new AiAngles(-MathF.Atan2(d.Z, d.Length2D) * 180f / MathF.PI, MathF.Atan2(d.Y, d.X) * 180f / MathF.PI, 0f);
+    }
+
+    /// <summary>A decide with the cleaver in hand, the view where the motion left it; then the motion steps a decide's ticks.</summary>
+    private IntentCommand Aimed(TFField f, params ActorFacts[] seen) => AimedAs(f, Self(Cleaver), seen);
+
+    /// <summary>The field's view motion, made at the field's skill on first use, the view level and east.</summary>
+    private HumanMotion ViewOf(TFField f)
+    {
+        if (!_views.TryGetValue(f, out HumanMotion? motion))
+        {
+            motion = new HumanMotion(MotionCurves.For(SkillPresets.TryGet("hard", out SkillProfile? p) ? p! : throw new InvalidOperationException(), f.Params),
+                                     new AiRandom(99));
+            _views[f] = motion;
+        }
+
+        return motion;
+    }
+
+    /// <summary>A decide as <paramref name="self"/> with the view the field's motion holds, the motion then stepped toward its look.</summary>
+    private IntentCommand AimedAs(TFField f, SelfState self, params ActorFacts[] seen)
+    {
+        HumanMotion motion = ViewOf(f);
+
+        IntentCommand c = f.StepDrawn(self with { Eye = motion.View }, TFField.Ctf(), seen);
+        AiVector eye = f.Decider.OwnEye;
+        LookIntent look = c.Look;
+        for (int t = 0; t < DecideSchedule.Period && look.Kind == LookKind.Point; t++)
+            motion.Step(AnglesTo(eye, look.Point), BotCommandApplier.StimulusOf(in look), 0.015f);
+
+        return c;
+    }
+
     private static long Counter(TFField f, string name) => f.Decider.ClassCounters().Where(kv => kv.Key == name).Select(kv => kv.Value).DefaultIfEmpty(0).Single();
 
     // ------------------------------------------------------------------ the cleaver
@@ -97,8 +141,8 @@ public sealed class TFScoutStyleTests
         => Assert.False(Selects(Scout(Harasser(0.9f), TFScoutClass.Harasser).StepDrawn(Self(Scattergun), TFField.Ctf(), Foe(Enemy, new(600f, 0f, 0f))), Cleaver));
 
     /// <summary>
-    /// The throw: taken out, then in the hands the aim settles, then one press of the trigger, counted; the look is up its
-    /// dragged arc, over the target's body at 1,000 u.
+    /// The throw: taken out, then in the hands the aim settles, then one press of the trigger; counted once its bar has
+    /// emptied (the cleaver left), not at the press; the look is up its dragged arc, over the target's body at 1,000 u.
     /// </summary>
     [Fact]
     public void TheCleaverIsThrownOnceUpItsArc()
@@ -108,8 +152,11 @@ public sealed class TFScoutStyleTests
         Assert.True(Selects(f.StepDrawn(Self(Scattergun), TFField.Ctf(), foe), Cleaver));
         IntentCommand fired = default;
         for (int i = 0; i < 40 && fired.Action.Kind != ActionKind.Fire; i++)
-            fired = f.StepDrawn(Self(Cleaver), TFField.Ctf(), foe);
+            fired = Aimed(f, foe);
         Assert.Equal(ActionKind.Fire, fired.Action.Kind);
+        Assert.Equal(0, Counter(f, "scout.cleaver_throws"));
+        f.Hud = Harasser(0f);
+        Aimed(f, foe);
         Assert.Equal(1, Counter(f, "scout.cleaver_throws"));
         // At the physics cap's 2,000 u/s and under its drag the cleaver falls more over 1,000 u than its 5.7 degrees of lift
         // carry it: the look is over the body (at 300 u it would be under it: the TSV's "aimed level it flies over a heavy").
@@ -151,7 +198,7 @@ public sealed class TFScoutStyleTests
     public void TheCleaverIsAimedUpTheDraggedArc()
     {
         var (f, foe) = TakenOut();
-        IntentCommand c = f.StepDrawn(Self(Cleaver), TFField.Ctf(), foe);
+        IntentCommand c = Aimed(f, foe);
         AiVector eye = f.Decider.OwnEye, body = foe.Origin + new AiVector(0f, 0f, 40f);
         AiVector arc = AimLead.LobLaunchDragged(eye, body, 1990.1f, TFKnowledge.ProjectileGravity(TFProjectile.Cleaver), 199f, TFKnowledge.CleaverDrag)!.Value;
         static float Pitch(AiVector from, AiVector to) => MathF.Atan2(to.Z - from.Z, new AiVector(to.X - from.X, to.Y - from.Y, 0f).Length) * 180f / MathF.PI;
@@ -167,11 +214,224 @@ public sealed class TFScoutStyleTests
     {
         var (f, foe) = TakenOut();
         f.Decider.ScoutCleaverAim = 0;
-        IntentCommand c = f.StepDrawn(Self(Cleaver), TFField.Ctf(), foe);
+        IntentCommand c = Aimed(f, foe);
         AiVector eye = f.Decider.OwnEye, body = foe.Origin + new AiVector(0f, 0f, 40f);
         AiVector arc = AimLead.LobLaunch(eye, body, 2985.1f, TFKnowledge.ProjectileGravity(TFProjectile.Cleaver), 298.5f)!.Value;
         static float Pitch(AiVector from, AiVector to) => MathF.Atan2(to.Z - from.Z, new AiVector(to.X - from.X, to.Y - from.Y, 0f).Length) * 180f / MathF.PI;
         Assert.InRange(Pitch(eye, c.Look.Point) - Pitch(eye, arc), -0.5f, 0.5f);
+    }
+
+    private static float Flat(AiVector from, AiVector to) => new AiVector(to.X - from.X, to.Y - from.Y, 0f).Length;
+
+    /// <summary>
+    /// The height a throw from <paramref name="eye"/> looking at <paramref name="look"/> has as it passes <paramref name="mark"/>'s
+    /// distance: forward at <paramref name="speed"/> plus <paramref name="up"/> along the look's up, <c>a = -drag |v| v</c> and
+    /// <paramref name="gravity"/>, flown at 600 Hz (the lob facts' flight, apart from the play's).
+    /// </summary>
+    private static float HeightPassing(AiVector eye, AiVector look, AiVector mark, float speed, float up, float gravity, float drag)
+    {
+        AiVector forward = (look - eye).Normalised();
+        AiVector upAxis = (new AiVector(0f, 0f, 1f) - forward * forward.Z).Normalised();
+        AiVector v = forward * speed + upAxis * up, p = eye;
+        float d = Flat(eye, mark);
+        const float dt = 1f / 600f;
+        for (int i = 0; i < 600 * 5; i++)
+        {
+            AiVector next = p + v * dt;
+            v = v + new AiVector(0f, 0f, -gravity) * dt - v * (drag * v.Length * dt);
+            if (Flat(eye, next) >= d)
+                return p.Z + (next.Z - p.Z) * (d - Flat(eye, p)) / (Flat(eye, next) - Flat(eye, p));
+            p = next;
+        }
+
+        throw new InvalidOperationException("the throw never got that far");
+    }
+
+    /// <summary>
+    /// Marks the dragged solve has no answer for (it moves its aim along the ground): a body 128 u up at 600 u, and level ones at
+    /// 1,400 u and at 1,490 u, inside <c>CleaverFar</c>. The cleaver still comes out, and its look, flown at 1,990 u/s with 199 of
+    /// lift under the drag, passes the body's distance within 8 u of its height.
+    /// </summary>
+    [Theory]
+    [InlineData(600f, 128f)]
+    [InlineData(1400f, 0f)]
+    [InlineData(1490f, 0f)]
+    public void AMarkTheSolveMissesIsThrownAtUpTheFlownArc(float flat, float up)
+    {
+        TFField f = Scout(Harasser(1f), TFScoutClass.Harasser);
+        ActorFacts foe = Foe(Enemy, new(flat, 0f, up));
+        Assert.True(Selects(f.StepDrawn(Self(Scattergun), TFField.Ctf(), foe), Cleaver), "the cleaver was not taken out");
+        IntentCommand c = Aimed(f, foe);
+        AiVector eye = f.Decider.OwnEye, body = foe.Origin + new AiVector(0f, 0f, 40f);
+        float g = TFKnowledge.ProjectileGravity(TFProjectile.Cleaver);
+        Assert.Null(AimLead.LobLaunchDragged(eye, body, 1990.1f, g, 199f, TFKnowledge.CleaverDrag));
+        float passes = HeightPassing(eye, c.Look.Point, body, 1990.1f, 199f, g, TFKnowledge.CleaverDrag);
+        Assert.True(MathF.Abs(passes - body.Z) < 8f, $"passes at z {passes} for a body at {body.Z}");
+    }
+
+    /// <summary>
+    /// A body 1,060 u off and 1,060 u up (1,499 u, inside the band) is over the dragged flight's ceiling (about 1,316 u straight
+    /// up): no cleaver comes out, and the refusal is counted.
+    /// </summary>
+    [Fact]
+    public void AMarkOverEveryThrowsReachDrawsNoCleaver()
+    {
+        TFField f = Scout(Harasser(1f), TFScoutClass.Harasser);
+        ActorFacts foe = Foe(Enemy, new(1060f, 0f, 1060f));
+        Assert.False(Selects(f.StepDrawn(Self(Scattergun), TFField.Ctf(), foe), Cleaver));
+        Assert.True(Counter(f, "scout.cleaver_out_of_reach") > 0);
+    }
+
+    /// <summary>Taken out at a body 1,000 u off that then goes up over every throw's reach: nothing is pressed, and the throw ends.</summary>
+    [Fact]
+    public void AMarkGoneOutOfReachIsNotThrownAt()
+    {
+        var (f, _) = TakenOut();
+        ActorFacts gone = Foe(Enemy, new(1060f, 0f, 1060f));
+        int fires = 0;
+        for (int i = 0; i < 40; i++)
+            fires += Aimed(f, gone).Action.Kind == ActionKind.Fire ? 1 : 0;
+        Assert.Equal((0, 0L), (fires, Counter(f, "scout.cleaver_throws")));
+        Assert.True(Counter(f, "scout.cleaver_out_of_reach") > 0);
+    }
+
+    /// <summary>The look at a body 1,000 u off running 300 u/s across the line, by the aim <paramref name="aim"/>: its sideways place.</summary>
+    private float LeadAcross(int aim)
+    {
+        TFField f = Scout(Harasser(1f), TFScoutClass.Harasser);
+        f.Decider.ScoutCleaverAim = aim;
+        ActorFacts foe = Foe(Enemy, new(1000f, 0f, 0f), velocity: new AiVector(0f, 300f, 0f));
+        Assert.True(Selects(f.StepDrawn(Self(Scattergun), TFField.Ctf(), foe), Cleaver), "the cleaver was not taken out");
+        return Aimed(f, foe).Look.Point.Y - foe.Origin.Y;
+    }
+
+    /// <summary>
+    /// The lead apart from the arc (<c>ai_tf_scout_cleaver_aim 2</c>): the physics' arc led over the launch's flight, as aim 0
+    /// leads (1,000 u at 2,985 u/s, 0.335 s), so its look is as far along the run as aim 0's and well short of aim 1's (the
+    /// dragged 0.633 s).
+    /// </summary>
+    [Fact]
+    public void TheLaunchLeadArmLeadsAsTheLaunchAim()
+    {
+        float launch = LeadAcross(0), apart = LeadAcross(2), physics = LeadAcross(1);
+        Assert.True(apart > 10f, $"no lead: {apart}");
+        Assert.InRange(apart - launch, -1f, 1f);
+        Assert.True(physics - apart > 30f, $"aim 1 led {physics}, aim 2 {apart}");
+    }
+
+    /// <summary>The look's pitch at a standing body 1,000 u off, by the aim <paramref name="aim"/>.</summary>
+    private float PitchAt(int aim)
+    {
+        TFField f = Scout(Harasser(1f), TFScoutClass.Harasser);
+        f.Decider.ScoutCleaverAim = aim;
+        ActorFacts foe = Foe(Enemy, new(1000f, 0f, 0f));
+        Assert.True(Selects(f.StepDrawn(Self(Scattergun), TFField.Ctf(), foe), Cleaver), "the cleaver was not taken out");
+        AiVector point = Aimed(f, foe).Look.Point, eye = f.Decider.OwnEye;
+        return MathF.Atan2(point.Z - eye.Z, Flat(eye, point)) * 180f / MathF.PI;
+    }
+
+    /// <summary>The lead-apart arm (aim 2) throws up the physics' arc: at a standing body its pitch is aim 1's, and over aim 0's by a degree or more.</summary>
+    [Fact]
+    public void TheLaunchLeadArmThrowsUpThePhysicsArc()
+    {
+        float launch = PitchAt(0), apart = PitchAt(2), physics = PitchAt(1);
+        Assert.InRange(apart - physics, -0.05f, 0.05f);
+        Assert.True(apart - launch > 1f, $"aim 2 at {apart}, aim 0 at {launch}");
+    }
+
+    /// <summary>
+    /// The cleaver in hand and the view held level, off the arc's look over a body 1,400 u off (about 6 degrees up): nothing is
+    /// pressed, and after the settle and the wait for the view (1.2 s) the throw gives up, counted unaimed. With the view on
+    /// the look it is thrown.
+    /// </summary>
+    [Fact]
+    public void NoThrowLeavesWithTheViewOffTheLook()
+    {
+        TFField f = Scout(Harasser(1f), TFScoutClass.Harasser);
+        ActorFacts foe = Foe(Enemy, new(1400f, 0f, 0f));
+        Assert.True(Selects(f.StepDrawn(Self(Scattergun), TFField.Ctf(), foe), Cleaver), "the cleaver was not taken out");
+        int start = f.Tick, fires = 0;
+        while (Since(f, start) < 1.6f)
+            fires += f.StepDrawn(Self(Cleaver), TFField.Ctf(), foe).Action.Kind == ActionKind.Fire ? 1 : 0;
+        Assert.Equal((0, 0L, 1L), (fires, Counter(f, "scout.cleaver_throws"), Counter(f, "scout.throws_unaimed")));
+        TFField g = Scout(Harasser(1f), TFScoutClass.Harasser);
+        Assert.True(Selects(g.StepDrawn(Self(Scattergun), TFField.Ctf(), foe), Cleaver), "the cleaver was not taken out");
+        bool thrown = Enumerable.Range(0, 40).Any(_ => Aimed(g, foe).Action.Kind == ActionKind.Fire);
+        Assert.True(thrown && Counter(g, "scout.throws_unaimed") == 0, "the aimed throw did not go");
+    }
+
+    /// <summary>The throw's look names its mark, so the point moving with him each decide is one stimulus to the view (review r5-sct2 1).</summary>
+    [Fact]
+    public void TheThrowsLookNamesItsMark()
+    {
+        var (f, foe) = TakenOut();
+        Assert.Equal(foe.Id, Aimed(f, foe).Look.Actor);
+    }
+
+    /// <summary>
+    /// A mark 1,000 u off crossing the line at 300 u/s, the view 45 degrees off him at the take-out and stepped by a real motion
+    /// between decides: the cleaver is thrown within 2 s of its taking out, and no throw gives up unaimed. With an unnamed point
+    /// each decide restarted the reaction and the view never turned onto him. With the thrower running the other way at
+    /// <paramref name="ownRun"/> the view trails the arc point by its tracking lag unless the look sent leads it by that lag.
+    /// </summary>
+    [Theory]
+    [InlineData(0f)]
+    [InlineData(-300f)]
+    public void AMarkCrossingAt300IsThrownAtWithinTwoSeconds(float ownRun)
+    {
+        TFField f = Scout(Harasser(1f), TFScoutClass.Harasser);
+        ViewOf(f).Reset(new AiAngles(0f, 45f, 0f));
+        var run = new AiVector(0f, 300f, 0f);
+        var own = new AiVector(0f, ownRun, 0f);
+        int start = f.Tick;
+        ActorFacts At() => Foe(Enemy, new(1000f, -300f + 300f * Since(f, start), 0f), velocity: run);
+        SelfState Me(int weapon) => TFField.Self(Mid + own * Since(f, start), health: 125, clip: 4, reserve: 32, weapon: weapon, playerClass: TFClass.Scout,
+                                                 velocity: own);
+        Assert.True(Selects(f.StepDrawn(Me(Scattergun), TFField.Ctf(), At()), Cleaver), "the cleaver was not taken out");
+        bool thrown = false;
+        while (!thrown && Since(f, start) < 2f)
+            thrown = AimedAs(f, Me(Cleaver), At()).Action.Kind == ActionKind.Fire;
+        Assert.True(thrown, $"not thrown in 2 s ({Counter(f, "scout.throws_unaimed")} unaimed)");
+        Assert.Equal(0L, Counter(f, "scout.throws_unaimed"));
+    }
+
+    /// <summary>
+    /// A mark in sight at the take-out and gone from view after it: no press in 1.6 s (the view would settle on the place he
+    /// was), and the give-up is counted as a lost mark, not an unaimed throw.
+    /// </summary>
+    [Fact]
+    public void AMarkGoneFromViewDrawsNoPress()
+    {
+        var (f, _) = TakenOut();
+        int start = f.Tick, fires = 0;
+        while (Since(f, start) < 1.6f)
+            fires += Aimed(f).Action.Kind == ActionKind.Fire ? 1 : 0;
+        Assert.Equal((0, 1L, 0L), (fires, Counter(f, "scout.throws_lost_mark"), Counter(f, "scout.throws_unaimed")));
+    }
+
+    /// <summary>A refused mark (over every throw's reach) is asked again no sooner than half a second: 0.4 s of decides count one refusal.</summary>
+    [Fact]
+    public void ARefusedMarkIsAskedAgainOnlyAfterAPause()
+    {
+        TFField f = Scout(Harasser(1f), TFScoutClass.Harasser);
+        ActorFacts foe = Foe(Enemy, new(1060f, 0f, 1060f));
+        int start = f.Tick;
+        while (Since(f, start) < 0.4f)
+            f.StepDrawn(Self(Scattergun), TFField.Ctf(), foe);
+        Assert.Equal(1L, Counter(f, "scout.cleaver_out_of_reach"));
+    }
+
+    /// <summary>A body 300 u out and 360 u under the eye: the look, flown, passes the body's distance within 8 u of its height (not over it).</summary>
+    [Fact]
+    public void AMarkFarUnderTheThrowerIsThrownDownOntoIt()
+    {
+        TFField f = Scout(Harasser(1f), TFScoutClass.Harasser);
+        ActorFacts foe = Foe(Enemy, new(300f, 0f, -336f));
+        Assert.True(Selects(f.StepDrawn(Self(Scattergun), TFField.Ctf(), foe), Cleaver), "the cleaver was not taken out");
+        IntentCommand c = Aimed(f, foe);
+        AiVector eye = f.Decider.OwnEye, body = foe.Origin + new AiVector(0f, 0f, 40f);
+        float passes = HeightPassing(eye, c.Look.Point, body, 1990.1f, 199f, TFKnowledge.ProjectileGravity(TFProjectile.Cleaver), TFKnowledge.CleaverDrag);
+        Assert.True(MathF.Abs(passes - body.Z) < 8f, $"passes at z {passes} for a body at {body.Z}");
     }
 
     /// <summary>Until the cleaver is in the hands nothing is pressed: a second (under the 1.5 s give-up) with the Scattergun still out, no fire.</summary>
@@ -190,9 +450,9 @@ public sealed class TFScoutStyleTests
     public void TheAimSettlesBeforeThePress()
     {
         var (f, foe) = TakenOut();
-        f.StepDrawn(Self(Cleaver), TFField.Ctf(), foe);
+        Aimed(f, foe);
         int inHand = f.Tick;
-        for (int i = 0; f.StepDrawn(Self(Cleaver), TFField.Ctf(), foe).Action.Kind != ActionKind.Fire; i++)
+        for (int i = 0; Aimed(f, foe).Action.Kind != ActionKind.Fire; i++)
             Assert.True(i < 100, "never thrown");
         Assert.True(Since(f, inHand) >= ScoutThrowSettle - 0.001f, $"thrown {Since(f, inHand):F3} s after it came to hand");
     }
@@ -201,10 +461,10 @@ public sealed class TFScoutStyleTests
     private const float ScoutThrowSettle = 0.2f;
 
     /// <summary>Throws the cleaver: taken out, in hand, the press; answers the field with the bar then emptied (the throw spent it).</summary>
-    private static (TFField F, ActorFacts Foe) Thrown()
+    private (TFField F, ActorFacts Foe) Thrown()
     {
         var (f, foe) = TakenOut();
-        for (int i = 0; f.StepDrawn(Self(Cleaver), TFField.Ctf(), foe).Action.Kind != ActionKind.Fire; i++)
+        for (int i = 0; Aimed(f, foe).Action.Kind != ActionKind.Fire; i++)
             Assert.True(i < 100, "never thrown");
         return (f, foe);
     }
@@ -218,7 +478,7 @@ public sealed class TFScoutStyleTests
     {
         var (f, foe) = Thrown();
         f.Hud = Harasser(0f);
-        f.StepDrawn(Self(Cleaver), TFField.Ctf(), foe);
+        Aimed(f, foe);
         int ended = f.Tick;
         f.Hud = Harasser(1f);
         int soon = 0;
@@ -245,13 +505,14 @@ public sealed class TFScoutStyleTests
         while (Since(f, pressed) < 1.4f)
         {
             decides++;
-            early += f.StepDrawn(Self(Cleaver), TFField.Ctf(), foe).Action.Kind == ActionKind.Fire ? 1 : 0;
+            early += Aimed(f, foe).Action.Kind == ActionKind.Fire ? 1 : 0;
         }
 
         Assert.True(early == decides && decides > 5, $"{early} of {decides} decides in the first 1.4 s pressed again");
         while (Since(f, pressed) < 1.7f)
-            f.StepDrawn(Self(Cleaver), TFField.Ctf(), foe);
+            Aimed(f, foe);
         Assert.NotEqual("cleaver", f.Decider.Doing.Verdict);
+        Assert.Equal(0, Counter(f, "scout.cleaver_throws"));
     }
 
     /// <summary>The hands back on the Scattergun after the press end the throw at once: the next decide's verdict is no longer the throw's.</summary>

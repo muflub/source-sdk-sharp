@@ -121,11 +121,6 @@ From batch 13's lane reviews (round 2 wave 3), one row each with its change poin
 - r5snp: the Sniper's small lows (review r5-snp2): the 0.6 s after a crit jar closes on whatever target is inside
   350 u, not only the jar's (`TFSniper.cs` `CritJarPending`: compare `_jarOn[0]`); with two or more Snipers the first
   spot is `rank % n` with no coin, so rank 0 starts at the band's first spot every life (`TFSniperClass.FirstSpot`).
-- r3sct: the cleaver's aim when the dragged solve has no answer (a raised or far target): the drag-free arc at the
-  capped speed with the dragged flight's extra fall, or no throw; `CleaverFar` inside the solver's reach; facts for a
-  target 128 u up at 600 u and one at 1,400 u (`TFScoutThrows.cs`, `793baf77f4`).
-- r3sct: the same-build cleaver A/B with the lead apart from the arc (`ai_tf_scout_cleaver_aim`, `f254a6280b`), and
-  the lead kept or scaled on its result.
 
 ## TF2 bots: batch 14's open items (2026-11-27)
 

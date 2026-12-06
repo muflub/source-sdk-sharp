@@ -339,7 +339,11 @@ as batch 11 (`597fd806a`, 120 commits). Open after it:
   `PathSmoother.WallMargin` (12 u): the whole 12 u when the portal's other end is open (on 16 u cells, 4 u past the edge cells' centres), and to the portal's middle when both ends are walled (a one-cell strip's centre line). At b8eb62b527, six interleaved pairs: stuck lines 351 -> 337 (the upper halls 61 -> 29), first capture 154 -> 136 s.
   Open: the block by the red bridge end is in the nav at z 53.3 on one 16 u row where its top is 64 over y 796..880
   (map-tools' nav3d), so its stuck lines stay.
-- **Grenades:** the Scout bot never throws the Flying Guillotine, so no live cleaver hit is shown; the generic
+- **Grenades:** the Scout bot throws the Flying Guillotine and its hits are logged per throw (lane r5sct,
+  `ai_tf_scout_cleaver_log`: cp_granary, 57 throws and 6 strikes by four Harassers in 300 s at `ac086b9676`). The
+  same-build A/B of `ai_tf_scout_cleaver_aim` at `d59f6230e2` (cp_granary, four Harassers, 300 s dedicated, six runs an
+  arm) shows no effect: strikes per throw by run 0.17-0.44 (arm 0, launch arc and lead), 0.28-0.44 (arm 1, physics arc
+  and lead), 0.20-0.64 (arm 2, physics arc, launch lead); 28/119, 39/120, 39/129 in all. Arm 1 stays the default. The generic
   `ITFProjectileSpawner.Spawn` pipe is unfaced and unspun; the stock-ab render tracer no longer compiles.
 
 ## 9. Decisions

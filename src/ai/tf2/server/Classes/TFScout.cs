@@ -39,9 +39,12 @@ public static class TFScoutClass
     /// </summary>
     public static ImmutableArray<AbilityRow> Abilities() => [];
 
-    /// <summary>The archetypes' names (scout.md §2, §4.1; round 3: round2.md §5's Milkman and Bonk Boy, scout.md §2 H's cleaver harasser).</summary>
+    /// <summary>
+    /// The archetypes' names (scout.md §2, §4.1; round 3: round2.md §5's Milkman and Bonk Boy, scout.md §2 H's cleaver harasser;
+    /// wave 5: §2 G's Shortstop poker, round2.md's "the Shortstop as its own style").
+    /// </summary>
     public const string Flanker = "Flanker", Bonk = "Bonk", ForceANature = "FaN", BabyFace = "BFB", Milkman = "Milkman", BonkBoy = "BonkBoy",
-                        Harasser = "Harasser";
+                        Harasser = "Harasser", Poker = "Poker";
 
     /// <summary>The stock Scattergun, Pistol and Bat (each standing for its reskins); Bonk! Atomic Punch; the Force-a-Nature; the Baby Face's Blaster.</summary>
     public const int Scattergun = 13, Pistol = 23, Bat = 0, BonkDrink = 46, FaNGun = 45, BabyFaceGun = 772;
@@ -66,11 +69,19 @@ public static class TFScoutClass
         new TFArchetype(Milkman, NewWeight, [new(TFLoadoutSlot.Primary, [Shortstop, FaNGun, SodaPopper]), new(TFLoadoutSlot.Secondary, [MadMilk]), new(TFLoadoutSlot.Melee, [HolyMackerel, Bat])]),
         new TFArchetype(BonkBoy, NewWeight, [new(TFLoadoutSlot.Primary, [SodaPopper]), new(TFLoadoutSlot.Secondary, [Winger]), new(TFLoadoutSlot.Melee, [Atomizer])]),
         new TFArchetype(Harasser, NewWeight, [new(TFLoadoutSlot.Primary, [Scattergun]), new(TFLoadoutSlot.Secondary, [Cleaver]), new(TFLoadoutSlot.Melee, [Bat])]),
+        new TFArchetype(Poker, PokerWeight, [new(TFLoadoutSlot.Primary, [Shortstop]), new(TFLoadoutSlot.Secondary, [Winger]), new(TFLoadoutSlot.Melee, [Bat])]),
     ]);
 
     /// <summary>
+    /// The Shortstop poker's draw weight: none (the coordinator's ruling, 2026-12-05: 0 until the shove's timing is fixed and
+    /// measured; six pairs at d59f6230e2 trailed the Flanker, kills 12 to 35, and three shoves in four met nobody). A pin
+    /// (<c>ai_bot_add ... archetype=Poker</c>) still plays it.
+    /// </summary>
+    public const float PokerWeight = 0f;
+
+    /// <summary>
     /// Round 3's archetypes start low (the brief: a new archetype is raised only on its measured A/B against the stock one,
-    /// same run, same build): 2 of 87 each.
+    /// same run, same build): 2 of 87 each (the Poker at <see cref="PokerWeight"/>).
     /// </summary>
     public const float NewWeight = 2f;
 
@@ -154,6 +165,36 @@ public static class TFScoutClass
 
     /// <summary>The ammo errand's score with the primary empty: over a far fight's 0.6, under a near fight and a heal (TFDecider.Classes.cs).</summary>
     public const float EmptyAmmoUtility = 0.7f;
+
+    /// <summary>
+    /// The Shortstop poker (scout.md §2 G, §4.3 G: "a longer fight band, up to 600 u"; [Basic]: the Shortstop is reliable at
+    /// longer ranges): with the Shortstop out it holds 200-600 u, backing off inside <see cref="ShortstopNear"/> (its far edge is
+    /// <see cref="ShortstopFar"/>, every Shortstop's).
+    /// </summary>
+    public const float ShortstopNear = 200f;
+
+    /// <summary>
+    /// The shove's reach, origin to origin (§4.3 G: a Pyro, or an enemy on a point): the game's sweep, a 16 u half hull carried
+    /// 50 u along the aim from the eye (<c>CTFPistol_ScoutPrimary::Push</c>, TFShortstopShove), meeting a body 24 u wide of its
+    /// middle. The plan's 120 is past the sweep: a shove from there meets nobody.
+    /// </summary>
+    public static float ShoveReach => TFShortstopShove.MuzzleReach + TFShortstopShove.HullHalf + Knowledge.TFKnowledge.BodyHalfWidth;
+
+    /// <summary>
+    /// The distance a shove is pressed inside, as expected at the push (<see cref="TFWeaponBehaviour.ShoveDelay"/> after the
+    /// press): the sweep with a margin, 0.8 of <see cref="ShoveReach"/> (72 u), the distance a poker on a point closes to.
+    /// </summary>
+    public static float ShovePress => ShoveReach * 0.8f;
+
+    /// <summary>
+    /// The poker's sentry chip (§4.3 G): a sentry in sight past its own range (<see cref="Knowledge.TFKnowledge.SentryRange"/>)
+    /// and within the Winger's <see cref="PistolReach"/>, with no enemy Engineer seen within <see cref="ChipEngineerSeconds"/> (a
+    /// lone one: buildings take no falloff, [Damage]), takes the bot's gun when no enemy is in sight.
+    /// </summary>
+    public const float ChipEngineerSeconds = 10f;
+
+    /// <summary>The sentry chip's aim over the building's origin: its middle.</summary>
+    public const float ChipAimUp = 30f;
 
     /// <summary>A hitscan class's answer to a Soldier in the air off a blast (round2.md §6: the Paratrooper and Trolldier's counter): his priority up.</summary>
     public const float AirborneBonus = 0.3f;
@@ -321,6 +362,8 @@ public sealed partial class TFDecider
                 return;
             }
 
+            if (ChipSentry())
+                return;
             D.GeneralEngage();
             if (D._action.Kind == ActionKind.Fire && D._targetDist > Reach())
             {
@@ -339,7 +382,7 @@ public sealed partial class TFDecider
         public override bool FightInSight()
         {
             float far = FarEdge();
-            float approach = D._targetDist > far && ClosesAlone() ? 0.8f : 0f;
+            float approach = D._targetDist > far && ClosesAlone() ? 0.8f : PokerClosesOnCapper() ? 0.8f : PokerBacksOff() ? -0.8f : 0f;
             int before = D._fightStep.Changes, walls = D.WallTurns;
             if (D.Feel.Fight)
                 D.FightStep(approach);
@@ -433,6 +476,13 @@ public sealed partial class TFDecider
                 return;
             if (D._now < D._handsAt)
                 return;
+            if (!D._targetSighted && ChipSight(out _) && !HoldingGun)
+            {
+                // The poker's sentry chip: the gun out for it (buildings take no falloff).
+                Take(GunKind);
+                return;
+            }
+
             if (!D._targetSighted)
             {
                 // A lull: the Pistol reloaded first, when it is out (scout.md §4.3), then the general hands (the primary out, loaded).
@@ -554,7 +604,7 @@ public sealed partial class TFDecider
             if (phased && !_scoutWasPhased)
                 _scoutDrinks++;
             _scoutWasPhased = phased;
-            if (ThrowOneShot() || HypeOneShot())
+            if (ThrowOneShot() || HypeOneShot() || ShoveOneShot())
                 return;
             if (Archetype != TFScoutClass.Bonk || DrinkKind is not (>= 0 and var drink))
                 return;
@@ -634,6 +684,7 @@ public sealed partial class TFDecider
             _scoutDrinking = false;
             _scoutDashStage = 0;
             _scoutWasPhased = false;
+            _scoutShoveAt = default;
             ThrowDied();
         }
     }
