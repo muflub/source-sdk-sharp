@@ -165,7 +165,7 @@ public sealed partial class TFDecider
         var way = new AiVector(_self.Velocity.X, _self.Velocity.Y, 0f);
         if (way.Length < RocketJumpSpeed)
             return false;
-        JumpPlan? advised = Jumps!.Advise(new JumpStretchAsk(_self.Origin, way.Normalised(), _goal, _now, (_self.Flags & SelfFlags.InWater) != 0));
+        JumpPlan? advised = Jumps!.Advise(new JumpStretchAsk(_self.Origin, way.Normalised(), _goal, _now));
         if (advised is null || (paid = PaidFor(advised)) == JumpPaid.No)
             return false;
         plan = advised;

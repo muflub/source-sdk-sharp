@@ -28,7 +28,7 @@ public enum JumpFamilies : byte
 /// try, and the seed its perturbed trials are drawn from.
 /// </summary>
 public readonly record struct JumpAsk(Vector Takeoff, Vector Landing, float Tolerance, JumpFamilies Families = JumpFamilies.Both, uint Seed = 1,
-                                      JumpHint? Hint = null, bool InWater = false);
+                                      JumpHint? Hint = null, float WaterSurface = float.NaN);
 
 /// <summary>
 /// Where a search looks first (lane G6b): a jump a player showed, read as a single family's numbers (from standing or
@@ -136,7 +136,7 @@ public sealed class JumpSearch
            && Flat(outcome.Rest, ask.Landing) <= ask.Tolerance;
 
     /// <summary>Flies <paramref name="recipe"/> from its own start, unperturbed.</summary>
-    public JumpOutcome Fly(in JumpRecipe recipe, bool inWater = false) => _flier.Fly(recipe, recipe.Start(inWater), _settings.MaxCommands);
+    public JumpOutcome Fly(in JumpRecipe recipe, float waterSurface = float.NaN) => _flier.Fly(recipe, recipe.Start(waterSurface), _settings.MaxCommands);
 
     /// <summary>The seconds a landing costs when a failed jump is jumped again: the seconds over the robustness.</summary>
     public static float Cost(float seconds, float robustness) => robustness > 0f ? seconds / robustness : float.PositiveInfinity;
@@ -460,7 +460,7 @@ public sealed class JumpSearch
         JumpRecipe timed = first with { Second = new JumpSecondShot(passed, at, at, secondPitch, secondYaw) { Wall = two.Wall } };
         _track.Clear();
         _sent.Clear();
-        JumpOutcome flown = _flier.Fly(timed, timed.Start(ask.InWater), _settings.MaxCommands, _track, _sent);
+        JumpOutcome flown = _flier.Fly(timed, timed.Start(ask.WaterSurface), _settings.MaxCommands, _track, _sent);
         spent++;
         int press = SecondPress(_sent, first);
         JumpImpact? blast = null;
@@ -487,7 +487,7 @@ public sealed class JumpSearch
         {
             Second = new JumpSecondShot(new Vector(seen.X, seen.Y, struck.At.Z), earliest, at + _settings.SecondLateCommands, secondPitch, secondYaw) { Wall = two.Wall },
         };
-        JumpOutcome again = Fly(recipe, ask.InWater);
+        JumpOutcome again = Fly(recipe, ask.WaterSurface);
         spent++;
         int blasts = 0;
         foreach (JumpImpact i in _flier.Sim.Impacts)
@@ -596,7 +596,7 @@ public sealed class JumpSearch
         int made = 0;
         for (int t = 0; t < _settings.Trials; t++)
         {
-            (JumpRecipe flown, JumpStart start) = Perturbed(recipe, Draw(ref state, _settings, recipe.Second is not null), ask.InWater);
+            (JumpRecipe flown, JumpStart start) = Perturbed(recipe, Draw(ref state, _settings, recipe.Second is not null), ask.WaterSurface);
             JumpOutcome outcome = _flier.Fly(flown, start, _settings.MaxCommands);
             flights++;
             if (Made(ask, outcome))
@@ -650,9 +650,9 @@ public sealed class JumpSearch
     /// trial's. The takeoff and the landing are the recipe's: the pilot still
     /// means the same jump.
     /// </summary>
-    internal static (JumpRecipe Recipe, JumpStart Start) Perturbed(in JumpRecipe recipe, in Trial trial, bool inWater = false)
+    internal static (JumpRecipe Recipe, JumpStart Start) Perturbed(in JumpRecipe recipe, in Trial trial, float waterSurface = float.NaN)
     {
-        JumpStart start = recipe.Start(inWater);
+        JumpStart start = recipe.Start(waterSurface);
         JumpRecipe flown = recipe with
         {
             Pitch = Math.Clamp(recipe.Pitch + trial.Pitch, -MaxPitch, MaxPitch), YawOffset = recipe.YawOffset + trial.Yaw, ShotDelay = recipe.ShotDelay + trial.Shot,
@@ -679,7 +679,7 @@ public sealed class JumpSearch
     {
         if (flights >= _settings.MaxFlights)
             return false;
-        JumpOutcome outcome = Fly(recipe, ask.InWater);
+        JumpOutcome outcome = Fly(recipe, ask.WaterSurface);
         flights++;
         float flat = Flat(outcome.Rest, ask.Landing);
         if (Made(ask, outcome))

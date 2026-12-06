@@ -42,24 +42,25 @@ public class JumpSearchTests
     }
 
     /// <summary>
-    /// The ask's water reaches every flight of the search: the jump found for an ask in water costs more health than the dry
-    /// ask's (the airborne blast is not scaled to 0.6 in water), and a trial's start is in water too.
+    /// The ask's water surface reaches every flight of the search: under a surface over the blast's height the jump found costs more
+    /// health than the dry ask's (the airborne blast is not scaled to 0.6 in water), and a trial's start carries the surface too.
     /// </summary>
     [Fact]
     public void AnAskInWaterIsSearchedInWater()
     {
         float height = Reachable();
         JumpAsk ask = OntoTheLedge(height);
-        JumpFound dry = Found(Search(LedgeField(height)), ask), wet = Found(Search(LedgeField(height)), ask with { InWater = true });
+        JumpAsk wade = ask with { WaterSurface = ask.Takeoff.Z + 96f };
+        JumpFound dry = Found(Search(LedgeField(height)), ask), wet = Found(Search(LedgeField(height)), wade);
         Assert.True(wet.Health > dry.Health * 1.2f, $"in water {wet.Health} against {dry.Health} dry");
         // The robustness trials fly in water too: the dry ask's jump, its blast now the whole damage, lands its seeded trials
         // elsewhere (1 against 0.95 of them on the ledge at this commit), where dry trials would answer the dry number.
         JumpSearch search = Search(LedgeField(height));
         int spent = 0;
-        float dryRobust = search.Robustness(ask, dry.Recipe, ref spent), wetRobust = search.Robustness(ask with { InWater = true }, dry.Recipe, ref spent);
+        float dryRobust = search.Robustness(ask, dry.Recipe, ref spent), wetRobust = search.Robustness(wade, dry.Recipe, ref spent);
         Assert.NotEqual(dryRobust, wetRobust);
-        Assert.True(JumpSearch.Perturbed(dry.Recipe, new JumpSearch.Trial(0f, 0f, 0f, 0f, 0), inWater: true).Start.InWater);
-        Assert.False(JumpSearch.Perturbed(dry.Recipe, new JumpSearch.Trial(0f, 0f, 0f, 0f, 0)).Start.InWater);
+        Assert.Equal(wade.WaterSurface, JumpSearch.Perturbed(dry.Recipe, new JumpSearch.Trial(0f, 0f, 0f, 0f, 0), wade.WaterSurface).Start.WaterSurface);
+        Assert.True(float.IsNaN(JumpSearch.Perturbed(dry.Recipe, new JumpSearch.Trial(0f, 0f, 0f, 0f, 0)).Start.WaterSurface));
     }
 
     [Fact]

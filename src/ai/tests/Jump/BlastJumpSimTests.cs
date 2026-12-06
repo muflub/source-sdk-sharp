@@ -196,35 +196,36 @@ public class BlastJumpSimTests
     }
 
     /// <summary>
-    /// The same airborne shot from a start in water costs him the whole damage and throws at the jump scale: stock's
-    /// <c>bIsSoldierRocketJumping</c> is off the ground and out of the water (tf_player.cpp:8921), and the push's scale reads no
-    /// water (:10256-10300). The control is the dry start's 0.6 above (r5sol's todo row, the jump lane).
+    /// The same airborne shot from a start in a wade (its surface 32 u over the floor) costs him the whole damage and throws at the
+    /// jump scale: stock's <c>bIsSoldierRocketJumping</c> is off the ground and out of the water (tf_player.cpp:8921), and the push's
+    /// scale reads no water (:10256-10300). The control is the dry start's 0.6 above (r5sol's todo row, the jump lane).
     /// </summary>
     [Fact]
     public void AnAirborneBlastFromWaterIsTheWholeDamageAtTheJumpScale()
     {
-        JumpFlight flight = Fly(Room(), Standing() with { InWater = true }, Hold(1, InJump, 40f), Hold(1, InAttack, 40f), Hold(20, 0, 40f));
+        JumpFlight flight = Fly(Room(), Standing() with { WaterSurface = 32f }, Hold(1, InJump, 40f), Hold(1, InAttack, 40f), Hold(20, 0, 40f));
         JumpImpact blast = Assert.Single(flight.Impacts);
         Assert.False(flight.Track[blast.Command].OnGround);
         AssertBlast(ByTheMod(flight, blast, damageScale: 1f, TFRadiusDamage.ForceScaleSelfSoldierJump), blast);
     }
 
-    /// <summary>The water is where he started: within a body's height (82 u) above it he is in it, past that out of it.</summary>
+    /// <summary>
+    /// Stock's <c>FL_INWATER</c>: in water while the point a unit over his feet is under the surface (baseplayer_shared.cpp:2012-2035).
+    /// At a surface 32 u over the floor he is in it standing and out of it once 31 u up; with no surface (NaN), never.
+    /// </summary>
     [Fact]
-    public void TheBodyIsInWaterWithinItsHeightOfAWetStart()
+    public void TheBodyIsInWaterWhileTheUnitOverItsFeetIsUnderTheSurface()
     {
         BlastJumpSim sim = JumpRig.Sim(Room());
-        JumpStart wet = Standing() with { InWater = true };
+        JumpStart wet = Standing() with { WaterSurface = Standing().Origin.Z + 32f };
         sim.Begin(wet);
         Assert.True(sim.InWater);
-        sim.Begin(wet with { Origin = wet.Origin + new Vector(0f, 0f, 83f), OnGround = false });
-        Assert.True(sim.InWater, "measured from where it started");
+        sim.Begin(wet with { Origin = wet.Origin + new Vector(0f, 0f, 30.9f), OnGround = false });
+        Assert.True(sim.InWater, "the unit over his feet still under");
+        sim.Begin(wet with { Origin = wet.Origin + new Vector(0f, 0f, 31f), OnGround = false });
+        Assert.False(sim.InWater, "the unit over his feet at the surface");
         sim.Begin(Standing());
         Assert.False(sim.InWater);
-        sim.Begin(wet);
-        for (int i = 0; i < 400 && sim.InWater; i++)
-            sim.Step(new JumpCommand(new Vector(90f, 0f, 0f), 0f, 0f, 0f, i == 0 ? InJump : (i == 1 ? InAttack : 0)));
-        Assert.False(sim.InWater, "a rocket jump carries him more than his height up and out of it");
     }
 
     [Fact]

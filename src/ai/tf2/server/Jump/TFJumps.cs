@@ -277,7 +277,7 @@ public sealed class TFJumps : IFrameLifecycle, IGameLifecycle, IDebugRouteProvid
         JumpLauncher launcher = JumpLauncher.Rocket(script);
         JumpPilotLimits limits = JumpPilotLimits.Of(TFViewVectors.Params, _classes[TFClass.Soldier].MaxSpeed, _tick, PlannerTurn);
         _desk.Open(JumpPlanner.Of(level.Nav.Graph, _sims.Create(columns, launcher, _tick), _sims.Create(JumpEnvelope.OpenAir(), launcher, _tick), limits,
-                                  new JumpSearchSettings(), new JumpPlanSettings()));
+                                  new JumpSearchSettings(), new JumpPlanSettings(), JumpWater.Of(level)));
         StartLinks(level, columns, launcher, limits);
         StartStickyLinks(level, columns);
         _openMs = System.Diagnostics.Stopwatch.GetElapsedTime(start).TotalMilliseconds;
@@ -765,6 +765,7 @@ public sealed class TFJumps : IFrameLifecycle, IGameLifecycle, IDebugRouteProvid
         json.Append(CultureInfo.InvariantCulture,
             $"\"ai.jump.work.pieces\":{d.Planned + d.Predicted},\"ai.jump.work.flights\":{d.Flights},\"ai.jump.work.floods\":{d.Floods},\"ai.jump.work.cpu.us\":{d.WorkMicros:F0},"
             + $"\"ai.jump.work.faults\":{d.Faults},\"ai.jump.open.ms\":{_openMs:F1},"
+            + $"\"ai.jump.water.wade\":{((_desk.Planner as JumpPlanner)?.Water?.Wades ?? -1)},\"ai.jump.water.deep\":{((_desk.Planner as JumpPlanner)?.Water?.Deeps ?? -1)},"
             + $"\"links.jump_health\":{(_jumpHealth ? "true" : "false")},\"links.by_health\":{LinksByHealth()},\"links.weighed_by_health\":{LinksWeighedByHealth()},\"heals.places\":{_heals?.Places.Count ?? 0},"
             + $"\"links.state\":{AiJson.Quote(_linkState)},\"links\":{_linkSet?.Links.Count ?? 0},\"links.shape\":{(_linkOutcome is { } lo ? lo.Set.Links.Count : 0)},\"links.from_cache\":{(_linkOutcome?.FromCache == true ? "true" : "false")},"
             + $"\"links.cpu.ms\":{_linkOutcome?.CpuMs ?? 0d:F1},\"links.pass.ms\":{_linkOutcome?.PassMs ?? 0d:F1},\"links.candidates\":{_linkOutcome?.Candidates ?? 0},\"links.flights\":{_linkOutcome?.Flights ?? 0},\"links.seeds\":{_linkSeeds},\"links.skip\":{AiJson.Quote(_linkSkip?.ToString() ?? "")},"

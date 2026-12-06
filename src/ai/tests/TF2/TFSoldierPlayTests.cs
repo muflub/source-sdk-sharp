@@ -473,6 +473,32 @@ public sealed class TFSoldierPlayTests
         Assert.InRange(f.Decider.Doing.Goal.DistanceTo(Sentry.Origin), 1210f, 1650f);
     }
 
+    /// <summary>
+    /// On the points stance, a sentry guarding the point seen from 2,500 u: a Direct Hit Soldier goes to a spot in the band to shell
+    /// it (its shelling outweighs the points: the class plan's E, the user's 2026-11-26 ruling), where a stock launcher keeps to
+    /// the point (the control).
+    /// </summary>
+    [Fact]
+    public void ADirectHitSoldierGoesToShellASentryGuardingThePoint()
+    {
+        var point = new ObjectiveKnowledge([new Objective(20, ObjectiveKind.Capture, TFField.Blue, 1 << TFField.Red, ObjectiveState.Open, new AiVector(3300f, 256f, 0f))]);
+        (string Branch, AiVector Goal) Going(TFHud kit)
+        {
+            var f = new TFField(weapons: Weapons, mates: [3], tune: p => p with { GlanceRate = 0f, ScoreNoise = 0f }) { Hud = kit };
+            f.Decider.HoldStance(TFStance.Points);
+            var far = new AiVector(1000f, 256f, 0f);
+            f.StepSeeing(TFField.Self(far, clip: 4), point, [Sentry]);
+            for (int k = 0; k < 3; k++)
+                f.Step(TFField.Self(far, clip: 4), point);
+            return (f.Branch, f.Decider.Doing.Goal);
+        }
+
+        Assert.Equal(TFDecider.PointsBranch, Going(StockKit()).Branch);
+        (string branch, AiVector goal) = Going(Kit(DirectHit, Shotgun, Shovel));
+        Assert.Equal(TFDecider.ClassBranch, branch);
+        Assert.InRange(goal.DistanceTo(Sentry.Origin), 1210f, 1650f);
+    }
+
     /// <summary>A sentry seen from past shelling's reach (3,000 u) is not gone for: the bot keeps to its objective.</summary>
     [Fact]
     public void ASentryPastTheReachIsNotShelled()
@@ -485,8 +511,9 @@ public sealed class TFSoldierPlayTests
     }
 
     /// <summary>
-    /// At the shelling spot with no sight of the sentry there is no line of fire from it (stock tests one for its spot): the
-    /// sentry is given up, and the bot goes back to its objective.
+    /// At the shelling spot with no sight of the sentry there is no line of fire from it (stock tests one for its spot): he looks
+    /// at the gun's place a moment (<see cref="TFDecider.SoldierShellLookSeconds"/>), then the sentry is given up and the bot goes
+    /// back to its objective.
     /// </summary>
     [Fact]
     public void AShellingSpotWithNoLineOfFireIsGivenUp()
@@ -497,10 +524,261 @@ public sealed class TFSoldierPlayTests
         f.Step(TFField.Self(far, clip: 4), TFField.Ctf());
         AiVector spot = f.Decider.Doing.Goal;
         Assert.Equal(TFDecider.ClassBranch, f.Branch);
-        for (int k = 0; k < 3; k++)
+        IntentCommand first = f.Step(TFField.Self(spot, clip: 4), TFField.Ctf());
+        Assert.Equal((TFDecider.ClassBranch, "looking for a sentry", 0L), (f.Branch, f.Decider.Doing.Verdict, Counter(f, "soldier.shell_give_ups")));
+        Assert.True(first.Look.Point.DistanceTo(Sentry.Origin) < 64f, $"looks at the gun's place: {first.Look.Point}");
+        for (int k = 0; k < ShellDecides(TFDecider.SoldierShellLookSeconds + 0.2f); k++)
             f.Step(TFField.Self(spot, clip: 4), TFField.Ctf());
         Assert.NotEqual(TFDecider.ClassBranch, f.Branch);
-        Assert.Equal(1, Counter(f, "soldier.shell_give_ups"));
+        Assert.Equal((1L, 1L), (Counter(f, "soldier.shell_give_ups"), Counter(f, "soldier.shell_spots_blind")));
+    }
+
+    private static int ShellDecides(float seconds) => (int)MathF.Ceiling(seconds / (0.015f * DecideSchedule.Period));
+
+    /// <summary>A sight table over the floor whose standing eyes see each other only when one stands in a cell <paramref name="sees"/> picks.</summary>
+    private sealed class GunSight(NavGraph graph, Func<AiVector, bool> sees) : ICellSight, SourceSharp.Ai.Server.Nav.ILongSight
+    {
+        public float Range => 1024f;
+
+        public float LongRange => 3000f;
+
+        public bool Visible(int a, int b) => VisibleFar(a, b) && graph.Cell(a).Centre.DistanceTo(graph.Cell(b).Centre) <= Range;
+
+        public bool VisibleFar(int a, int b) => sees(graph.Cell(a).Centre) || sees(graph.Cell(b).Centre);
+
+        public float Exposure(int cell) => 0f;
+    }
+
+    private static TFField SightField(TFHud kit, Func<AiVector, bool> sees, int[]? mates = null, TeamZone[]? zones = null, ICellSight? sight = null)
+    {
+        NavGraph floor = TFField.Floor();
+        return new(weapons: Weapons, floor: floor, sight: sight ?? new GunSight(floor, sees), mates: mates, zones: zones,
+                   tune: p => p with { GlanceRate = 0f, ScoreNoise = 0f }) { Hud = kit };
+    }
+
+    /// <summary>A near table alone (1,024 u, no long-line pass), under the band's 1,210 u: it cannot answer for a shelling spot.</summary>
+    private sealed class NearSight : ICellSight
+    {
+        public float Range => 1024f;
+
+        public bool Visible(int a, int b) => true;
+
+        public float Exposure(int cell) => 0f;
+    }
+
+    private static readonly AiVector ShellFrom = new(600f, 256f, 0f);
+
+    /// <summary>The goal of a Direct Hit (or <paramref name="kit"/>) Soldier who saw the sentry from <see cref="ShellFrom"/> on <paramref name="f"/>.</summary>
+    private static AiVector FirstSpot(TFField f)
+    {
+        f.StepSeeing(TFField.Self(ShellFrom, clip: 4), TFField.Ctf(), [Sentry]);
+        f.Step(TFField.Self(ShellFrom, clip: 4), TFField.Ctf());
+        return f.Decider.Doing.Goal;
+    }
+
+    /// <summary>
+    /// The walk to the spot has a clock (review r5-sol5 B1): held at one place short of it, the gun seen again every few seconds,
+    /// he gives the sentry up past the shelling time and his set-off distance at 150 u/s (15 + 2,900 / 150 = 34 s), and counts
+    /// it; under it (<see cref="TheWalkToTheSpotIsNotGivenUp"/>, 20 s) he does not.
+    /// </summary>
+    [Fact]
+    public void AWalkThatNeverReachesTheSpotIsGivenUp()
+    {
+        var f = SightField(Kit(DirectHit, Shotgun, Shovel), at => at.Y > 448f);
+        FirstSpot(f);
+        for (int k = 0; k < ShellDecides(40f); k++)
+        {
+            if (k % ShellDecides(5f) == 0)
+                f.StepSeeing(TFField.Self(ShellFrom, clip: 4), TFField.Ctf(), [Sentry]);
+            else
+                f.Step(TFField.Self(ShellFrom, clip: 4), TFField.Ctf());
+        }
+
+        Assert.Equal((1L, 0L), (Counter(f, "soldier.shell_walk_give_ups"), Counter(f, "soldier.shell_spots_blind")));
+    }
+
+    /// <summary>
+    /// A death clears the shelling target, so after the respawn the spot is asked again from where he stands (review r5-sol5 B1):
+    /// his first spot was the band's west end nearest his first place; dead and back in the band's south side with the gun out of
+    /// view, the spot is the seeing cell nearest that place, not the old one.
+    /// </summary>
+    [Fact]
+    public void ADeathAsksTheSpotAgainFromTheRespawn()
+    {
+        var f = SightField(Kit(DirectHit, Shotgun, Shovel), at => at.Y > 448f);
+        AiVector first = FirstSpot(f);
+        f.Step(TFField.Self(ShellFrom, clip: 4) with { Flags = SelfFlags.Grounded, Health = 0 }, TFField.Ctf());
+        var back = new AiVector(2400f, 32f, 0f);
+        f.StepSeeing(TFField.Self(back, clip: 4), TFField.Ctf(), [Sentry]);
+        f.Step(TFField.Self(back, clip: 4), TFField.Ctf());
+        AiVector again = f.Decider.Doing.Goal;
+        Assert.Equal((TFDecider.ClassBranch, "to shell a sentry"), (f.Branch, f.Decider.Doing.Verdict));
+        Assert.True(again.DistanceTo(first) > TFField.CellSize && again.DistanceTo(back) < first.DistanceTo(back), $"first {first}, again {again}");
+    }
+
+    /// <summary>A sentry on no cell and none within 128 u of it (a ledge off the graph) is given up, not walked at (review r5-sol5 B1).</summary>
+    [Fact]
+    public void ASentryOffTheGraphIsGivenUp()
+    {
+        var f = SightField(Kit(DirectHit, Shotgun, Shovel), _ => true);
+        ThingFacts ledge = Sentry with { Origin = new AiVector(3500f, 900f, 0f) };
+        f.StepSeeing(TFField.Self(ShellFrom, clip: 4), TFField.Ctf(), [ledge]);
+        f.Step(TFField.Self(ShellFrom, clip: 4), TFField.Ctf());
+        Assert.Equal((1L, 1L), (Counter(f, "soldier.shell_no_spot"), Counter(f, "soldier.shell_give_ups")));
+    }
+
+    /// <summary>
+    /// At the spot his view decides, not the band (review r5-sol5 B2): a stock launcher's spot on the band's outer ring (about
+    /// 1,630 u), and he stopped 90 u short of it on his side (1,716 u, past the band) with the gun in view, shells it and gives
+    /// nothing up over 2 s (<see cref="AShellingSpotWithNoLineOfFireIsGivenUp"/> is the blind control).
+    /// </summary>
+    [Fact]
+    public void AtTheSpotPastTheBandTheGunInViewIsShelled()
+    {
+        var f = SightField(StockKit(), at => at.Y > 448f);
+        AiVector spot = FirstSpot(f), stopped = spot - new AiVector(90f, 0f, 0f);
+        Assert.True(stopped.DistanceTo(Sentry.Origin) > TFKnowledge.SentryRange * TFDecider.SoldierShellFar, $"the stimulus: past the band ({stopped.DistanceTo(Sentry.Origin)})");
+        for (int k = 0; k < ShellDecides(2f); k++)
+            f.StepSeeing(TFField.Self(stopped, clip: 4), TFField.Ctf(), [Sentry]);
+        Assert.Equal(("shelling a sentry", 0L), (f.Decider.Doing.Verdict, Counter(f, "soldier.shell_give_ups")));
+    }
+
+    /// <summary>
+    /// A spot found blind is remembered for its gun (review r5-sol5 B3): reached with no sight of the gun and given up, the gun
+    /// seen again after its 45 s gets a spot more than 128 u from that one.
+    /// </summary>
+    [Fact]
+    public void ABlindSpotIsLeftOutTheNextTime()
+    {
+        var f = SightField(Kit(DirectHit, Shotgun, Shovel), at => at.Y > 448f);
+        AiVector blind = FirstSpot(f);
+        for (int k = 0; k < ShellDecides(1.5f); k++)
+            f.Step(TFField.Self(blind, clip: 4), TFField.Ctf());
+        Assert.Equal(1L, Counter(f, "soldier.shell_spots_blind"));
+        for (int k = 0; k < ShellDecides(TFDecider.SoldierShellMemorySeconds + 1f); k++)
+            f.Step(TFField.Self(ShellFrom, clip: 4), TFField.Ctf());
+        AiVector next = FirstSpot(f);
+        Assert.True(next.Y > 448f && next.DistanceTo(blind) > TFDecider.BlindSpotReach, $"blind {blind}, next {next}");
+    }
+
+    /// <summary>
+    /// Leaving the spot ends its look (review r5-sol5 B5): at the spot half a second, taken off it five, and back, he looks
+    /// again before giving it up, rather than at once on the first arrival's clock.
+    /// </summary>
+    [Fact]
+    public void BackAtTheSpotHeLooksAgain()
+    {
+        var f = SightField(Kit(DirectHit, Shotgun, Shovel), at => at.Y > 448f);
+        AiVector spot = FirstSpot(f), off = spot - new AiVector(400f, 0f, 0f);
+        for (int k = 0; k < ShellDecides(0.5f); k++)
+            f.Step(TFField.Self(spot, clip: 4), TFField.Ctf());
+        for (int k = 0; k < ShellDecides(5f); k++)
+            f.Step(TFField.Self(off, clip: 4), TFField.Ctf());
+        Assert.Equal("to shell a sentry", f.Decider.Doing.Verdict);
+        f.Step(TFField.Self(spot, clip: 4), TFField.Ctf());
+        Assert.Equal(("looking for a sentry", 0L), (f.Decider.Doing.Verdict, Counter(f, "soldier.shell_give_ups")));
+    }
+
+    /// <summary>A shelling spot is never in the enemy's respawn room (review r5-sol5 B4): with the nearest seeing cells in it, the spot is past it.</summary>
+    [Fact]
+    public void TheShellingSpotIsNotInTheEnemysSpawnRoom()
+    {
+        TeamZone room = new(TFField.Blue, ZoneKind.RespawnRoom, new AiVector(1800f, 384f, -16f), new AiVector(2300f, 512f, 200f));
+        AiVector open = FirstSpot(SightField(Kit(DirectHit, Shotgun, Shovel), at => at.Y > 448f));
+        AiVector spot = FirstSpot(SightField(Kit(DirectHit, Shotgun, Shovel), at => at.Y > 448f, zones: [room]));
+        Assert.True(room.Contains(open), $"the control: the open field's spot is in the room's place ({open})");
+        Assert.False(room.Contains(spot), $"{spot}");
+    }
+
+    /// <summary>A near table alone cannot answer for the band (review r5-sol5 B4): the spot is the band's middle on the line, as with no table.</summary>
+    [Fact]
+    public void ANearTableAloneTakesTheLineSpot()
+    {
+        var f = SightField(Kit(DirectHit, Shotgun, Shovel), _ => true, sight: new NearSight());
+        AiVector spot = FirstSpot(f);
+        Assert.Equal((TFDecider.ClassBranch, "to shell a sentry"), (f.Branch, f.Decider.Doing.Verdict));
+        Assert.InRange(spot.DistanceTo(Sentry.Origin), 1420f, 1440f);
+        Assert.InRange(spot.Y, 250f, 262f);
+    }
+
+    /// <summary>
+    /// The shelling spot is a place the sight table says sees the gun (the class plan: "with a line to it (ours has the sight
+    /// tables)"), not the band's middle on the line from the sentry: with only the floor's north row seeing it, a Direct Hit
+    /// Soldier who saw it from 2,900 u goes to a north-row cell within the Direct Hit's band (1,210 to 1,500 u), the nearest to him.
+    /// </summary>
+    [Fact]
+    public void TheShellingSpotIsOneTheSightTableSaysSeesTheGun()
+    {
+        var f = SightField(Kit(DirectHit, Shotgun, Shovel), at => at.Y > 448f);
+        var far = new AiVector(600f, 256f, 0f);
+        f.StepSeeing(TFField.Self(far, clip: 4), TFField.Ctf(), [Sentry]);
+        f.Step(TFField.Self(far, clip: 4), TFField.Ctf());
+        AiVector spot = f.Decider.Doing.Goal;
+        Assert.Equal((TFDecider.ClassBranch, "to shell a sentry"), (f.Branch, f.Decider.Doing.Verdict));
+        Assert.True(spot.Y > 448f, $"a cell that sees the gun: {spot}");
+        Assert.InRange(spot.DistanceTo(Sentry.Origin), 1210f, TFDecider.DirectFar);
+        Assert.True(spot.DistanceTo(Sentry.Origin) > TFDecider.DirectFar - 3f * TFField.CellSize, $"the nearest to him in the band: {spot}");
+    }
+
+    /// <summary>When the sight table says no place in the band sees the gun, the sentry is given up at once, and counted.</summary>
+    [Fact]
+    public void ASentryNoSpotSeesIsGivenUp()
+    {
+        var f = SightField(Kit(DirectHit, Shotgun, Shovel), _ => false);
+        var far = new AiVector(600f, 256f, 0f);
+        f.StepSeeing(TFField.Self(far, clip: 4), TFField.Ctf(), [Sentry]);
+        f.Step(TFField.Self(far, clip: 4), TFField.Ctf());
+        Assert.Equal((1L, 1L), (Counter(f, "soldier.shell_no_spot"), Counter(f, "soldier.shell_give_ups")));
+    }
+
+    /// <summary>
+    /// Two sentries no spot sees are each given up once, and stay given up (lane r5sol: one give-up slot let them take turns,
+    /// asked and given up every decide, 1,435 times in one live run).
+    /// </summary>
+    [Fact]
+    public void TwoSentriesNoSpotSeesAreEachGivenUpOnce()
+    {
+        // On the points stance, where a Direct Hit's shelling (0.675) outweighs the points (0.5): each sentry is taken up.
+        var f = SightField(Kit(DirectHit, Shotgun, Shovel), _ => false, mates: [3]);
+        f.Decider.HoldStance(TFStance.Points);
+        var point = new ObjectiveKnowledge([new Objective(20, ObjectiveKind.Capture, TFField.Blue, 1 << TFField.Red, ObjectiveState.Open, new AiVector(3300f, 256f, 0f))]);
+        var far = new AiVector(600f, 256f, 0f);
+        ThingFacts second = Sentry with { Id = 78, Origin = new AiVector(3400f, 448f, 0f) };
+        f.StepSeeing(TFField.Self(far, clip: 4), point, [Sentry, second]);
+        for (int k = 0; k < ShellDecides(8f); k++)
+            f.Step(TFField.Self(far, clip: 4), point);
+        Assert.Equal((2L, 2L), (Counter(f, "soldier.shell_no_spot"), Counter(f, "soldier.shell_give_ups")));
+        Assert.NotEqual(TFDecider.ClassBranch, f.Branch);
+    }
+
+    /// <summary>
+    /// Standing on no cell (in the air, off the graph) the spot cannot be asked: he heads for the sentry and asks again, and gives
+    /// nothing up.
+    /// </summary>
+    [Fact]
+    public void OffTheGraphTheSpotIsAskedAgainNotGivenUp()
+    {
+        var f = SightField(Kit(DirectHit, Shotgun, Shovel), _ => false);
+        var off = new AiVector(600f, 900f, 0f);
+        f.StepSeeing(TFField.Self(off, clip: 4), TFField.Ctf(), [Sentry]);
+        f.Step(TFField.Self(off, clip: 4), TFField.Ctf());
+        Assert.Equal((TFDecider.ClassBranch, "to shell a sentry", 0L, 0L),
+                     (f.Branch, f.Decider.Doing.Verdict, Counter(f, "soldier.shell_no_spot"), Counter(f, "soldier.shell_give_ups")));
+    }
+
+    /// <summary>
+    /// A sentry is given up only after the spot was reached and the gun not seen from it: walking to the spot past the shelling
+    /// time (20 s, over its 15) gives nothing up, where the old timer ran from when the bot set out.
+    /// </summary>
+    [Fact]
+    public void TheWalkToTheSpotIsNotGivenUp()
+    {
+        var f = SightField(Kit(DirectHit, Shotgun, Shovel), at => at.Y > 448f);
+        var far = new AiVector(600f, 256f, 0f);
+        f.StepSeeing(TFField.Self(far, clip: 4), TFField.Ctf(), [Sentry]);
+        for (int k = 0; k < ShellDecides(20f); k++)
+            f.Step(TFField.Self(far, clip: 4), TFField.Ctf());
+        Assert.Equal((TFDecider.ClassBranch, "to shell a sentry", 0L), (f.Branch, f.Decider.Doing.Verdict, Counter(f, "soldier.shell_give_ups")));
     }
 
     /// <summary>A sentry shelled past its time (15 s) is given up: still shelled at 10 s, not at 18 s (rockets from the band do not kill a tended nest).</summary>

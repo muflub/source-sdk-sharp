@@ -22,14 +22,21 @@ public class JumpPlannerTests
     internal static VoxelColumns Hall(float ceiling = 4096f, int length = HallLength, Func<int, int, bool>? solid = null, int width = HallWidth)
         => VoxelColumns.Of(0f, 0f, 16f, length, width, (x, y) => solid?.Invoke(x, y) == true ? [] : [new FreeSpan(0f, ceiling)]);
 
-    internal static JumpPlanner Planner(VoxelColumns columns, JumpPlanSettings? settings = null, float? walkSpeed = null, JumpSearchSettings? search = null)
+    internal static JumpPlanner Planner(VoxelColumns columns, JumpPlanSettings? settings = null, float? walkSpeed = null, JumpSearchSettings? search = null,
+                                        Func<NavGraph, JumpWater>? water = null)
     {
         JumpPilotLimits limits = Limits();
         var flier = new JumpFlier(Sim(columns), limits);
         NavGraph graph = GraphOf(columns);
         return new JumpPlanner(graph, new JumpSearch(flier, new NoJumpWalk(), search ?? new JumpSearchSettings()), flier, Flier(JumpEnvelope.OpenAir()),
-                               new NavObstacleState(graph.ObstacleCount) { OpenDoors = true }, walkSpeed ?? limits.RunSpeed, settings ?? new JumpPlanSettings());
+                               new NavObstacleState(graph.ObstacleCount) { OpenDoors = true }, walkSpeed ?? limits.RunSpeed, settings ?? new JumpPlanSettings(),
+                               water?.Invoke(graph));
     }
+
+    /// <summary>The water <paramref name="water"/> at every cell within 40 u (flat) of <paramref name="at"/>, none elsewhere.</summary>
+    private static Func<NavGraph, JumpWater> WaterNear(Vector at, JumpWaterAt water)
+        => g => new JumpWater([.. Enumerable.Range(0, g.CellCount).Select(c =>
+                   MathF.Sqrt(MathF.Pow(g.Cell(c).Centre.X - at.X, 2) + MathF.Pow(g.Cell(c).Centre.Y - at.Y, 2)) <= 40f ? water : JumpWaterAt.Dry)]);
 
     internal static AiVector At(float x, float y = HallY) => new(x, y, 0f);
 
@@ -62,17 +69,63 @@ public class JumpPlannerTests
     }
 
     /// <summary>
-    /// A stretch asked about in water is planned in water: its blast costs the whole self damage, not the airborne 0.6 (stock's
-    /// <c>bIsSoldierRocketJumping</c> needs him out of the water), and its recipe flown again from a wet start is the plan.
+    /// The water is the takeoff's (review b22 D1), and the plan is priced as stock's test prices its blast: a wade at the takeoff
+    /// (its surface a voxel over the floor) leaves the blast out of the water, which goes off 42.8 u up (the next fact), so the plan
+    /// is the dry one; a surface over the blast's height (above any wade, a stand-in that reaches the planner) prices it in water,
+    /// the whole self damage, and its recipe flown again from that start is the plan.
     /// </summary>
     [Fact]
-    public void AStretchAskedAboutInWaterIsPlannedInWater()
+    public void TheTakeoffsWaterPricesThePlanAsStocksTestPricesItsBlast()
     {
-        JumpPlanner planner = Planner(Hall());
-        JumpPlan wet = planner.Plan(Along() with { InWater = true }).Plan ?? throw new InvalidOperationException("no plan in water");
-        Assert.True(wet.Health > OpenPlan.Health * 1.2f, $"in water {wet.Health} against {OpenPlan.Health} dry");
-        JumpOutcome again = Flier(Hall()).Fly(wet.Recipe, wet.Recipe.Start(inWater: true), new JumpSearchSettings().MaxCommands);
+        Vector takeoff = OpenPlan.Recipe.Takeoff;
+        JumpPlan wade = Planner(Hall(), water: WaterNear(takeoff, JumpWater.Of(takeoff.Z, takeoff.Z + 32f, 16f))).Plan(Along()).Plan
+                        ?? throw new InvalidOperationException("no plan from the wade");
+        Assert.Equal(OpenPlan.Health, wade.Health, 3);
+        var over = new JumpWaterAt(takeoff.Z + 64f, false);
+        JumpPlan wet = Planner(Hall(), water: WaterNear(takeoff, over)).Plan(Along()).Plan ?? throw new InvalidOperationException("no plan under the high surface");
+        Assert.True(wet.Health > OpenPlan.Health * 1.2f, $"under the surface {wet.Health} against {OpenPlan.Health} dry");
+        JumpOutcome again = Flier(Hall()).Fly(wet.Recipe, wet.Recipe.Start(over.Surface), new JumpSearchSettings().MaxCommands);
         Assert.Equal(wet.Health, again.BlastDamage, 3);
+    }
+
+    /// <summary>A bot wading out of a pool asks, the takeoff on the dry floor ahead: the plan is the dry one.</summary>
+    [Fact]
+    public void WadingOutToADryTakeoffIsPlannedDry()
+    {
+        JumpWaterAt wade = JumpWater.Of(0f, 32f, 16f);
+        JumpPlan plan = Planner(Hall(), water: WaterNear(new Vector(160f, HallY, 0f), wade)).Plan(Along()).Plan ?? throw new InvalidOperationException("no plan");
+        Assert.Equal(OpenPlan.Health, plan.Health, 3);
+    }
+
+    /// <summary>A takeoff in water deeper than a wade, where the game swims the body, is refused; one a puddle deep is priced dry.</summary>
+    [Fact]
+    public void ATakeoffDeeperThanAWadeIsRefusedAndAPuddleIsDry()
+    {
+        Vector takeoff = OpenPlan.Recipe.Takeoff;
+        JumpPlanned deep = Planner(Hall(), water: WaterNear(takeoff, JumpWater.Of(takeoff.Z, takeoff.Z + 48f, 16f))).Plan(Along());
+        Assert.Equal((null, JumpRefusal.Water), (deep.Plan, deep.Refusal));
+        JumpPlan puddle = Planner(Hall(), water: WaterNear(takeoff, JumpWater.Of(takeoff.Z, takeoff.Z + 16f, 16f))).Plan(Along()).Plan
+                          ?? throw new InvalidOperationException("no plan from the puddle");
+        Assert.Equal(OpenPlan.Health, puddle.Health, 3);
+    }
+
+    /// <summary>
+    /// Where the stretch's blast goes off: the body has risen 42.8 u over its start (at this commit), over the deepest wade (a body
+    /// waist deep, 41 u, is swimming: stock's WaterMove past WL_Feet), so stock's test finds it out of any wade's water and the game
+    /// charges the airborne 0.6. The measure the todo row names.
+    /// </summary>
+    [Fact]
+    public void TheStretchsBlastGoesOffAboveAnyWade()
+    {
+        JumpPlan plan = OpenPlan;
+        BlastJumpSim sim = Sim(Hall());
+        var flier = new JumpFlier(sim, Limits());
+        JumpStart start = plan.Recipe.Start();
+        var track = new List<JumpPoint>();
+        flier.Fly(plan.Recipe, start, new JumpSearchSettings().MaxCommands, track);
+        JumpImpact first = sim.Impacts.First(i => i.Damage > 0f);
+        float rise = track[Math.Min(first.Command, track.Count - 1)].Origin.Z - start.Origin.Z;
+        Assert.InRange(rise, 41f, 60f);
     }
 
     [Fact]

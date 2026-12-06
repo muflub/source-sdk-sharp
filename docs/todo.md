@@ -131,6 +131,7 @@ lane named.
 - r3med: the Pocket's jump hold refuses a blast link after `JumpPays` accepted it, so the route is not told
   (`TFDecider.Soldier.cs`, `PocketHoldsJump`); tell it through `Jumps.Floor`/`LinkRefused`, or veto only the book's jumps.
 - r3med: no hysteresis at the beam's 450 u reach (`TFMedicPocket.cs`): hold a taken pocket to `BeamHold` (540 u).
+- r5dem2 (review b22 D2, D3): a jump's water is the takeoff's nav cell (`JumpWater`), its surface only to a voxel (16 u: the `.nav3d` floor leaf is a run of wet voxels, and the surface lies in its top one). One wet voxel prices dry, two a wade with the surface at its lowest, three or more are refused. The stretch's blast goes off 42.8 u over its start (`JumpPlannerTests.TheStretchsBlastGoesOffAboveAnyWade`, at the tip of tf2ai-R5-dem2), so stock's test (the unit over the feet under the surface) prices it dry in any wade; a recipe that fires before it rises (the up family's early shots) is priced by the voxel-coarse surface, which may misprice water between 1 and 16 u deep. Still open: the surface's own height (sense it, or read the water brush's top), the route links' pass (searched dry: `JumpPlaces` asks with no water), a `.navhull` level (no table: dry), and water movement in the simulator, which a takeoff deeper than a wade would need instead of its refusal (owner: the jump lane).
 
 ## Two derived jump edges on ctf_2fort no body can take (2026-11-24)
 

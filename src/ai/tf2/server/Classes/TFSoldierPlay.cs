@@ -66,6 +66,7 @@ public sealed partial class TFDecider
             _reserves.Clear();
             _wasFull = _bannerOut = false;
             _lastRage = -1f;
+            _shellId = int.MinValue; // a respawn asks the spot again from where he stands (review r5-sol5 B1)
             _gunSince = _fullSince = _foughtAt = _bannerOutSince = _bannerRestUntil = default;
         }
 
@@ -79,6 +80,10 @@ public sealed partial class TFDecider
             into.Add(new("soldier.sentry_shots", _sentryShots));
             into.Add(new("soldier.shell_decides", _shellDecides));
             into.Add(new("soldier.shell_give_ups", _shellGiveUps));
+            into.Add(new("soldier.shell_spots_seeing", _shellSpotsSeeing));
+            into.Add(new("soldier.shell_spots_blind", _shellSpotsBlind));
+            into.Add(new("soldier.shell_no_spot", _shellNoSpot));
+            into.Add(new("soldier.shell_walk_give_ups", _shellWalkGiveUps));
             into.Add(new("soldier.gun_loads", _gunLoads));
             into.Add(new("soldier.pyro_feet_shots", _pyroFeetShots));
             into.Add(new("soldier.rocket_jumps", D.RocketJumps));
@@ -489,8 +494,23 @@ public sealed partial class TFDecider
 
         // ------------------------------------------------------------------ sentries
 
-        private int _shellId = int.MinValue, _skipId = int.MinValue;
-        private Tick _shellSince, _skipUntil;
+        private int _shellId = int.MinValue, _shellSpotFor = int.MinValue, _skipNext;
+        private Tick _shellSince, _shellAtSpotSince;
+
+        /// <summary>
+        /// The sentries given up, each until its time (lane r5sol: one slot let two sentries no spot saw take turns, given up and
+        /// taken back every decide).
+        /// </summary>
+        private readonly (int Id, Tick Until)[] _skips = [.. Enumerable.Repeat((int.MinValue, default(Tick)), ShellSkipsKept)];
+        private bool _shellHolding, _shellAtSpot;
+        private AiVector? _shellSpot;
+        private int _shellSpotsSeeing, _shellSpotsBlind, _shellNoSpot, _shellWalkGiveUps;
+        private Tick _shellWalkSince;
+        private float _shellSetOff;
+
+        /// <summary>Spots found blind, by gun (lane r5sol, review r5-sol5 B3): left out when that gun's spot is asked again.</summary>
+        private readonly (int Gun, AiVector At)[] _blindSpots = [.. Enumerable.Repeat((int.MinValue, default(AiVector)), BlindSpotsKept)];
+        private int _blindNext;
 
         /// <summary>
         /// The sentry to shell (the review's C2): the nearest the bot saw itself (a teammate's call places none exactly), within
@@ -505,7 +525,7 @@ public sealed partial class TFDecider
             bool objective = ObjectiveAt(out AiVector goal);
             foreach (SeenSentry s in D.Sentries)
             {
-                if (s.Id < 0 || (D._now - s.Last) * D._tick > SoldierShellMemorySeconds || (s.Id == _skipId && D._now < _skipUntil))
+                if (s.Id < 0 || (D._now - s.Last) * D._tick > SoldierShellMemorySeconds || Skipped(s.Id))
                     continue;
                 float dist = D._self.Origin.DistanceTo(s.At);
                 if (dist > SoldierShellReach || (objective && goal.DistanceTo(s.At) > TFKnowledge.SentryRange + SentryMargin))
@@ -524,10 +544,23 @@ public sealed partial class TFDecider
             return D._pointsGoal is not null || D._enemyFlag is not null;
         }
 
+        /// <summary>Whether sentry <paramref name="id"/> was given up and its time has not run out.</summary>
+        private bool Skipped(int id)
+        {
+            foreach ((int skip, Tick until) in _skips)
+            {
+                if (skip == id && D._now < until)
+                    return true;
+            }
+
+            return false;
+        }
+
         /// <summary>Gives the sentry being shelled up for <see cref="SoldierShellMemorySeconds"/>.</summary>
         private void GiveUp(SeenSentry sentry, string why)
         {
-            (_skipId, _skipUntil, _shellId) = (sentry.Id, D._now + (int)(SoldierShellMemorySeconds / D._tick), int.MinValue);
+            _skips[_skipNext] = (sentry.Id, D._now + (int)(SoldierShellMemorySeconds / D._tick));
+            (_skipNext, _shellId) = ((_skipNext + 1) % _skips.Length, int.MinValue);
             _shellGiveUps++;
             D._verdict = why;
         }
@@ -535,7 +568,16 @@ public sealed partial class TFDecider
         /// <summary>Whether the bot is fit to shell a sentry: a launcher in its kit (read live: with none, a replay, the general play's edge), health over half, nothing carried.</summary>
         private bool MayShell => D.Kit is not null && LauncherKind >= 0 && D.HealthShare > SoldierShellHealth && !D.Carrying;
 
-        public override float PlaceUtility() => Math.Max(PocketPlaceUtility(), MayShell && ShellTarget(out _) ? SoldierShellUtility : 0f);
+        public override float PlaceUtility() => Math.Max(PocketPlaceUtility(), MayShell && ShellTarget(out _) ? SoldierShellUtility * ShellWeight : 0f);
+
+        /// <summary>
+        /// The Direct Hit's weight on a sentry to shell (<see cref="DirectShellWeight"/>): its shelling outweighs the points and the
+        /// course, so a Direct Hit Soldier who has seen an enemy sentry guarding his objective goes to a spot in the band for it
+        /// (the class plan's E, "sentry shelling weight x1.5", and its shelling rule, "weigh it over Course/Points while the
+        /// sentry is the thing between the bot and the objective"; the user, 2026-11-26: "direct hit should focus on sentry").
+        /// Lane r5sol's A/B found the focus seldom reached: two runs of six never came to a sentry. Any other launcher, 1.
+        /// </summary>
+        private float ShellWeight => D.Kit is { } kit && DirectHit(kit) ? DirectShellWeight : 1f;
 
         public override bool GoPlace()
         {
@@ -544,41 +586,134 @@ public sealed partial class TFDecider
             if (!MayShell || !ShellTarget(out SeenSentry sentry))
                 return false;
             if (sentry.Id != _shellId)
-                (_shellId, _shellSince) = (sentry.Id, D._now);
-            if ((D._now - _shellSince) * D._tick > SoldierShellGiveUpSeconds)
             {
-                // Stock's research note: rockets from 1,200 u do not kill a tended nest; past this the objective is worth more.
-                GiveUp(sentry, "gave up on a sentry");
-                return false;
+                (_shellId, _shellHolding, _shellAtSpot, _shellSpotFor) = (sentry.Id, false, false, int.MinValue);
+                (_shellWalkSince, _shellSetOff) = (D._now, D._self.Origin.DistanceTo(sentry.At));
             }
 
             float range = TFKnowledge.SentryRange, dist = D._self.Origin.DistanceTo(sentry.At);
             _shellDecides++;
             bool inBand = dist >= range * SoldierShellNear && dist <= range * SoldierShellFar;
-            if (inBand && SentryInView(sentry, out _))
+            if ((inBand || AtShellSpot(sentry)) && SentryInView(sentry, out _))
             {
-                // At a shelling spot with the sentry in view: hold here, the trigger the hands'.
+                // In the band with the sentry in view: hold here, the trigger the hands'. Its 15 s run from here, not from when
+                // the bot set out (lane r5sol: the walk to a spot the sight table picked can take longer than that).
+                if (!_shellHolding)
+                {
+                    (_shellHolding, _shellSince) = (true, D._now);
+                    _shellSpotsSeeing++;
+                }
+
+                if ((D._now - _shellSince) * D._tick > SoldierShellGiveUpSeconds)
+                {
+                    // Stock's research note: rockets from 1,200 u do not kill a tended nest; past this the objective is worth more.
+                    GiveUp(sentry, "gave up on a sentry");
+                    return false;
+                }
+
                 D._move = MoveIntent.Hold;
                 D._verdict = "shelling a sentry";
                 return true;
             }
 
-            // Along the line from the sentry to the bot, at the middle of the band.
-            AiVector away = new AiVector(D._self.Origin.X - sentry.At.X, D._self.Origin.Y - sentry.At.Y, 0f).Normalised();
-            if (away.Length < 0.5f)
-                away = new AiVector(1f, 0f, 0f);
-            AiVector spot = sentry.At + away * (range * (SoldierShellNear + SoldierShellFar) * 0.5f);
-            if (inBand && D._self.Origin.DistanceTo(spot) <= ArriveUnits)
+            if (!_shellHolding && (D._now - _shellWalkSince) * D._tick > SoldierShellGiveUpSeconds + _shellSetOff / ShellWalkSpeed)
             {
-                // At the spot with no sight of the sentry: no line of fire from here (stock's IsLineOfFireClear for its spot,
-                // tf_bot_destroy_enemy_sentry.cpp:242, which the bot can only learn by looking).
-                GiveUp(sentry, "no line of fire to a sentry");
+                // The walk has a clock of its own (review r5-sol5 B1): a spot never reached (held at the range's edge, a gun
+                // walked at) is given up as the base gave up a sentry, and counted.
+                _shellWalkGiveUps++;
+                GiveUp(sentry, "never reached a shelling spot");
                 return false;
             }
 
+            if (ShellSpot(sentry) is not { } spot)
+            {
+                if (_shellSpotFor != sentry.Id)
+                {
+                    // Not answered now (he stands on no cell: in the air): toward the sentry this decide, and asked again.
+                    D.GoTo(sentry.At, MoveSpeed.Run);
+                    D._verdict = "to shell a sentry";
+                    return true;
+                }
+
+                // The sight table says no place in the band the bot walks to sees it.
+                _shellNoSpot++;
+                GiveUp(sentry, "no spot sees a sentry");
+                return false;
+            }
+
+            if (D._self.Origin.DistanceTo(spot) <= ArriveUnits)
+            {
+                // At the spot: look at the gun a moment, and with no sight of it then there is no line of fire from here (stock's
+                // IsLineOfFireClear for its spot, tf_bot_destroy_enemy_sentry.cpp:242, which the bot can only learn by looking).
+                if (!_shellAtSpot)
+                    (_shellAtSpot, _shellAtSpotSince) = (true, D._now);
+                if ((D._now - _shellAtSpotSince) * D._tick > SoldierShellLookSeconds)
+                {
+                    _shellSpotsBlind++;
+                    _blindSpots[_blindNext] = (sentry.Id, spot);
+                    _blindNext = (_blindNext + 1) % _blindSpots.Length;
+                    GiveUp(sentry, "no line of fire to a sentry");
+                    return false;
+                }
+
+                D._move = MoveIntent.Hold;
+                D._look = new LookIntent(LookKind.Point, sentry.At + new AiVector(0f, 0f, SentryBody), ActorId.None, AimPoint.Body, 0f, 0);
+                D._verdict = "looking for a sentry";
+                return true;
+            }
+
+            _shellAtSpot = false; // left the spot: a return looks again (review r5-sol5 B5)
             D.GoTo(spot, MoveSpeed.Run);
             D._verdict = "to shell a sentry";
             return true;
+        }
+
+        /// <summary>Whether he stands at the spot picked for <paramref name="sentry"/>, where his view and not the band decides (review r5-sol5 B2).</summary>
+        private bool AtShellSpot(SeenSentry sentry)
+            => _shellSpotFor == sentry.Id && _shellSpot is { } p && D._self.Origin.DistanceTo(p) <= ArriveUnits;
+
+        /// <summary>Whether <paramref name="at"/> is a place a shelling spot may not be: the enemy's respawn room, or one found blind for this gun.</summary>
+        private bool ShellSpotRefused(int gun, AiVector at)
+        {
+            int other = D._self.Team == (int)TFTeam.Red ? (int)TFTeam.Blue : (int)TFTeam.Red;
+            if (D.InEnemyRoom(at, other))
+                return true;
+            foreach ((int g, AiVector blind) in _blindSpots)
+            {
+                if (g == gun && blind.DistanceTo(at) <= BlindSpotReach)
+                    return true;
+            }
+
+            return false;
+        }
+
+        /// <summary>
+        /// Where to shell <paramref name="sentry"/> from, picked once a sentry: a place the map's sight table says sees it, in the
+        /// band (the Direct Hit's out to its <see cref="DirectFar"/>), walked to, nearest the bot (<see cref="TFSoldierShellSpots"/>);
+        /// with no graph or table, the middle of the band on the line from the sentry to the bot, as before; null when the table
+        /// finds none.
+        /// </summary>
+        private AiVector? ShellSpot(SeenSentry sentry)
+        {
+            if (_shellSpotFor == sentry.Id)
+                return _shellSpot;
+            float range = TFKnowledge.SentryRange, far = D.Kit is { } kit && DirectHit(kit) ? MathF.Min(DirectFar, range * SoldierShellFar) : range * SoldierShellFar;
+            // A table that reaches the band (the long-line pass, or a near table that long): with none, the line spot below.
+            if (D._memory.World.Sight is { } sight && D._graph is { } graph && (sight is Server.Nav.ILongSight || sight.Range >= range * SoldierShellNear))
+            {
+                int gun = sentry.Id;
+                AiVector? found = TFSoldierShellSpots.Find(graph, sight, sentry.At, D._self.Origin, range * SoldierShellNear, far, out bool asked,
+                                                           at => ShellSpotRefused(gun, at));
+                if (asked)
+                    (_shellSpotFor, _shellSpot) = (sentry.Id, found);
+                return found;
+            }
+
+            _shellSpotFor = sentry.Id;
+            AiVector away = new AiVector(D._self.Origin.X - sentry.At.X, D._self.Origin.Y - sentry.At.Y, 0f).Normalised();
+            if (away.Length < 0.5f)
+                away = new AiVector(1f, 0f, 0f);
+            return _shellSpot = sentry.At + away * (range * (SoldierShellNear + SoldierShellFar) * 0.5f);
         }
 
         /// <summary>Whether the view shows the remembered sentry (an enemy sentry within a short way of where it was remembered).</summary>
@@ -708,6 +843,23 @@ public sealed partial class TFDecider
     /// <summary>Sentry shelling's reach (stock's most a Soldier attacks from, tf_bot.cpp:3164-3166) and how long one sentry is shelled before the bot gives it up (research §4.3: 15 s).</summary>
     public const float SoldierShellReach = 3000f, SoldierShellGiveUpSeconds = 15f;
 
+    /// <summary>How long a Soldier at his shelling spot looks for the gun before he takes it for no line of fire (lane r5sol).</summary>
+    public const float SoldierShellLookSeconds = 1f;
+
+    /// <summary>How many sentries a Soldier keeps given up at once.</summary>
+    public const int ShellSkipsKept = 4;
+
+    /// <summary>
+    /// The walk to a shelling spot's clock: the shelling time and the set-off distance at this speed (a run's 240 u/s less the
+    /// way round), past which a spot never reached is given up (review r5-sol5 B1).
+    /// </summary>
+    public const float ShellWalkSpeed = 150f;
+
+    /// <summary>The blind shelling spots kept, and how near one a later spot is left out (review r5-sol5 B3).</summary>
+    public const int BlindSpotsKept = 8;
+
+    public const float BlindSpotReach = 128f;
+
     /// <summary>A Pyro facing the bot within this, and within this reach (its deflection 128 u and a rocket's 256 u of flight over a reaction), would send a rocket back.</summary>
     public const float PyroFacingDegrees = 30f, PyroReflectReach = 384f;
 
@@ -725,5 +877,5 @@ public sealed partial class TFDecider
     public const float BannerTeamWeight = 1.3f;
 
     /// <summary>The Direct Hit's band, its weight on shelling a sentry, its airshot bonus and the vertical speed of a target in the air (research §4.3 E).</summary>
-    public const float DirectNear = 500f, DirectFar = 1500f, DirectShellWeight = 1.1f, AirshotBonus = 0.3f, AirborneSpeed = 200f;
+    public const float DirectNear = 500f, DirectFar = 1500f, DirectShellWeight = 1.5f, AirshotBonus = 0.3f, AirborneSpeed = 200f;
 }

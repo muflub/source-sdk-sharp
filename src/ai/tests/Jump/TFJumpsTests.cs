@@ -129,6 +129,16 @@ public class TFJumpsTests
         return rig;
     }
 
+    /// <summary>The desk's planner holds the level's water (review b22 D1): the dev API counts its wade and deep cells (none on the jump map), where a planner given none says -1.</summary>
+    [JumpMapFact]
+    public void TheDesksPlannerHoldsTheLevelsWater()
+    {
+        Rig rig = Opened();
+        using var json = System.Text.Json.JsonDocument.Parse(rig.Jumps.Json());
+        Assert.Equal((0, 0), (json.RootElement.GetProperty("ai.jump.water.wade").GetInt32(), json.RootElement.GetProperty("ai.jump.water.deep").GetInt32()));
+        Assert.NotNull(((JumpPlanner)rig.Jumps.Desk.Planner!).Water);
+    }
+
     /// <summary>Waits for the worker's task to have answered <paramref name="answers"/> stretches.</summary>
     private static void Answered(TFJumps jumps, long answers)
     {

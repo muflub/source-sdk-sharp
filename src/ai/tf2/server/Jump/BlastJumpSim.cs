@@ -153,17 +153,17 @@ public sealed class BlastJumpSim
         _readyAt = 0f;
         _wasOnGround = start.OnGround;
         _blastDamage = 0f;
-        _startInWater = start.InWater;
+        _waterSurface = start.WaterSurface;
     }
 
-    private bool _startInWater;
+    private float _waterSurface;
 
     /// <summary>
-    /// Whether the body is in water now (<c>FL_INWATER</c>): it started there (<see cref="JumpStart.InWater"/>, the bot's own flag) and
-    /// is within a body's height (<see cref="MovementParams.HullMax"/>'s height) above where it started. The simulation has no water of
-    /// its own; that is the water a standing or wading bot is in.
+    /// Whether the body is in water now (<c>FL_INWATER</c>, a water level above none: the point a unit over its feet is under the
+    /// surface, baseplayer_shared.cpp:2012-2035): the start's surface (<see cref="JumpStart.WaterSurface"/>) over the origin and one
+    /// unit. None (NaN): never.
     /// </summary>
-    public bool InWater => _startInWater && _mover.Origin.Z - _from.Z <= TFViewVectors.Params.HullMax.Z;
+    public bool InWater => _mover.Origin.Z + 1f < _waterSurface;
 
     /// <summary>Runs one command of the run <see cref="Begin"/> started, and answers where it left the body.</summary>
     public JumpPoint Step(in JumpCommand command)

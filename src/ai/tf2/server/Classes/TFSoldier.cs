@@ -72,7 +72,8 @@ public static class TFSoldierClass
     /// <item>a roamer gathers with its team less, but its team branch stays over Search (0.40) and a remembered fight (0.30), so
     /// it pushes rather than looking into every sound (at 0.6 it searched 16 % of its time);</item>
     /// <item>a banner Soldier gathers with its team more, under a far Fetch (0.70);</item>
-    /// <item>a Direct Hit weighs a sentry to shell more, still under the points (0.50);</item>
+    /// <item>the Direct Hit's weight on a sentry to shell is not the branch's but the shelling's own (TFSoldierPlay's
+    /// <c>PlaceUtility</c>, <see cref="TFDecider.DirectShellWeight"/>), so its ammo and sapper errands weigh as anyone's;</item>
     /// <item>no archetype weighs the fight: over 1 a far fight passes a far Fetch (the ctf_2fort bridge) and a near one
     /// passes Survive.</item>
     /// </list>
@@ -83,8 +84,6 @@ public static class TFSoldierClass
             return branch == TFDecider.TeamBranch ? TFDecider.RoamerTeamWeight : 1f;
         if (string.Equals(archetype, Bannerman, StringComparison.OrdinalIgnoreCase))
             return branch == TFDecider.TeamBranch ? TFDecider.BannerTeamWeight : 1f;
-        if (string.Equals(archetype, DirectHitter, StringComparison.OrdinalIgnoreCase))
-            return branch == TFDecider.ClassBranch ? TFDecider.DirectShellWeight : 1f;
         return 1f;
     }
 
