@@ -521,6 +521,7 @@ public sealed class BotMemory
                 break;
             case AiEventKind.BuildingDestroyed:
                 _buildingsFed[_buildingsFedNext++ % _buildingsFed.Length] = (e.Code, e.Tick);
+                BuildingsFedCount++;
                 break;
             case AiEventKind.SeenDisguising:
                 SeenDisguisings++;
@@ -578,6 +579,9 @@ public sealed class BotMemory
     // The buildings the bot's feed named destroyed, the latest eight: a thing id and the tick.
     private readonly (int Thing, Tick When)[] _buildingsFed = new (int, Tick)[8];
     private int _buildingsFedNext;
+
+    /// <summary>The buildings' lines the bot's kill feed showed, all told: a live counter.</summary>
+    public int BuildingsFedCount { get; private set; }
 
     /// <summary>The buildings the bot's kill feed named destroyed (<see cref="AiEventKind.BuildingDestroyed"/>), the latest eight, by thing id and tick.</summary>
     public ReadOnlySpan<(int Thing, Tick When)> BuildingsFed => _buildingsFed;

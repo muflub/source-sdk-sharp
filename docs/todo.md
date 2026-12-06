@@ -53,6 +53,8 @@ Entries by owner (the file keeps its order; this is the index):
   boundary.
 - **TF2 AI, round 2** (batch 13: lanes r3sol, r3pyr, r3snp, r3sct): the open
   items its reviews listed, one row each.
+- **TF2 AI, round 2** (batch 14: lanes r3med, r3hit, r3spy): the open items
+  its reviews and hand-backs listed, one row each.
 - **Not open work**: the rulings and divergences kept only here, and the
   closed entries still cited, in the last two sections.
 
@@ -79,6 +81,15 @@ From batch 13's lane reviews (round 2 wave 3), one row each with its change poin
   target 128 u up at 600 u and one at 1,400 u (`TFScoutThrows.cs`, `793baf77f4`).
 - r3sct: the same-build cleaver A/B with the lead apart from the arc (`ai_tf_scout_cleaver_aim`, `f254a6280b`), and
   the lead kept or scaled on its result.
+
+## TF2 bots: batch 14's open items (2026-11-27)
+
+From batch 14's lane reviews and the landing (round 2 wave 3), one row each with its change pointer. Owner: the class
+lane named.
+
+- r3spy: the sap's look by recognition time (`TFSpySap.cs`, `SapLookSeconds`: the bot's recognition and 0.1 s, the
+  landing's change for the lane's fixed 0.75 s) is unmeasured live; under the fixed 0.75 s the unguarded-nest arm
+  went from 3.5 to 0.5 saps a run, so re-measure that arm and the guarded one on one build.
 
 ## Two derived jump edges on ctf_2fort no body can take (2026-11-24)
 

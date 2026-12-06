@@ -99,6 +99,7 @@ public sealed class TFObjectAnnouncer(ILog log, ITFPlayerStats stats, IEngineGam
             events.EventSetBool(e, "was_building", kill.WasBuilding);
             events.EventSetInt(e, "team", kill.Team);
             events.EventFire(e);
+            log.Msg($"[TF2/Build] object_destroyed: {TFObjectClassNames.Raw(kill.Type)} mode {kill.Mode} by userid {players.GetUserId(kill.Scorer)}\n");
         }
 
         TFObjectKill told = kill;
@@ -1403,6 +1404,9 @@ public abstract class TFBaseObject(ITFMapPlayers players, ITFObjectAnnouncer ann
     /// quiet removal of <see cref="DestroyObject"/>.
     /// </summary>
     public void DetonateObject() => OnKilled(Handle);
+
+    /// <summary>A building's hits are told to the hurt hooks (its own rule makes the number): the bots' hit sense reads them (lane r4hit).</summary>
+    public override bool TellsHurt => true;
 
     /// <summary>
     /// <c>CBaseObject::OnTakeDamage</c>'s refusals, on the core's damage path:

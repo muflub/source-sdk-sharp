@@ -47,6 +47,9 @@ public sealed class Streaks(AiRandom random)
     /// <summary>How well a shot is led now: the streak's, or the bot's own.</summary>
     public float LeadQuality(in DecisionParams p) => Kind == 0 ? p.LeadQuality : Now(in p).LeadQuality;
 
+    /// <summary>How long a body in view takes to be recognised now (<see cref="Perception.VisionCurves"/>): the streak's, or the bot's own.</summary>
+    public float RecognizeSeconds(in DecisionParams p) => Kind == 0 ? p.RecognizeSeconds : Now(in p).RecognizeSeconds;
+
     /// <summary>How long a change of stance goes unanswered now (<see cref="AimHeightHold.ReAimSeconds"/>), by the streak's recognition and reaction or the bot's own.</summary>
     public float ReAimSeconds(in DecisionParams p)
         => Kind == 0 ? AimHeightHold.ReAimSeconds(p.RecognizeSeconds, p.ReactionMs) : AimHeightHold.ReAimSeconds(Now(in p).RecognizeSeconds, Now(in p).ReactionMs);

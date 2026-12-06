@@ -114,9 +114,11 @@ public sealed class TFBuildingKillCreditTests
         var engine = new RecordingEngine().Returns("GameEvents.EventCreate", new IntPtr(42)).Returns("Players.GetUserId", 7)
                                           .Returns("Players.GetActiveWeaponEntity", EntityHandle.None).Returns("GameEvents.EventFire", true);
         var told = new Told();
-        var announcer = new TFObjectAnnouncer(new RecordingLog(), new Stats(), engine, engine, engine, told);
+        var log = new RecordingLog();
+        var announcer = new TFObjectAnnouncer(log, new Stats(), engine, engine, engine, told);
         EntityHandle soldier = new(0x0001_0003), spy = new(0x0001_0005);
         announcer.KilledBy(Kill(soldier, spy));
+        Assert.Single(log.Lines, l => l.Text.Contains("object_destroyed:", StringComparison.Ordinal));   // the line a batch counts
         Assert.Equal(TFObjectAnnouncer.ObjectDestroyedEvent, Assert.Single(engine.AllOf("GameEvents.EventCreate")).ArgAs<string>(0));
         string[] ints = [.. engine.AllOf("GameEvents.EventSetInt").Select(c => c.ArgAs<string>(1))];
         Assert.Equal(["userid", "assister", "attacker", "weaponid", "priority", "objecttype", "index", "team"], ints);

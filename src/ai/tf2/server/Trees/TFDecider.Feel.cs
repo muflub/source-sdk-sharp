@@ -15,13 +15,15 @@ namespace SourceSharp.Ai.TF2.Trees;
 /// sidesteps only by Agility's share, a coin for each side, with no hop, crouch or cover (<see cref="Fight"/>, lane Gfight),
 /// and every bot's searches take the one shortest way, with no field of its own (<see cref="Routes"/>, lane Groutes: read by
 /// <see cref="Nav.TFRouteVariation"/>, not the decider), and a Soldier shoots a sentry and its Engineer with no thought of
-/// a blast that reaches both (<see cref="Splash"/>, lane r3sol).
+/// a blast that reaches both (<see cref="Splash"/>, lane r3sol). One part is off as shipped: a Spy whose unmasked victim
+/// stands within touch has his cover blown to him (<see cref="SpyTouch"/>, lane r3spy), which stock has no rule for and
+/// which cost the Spy kills and backstabs in its A/B (batch 14 ruling, 2026-11-27); <c>ai_tf_feel_spytouch 1</c> turns it on.
 /// </summary>
 public readonly record struct TFFeelSwitches(bool Carrier, bool Search, bool Aim, bool Retreat, bool FriendGate, bool Glance, bool Prefire = true,
-                                             bool JumpHealth = true, bool Fight = true, bool Routes = true, bool Splash = true, bool SpyTouch = true)
+                                             bool JumpHealth = true, bool Fight = true, bool Routes = true, bool Splash = true, bool SpyTouch = false)
 {
-    /// <summary>Every part on: the layer as it is.</summary>
-    public static TFFeelSwitches All => new(true, true, true, true, true, true, true, true, true, true, true, true);
+    /// <summary>Every part as shipped: all on but <see cref="SpyTouch"/>, the A/B switch that ships off.</summary>
+    public static TFFeelSwitches All => new(true, true, true, true, true, true, true, true, true, true, true, SpyTouch: false);
 }
 
 /// <summary>
@@ -260,6 +262,9 @@ public sealed partial class TFDecider
     private float AimErrorNow => _streaks.AimErrorDeg(in _p);
 
     private float LeadNow => _streaks.LeadQuality(in _p);
+
+    /// <summary>How long the bot's eyes take to recognise a body in view now: its Alertness's, or its streak's.</summary>
+    private float RecognizeNow => _streaks.RecognizeSeconds(in _p);
 
     /// <summary>
     /// <paramref name="doing"/> with the streak's four fields filled, which the motion layer (its

@@ -209,7 +209,7 @@ public sealed class TFFeelSwitchTests
     }
 
     [Fact]
-    public void AsDeclaredEveryPartIsOn()
+    public void AsDeclaredEveryPartButTheSpyTouchIsOn()
         => Assert.Equal(new TFFeelSwitches(true, true, true, true, true, true, true, true, true, true), Switches().Read());
 
     /// <summary>Lane Groutes: <c>ai_tf_feel_routes</c> at 0 switches off the bots' own ways and nothing else.</summary>
@@ -220,10 +220,22 @@ public sealed class TFFeelSwitchTests
         Assert.Equal(TFFeelSwitches.All, Switches().Read());
     }
 
-    /// <summary>Lane r3spy: <c>ai_tf_feel_spytouch</c> at 0 switches off the touched Spy's blown cover and nothing else.</summary>
+    /// <summary>
+    /// Lane r3spy: <c>ai_tf_feel_spytouch</c> ships at 0, so a bot added by default has no touched Spy's blown cover (batch 14
+    /// ruling); held at 1 it turns on that rule and nothing else.
+    /// </summary>
     [Fact]
-    public void TheSpyTouchConVarAtZeroSwitchesOffTheTouchRuleAndNoOther()
-        => Assert.Equal(TFFeelSwitches.All with { SpyTouch = false }, Switches(off: "ai_tf_feel_spytouch").Read());
+    public void TheSpyTouchConVarShipsOffAndAtOneSwitchesOnTheTouchRuleAndNoOther()
+    {
+        Assert.False(Switches().Read().SpyTouch);
+        TFFeelSpyTouchConVar on = DeclaredConVars.Fresh<TFFeelSpyTouchConVar>();
+        on.Hold("1");
+        Assert.Equal(TFFeelSwitches.All with { SpyTouch = true },
+                     new TFFeelSwitchConVars(ConVar<TFFeelCarrierConVar>(null), ConVar<TFFeelSearchConVar>(null), ConVar<TFFeelAimConVar>(null),
+                                             ConVar<TFFeelRetreatConVar>(null), ConVar<TFFeelFriendGateConVar>(null), ConVar<TFFeelGlanceConVar>(null),
+                                             ConVar<TFFeelPrefireConVar>(null), ConVar<TFFeelJumpHealthConVar>(null), ConVar<TFFeelFightConVar>(null),
+                                             ConVar<TFFeelRoutesConVar>(null), on, ConVar<TFFeelSplashConVar>(null)).Read());
+    }
 
     [Theory]
     [InlineData("ai_tf_feel_carrier", false, true, true, true, true, true, true, true, true)]

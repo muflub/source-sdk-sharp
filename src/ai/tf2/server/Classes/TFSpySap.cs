@@ -49,11 +49,16 @@ public sealed partial class TFDecider
 
         /// <summary>
         /// A look over the nest (the guard's trace, review r3-spy-2 finding 2): the Spy saps a building, and opens a guarded one,
-        /// only once it has had it in sight this long without a break, the slowest recognition of a body in view (0.72 s,
-        /// VisionCurves) and a margin. A building is seen at once and a Pyro beside it only after the eyes take him in: in the
-        /// traced guard arm (fix round 2) both Spies sapped a nest with its Pyro posted 66 u off, never having seen a Pyro there.
+        /// only once it has had it in sight without a break for its own eyes' recognition of a body in view (its Alertness's or
+        /// its streak's, VisionCurves) and this margin. A building is seen at once and a Pyro beside it only after the eyes take
+        /// him in: in the traced guard arm (fix round 2) both Spies sapped a nest with its Pyro posted 66 u off, never having
+        /// seen a Pyro there. The lane's fixed 0.75 s (the slowest recognition, 0.72 s) held every bot to the easiest's eyes
+        /// (batch 14 ruling, 2026-11-27).
         /// </summary>
-        public const float SapLookSeconds = 0.75f;
+        public const float SapLookMargin = 0.1f;
+
+        /// <summary>The look over a building this bot needs now: its recognition and <see cref="SapLookMargin"/>.</summary>
+        private float SapLookSeconds => D.RecognizeNow + SapLookMargin;
 
         /// <summary>A sighting broken longer than this starts the look again.</summary>
         public const float SightBreakSeconds = 0.25f;

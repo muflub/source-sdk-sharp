@@ -68,10 +68,12 @@ public sealed class TFFeelRoutesConVar : BoolConVar { }
 public sealed class TFFeelSplashConVar : BoolConVar { }
 
 /// <summary>
-/// <c>ai_tf_feel_spytouch</c> (lane r3spy): 0 and a Spy whose unmasked victim stands within touch keeps its cover, as
-/// before the lock fix (<see cref="TFFeelSwitches.SpyTouch"/>, TFSpyPlay's TouchedVictim): for the fix's A/B on one build.
+/// <c>ai_tf_feel_spytouch</c> (lane r3spy): 1 and a Spy whose unmasked victim stands within touch has his cover blown to
+/// him and stabs at once (<see cref="TFFeelSwitches.SpyTouch"/>, TFSpyPlay's TouchedVictim). Off by default (batch 14 ruling,
+/// 2026-11-27): stock has no such rule, and in the lane's A/B on one build it cost the Spy kills (7.5 to 5) and backstabs
+/// (7.5 to 4) and prevented no lock.
 /// </summary>
-[ConVar("ai_tf_feel_spytouch", "1", Help = "0: a Spy whose unmasked victim is within touch keeps its cover, as before the lock fix; for bots added afterwards", Flags = ConVarFlags.Cheat)]
+[ConVar("ai_tf_feel_spytouch", "0", Help = "1: a Spy whose unmasked victim is within touch has his cover blown and stabs at once (off as stock); for bots added afterwards", Flags = ConVarFlags.Cheat)]
 public sealed class TFFeelSpyTouchConVar : BoolConVar { }
 
 /// <summary>

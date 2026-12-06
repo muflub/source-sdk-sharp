@@ -30,12 +30,12 @@ public sealed class TFSpySapTests
 
     private static SelfState Spy(AiVector at) => TFField.Self(at, health: 125, clip: 6, reserve: 24, weapon: Knife, playerClass: TFClass.Spy);
 
-    private static TFField Field(TFHud hud, string archetype = TFSpyClass.Backstabber)
+    private static TFField Field(TFHud hud, string archetype = TFSpyClass.Backstabber, string preset = "hard")
     {
         ulong seed = 1;
         while (TFSpyClass.Archetypes().Draw(seed)?.Name != archetype)
             seed++;
-        return new TFField(seed: seed) { Hud = hud };
+        return new TFField(seed: seed, preset: preset) { Hud = hud };
     }
 
     /// <summary>An enemy building of <paramref name="type"/> built by the player in slot 9, at <paramref name="at"/>.</summary>
@@ -50,7 +50,7 @@ public sealed class TFSpySapTests
 
     /// <summary>
     /// The decides of a look over what is in sight (SapLookSeconds: a building is sapped only after the Spy has had it in
-    /// view 0.75 s): ten decides, 0.9 s; the first that sent the sap, else the last.
+    /// view for its recognition and 0.1 s, under 0.9 s for a hard bot): ten decides, 0.9 s; the first that sent the sap, else the last.
     /// </summary>
     private static IntentCommand Look(TFField f, ThingFacts[] things, params ActorFacts[] sighted)
     {
@@ -140,7 +140,7 @@ public sealed class TFSpySapTests
         IntentCommand i = Look(between, [sentry], Enemy(9, Mid + new AiVector(60f, 5f, 0f), TFClass.Engineer, yaw: 180f));
         Assert.NotEqual(TFSpyClass.Sap, AbilityOf(i));
         Assert.Equal(new ActorId(9, 1), between.Decider.Doing.Target);
-        Assert.Equal(1, Counter(between, "spy.engineer_first"));
+        Assert.Equal(10 - DecidesToLook(between), Counter(between, "spy.engineer_first"));   // every decide past the look
 
         TFField aside = Field(Hud());
         Assert.Equal(TFSpyClass.Sap, AbilityOf(Look(aside, [sentry], Enemy(9, Mid + new AiVector(0f, -120f, 0f), TFClass.Engineer, yaw: 90f))));
@@ -259,7 +259,7 @@ public sealed class TFSpySapTests
 
     /// <summary>
     /// The guard's trace (fix round 2): a building is seen at once and a Pyro beside it only once the eyes take him in, so the
-    /// Spy saps, and opens a guarded nest, only after a look over it of 0.75 s. A sentry in reach seen for one decide is not
+    /// Spy saps, and opens a guarded nest, only after a look over it (its recognition and 0.1 s). A sentry in reach seen for one decide is not
     /// sapped; seen on for the look, it is. A guarded nest seen alone for one decide stays guarded; seen on, it opens.
     /// </summary>
     [Fact]
@@ -281,6 +281,67 @@ public sealed class TFSpySapTests
             g.StepDrawn(Spy(Mid), TFField.Ctf());
             Assert.NotEqual("to the sap target", g.Decider.Doing.Verdict);
         }
+    }
+
+    /// <summary>The decides a look over a building takes this bot: the first whose time since the first sighting reaches its recognition and the margin.</summary>
+    private static int DecidesToLook(TFField f)
+    {
+        float look = f.Params.RecognizeSeconds + TFDecider.SpyPlay.SapLookMargin, decide = DecideSchedule.Period * 0.015f;
+        int n = 0;
+        while (n * decide < look)
+            n++;
+        return n;
+    }
+
+    /// <summary>The decides from a sentry in reach first seen to its sap, a bot of <paramref name="preset"/>; -1 for none in 30.</summary>
+    private static int DecidesToSap(string preset)
+    {
+        TFField f = Field(Hud(), preset: preset);
+        ThingFacts sentry = Building(40, TFThingType.Sentry, Mid + new AiVector(100f, 0f, 0f));
+        for (int n = 0; n < 30; n++)
+            if (AbilityOf(f.StepSeeing(Spy(Mid), TFField.Ctf(), [sentry])) == TFSpyClass.Sap)
+                return n;
+        return -1;
+    }
+
+    /// <summary>
+    /// The look over a nest is the bot's own recognition and 0.1 s (batch 14's ruling, in place of the lane's fixed 0.75 s,
+    /// the easiest bot's eyes): a hard bot saps a sentry in reach sooner than an easy one, each when its look is over.
+    /// </summary>
+    [Fact]
+    public void AHardBotSapsSoonerThanAnEasyOne()
+    {
+        int hard = DecidesToSap("hard"), easy = DecidesToSap("easy");
+        Assert.True(hard >= 0 && easy >= 0, $"hard {hard}, easy {easy}: both sap");
+        Assert.True(hard < easy, $"hard {hard}, easy {easy}");
+        Assert.Equal(DecidesToLook(Field(Hud(), preset: "hard")), hard);
+        Assert.Equal(DecidesToLook(Field(Hud(), preset: "easy")), easy);
+    }
+
+    /// <summary>
+    /// The shorter look still waits for the eyes: a nest seen at once whose Pyro, posted by it, the eyes take in only once
+    /// they recognise him (the bot's own recognition after the nest came into view) is guarded and not sapped, for a hard bot
+    /// and an easy one. The control: the same nest with no Pyro is sapped in the same decides.
+    /// </summary>
+    [Theory]
+    [InlineData("hard", true)]
+    [InlineData("hard", false)]
+    [InlineData("easy", true)]
+    [InlineData("easy", false)]
+    public void ANestWhosePyroIsRecognisedAfterItIsStillGuarded(string preset, bool pyro)
+    {
+        TFField f = Field(Hud(), preset: preset);
+        ThingFacts sentry = Building(40, TFThingType.Sentry, Mid + new AiVector(100f, 0f, 0f));
+        ActorFacts pybro = Enemy(7, Mid + new AiVector(250f, 150f, 0f), TFClass.Pyro);
+        float decide = DecideSchedule.Period * 0.015f;
+        bool sapped = false;
+        for (int n = 0; n < 30; n++)
+        {
+            bool recognised = pyro && n * decide >= f.Params.RecognizeSeconds;
+            sapped |= AbilityOf(recognised ? f.StepSeeing(Spy(Mid), TFField.Ctf(), [sentry], null, pybro) : f.StepSeeing(Spy(Mid), TFField.Ctf(), [sentry])) == TFSpyClass.Sap;
+        }
+
+        Assert.Equal(!pyro, sapped);
     }
 
     /// <summary>
@@ -328,6 +389,7 @@ public sealed class TFSpySapTests
 
         Assert.Equal(goes, went);
         Assert.Equal(goes ? 0 : 1, Counter(f, "spy.feed_gone"));
+        Assert.Equal(1, f.Decider.ClassCounters().Single(c => c.Key == "shared.buildings_fed").Value);   // the feed's line, counted live
     }
 
     /// <summary>

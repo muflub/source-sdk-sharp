@@ -30,9 +30,10 @@ public sealed class TFSpyLockTests
                (int)TFClass.Medic, NameSlot: 7, Facing: new AiAngles(0f, 180f, 0f));
 
     /// <summary>Two seconds of decides after the other is seen (and bumped, when <paramref name="bumped"/>): whether the Spy swings.</summary>
-    private static bool Swings(float away, bool bumped, bool spyTouch = true)
+    private static bool Swings(float away, bool bumped, bool? spyTouch = true)
     {
-        var f = new TFField(feel: TFFeelSwitches.All with { SpyTouch = spyTouch }) { Hud = Hud() };
+        // A null switch is the field's default feel, the layer as shipped.
+        var f = spyTouch is { } touch ? new TFField(feel: TFFeelSwitches.All with { SpyTouch = touch }) { Hud = Hud() } : new TFField { Hud = Hud() };
         ActorFacts other = Other(away);
         var tick = new Tick(f.Tick + 1);
         f.StepHearing(Spy(Mid), TFField.Ctf(), bumped
@@ -61,6 +62,13 @@ public sealed class TFSpyLockTests
     public void WithTheSpyTouchSwitchOffTheTouchedSpyHoldsItsKnife() => Assert.False(Swings(48f, bumped: true, spyTouch: false));
 
     /// <summary>
+    /// As shipped (<c>ai_tf_feel_spytouch</c> 0, batch 14's ruling: stock has no such rule, and on it cost the Spy kills and
+    /// backstabs), a touched unmasked victim does not blow the Spy's cover: bumped face to face at 48 u it holds its knife.
+    /// </summary>
+    [Fact]
+    public void ByDefaultATouchedUnmaskedVictimDoesNotBlowTheSpysCover() => Assert.False(Swings(48f, bumped: true, spyTouch: null));
+
+    /// <summary>
     /// The cover is blown only to a victim in touch: unmasked 200 u off, the bodies never met, so the Spy keeps its cover and
     /// its knife, and draws no revolver (a found-out Spy past 120 u would). The positive arm, a Spy found out drawing the
     /// revolver, is TFSpyTests.ADisguisedSpyHoldsTheRevolversFire's control.
@@ -85,14 +93,15 @@ public sealed class TFSpyLockTests
 
     /// <summary>
     /// The stalled seconds are counted (spy.stall_s), so a batch can show a lock: a Spy held 100 u from an unmasked victim it
-    /// cannot reach (both still) stalls; one in touch stabs at once and stalls none.
+    /// cannot reach (both still) stalls; one in touch, with the touch rule on (<c>ai_tf_feel_spytouch 1</c>), stabs at once
+    /// and stalls none.
     /// </summary>
     [Theory]
     [InlineData(100f, true)]
     [InlineData(48f, false)]
     public void TheStalledSecondsAreCounted(float away, bool stalls)
     {
-        var f = new TFField { Hud = Hud() };
+        var f = new TFField(feel: TFFeelSwitches.All with { SpyTouch = true }) { Hud = Hud() };
         ActorFacts other = Other(away);
         var tick = new Tick(f.Tick + 1);
         f.StepHearing(Spy(Mid), TFField.Ctf(), [AiEvent.SightGained(f.Bot, tick, other.Id, other.Origin, default, 1f), AiEvent.Bumped(f.Bot, tick, other.Id, other.Origin)], other);
