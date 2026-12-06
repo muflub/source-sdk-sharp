@@ -144,6 +144,7 @@ internal sealed class FakeMotionBodies : IMotionBodies
     private readonly float[] _scale, _speed, _yaw;
     private readonly bool[] _stunned;
     private readonly AiVector[] _at;
+    private readonly TF2.Descent.Ai.Roster.RobotSide[] _side;
 
     public FakeMotionBodies(int last)
     {
@@ -156,6 +157,7 @@ internal sealed class FakeMotionBodies : IMotionBodies
         _yaw = new float[n];
         _stunned = new bool[n];
         _at = new AiVector[n];
+        _side = new TF2.Descent.Ai.Roster.RobotSide[n];
         Places = new int[n];
         Gaits = new int[n];
         Poses = new int[n];
@@ -191,6 +193,9 @@ internal sealed class FakeMotionBodies : IMotionBodies
 
     public void Stun(int body, bool on) => _stunned[body] = on;
 
+    /// <summary>Body <paramref name="body"/>'s robot fights on <paramref name="side"/> (8.6).</summary>
+    public void Side(int body, TF2.Descent.Ai.Roster.RobotSide side) => _side[body] = side;
+
     public AiVector At(int body) => _at[body];
 
     public float Yaw(int body) => _yaw[body];
@@ -204,7 +209,7 @@ internal sealed class FakeMotionBodies : IMotionBodies
         }
 
         info = new MotionBody(Handle(body), _serial[body], new RobotId(body, _serial[body]), _scale[body], _at[body], _yaw[body], _speed[body],
-                              _stunned[body], 0, false);
+                              _stunned[body], 0, false, _side[body]);
         return true;
     }
 

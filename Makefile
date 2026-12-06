@@ -241,8 +241,8 @@ HOST_ROOT ?= $(abspath ../source-sdk-sharp-host)
 SLN := SourceSharp.slnx
 export SS_SLN := $(SLN)
 # What `make setup` must find in $(HOST_ROOT)/bin/nupkg, else it runs host-pack.
-HOST_PACKAGES := $(HOST_ROOT)/bin/nupkg/SourceSharp.Host.Contracts.1.3.0.nupkg \
-                 $(HOST_ROOT)/bin/nupkg/SourceSharp.Host.Sdk.2.9.0.nupkg
+HOST_PACKAGES := $(HOST_ROOT)/bin/nupkg/SourceSharp.Host.Contracts.1.4.0.nupkg \
+                 $(HOST_ROOT)/bin/nupkg/SourceSharp.Host.Sdk.2.10.0.nupkg
 
 PHONY_LOADPROF := loadprof loadprof-probe
 PHONY_TESTS := managed-test managed-legs descent-test tf2-test ai-test ai-jank

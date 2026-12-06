@@ -108,6 +108,16 @@ public partial class HeroNetState
     /// </summary>
     [NetField(Bits = 9)] public partial ushort LampBrightness { get; set; }
 
+    /// <summary>The most Unusual effects <see cref="Unusuals"/> carries: the client's four particle slots on the hero.</summary>
+    public const int UnusualSlots = 4;
+
+    /// <summary>
+    /// The Unusual effects of what the hero has equipped (plan_descent_logic §8.5; L11: what he has
+    /// equipped is seen by all), each unusual_effects.json's index plus one, in inventory.json's
+    /// slot order, each effect once; 0 is an empty place. Every client shows each on the hero.
+    /// </summary>
+    [NetArray(UnusualSlots)] public partial NetArray<byte> Unusuals { get; }
+
     /// <summary>
     /// The wire's rounding: a value as the whole number a HUD shows, rounded
     /// down and held inside 0..65535. A NaN is 0.

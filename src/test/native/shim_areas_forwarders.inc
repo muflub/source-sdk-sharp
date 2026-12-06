@@ -300,10 +300,10 @@ TEST( FwdShimAreas, ShimStandaloneClientIs27Slots )
 	EXPECT_EQ( compiler, pTable->nSlots );
 }
 
-TEST( FwdShimAreas, ShimViewClientIs33Slots )
+TEST( FwdShimAreas, ShimViewClientIs34Slots )
 {
-	const int compiler = VTableHook::MemberOf( &IShimViewClient::ClientClipHullToEntities ).slot + 1;
-	EXPECT_EQ( 33, compiler );
+	const int compiler = VTableHook::MemberOf( &IShimViewClient::ReadViewTarget ).slot + 1;
+	EXPECT_EQ( 34, compiler );
 	const SSForwarderTable *pTable = SSFwdServer_Table( "SSFwd_ShimViewClient" );
 	ASSERT_NE( nullptr, pTable );
 	EXPECT_EQ( compiler, pTable->nSlots );

@@ -347,7 +347,18 @@ public sealed class HordeSession(IRobotMotion motion, IRobotActionSink actions, 
             return;
         RobotHits++;
         int seat = SeatOf(hit.Attacker.EntryIndex);
-        brains.Hit(clock.Tick, hit.Robot, seat > 0 ? seat : -1, (float)hit.Taken, hit.Killed, bodies.Body(hit.Body).Position);
+        brains.Hit(clock.Tick, hit.Robot, seat > 0 ? seat : -1, (float)hit.Taken, hit.Killed, bodies.Body(hit.Body).Position,
+                   seat == RobotOwner ? BodyOf(hit.Attacker) : 0);
+    }
+
+    /// <summary>The body index of <paramref name="entity"/> when it is one of the level's robot bodies (8.6: an ally's hit, or a hit on one); else 0.</summary>
+    private int BodyOf(EntityHandle entity)
+    {
+        if (_horde?.Bodies is { } bodies && entity != EntityHandle.None)
+            for (int b = 1; b <= bodies.LastBody; b++)
+                if (bodies.Body(b).Handle == entity)
+                    return b;
+        return 0;
     }
 
     /// <summary>

@@ -202,6 +202,25 @@ public sealed class TF2DescentRules : IGameRules
     public KillRoll KillRoll(ulong instanceSeed, uint killSeq, string robotTemplate, int depth, int partySize) =>
         LootRules.ToContract(Loot.Roll(instanceSeed, killSeq, robotTemplate, depth, partySize, Salt));
 
+    /// <summary>
+    /// One eligible player's roll of a kill (contract 1.4, plan X1): <see cref="SeatRoll"/> with
+    /// <paramref name="roller"/>'s magic find, which the host replays with the sheet it holds.
+    /// </summary>
+    public KillRoll KillRoll(ulong instanceSeed, uint killSeq, string robotTemplate, int depth, int partySize, CharacterSheet roller) =>
+        LootRules.ToContract(SeatRoll(instanceSeed, killSeq, robotTemplate, depth, partySize, SheetCodec.Read(roller)));
+
+    /// <summary>
+    /// The one rule a party seat's roll of a kill is made by, hosted or not (plan X1):
+    /// <see cref="LootRules.RollWithFind"/> with the roller's <see cref="ItemDropPct"/> (none for no
+    /// sheet) and <see cref="Salt"/>. The game rolls each seat with it and the host replays it
+    /// through <c>KillRoll</c>'s 1.4 member.
+    /// </summary>
+    public KillLoot SeatRoll(ulong instanceSeed, uint killSeq, string robotKey, int depth, int partySize, HeroSheet? roller) =>
+        Loot.RollWithFind(instanceSeed, killSeq, robotKey, depth, partySize, roller is null ? 0 : ItemDropPct(roller), Salt);
+
+    /// <summary>A hero's magic find, in percent: his sheet's skill stats' <c>item_drop_pct</c> (Scavenger).</summary>
+    public double ItemDropPct(HeroSheet sheet) => Skills.Stats(sheet, SkillBonuses.None).Total("item_drop_pct");
+
     /// <summary>A boss's own table (D13) or a champion's, for one player; nothing for an ordinary robot (RU4, <see cref="LootRules.BossDrops"/>).</summary>
     public IReadOnlyList<RolledItem> BossDrops(ItemRollContext ctx, string robotTemplate, ulong seed) =>
         Loot.BossDrops(ctx, robotTemplate, seed);

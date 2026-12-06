@@ -28,6 +28,7 @@ internal sealed class SkillRig
     public readonly FakeWorld World = new();
     public readonly Channel Told = new();
     public readonly Sink Robots = new();
+    public readonly Summons Summoned = new();
     public readonly SkillCasters Casters = new();
     public readonly SkillBuffs Buffs = new();
     public readonly SkillSlotStore Slots;
@@ -42,7 +43,7 @@ internal sealed class SkillRig
     public SkillRig()
     {
         Slots = new SkillSlotStore(Heroes.Heroes, Heroes.Sheets);
-        Binders = new SkillBinders(World, Heroes.Heroes, Buffs, Robots, Party, Heroes.Log);
+        Binders = new SkillBinders(World, Heroes.Heroes, Buffs, Robots, Party, Summoned, Heroes.Log);
         Attributes = new SkillAttributes(new ModeOn(), new NoBots(), new ItemSchema(new SchemaFiles(), Heroes.Log));
         Runtime = new SkillRuntime(Heroes.Rules, Heroes.Heroes, Casters, Slots, Buffs, Binders, Attributes, Told, Heroes.Log);
         Contributions = new SkillContributions(Heroes.Rules, Casters, Buffs);
@@ -121,6 +122,19 @@ internal sealed class SkillRig
     }
 
     /// <summary>The engine as the binders see it: answers set by the fact, every call recorded.</summary>
+    /// <summary>The horde's summons as the facts read them: each call, and how many each put (all asked, unless <see cref="Put"/> says).</summary>
+    internal sealed class Summons : ISkillSummons
+    {
+        public List<(int Summoner, string Template, int Count, double Seconds, double? Scale, Vector At, ulong Seed)> Calls { get; } = [];
+        public int? Put { get; set; }
+
+        public int Summon(int summoner, string template, int count, double lifetimeSeconds, double? scale, Vector at, ulong seed)
+        {
+            Calls.Add((summoner, template, count, lifetimeSeconds, scale, at, seed));
+            return Put ?? count;
+        }
+    }
+
     internal sealed class FakeWorld : ISkillWorld
     {
         public int Tick { get; set; } = 1000;

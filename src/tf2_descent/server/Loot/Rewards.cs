@@ -1,6 +1,7 @@
 using System.Globalization;
 
 using SourceSharp.Abi;
+using SourceSharp.Host.Sdk;
 using SourceSharp.Server;
 
 using TF2.Descent.Rules;
@@ -26,9 +27,10 @@ public sealed record LootReward(uint Sequence, IReadOnlyList<LootMember> Members
 /// is one of them), at most the rules' seats. Seat <c>s</c> is the
 /// <c>s</c>-th of them.</item>
 /// <item><b>The rolls.</b> Each seat's roll is the rules' own
-/// (<see cref="LootRules.Roll"/> with <c>killSeq = </c><see cref="LootRules.KillSeq"/>(kill, seat),
-/// the level's seed and depth, the robot's loot key with its affixes, the
-/// rules' salt): exactly the <c>KillRoll</c> the host replays. An item is
+/// (<see cref="TF2DescentRules.SeatRoll"/> with <c>killSeq = </c><see cref="LootRules.KillSeq"/>(kill, seat),
+/// the level's seed and depth, the robot's loot key with its affixes, and
+/// the seat's hero's sheet for his magic find, <see cref="LootMember.Roller"/>):
+/// exactly the <c>KillRoll</c> the host replays (contract 1.4, X1). An item is
 /// asked of the ledger (<see cref="IItemLedger.KillDrop"/>: hosted, the
 /// hero's reserve answers and the reveal goes out after); a potion likewise
 /// (<see cref="IItemLedger.PotionDrop"/>). A champion or the boss adds its own
@@ -55,7 +57,7 @@ public sealed record LootReward(uint Sequence, IReadOnlyList<LootMember> Members
 [SideService(Side.Server)]
 public sealed class LootRewards(TF2DescentRules rules, ILevelData level, ILootParty party, IItemLedger ledger, ILootGround ground,
                                 LootFloor floor, ILog log)
-    : IRobotKillHook, IOrderedHook
+    : IRobotKillHook, IHostBootHook, IOrderedHook
 {
     /// <summary>
     /// In TF2 Descent's hero block of the kill chain, after the experience
@@ -75,11 +77,20 @@ public sealed class LootRewards(TF2DescentRules rules, ILevelData level, ILootPa
     public void OnRobotKilled(in RobotKill kill) =>
         _ = Reward(kill.Sequence, LootKey.Of(kill.Template, kill.Affixes).ToString(), kill.Position, kill.Killer, kill.Boss || !kill.Affixes.IsEmpty);
 
-    /// <summary>The depth the level's rolls are made at: the level's, 1 off a level (a dev drop in town).</summary>
-    public int Depth => level.Current is { Depth: > 0 } l ? l.Depth : 1;
+    /// <summary>What Booting answered for this instance (hosted): the depth and seed the host replays its rolls at.</summary>
+    private (int Depth, ulong Seed)? _instance;
 
-    /// <summary>The instance seed the level's rolls replay from: the level's (Booting's, hosted); 0 off a level.</summary>
-    public ulong Seed => level.Current?.Seed ?? 0;
+    /// <summary>
+    /// The depth the level's rolls are made at: the level's; off a level (a dev drop in town) the instance's
+    /// own as Booting gave it, which the host replays (KillRoll at the caller's depth: the hub's is 0), and 1 unhosted.
+    /// </summary>
+    public int Depth => level.Current is { Depth: > 0 } l ? l.Depth : _instance?.Depth ?? 1;
+
+    /// <summary>The instance seed the level's rolls replay from: the level's (Booting's, hosted); off a level Booting's, or 0 unhosted.</summary>
+    public ulong Seed => level.Current?.Seed ?? _instance?.Seed ?? 0;
+
+    /// <summary>Booting answered: a roll made off a level (the hub's dev drop) replays from this instance's depth and seed.</summary>
+    public void OnBooted(BootInfo info) => _instance = (info.Depth, info.InstanceSeed);
 
     /// <summary>
     /// Pays kill <paramref name="sequence"/> of the robot <paramref name="robotKey"/>
@@ -103,7 +114,7 @@ public sealed class LootRewards(TF2DescentRules rules, ILevelData level, ILootPa
             var rolls = new KillLoot[size];
             for (int s = 0; s < size; s++)
             {
-                rolls[s] = rules.Loot.Roll(Seed, rules.Loot.KillSeq(sequence, s), robotKey, depth, size, rules.Salt);
+                rolls[s] = rules.SeatRoll(Seed, rules.Loot.KillSeq(sequence, s), robotKey, depth, size, members[s].Roller);
                 if (forceTier >= 0)
                     rolls[s] = rolls[s] with { Outcome = LootOutcome.Item, Tier = forceTier, Potion = null };
             }

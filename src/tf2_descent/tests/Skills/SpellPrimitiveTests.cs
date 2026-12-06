@@ -207,6 +207,7 @@ public sealed class SpellPrimitiveTests
     [InlineData("stealth", TFCond.StealthedUserBuff)]   // CastSelfStealth, tf_weapon_spellbook.cpp:1451
     [InlineData("speed_boost", TFCond.SpeedBoost)]      // OnAddHalloweenSpeedBoost, tf_player_shared.cpp:5211
     [InlineData("air_dash", TFCond.HalloweenSpeedBoost)] // CanAirDash, tf_player_shared.cpp:12845
+    [InlineData("tiny", TFCond.HalloweenTiny)]          // CastSelfSpeedBoost, tf_weapon_spellbook.cpp:1439
     public void A_buffs_spell_word_puts_its_TF_condition_on_the_hero_for_its_duration(string word, TFCond cond)
     {
         var rig = Rig();

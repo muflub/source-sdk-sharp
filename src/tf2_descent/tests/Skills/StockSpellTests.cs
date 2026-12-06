@@ -14,8 +14,8 @@ namespace TF2.Descent.Tests.Skills;
 /// The stock spellbook's spells as Descent tomes (plan_descent_logic §8.6, R5 2026-12-05):
 /// each read, slotted and cast at rank 1 through the runtime over the fake world, and what its
 /// primitives are asked to do, against the stock numbers it ports (tf_weapon_spellbook.cpp
-/// unless named). Skeleton Horde and Monoculus summon creatures the port has no allied form
-/// of, and are left out (§8.6).
+/// unless named). Skeleton Horde and Summon Monoculus raise robots on the heroes' side
+/// (SummonSpellTests).
 /// </summary>
 public sealed class StockSpellTests
 {
@@ -55,6 +55,22 @@ public sealed class StockSpellTests
         Assert.Equal(TFProjectileEntityNames.Rocket, shot.ClassName);   // blast: its burst reaches the swarm's radius
         Assert.Equal(50, rig.Heroes.Rules.Content.Spells["bats"].Effect[0].At("damage", 1));   // 40 (:1966-1969) + 10 (:1907)
         Assert.Equal((float)Resolved(rig, "bats", 0)["damage"], shot.Damage, 3);
+    }
+
+    [Theory]
+    [InlineData("fireball", 200f)]        // CTFProjectile_SpellFireball::GetDamageRadius (:1557)
+    [InlineData("lightning_ball", 200f)]  // CTFProjectile_SpellLightningOrb::GetDamageRadius (:2806)
+    [InlineData("pumpkin_mirv", 150f)]    // spells.json's own: stock's MIRV bursts its bombs, not itself (:2263)
+    [InlineData("bats", 250f)]            // CTFProjectile_SpellBats::GetDamageRadius (:1800)
+    public void A_spells_projectile_bursts_over_its_spells_json_radius(string spell, float radius)
+    {
+        var rig = Caster(spell);
+
+        Cast(rig);
+
+        var shot = Assert.Single(rig.World.Spawned);
+        Assert.Equal(radius, (float)rig.Heroes.Rules.Content.Spells[spell].Effect[0].At("radius", 1));
+        Assert.Equal(radius, shot.Radius);
     }
 
     [Fact]
@@ -124,17 +140,17 @@ public sealed class StockSpellTests
     }
 
     [Fact]
-    public void Minify_heals_100_and_speeds_the_hero_with_an_air_jump_for_20_seconds()
+    public void Minify_heals_100_and_shrinks_and_speeds_the_hero_for_20_seconds()
     {
         var rig = Caster("athletic");
 
         Cast(rig);
 
-        // TakeHealth( 100 ) (:1436); TF_COND_HALLOWEEN_SPEED_BOOST for 20 s (:1440), which adds
-        // TF_COND_SPEED_BOOST (tf_player_shared.cpp:5211) and lets the hero air dash (:12845).
+        // CastSelfSpeedBoost (:1433-1442): TakeHealth( 100 ), TF_COND_HALLOWEEN_TINY and TF_COND_HALLOWEEN_SPEED_BOOST
+        // for 20 s, nothing else — the speed boost's own arm adds TF_COND_SPEED_BOOST (tf_player_shared.cpp:5211).
         Assert.Equal([100f], rig.World.Heals.Select(h => h.Amount));
-        Assert.Contains((rig.Hero().Player, TFCond.SpeedBoost, 20f), rig.World.Added);
-        Assert.Contains((rig.Hero().Player, TFCond.HalloweenSpeedBoost, 20f), rig.World.Added);
+        Assert.Equal([(rig.Hero().Player, TFCond.HalloweenTiny, 20f), (rig.Hero().Player, TFCond.HalloweenSpeedBoost, 20f)],
+                     rig.World.Added);
     }
 
     [Fact]

@@ -164,6 +164,19 @@ internal sealed class FakeHostItems(TF2DescentRules r) : IHostItems
         return Task.FromResult(HostResult<IReadOnlyList<HostItem>>.Success(minted));
     }
 
+    /// <summary>Every item on the floor ("list" fails it), as the host lists them: no place.</summary>
+    public Task<HostResult<IReadOnlyList<HostItem>>> ListWorldItems()
+    {
+        Calls.Add("list");
+        if (Failing.Contains("list"))
+            return Task.FromResult(Unreachable<IReadOnlyList<HostItem>>());
+        return Task.FromResult(HostResult<IReadOnlyList<HostItem>>.Success([.. Items.Values.Where(i => i.Owner == HostOwnerKind.World)]));
+    }
+
+    /// <summary>Puts <paramref name="item"/> on the host's floor for <paramref name="forCharacter"/> ("" for nobody), as a drop or a reveal leaves it.</summary>
+    public HostItem OnFloor(ItemInstance item, string forCharacter = "") =>
+        Store(Mint(item, HostOwnerKind.World, "instance", -1, forCharacter));
+
     public Task<HostResult<HostItem>> Claim(string steamId, string itemId)
     {
         if (Fails("claim", steamId))

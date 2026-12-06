@@ -330,6 +330,7 @@ public:
 	int32_t ClientClipHullToEntities(const float* pStartXYZ, const float* pEndXYZ, const float* pMinsXYZ,
 									 const float* pMaxsXYZ, int32_t nMask, const int32_t* pEntityIndices,
 									 int32_t nEntities, SourceSharpMoveTraceResult* pOut) override;
+	int32_t ReadViewTarget(int32_t nTarget, int32_t nWidth, int32_t nHeight, uint8_t* pOut, int32_t nOutBytes) override;
 
 	// What the delegated slots call, set by the tier that owns each object.
 	CWorldRenderClient* m_pWorldRenderClient = nullptr;

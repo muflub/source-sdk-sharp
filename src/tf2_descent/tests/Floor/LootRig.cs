@@ -117,7 +117,7 @@ internal sealed class LootRig
         Ledger = ledger ?? Memory;
         Party.Members.Add(new LootMember(SlotA, A, new Vector(100, 100, 0)));
         Party.Members.Add(new LootMember(SlotB, B, new Vector(120, 100, 0)));
-        Floor = new LootFloor(Mode, Spawner, Rooms, Ledger, Party, Engine, Engine, new ClientMessages(Engine), Log);
+        Floor = new LootFloor(Mode, Spawner, Rooms, Ledger, Party, Engine, Engine, new ClientMessages(Engine), Level, Log);
         if (ready)
             Floor.OnLevelReady("tf2_descent-1-s1");
     }
@@ -129,6 +129,9 @@ internal sealed class LootRig
     public RigRooms Rooms { get; } = new();
     public RigParty Party { get; } = new();
     public RigMode Mode { get; } = new();
+
+    /// <summary>The level the floor recovers onto (X6): depth 1, no arrival point unless a fact gives it one.</summary>
+    public RigLevel Level { get; } = new(1, 1);
     public InMemoryItemLedger Memory { get; }
     public IItemLedger Ledger { get; }
     public LootFloor Floor { get; }

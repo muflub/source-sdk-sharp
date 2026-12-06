@@ -22,6 +22,8 @@
     { "base": "tome_stealth", "spell": "stealth" },
     { "base": "tome_teleport", "spell": "teleport" },
     { "base": "tome_athletic", "spell": "athletic" },
-    { "base": "tome_meteor_shower", "spell": "meteor_shower" }
+    { "base": "tome_meteor_shower", "spell": "meteor_shower" },
+    { "base": "tome_skeleton_horde", "spell": "skeleton_horde" },
+    { "base": "tome_summon_monoculus", "spell": "summon_monoculus" }
   ]
 }

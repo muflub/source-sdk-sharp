@@ -101,8 +101,10 @@ public sealed record RoomShape(string Family, string Variant, Doors Doors, Heigh
 }
 
 /// <summary>
-/// The room-name codec (decision E8, 2026-11-10). <see cref="SourceSharp.Host.Contracts.RoomInfo"/>
-/// carries no doors, so a room's layout facts ride in its name:
+/// The room-name codec (decision E8, 2026-11-10). Before Host.Contracts 1.4,
+/// <see cref="SourceSharp.Host.Contracts.RoomInfo"/> carried no doors, so a room's layout facts ride
+/// in its name; since 1.4 the host's sockets stand in for the name's doors and footprint when a
+/// library gives them (plan X2, <see cref="LevelLayout.TryShape"/>), and the rest is still the name's:
 /// <c>&lt;family&gt;_&lt;variant&gt;-&lt;doors&gt;-&lt;height&gt;[-&lt;W&gt;x&lt;D&gt;][-&lt;flags&gt;]</c>, for example
 /// <c>drift_a-ew-l</c>, <c>gallery_b-nesw-h-j</c>, <c>arrival_cage-e-c</c>, <c>hall2_a-nesw-h-2x2-j</c>.
 /// <list type="bullet">
@@ -116,8 +118,8 @@ public sealed record RoomShape(string Family, string Variant, Doors Doors, Heigh
 /// <item><c>height</c>: <c>l</c> low, <c>c</c> chamber, <c>h</c> hall, <c>s</c> shaft.</item>
 /// <item><c>W</c>x<c>D</c>: the footprint of a room larger than one cell (map tools'
 /// <c>room_footprint</c>, 1 to 16 cells a side), never spelled for one cell. Its doors are the
-/// faces with a socket on every cell edge, since the host's <c>RoomInfo</c> carries no footprint
-/// and no sockets either.</item>
+/// faces with a socket on every cell edge (a 1.3 <c>RoomInfo</c> carries no footprint and no
+/// sockets).</item>
 /// <item><c>flags</c>: any of <c>j s2 s3 b1 b2 b3 q</c> in that order, joined by <c>.</c>; <c>q</c>
 /// is a quiet room (<see cref="RoomShape.Quiet"/>).</item>
 /// </list>

@@ -174,6 +174,30 @@ int32_t CViewTargetsClient::ViewTargetInfo(int32_t nTarget, int32_t* pOut4)
 	return 1;
 }
 
+// The top left nWidth x nHeight of a target, as RGB888 rows top first, into pOut
+// (stock's TakeCubemapSnapshot reads its faces the same way): 1 read, 0 refused (no
+// such target, a size outside it, too small a buffer, or a draw under way).
+int32_t CViewTargetsClient::ReadViewTarget(int32_t nTarget, int32_t nWidth, int32_t nHeight, uint8_t* pOut,
+										   int32_t nOutBytes)
+{
+	if (!pOut || m_bRendering || !m_Engines.m_pMaterials || nTarget < 0 || nTarget >= kViewTargets)
+		return 0;
+
+	ViewTarget& t = m_Targets[nTarget];
+	if (!t.pTexture || t.pTexture->IsError())
+		return 0;
+
+	if (nWidth <= 0 || nHeight <= 0 || nWidth > t.pTexture->GetActualWidth() ||
+		nHeight > t.pTexture->GetActualHeight() || (int64_t)nWidth * nHeight * 3 > nOutBytes)
+		return 0;
+
+	CMatRenderContextPtr pRenderContext(m_Engines.m_pMaterials);
+	pRenderContext->PushRenderTargetAndViewport(t.pTexture, 0, 0, nWidth, nHeight);
+	pRenderContext->ReadPixels(0, 0, nWidth, nHeight, pOut, IMAGE_FORMAT_RGB888);
+	pRenderContext->PopRenderTargetAndViewport();
+	return 1;
+}
+
 ITexture* CViewTargetsClient::Texture(int nTarget)
 {
 	if (nTarget < 0 || nTarget >= kViewTargets)

@@ -27,13 +27,14 @@ public readonly record struct SoundEvent(int Room, AiVector Position, float Loud
 /// Bodied robots hear through the server's senses, not here.</item>
 /// <item>A pack whose contact is older than <see cref="HordeSettings.AlertMemorySeconds"/> calms; so
 /// does one whose contact is past its leash (<see cref="HordeLeash"/>: more than
-/// <see cref="HordeSettings.LeashDoors"/> doors from the room the pack was placed in), the boss's
-/// pack aside.</item>
+/// <see cref="HordeSettings.LeashDoors"/> doors from the room the pack was placed in, or in a live
+/// boss's arena that is not its home: <see cref="RobotRoster.SealedArena"/>), the boss's pack aside.</item>
 /// <item>Each far robot, in row order: its statuses tick (the rules, through the roster); a
 /// stunned robot, the boss, and a robot in a room a hero can see into hold. An alerted pack's
 /// robots walk to its contact, until the room the walk enters next is past the leash: then the pack
 /// calms, as a lapse does, and the robot turns for home; a calm robot walks home and patrols its room's markers (waiting
 /// <see cref="HordeSettings.PatrolDwellSeconds"/> at each), or holds at its only marker.</item>
+/// <item>A summoned ally (8.6) hears nothing here and walks after its summoner instead (<see cref="Follow"/>).</item>
 /// <item>A robot walks the room graph a door at a time at its stats' speed times its status
 /// slow. It never enters a room a hero can see into: it queues at that door in its own room,
 /// the first <see cref="DoorQueueSettings.Backoff"/> short of it and each after it
@@ -50,6 +51,7 @@ public sealed class FarSimulation
     private readonly int[] _queued;   // per door and side, this tick
     private readonly HordeAlerts? _alerts;
     private readonly HordeLeash _leash;
+    private HordeLeash _tickLeash;   // _leash sealing this tick's live boss arena
 
     public FarSimulation(HordeSettings settings, HordeLevel level, float dt, long dwellTicks, long memoryTicks, int[] queued, HordeAlerts? alerts = null)
     {
@@ -79,6 +81,8 @@ public sealed class FarSimulation
         foreach (ref readonly var s in sounds)
             Hear(roster, s, now);
 
+        _tickLeash = _leash.Sealing(roster.SealedArena());
+
         for (int p = 0; p < roster.PackCount; p++)
             if (roster.PackAlert(p) != AlertLevel.Calm && (roster.ContactTick(p) < now - _memoryTicks || Leashed(roster, p)))
                 roster.CalmPack(p);
@@ -95,14 +99,14 @@ public sealed class FarSimulation
 
     /// <summary>Whether pack <paramref name="p"/>'s contact is past its leash from the room it was placed in (never the boss's pack: it holds its arena).</summary>
     private bool Leashed(RobotRoster roster, int p) =>
-        roster.PackSize(p) > 0 && !roster.IsBoss(roster.PackFirst(p)) && _leash.Past(_level, roster.PackRoom(p), -1, roster.ContactRoom(p));
+        roster.PackSize(p) > 0 && !roster.IsBoss(roster.PackFirst(p)) && _tickLeash.Past(_level, roster.PackRoom(p), -1, roster.ContactRoom(p));
 
     private void Hear(RobotRoster roster, in SoundEvent s, long now)
     {
         for (int i = 0; i < roster.Count; i++)
         {
             var state = roster.StateAt(i);
-            if (state is not (RobotState.Asleep or RobotState.Far)) continue;
+            if (state is not (RobotState.Asleep or RobotState.Far) || roster.AllyAt(i)) continue;   // a sound is the horde's lead to a hero
             if (_level.Distance(s.Room, roster.RoomRef(i)) > _settings.Senses.Hearing.RoomsFor(s.Seat)) continue;
             if (_level.PathDistance(s.Room, s.Position, roster.RoomRef(i), roster.PositionRef(i)) > s.Loudness) continue;
             roster.Hear(i, s.Position, now, s.Seat);
@@ -125,6 +129,11 @@ public sealed class FarSimulation
     private void Move(RobotRoster roster, IHeroSight sight, int i, long now)
     {
         int room = roster.RoomRef(i);
+        if (roster.AllyAt(i))
+        {
+            Follow(roster, i);
+            return;
+        }
         if (roster.Stunned(i) || roster.BossAt(i) || sight.CanSeeInto(room))
         {
             roster.SetActivity(i, FarActivity.Hold);
@@ -139,7 +148,7 @@ public sealed class FarSimulation
         var markers = _level.Rooms[roster.HomeRoom(i)].Markers;
         ref int patrol = ref roster.PatrolMarkerRef(i);
         if (roster.PackAlert(pack) != AlertLevel.Calm && roster.ContactRoom(pack) >= 0
-            && _leash.Past(_level, roster.HomeRoom(i), HordeLeash.NextOf(_level, room, roster.ContactRoom(pack)), roster.ContactRoom(pack)))
+            && _tickLeash.Past(_level, roster.HomeRoom(i), HordeLeash.NextOf(_level, room, roster.ContactRoom(pack)), roster.ContactRoom(pack)))
         {
             // The walk to the contact would take it past its leash: the pack gives up, as a lapse does, and it turns for home.
             roster.CalmPack(pack);
@@ -194,6 +203,35 @@ public sealed class FarSimulation
             patrol = (patrol + 1) % markers.Length;
             dwell = 0;
         }
+    }
+
+    /// <summary>
+    /// A summoned ally without a body (8.6) walks after its summoner: to its home, which is where he stands
+    /// (<see cref="RobotRoster.Follow"/>), a door at a time, into rooms the heroes see into too (it is theirs);
+    /// stunned, it holds.
+    /// </summary>
+    private void Follow(RobotRoster roster, int i)
+    {
+        int room = roster.RoomRef(i), goalRoom = roster.HomeRoom(i);
+        float step = (float)(roster.SpeedAt(i) * roster.SpeedFactor(i) * _dt);
+        ref AiVector at = ref roster.PositionRef(i);
+        int next = room == goalRoom ? room : _level.NextRoom(room, goalRoom);
+        if (roster.Stunned(i) || next < 0)
+        {
+            roster.SetActivity(i, FarActivity.Hold);
+            return;
+        }
+
+        if (next != room)
+        {
+            if (Walk(roster, i, ref at, _level.Doors[_level.DoorBetween(room, next)].Position, step))
+                roster.RoomRef(i) = next;
+            roster.SetActivity(i, FarActivity.Return);
+            return;
+        }
+
+        bool there = at.DistanceTo(roster.Post(i)) <= _settings.ArriveRadius || Walk(roster, i, ref at, roster.Post(i), step);
+        roster.SetActivity(i, there ? FarActivity.Hold : FarActivity.Return);
     }
 
     /// <summary>

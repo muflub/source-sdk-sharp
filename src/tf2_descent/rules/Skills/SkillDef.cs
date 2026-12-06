@@ -80,6 +80,9 @@ public sealed record EffectDef(
 
     /// <summary>A TF2 script sound played where the effect goes off; null for none.</summary>
     public string? Sound { get; init; }
+
+    /// <summary>The robots.json template a <c>summon</c> raises (plan_descent_logic 8.6); null for every other primitive.</summary>
+    public string? Template { get; init; }
 }
 
 /// <summary>

@@ -17,5 +17,5 @@ public class ViewClientAreaSlotsTests
 {
     [Fact]
     public void TheViewClientTableCarriesTheEntityClipSlots()
-        => Assert.Equal(33, Forwarders.SlotCount<ShimViewClientFwd>());
+        => Assert.Equal(34, Forwarders.SlotCount<ShimViewClientFwd>());   // 33 + Descent P6's ReadViewTarget
 }

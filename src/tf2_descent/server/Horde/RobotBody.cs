@@ -89,6 +89,12 @@ public sealed class RobotBody(IEngineEntityRender render, IServerSkins skins) : 
     /// <summary>The robot holding the body; none while parked.</summary>
     public RobotId Robot { get; private set; }
 
+    /// <summary>
+    /// The side of the robot the body was last lent to (plan_descent_logic 8.6): the horde's, or the heroes' for a
+    /// summoned ally. Kept while the body is parked, as a rocket outlives its robot's lease.
+    /// </summary>
+    public RobotSide Side { get; internal set; }
+
     public AiVector Position { get; private set; }
 
     public float Yaw { get; private set; }
@@ -172,8 +178,8 @@ public sealed class RobotBody(IEngineEntityRender render, IServerSkins skins) : 
             _dials[0] = -2;
         }
 
-        // BLU, at every lend: the pool hands a body to robot after robot.
-        Skin = RobotLooks.BodySkin(model);
+        // BLU, at every lend (RED for a hero's ally, 8.6): the pool hands a body to robot after robot.
+        Skin = RobotLooks.BodySkin(model, Side);
         skins.SetSkin(Handle, Skin);
 
         Scale = scale;
@@ -348,7 +354,7 @@ public sealed class RobotBody(IEngineEntityRender render, IServerSkins skins) : 
     internal void Holds(string? weapon)
     {
         _weaponModel = weapon;
-        Weapon?.Show(weapon);
+        Weapon?.Show(weapon, RobotLooks.SkinOf(Side));
     }
 
     /// <summary>Healed to <paramref name="life"/> of <paramref name="lifeMax"/> (a medic's beam, HO6): the engine health and the health bar follow the roster's life.</summary>
@@ -413,7 +419,7 @@ public sealed class RobotWeapon(IEngineEntityRender render, IServerSkins skins) 
     }
 
     /// <summary>Drawn with <paramref name="model"/>; a null model (bare fists) stays hidden.</summary>
-    internal void Show(string? model)
+    internal void Show(string? model, int skin = RobotLooks.BluSkin)
     {
         if (model is null)
         {
@@ -427,8 +433,8 @@ public sealed class RobotWeapon(IEngineEntityRender render, IServerSkins skins) 
             _model = model;
         }
 
-        // BLU as its robot (a skin change writes only when it differs).
-        skins.SetSkin(Handle, RobotLooks.BluSkin);
+        // BLU as its robot, RED as a hero's ally (a skin change writes only when it differs).
+        skins.SetSkin(Handle, skin);
         SetVisible(true);
         Shown = true;
     }

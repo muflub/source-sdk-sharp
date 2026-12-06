@@ -164,7 +164,7 @@ public sealed class TFWearableUnusuals(IClientStandalones standalones, ITFWeapon
     private readonly List<ClientStandaloneEntity> _live = [];
     private readonly List<EntityHandle> _gone = [];
 
-    /// <summary>The wearables whose effect runs now, by the schema entry it runs.</summary>
+    /// <summary>The wearables whose effect was started, by the schema entry it runs.</summary>
     public IReadOnlyDictionary<EntityHandle, int> Running => _running;
 
     public void ClientThink(float frameTime)
@@ -207,8 +207,13 @@ public sealed class TFWearableUnusuals(IClientStandalones standalones, ITFWeapon
             _running.Remove(wearable.Handle);
         }
 
-        if (want is not null && particles.Start(wearable.Handle, Slot, want, 0))
+        // Kept as decided even when the start found no system: a .pcf without it is not asked
+        // again every frame.
+        if (want is not null)
+        {
+            particles.Start(wearable.Handle, Slot, want, 0);
             _running[wearable.Handle] = wantId;
+        }
     }
 
     /// <summary>The entry the wearable should show this frame; null for none.</summary>

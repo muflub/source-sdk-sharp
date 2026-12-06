@@ -6,17 +6,17 @@ using static TF2.Descent.Tests.Horde.HordeFixtures;
 
 namespace TF2.Descent.Tests.Horde;
 
-/// <summary>The body pool (plan_descent_logic 3.4, 3.6): bodies 1 to 48 and the boss's 49, never lent twice, a new serial each lend.</summary>
+/// <summary>The body pool (plan_descent_logic 3.4, 3.6): bodies 1 to 63 and the boss's 64, never lent twice, a new serial each lend.</summary>
 public sealed class BodyPoolTests
 {
     [Fact]
-    public void The_shipped_pool_is_bodies_one_to_forty_eight_and_the_boss_body_forty_nine()
+    public void The_shipped_pool_is_bodies_one_to_sixty_three_and_the_boss_body_sixty_four()
     {
         var pool = BodyPool.For(TheRules.Content.Horde);
 
-        Assert.Equal((48, 49, 49), (pool.PoolBodies, pool.BossBody, pool.LastBody));
-        Assert.True(pool.IsBossBody(49));
-        Assert.False(pool.IsBossBody(48));
+        Assert.Equal((63, 64, 64), (pool.PoolBodies, pool.BossBody, pool.LastBody));
+        Assert.True(pool.IsBossBody(64));
+        Assert.False(pool.IsBossBody(63));
         Assert.Throws<ArgumentOutOfRangeException>(() => pool.IsFree(0));
     }
 

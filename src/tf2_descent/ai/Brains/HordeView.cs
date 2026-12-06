@@ -37,6 +37,14 @@ namespace TF2.Descent.Ai.Brains;
 /// (<see cref="Scaled"/>, <see cref="Scale"/>; a robot carries no metal; 0 reads as 1): its eye
 /// stands that many times the brains' eye height, where the motion turns its look from, so a
 /// family judges its aim from there.</item>
+/// <item><b>A live boss's arena</b>: <see cref="PerceivedView.GameHud"/> is a <see cref="HordeHud"/>
+/// naming it while its boss lives (-1 once dead): past the leash of a robot whose home is elsewhere.</item>
+/// <item><b>Its side</b> (8.6, the coordinator's ruling of 2026-12-05): the view's teams are the robot's own.
+/// Its own side's robots (its pack-mates) are on <see cref="HordeBrains.RobotTeam"/>, as it is, and its foes on
+/// <see cref="HordeBrains.HeroTeam"/>: for a robot of the horde the heroes and the heroes' summoned allies, for a
+/// summoned ally the horde's robots (and never a hero), in the view's four foe slots, the heroes in sight first,
+/// then the nearest foe robots in sight. A summoned ally's HUD also names where its summoner stands
+/// (<see cref="HordeHud.Follow"/>), its home.</item>
 /// </list>
 /// </summary>
 public static class HordeView
@@ -86,10 +94,10 @@ public static class HordeView
         return new AiVector(MathF.Cos(y), MathF.Sin(y), 0f);
     }
 
-    /// <summary>Whether a sighted actor is a pack-mate (a robot), not a hero.</summary>
+    /// <summary>Whether a sighted actor is a pack-mate (a robot of the robot's own side), not a foe.</summary>
     public static bool IsMate(in ActorFacts f) => f.Team == HordeBrains.RobotTeam;
 
-    /// <summary>Whether a sighted actor is a hero.</summary>
+    /// <summary>Whether a sighted actor is a foe: a hero, or a robot of the other side (the view's teams are the robot's own).</summary>
     public static bool IsHero(in ActorFacts f) => f.Team == HordeBrains.HeroTeam;
 
     /// <summary>A pack-mate's family (<see cref="HordeWeapons"/>).</summary>

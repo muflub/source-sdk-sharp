@@ -32,7 +32,7 @@ public interface ISkillBinder
 /// a hero, an effect on a hit target, ticks from seconds. <c>passive</c>,
 /// <c>charge</c>, <c>toggle</c> and <c>triggered</c> have no binder: the
 /// runtime carries them (contributions, the held key, the drain, the
-/// triggers). <c>summon</c> has none: no shipped skill or spell summons.
+/// triggers).
 /// </summary>
 [SideService(Side.Server)]
 public sealed class SkillBinders
@@ -42,11 +42,14 @@ public sealed class SkillBinders
     private readonly SkillBuffs _buffs;
     private readonly IRobotStatusSink _robots;
     private readonly Party.IPartyRoster _roster;
+    private readonly ISkillSummons _summons;
     private readonly ILog _log;
     private readonly Dictionary<Primitive, ISkillBinder> _byPrimitive = new();
 
-    public SkillBinders(ISkillWorld world, Heroes heroes, SkillBuffs buffs, IRobotStatusSink robots, Party.IPartyRoster roster, ILog log)
+    public SkillBinders(ISkillWorld world, Heroes heroes, SkillBuffs buffs, IRobotStatusSink robots, Party.IPartyRoster roster, ISkillSummons summons,
+                        ILog log)
     {
+        _summons = summons;
         _world = world;
         _heroes = heroes;
         _buffs = buffs;
@@ -60,6 +63,9 @@ public sealed class SkillBinders
     public ILog Log => _log;
 
     public IRobotStatusSink Robots => _robots;
+
+    /// <summary>Where a summon raises its allies: the level's horde.</summary>
+    public ISkillSummons Summons => _summons;
 
     /// <summary>The binder of <paramref name="primitive"/>, or null when it has none.</summary>
     public ISkillBinder? Of(Primitive primitive)
@@ -75,6 +81,7 @@ public sealed class SkillBinders
         new ProjectileBinder(this), new HitscanBinder(this), new AreaBurstBinder(this),
         new BuffBinder(this, Primitive.Aura), new BuffBinder(this, Primitive.Buff), new DebuffBinder(this),
         new DashBinder(this), new HealBinder(this), new ThreatBinder(this), new TeleportBinder(this), new PushBinder(this),
+        new SummonBinder(this),
     ];
 
     /// <summary>Whole server ticks in <paramref name="seconds"/>, rounded.</summary>
@@ -255,7 +262,9 @@ public sealed class ProjectileBinder(SkillBinders shared) : ISkillBinder
                         + aim.Right * TFProjectileDefs.RocketMuzzleRight + aim.Up * TFProjectileDefs.RocketMuzzleUp;
         float damage = (float)effect["damage"];
         int team = world.TeamOf(cast.Hero);
-        var shot = new SkillShot(className, cast.Hero, origin, forward * speed, damage, team, cast.WeaponName);
+        // The effect's radius is the blast's (a stock spell projectile's own GetDamageRadius); none is the class's.
+        float? radius = effect["radius"] > 0 ? (float)effect["radius"] : null;
+        var shot = new SkillShot(className, cast.Hero, origin, forward * speed, damage, team, cast.WeaponName, radius);
         EntityHandle fired = world.Spawn(in shot);
         if (fired != EntityHandle.None)
             shared.Show(cast, effect with { Sound = null }, origin, fired);
@@ -625,4 +634,82 @@ public sealed class PushBinder(SkillBinders shared) : ISkillBinder
     }
 
     public void Due(SkillCaster caster, SkillPending pending) { }
+}
+
+/// <summary>
+/// <c>summon</c>: <c>count</c> allies of the effect's robot <c>template</c> on the heroes' side, each living
+/// <c>duration</c> seconds, at <c>scale</c> (0: the template's own roll), at the point the aim marks within
+/// <c>range</c> (0: a few steps ahead of the caster), through the horde (<see cref="ISkillSummons"/>, plan_descent_logic
+/// 8.6). The landing is the teleport's (<see cref="TeleportBinder"/>): the mark pulled out of the surface it struck,
+/// else stepped back along the aim, and to either side of each step, to where a standing hull fits the world and
+/// nothing hurtable (a robot, a hero, a breakable) stands within <see cref="ClearRadius"/>, so a summons never rises
+/// inside a robot's or a hero's hull; else the caster's own feet. Stock's Skeleton Horde
+/// and Summon Monoculus throw a jar and raise their creatures where it bursts (tf_weapon_spellbook.cpp:2061,
+/// :2351); here the creatures rise at the mark. The effect's particle and sound go off there.
+/// </summary>
+public sealed class SummonBinder(SkillBinders shared) : ISkillBinder
+{
+    /// <summary>How far ahead of the caster a summons with no range rises: a few steps, clear of him (<see cref="ClearRadius"/>).</summary>
+    public const float Ahead = 160f;
+
+    /// <summary>
+    /// How far from a landing every hurtable thing must stand: a giant summons' half-width (the Monoculus at 1.75, 42)
+    /// and a giant robot's (1.9, 46) and one cast's ring (<c>HordeSummons.Spacing</c>, 48) less a little, so neither
+    /// rises inside the other.
+    /// </summary>
+    public const float ClearRadius = 120f;
+
+    /// <summary>How far to either side of the aim a landing is tried when the line along it is taken.</summary>
+    public const float AsideStep = 120f;
+
+    public Primitive Primitive => Primitive.Summon;
+
+    public void Fire(SkillCaster caster, SkillCast cast, ResolvedEffect effect)
+    {
+        var world = shared.World;
+        Vector at = Where(world, cast.Hero, effect["range"]);
+        shared.Show(cast, effect, at, EntityHandle.None);
+        double scale = effect["scale"];
+        int count = (int)effect["count"];
+        ulong seed = ((ulong)(uint)cast.Tick << 32) ^ (ulong)(uint)cast.PlayerIndex ^ 0x5DEECE66DUL;
+        int put = shared.Summons.Summon(cast.PlayerIndex, effect.Template ?? "", count, effect["duration"], scale > 0 ? scale : null, at, seed);
+        shared.Log.Msg(SkillBinders.Line(cast, string.Create(CultureInfo.InvariantCulture,
+            $"summon {count} {effect.Template} for {effect["duration"]:0.##}s at ({at.X:0},{at.Y:0},{at.Z:0}): {put} summoned")));
+    }
+
+    public void Due(SkillCaster caster, SkillPending pending) { }
+
+    /// <summary>Where the summons rises (see the class remarks).</summary>
+    public static Vector Where(ISkillWorld world, EntityHandle hero, double range)
+    {
+        SkillAim aim = world.AimOf(hero);
+        Vector feet = world.OriginOf(hero);
+        Vector landing;
+        if (range > 0)
+        {
+            TraceResult mark = world.Trace(aim.Eyes, aim.Eyes + aim.Forward * (float)range, hero);
+            landing = mark.Hit ? mark.End + mark.Normal * TeleportBinder.PullOut : mark.End;
+        }
+        else
+        {
+            var flat = new Vector(aim.Forward.X, aim.Forward.Y, 0f);
+            landing = feet + (flat.Length > 0 ? flat.Normalized : new Vector(1f, 0f, 0f)) * Ahead;
+        }
+
+        for (int k = 0; k <= TeleportBinder.BackSteps; k++)
+        {
+            for (int side = 0; side < 3; side++)
+            {
+                float aside = side == 0 ? 0f : side == 1 ? AsideStep : -AsideStep;
+                Vector at = landing - aim.Forward * (TeleportBinder.BackStep * k) + aim.Right * aside;
+                if (world.HullFits(at, hero) && Clear(world, at))
+                    return at;
+            }
+        }
+
+        return feet;
+    }
+
+    /// <summary>Whether nothing hurtable (a robot body, a hero, a breakable) stands within <see cref="ClearRadius"/> of <paramref name="at"/>.</summary>
+    private static bool Clear(ISkillWorld world, Vector at) => world.Near(at, ClearRadius).Count == 0;
 }

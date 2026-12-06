@@ -18,4 +18,11 @@ public interface IViewTargets
 
     /// <summary>The target's facts, or false when there is no such target.</summary>
     bool Info(int target, out ViewTargetInfo info);
+
+    /// <summary>
+    /// The target's top left <paramref name="width"/> x <paramref name="height"/> as RGB888, rows
+    /// top first, into <paramref name="rgb"/>: what the last view drawn into it shows. False when
+    /// refused (no such target, a size outside it, too small a span, or a draw under way).
+    /// </summary>
+    bool Read(int target, int width, int height, Span<byte> rgb);
 }

@@ -86,6 +86,18 @@ internal sealed class StallDecider(BrainSetup setup, int stallAtDecide, StallGat
 /// </summary>
 public sealed class HordeBrainsTests
 {
+    /// <summary>The session has a brain slot for every body of the shipped pool (64 with the boss's), the heroes' after them: the brains are made for it.</summary>
+    [Fact]
+    public void The_brains_take_the_shipped_pool_with_a_slot_for_each_body()
+    {
+        var pool = TF2.Descent.Ai.Bodies.BodyPool.For(TheRules.Content.Horde);
+
+        var rig = new BrainRig();
+
+        Assert.Equal(pool.LastBody, rig.Pool.LastBody);
+        Assert.True(HordeSlots.FirstHero > pool.LastBody, $"the heroes' slots start at {HordeSlots.FirstHero}, past body {pool.LastBody}");
+    }
+
     /// <summary>
     /// A brain's home is its roster post (record format 8's home point,
     /// <see cref="BrainSetup.Home"/>): the place of its own the spawn director rolled round its

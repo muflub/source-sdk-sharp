@@ -122,7 +122,8 @@ public sealed class RobotAttacks(IHordeRules rules, IRobotAttackWorld world, IHo
     public const int Families = HordeWeapons.Count;
 
     private const int MaxHeroes = 33;
-    private const int MaxBodies = 64;
+    /// <summary>Its per-body tables are indexed by body number, 1 to 64 (slot 0 unused): the pool and the boss, horde.json's most.</summary>
+    private const int BodySlots = 65;
 
     private readonly long[] _asked = new long[Families];
     private readonly long[] _fired = new long[Families];
@@ -132,12 +133,12 @@ public sealed class RobotAttacks(IHordeRules rules, IRobotAttackWorld world, IHo
     private readonly HeroPlace[] _places = new HeroPlace[MaxHeroes];
     private readonly HeroEye[] _eyes = new HeroEye[MaxHeroes];
     private readonly (EntityHandle Victim, float Damage)[] _victims = new (EntityHandle, float)[64];
-    private readonly int[] _serial = new int[MaxBodies], _clip = new int[MaxBodies], _patient = new int[MaxBodies], _patientSerial = new int[MaxBodies];
-    private readonly long[] _ready = new long[MaxBodies], _reloadUntil = new long[MaxBodies], _windupAt = new long[MaxBodies], _beamUntil = new long[MaxBodies];
-    private readonly int[] _windupSerial = new int[MaxBodies], _devAsks = new int[MaxBodies];
-    private readonly long[] _gestureUntil = new long[MaxBodies];
-    private readonly long[] _spunAt = new long[MaxBodies], _lastAsk = new long[MaxBodies];
-    private readonly bool[] _laser = new bool[MaxBodies], _detonating = new bool[MaxBodies];
+    private readonly int[] _serial = new int[BodySlots], _clip = new int[BodySlots], _patient = new int[BodySlots], _patientSerial = new int[BodySlots];
+    private readonly long[] _ready = new long[BodySlots], _reloadUntil = new long[BodySlots], _windupAt = new long[BodySlots], _beamUntil = new long[BodySlots];
+    private readonly int[] _windupSerial = new int[BodySlots], _devAsks = new int[BodySlots];
+    private readonly long[] _gestureUntil = new long[BodySlots];
+    private readonly long[] _spunAt = new long[BodySlots], _lastAsk = new long[BodySlots];
+    private readonly bool[] _laser = new bool[BodySlots], _detonating = new bool[BodySlots];
     private readonly Dictionary<(string Model, string Activity), (int Sequence, float Seconds)> _gestures = new();
     private EntityHandle[] _flying = [];
     private HordeController? _horde;
@@ -180,9 +181,9 @@ public sealed class RobotAttacks(IHordeRules rules, IRobotAttackWorld world, IHo
     public long AuraCrits { get; private set; }
 
     /// <summary>The tick body <paramref name="body"/>'s windup lands (0 for none), and whether a sentry buster's spin is on it.</summary>
-    public long WindupAt(int body) => (uint)body < MaxBodies ? _windupAt[body] : 0;
+    public long WindupAt(int body) => (uint)body < BodySlots ? _windupAt[body] : 0;
 
-    public bool Detonating(int body) => (uint)body < MaxBodies && _detonating[body];
+    public bool Detonating(int body) => (uint)body < BodySlots && _detonating[body];
 
     /// <summary>Attacks asked, carried out, and refused by kind, for <paramref name="family"/> (a <see cref="HordeWeapons"/> number).</summary>
     public long Asked(int family) => _asked[Family(family)];
@@ -242,11 +243,11 @@ public sealed class RobotAttacks(IHordeRules rules, IRobotAttackWorld world, IHo
     /// <summary>A dev ask: <paramref name="times"/> attacks by <paramref name="body"/>, each asked through <see cref="Act"/> the first tick it is ready.</summary>
     public void AskByHand(int body, int times)
     {
-        if ((uint)body < MaxBodies)
+        if ((uint)body < BodySlots)
             _devAsks[body] = Math.Max(0, times);
     }
 
-    public int AsksLeft(int body) => (uint)body < MaxBodies ? _devAsks[body] : 0;
+    public int AsksLeft(int body) => (uint)body < BodySlots ? _devAsks[body] : 0;
 
     /// <summary>The hands' main-thread cost, while switched on (<c>tf2_descent_horde_attacks_time</c>).</summary>
     public AttackCosts Costs { get; } = new();
@@ -276,7 +277,7 @@ public sealed class RobotAttacks(IHordeRules rules, IRobotAttackWorld world, IHo
         var all = tickers.All;
         for (int k = 0; k < all.Count; k++)
             all[k].Tick(_horde, now);
-        for (int b = 1; b <= bodies.LastBody && b < MaxBodies; b++)
+        for (int b = 1; b <= bodies.LastBody && b < BodySlots; b++)
         {
             if (_windupAt[b] != 0 && _laser[b] && now < _windupAt[b] && (now & 1) == 0)
                 DrawLaser(b, bodies, roster);
@@ -300,7 +301,7 @@ public sealed class RobotAttacks(IHordeRules rules, IRobotAttackWorld world, IHo
 
     private void ActCore(int body, in ActionIntent action)
     {
-        if (_horde is not { Bodies: { } bodies, Roster: { } roster } || body < 1 || body > bodies.LastBody || body >= MaxBodies)
+        if (_horde is not { Bodies: { } bodies, Roster: { } roster } || body < 1 || body > bodies.LastBody || body >= BodySlots)
             return;
 
         var b = bodies.Body(body);
@@ -703,7 +704,7 @@ public sealed class RobotAttacks(IHordeRules rules, IRobotAttackWorld world, IHo
             return EntityHandle.None;
         }
 
-        var made = world.Launch(projectile, body.Handle, origin, velocity, damage, (int)TFTeam.Blue, crit);
+        var made = world.Launch(projectile, body.Handle, origin, velocity, damage, TeamOf(body), crit);
         if (made == EntityHandle.None)
             return made;
         for (int k = 0; k < _flying.Length; k++)
@@ -719,12 +720,18 @@ public sealed class RobotAttacks(IHordeRules rules, IRobotAttackWorld world, IHo
         return made;
     }
 
+    /// <summary>
+    /// The TF team a body's projectile flies for: BLU, the robots', or RED for a summoned ally (8.6), so TF2's team
+    /// rules pass it through the heroes and burst it on the horde's robots, as a hero's own rocket does.
+    /// </summary>
+    public static int TeamOf(RobotBody body) => body.Side == RobotSide.Heroes ? (int)TFTeam.Red : (int)TFTeam.Blue;
+
     private bool Launch(RobotBody b, RobotAttack attack, RobotStats stats, Vector eye, Vector fwd)
     {
         float clear = RobotHull.Maxs.X * b.Scale + 16f;
         Vector muzzle = eye + fwd * clear;
         var made = world.Launch(attack.Projectile, b.Handle, muzzle, fwd * (float)attack.Speed, (float)RobotAttackRules.AttackDamage(stats, attack),
-                                (int)TFTeam.Blue, _crit);
+                                TeamOf(b), _crit);
         if (made == EntityHandle.None)
             return false;
         for (int k = 0; k < _flying.Length; k++)
@@ -740,8 +747,11 @@ public sealed class RobotAttacks(IHordeRules rules, IRobotAttackWorld world, IHo
         return true;
     }
 
+    /// <summary>A flame: each hero in its cone and reach with a clear line burns. A summoned ally's flame burns no hero (8.6).</summary>
     private void Burn(RobotBody b, RobotAttack attack, RobotStats stats, Vector eye, Vector fwd)
     {
+        if (b.Side == RobotSide.Heroes)
+            return;
         var level = _horde!.Level!;
         int n = heroes.Gather(level, _places, _eyes);
         float range = (float)attack.RangeUnits;
@@ -821,7 +831,7 @@ public sealed class RobotAttacks(IHordeRules rules, IRobotAttackWorld world, IHo
     public double Guard(in RobotGuardHit hit)
     {
         int body = hit.Body.Index;
-        if ((uint)body >= MaxBodies || !_detonating[body] || hit.Attacker == hit.Body.Handle)
+        if ((uint)body >= BodySlots || !_detonating[body] || hit.Attacker == hit.Body.Handle)
             return hit.Taken;
         SpinGuarded++;
         return 0;

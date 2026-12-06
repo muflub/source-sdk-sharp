@@ -59,6 +59,7 @@ public static class SkillConditions
         "stealth" => TFCond.StealthedUserBuff,
         "speed_boost" => TFCond.SpeedBoost,
         "air_dash" => TFCond.HalloweenSpeedBoost,
+        "tiny" => TFCond.HalloweenTiny,
         _ => null,
     };
 

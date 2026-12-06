@@ -191,6 +191,10 @@ public abstract class FamilyDecider : IDecider, IHordeRouted
             _homeRoom = Level.RoomAt(Setup.Home ?? self);
         }
 
+        // A summoned ally's home room is its summoner's (8.6: its leash runs from him).
+        if (HordeHud.FollowOf(view) is { } summoner && Level.RoomAt(summoner) is var room and >= 0)
+            _homeRoom = room;
+
         // A hero in sight is the fight: what the robot heard and took before it is that fight (the
         // hunt's own sighted branch says so when it decides; a family fights without asking it), so
         // once the fight ends, with the hero dead or gone, it is not a lead to go and search. One
@@ -198,7 +202,7 @@ public abstract class FamilyDecider : IDecider, IHordeRouted
         if (NearestHero(view, self, out ActorFacts hero))
         {
             float engage = HordeWeapons.EngageRange(view.Self.ActiveWeapon) * Params.PreferredRangeScale;
-            if (Route.Leash.LetsGo(Level, _homeRoom, self, hero.Origin, engage))
+            if (Route.Leash.Sealing(HordeHud.SealedArenaOf(view)).LetsGo(Level, _homeRoom, self, hero.Origin, engage))
                 return Hunt(tick, view, seq);
             _hunt.Fought(tick);
         }

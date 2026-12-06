@@ -158,7 +158,7 @@ public sealed class LevelLayout
         var parsed = new List<LayoutRoom>();
         foreach (var info in rooms.Where(r => depth >= r.MinDepth && depth <= r.MaxDepth).OrderBy(r => r.Name, StringComparer.Ordinal))
         {
-            if (!RoomName.TryParse(info.Name, out var shape, out var error)) return Fail(error!);
+            if (!TryShape(info, out var shape, out var error)) return Fail(error!);
             parsed.Add(new LayoutRoom(info, shape!));
         }
         if (parsed.Count == 0) return Fail($"the pool holds no room for depth {depth}");
@@ -174,6 +174,55 @@ public sealed class LevelLayout
     }
 
     private static LayoutResult Fail(string error) => new(null, null, error);
+
+    /// <summary>
+    /// A room's layout facts (plan X2): its name's (<see cref="RoomName"/>: family, variant, height,
+    /// flags, and doors), with the doors, footprint and sockets <see cref="RoomInfo"/> carries in
+    /// their place when the library gave them (Host.Contracts 1.4: <see cref="RoomInfo.Sockets"/>),
+    /// so the host's word on a room's doors is the layout's. False, and why, for a name the codec
+    /// refuses or sockets no room can have (none, an edge past the footprint, a side's edge twice).
+    /// </summary>
+    public static bool TryShape(RoomInfo info, out RoomShape? shape, out string? error)
+    {
+        ArgumentNullException.ThrowIfNull(info);
+        if (!RoomName.TryParse(info.Name, out shape, out error)) return false;
+        if (info.Sockets is not { } sockets) return true;
+
+        int cellsX = info.CellsX, cellsY = info.CellsY;
+        if (cellsX is < 1 or > RoomName.MaxCells || cellsY is < 1 or > RoomName.MaxCells)
+            return Refuse(out shape, out error, $"room '{info.Name}': footprint {cellsX}x{cellsY} is not 1 to {RoomName.MaxCells} cells a side");
+        if (sockets.Count == 0)
+            return Refuse(out shape, out error, $"room '{info.Name}': the library gives it no socket");
+        var doors = Doors.None;
+        ulong mask = 0;
+        foreach (var socket in sockets)
+        {
+            var side = (Doors)(1 << (int)socket.Side);
+            int length = side is Doors.North or Doors.South ? cellsX : cellsY;
+            if ((side & Doors.All) == 0 || socket.Offset < 0 || socket.Offset >= length || socket.Offset > 15)
+                return Refuse(out shape, out error, $"room '{info.Name}': socket {socket.Side} {socket.Offset} is not an edge of its {cellsX}x{cellsY} cells");
+            var bit = RoomShape.SocketBit(side, socket.Offset);
+            if ((mask & bit) != 0)
+                return Refuse(out shape, out error, $"room '{info.Name}': socket {socket.Side} {socket.Offset} is given twice");
+            doors |= side;
+            mask |= bit;
+        }
+        // The codec's mask is 0 for a room of one cell and for a larger room open on every edge of each door side.
+        bool everyEdge = true;
+        foreach (var side in new[] { Doors.North, Doors.East, Doors.South, Doors.West })
+            if ((doors & side) != 0)
+                for (int k = 0; k < (side is Doors.North or Doors.South ? cellsX : cellsY); k++)
+                    everyEdge &= (mask & RoomShape.SocketBit(side, k)) != 0;
+        shape = shape! with { Doors = doors, CellsX = cellsX, CellsY = cellsY, SocketMask = everyEdge ? 0 : mask };
+        return true;
+    }
+
+    private static bool Refuse(out RoomShape? shape, out string? error, string why)
+    {
+        shape = null;
+        error = why;
+        return false;
+    }
 
     // ---------------------------------------------------------------------
     // Boss levels (C3): arrival, antechamber, arena, exit, in one row.

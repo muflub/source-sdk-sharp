@@ -231,6 +231,9 @@ public class SideAuditTests
         // server has no renderer and no HUD.
         "RenderViewToTarget",
         "ViewTargetInfo",
+        // Descent's P6 (2026-12-05): a view target's pixels read back for a
+        // portal's cube faces; the server draws nothing to read.
+        "ReadViewTarget",
         // plan_entity.md step 6f. The managed client replay's three asks: the
         // engine's input ring, the movement bracket (which arms step 3e's four
         // trace slots for one command), and the published view.

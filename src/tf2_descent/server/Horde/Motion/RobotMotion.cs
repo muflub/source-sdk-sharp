@@ -93,6 +93,7 @@ public sealed class RobotMotion(IMotionWorld world) : IRobotMotion, IRobotImpuls
     private MotionPose[] _pose = [];
     private float[] _speed = [];
     private float[] _scaleOf = [];
+    private RobotSide[] _sideOf = [];
     private int[] _crowdRun = [];
     private bool[] _wished = [];
     private PushawayBody[] _mates = [];
@@ -231,6 +232,7 @@ public sealed class RobotMotion(IMotionWorld world) : IRobotMotion, IRobotImpuls
         _pose = new MotionPose[n];
         _speed = new float[n];
         _scaleOf = new float[n];
+        _sideOf = new RobotSide[n];
         _crowdRun = new int[n];
         _wished = new bool[n];
         _mates = new PushawayBody[1];
@@ -417,6 +419,7 @@ public sealed class RobotMotion(IMotionWorld world) : IRobotMotion, IRobotImpuls
                 Start(b, in info, now);
             _speed[b] = info.Speed;
             _scaleOf[b] = info.Scale;
+            _sideOf[b] = info.Side;
 
             Face(bodies, b, in info);
             if (!Plan(b, in info, now, out var input))
@@ -661,6 +664,13 @@ public sealed class RobotMotion(IMotionWorld world) : IRobotMotion, IRobotImpuls
         int b = _bodyOfEntity[index];
         return b > 0 && _bodyHandle[b] == entity ? b : 0;
     }
+
+    /// <summary>
+    /// Whether bodies <paramref name="a"/> and <paramref name="b"/> fight on one side (8.6), as their last motion
+    /// read them (a parked body keeps the side of its last lend); true when either is not a body index.
+    /// </summary>
+    public bool SameSide(int a, int b) =>
+        (uint)a >= (uint)_sideOf.Length || (uint)b >= (uint)_sideOf.Length || _sideOf[a] == _sideOf[b];
 
     /// <summary>What a sweep struck, as a blocked report names it.</summary>
     internal (BlockerKind Kind, int Who) Classify(in MotionTrace t)

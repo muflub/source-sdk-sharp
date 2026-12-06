@@ -34,6 +34,8 @@ public class ViewCameraTests
             info = Exists ? Target : default;
             return Exists;
         }
+
+        public bool Read(int target, int width, int height, Span<byte> rgb) => false;
     }
 
     private sealed class Backend : IConVarBackend

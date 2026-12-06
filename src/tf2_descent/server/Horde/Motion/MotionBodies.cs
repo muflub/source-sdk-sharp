@@ -12,8 +12,8 @@ namespace TF2.Descent.Server.Horde.Motion;
 /// A lent, living body as its motion reads it: its entity, the lend's serial
 /// (a new lend is a new serial), the robot, its scale, where the body was last
 /// put and facing, its speed now (the robot's move speed times its status
-/// slow), whether it is stunned, its knockback resistance, and whether it is a
-/// Heavy (stock halves another's blast on a Heavy).
+/// slow), whether it is stunned, its knockback resistance, whether it is a
+/// Heavy (stock halves another's blast on a Heavy), and its side (8.6).
 /// </summary>
 public readonly record struct MotionBody(
     EntityHandle Handle,
@@ -25,7 +25,8 @@ public readonly record struct MotionBody(
     float Speed,
     bool Stunned,
     double KnockbackResistPct,
-    bool Heavy);
+    bool Heavy,
+    RobotSide Side = RobotSide.Horde);
 
 /// <summary>
 /// The bodies a motion moves (plan_descent_logic 3.7): what it reads of each
@@ -106,7 +107,7 @@ public sealed class HordeMotionBodies : IMotionBodies
 
         var stats = _roster.Stats(i);
         info = new MotionBody(b.Handle, b.Lease.Serial, b.Robot, b.Scale, b.Position, b.Yaw, (float)stats.Speed * _roster.SpeedFactor(i),
-                              _roster.Stunned(i), _immovable[body] ? 100 : stats.KnockbackResistPct, _heavy[body]);
+                              _roster.Stunned(i), _immovable[body] ? 100 : stats.KnockbackResistPct, _heavy[body], _roster.Side(i));
         return true;
     }
 

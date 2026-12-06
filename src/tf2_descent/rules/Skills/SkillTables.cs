@@ -392,6 +392,7 @@ public static class SkillChecks
             {
                 Particle = x.StrOr("particle", null),
                 Sound = x.StrOr("sound", null),
+                Template = x.StrOr("template", null),
             });
             x.End();
         }
@@ -523,6 +524,15 @@ public static class SkillChecks
                 errors.Add(table, row, ContentRule.Malformed, $"{where}: 'particle' is empty");
             if (e.Sound is { } sound && sound.Trim().Length == 0)
                 errors.Add(table, row, ContentRule.Malformed, $"{where}: 'sound' is empty");
+            if (e.Primitive == Primitive.Summon && e.Template is null)
+                errors.Add(table, row, ContentRule.Malformed, $"{where}: 'template' is required: the robot it raises");
+            else if (e.Template is { } template)
+            {
+                if (e.Primitive != Primitive.Summon)
+                    errors.Add(table, row, ContentRule.Malformed, $"{where}: 'template' names a robot, which only a summon raises");
+                else
+                    ContentChecks.Reference<Robots.RobotTemplate>(content, errors, table, row, "template", template, ContentTables.Robots);
+            }
             if (e.Capacity is { } cap && (e.Primitive != Primitive.Passive || !Primitives.Capacities.Contains(cap)))
                 errors.Add(table, row, ContentRule.OutOfRange, $"{where}: 'capacity' '{cap}' is not a store a passive sizes");
             if (e.Family is { } family)

@@ -202,6 +202,7 @@ public sealed class HordeController(IHordeRules rules, IHordeSpawner spawner, Ho
         {
             _nextDecide = now + _decideInterval;
             Bodies!.Sync();
+            Roster!.Follow(places);   // a summoned ally's home is where its summoner stands (8.6)
             _embodiment!.Observe(Roster!, places, Sight, now);
             _embodiment.Decide(Roster!, Pool!, places, Sight, now, _orders!);
             _applier!.Apply(_orders!, now);
@@ -326,7 +327,7 @@ public sealed class HordeController(IHordeRules rules, IHordeSpawner spawner, Ho
                 return RobotId.None;
             }
 
-        int room = NearestRoom(at);
+        int room = RoomNear(at);
         RobotId id;
         try
         {
@@ -386,7 +387,8 @@ public sealed class HordeController(IHordeRules rules, IHordeSpawner spawner, Ho
         return 0;
     }
 
-    private int NearestRoom(AiVector at)
+    /// <summary>The level room holding <paramref name="at"/>; the room whose middle is nearest when none does.</summary>
+    public int RoomNear(AiVector at)
     {
         var level = Level!;
         int room = level.RoomAt(at);

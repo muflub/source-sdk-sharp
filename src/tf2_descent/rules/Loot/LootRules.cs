@@ -48,8 +48,9 @@ public sealed record LootKey(string Template, ImmutableArray<string> Affixes)
 /// Loot (plan_tf2_rpg 2c; rulings R4, D11, D13; plan_descent_logic RU4 and X1), pure over
 /// loot.json, levels.json and the robot tables.
 ///
-/// <para><b>Once per eligible player (R4).</b> <c>KillRoll</c> takes no player, so a kill is
-/// rolled once per party seat by advancing the kill sequence: seat s of kill k rolls with
+/// <para><b>Once per eligible player (R4).</b> A kill is rolled once per party seat by
+/// advancing the kill sequence (the 1.0 <c>KillRoll</c> took no player; 1.4's takes the
+/// roller's sheet for his magic find, X1): seat s of kill k rolls with
 /// <c>killSeq = k · seats + s</c> (<see cref="KillSeq"/>, seats = robot_rules' party
 /// maximum). Each seat's roll is its own stream, independent of the others and of the party
 /// size (D11: loot rolls are per player, so a party does not change them).</para>
@@ -122,11 +123,11 @@ public sealed class LootRules
         Roll(instanceSeed, killSeq, robotKey, depth, partySize, salt, itemDropPct: 0);
 
     /// <summary>
-    /// <b>Not auditable by the host:</b> <see cref="Roll"/> with the player's magic find
-    /// (<c>item_drop_pct</c>, Scavenger's +6 % a rank, raising the item weight in proportion).
-    /// <c>KillRoll</c> has no input for it (plan_descent_logic X1), so the host replays the roll
-    /// without it; with 0 this is exactly <see cref="Roll"/>. Australium find applies to the
-    /// player's share (<see cref="FoundShare"/>).
+    /// <see cref="Roll"/> with the player's magic find (<c>item_drop_pct</c>, Scavenger's +6 % a
+    /// rank, raising the item weight in proportion); with 0 this is exactly <see cref="Roll"/>.
+    /// The host replays it through <c>KillRoll</c>'s contract 1.4 member, which carries the
+    /// roller's sheet (plan_descent_logic X1; <see cref="TF2DescentRules.SeatRoll"/>). Australium
+    /// find applies to the player's share (<see cref="FoundShare"/>).
     /// </summary>
     public KillLoot RollWithFind(ulong instanceSeed, uint killSeq, string robotKey, int depth, int partySize, double itemDropPct, ulong salt = 0) =>
         Roll(instanceSeed, killSeq, robotKey, depth, partySize, salt, itemDropPct);

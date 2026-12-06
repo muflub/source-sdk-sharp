@@ -515,6 +515,42 @@ public sealed class TownPortalsTests
     }
 
     [Fact]
+    public void Hosted_the_town_asks_for_the_partys_teleporters_once_the_hosts_join_has_answered()
+    {
+        var rig = new PortalRig(hosted: true);
+        rig.World.Heroes[PortalRig.Slot].Character = "c-1";
+        rig.Anchors.PartyAnswer.Add(new PortalAnchor("c-1", "lvl-a", 2, new Vector(5f, 6f, 7f), 30f));
+        rig.Anchors.NotHeld.Add(PortalRig.Hero);
+        rig.Load(PortalRig.Town);
+        rig.Portals.Tick(TownPortals.TickSeconds);
+        Assert.Empty(rig.World.Pads);
+
+        rig.Anchors.NotHeld.Clear();
+        rig.Portals.Tick(TownPortals.TickSeconds);
+
+        Assert.Equal([PortalEnd.Exit], rig.World.Pads.Values.Select(p => p.End));
+    }
+
+    [Fact]
+    public void Hosted_a_hero_back_in_town_gets_the_pad_of_a_teleporter_he_placed_while_away()
+    {
+        var rig = new PortalRig(hosted: true);
+        rig.World.Heroes[PortalRig.Slot].Character = "c-1";
+        rig.Load(PortalRig.Town);
+        rig.Portals.Tick(TownPortals.TickSeconds);
+        Assert.Empty(rig.World.Pads);
+        var hero = rig.World.Heroes[PortalRig.Slot];
+        rig.World.Heroes.Remove(PortalRig.Slot);
+        rig.Portals.Tick(TownPortals.TickSeconds);
+
+        rig.Anchors.PartyAnswer.Add(new PortalAnchor("c-1", "lvl-a", 1, new Vector(5f, 6f, 7f), 30f));
+        rig.World.Heroes[PortalRig.Slot] = hero;
+        rig.Portals.Tick(TownPortals.TickSeconds);
+
+        Assert.Equal([PortalEnd.Exit], rig.World.Pads.Values.Select(p => p.End));
+    }
+
+    [Fact]
     public void Hosted_a_hero_the_town_sent_through_a_teleporter_spends_it_and_the_host_forgets_it()
     {
         var rig = new PortalRig(hosted: true);

@@ -94,6 +94,11 @@ public static class DressLint
             bool Own((string? Type, Point At) m) => p.Entity is { } pe && Breakables.Is(pe) && pe.Origin == m.At && pe.Key("poi_type") == m.Type;
             foreach (var m in markers.Where(m => !flat && !Own(m) && p.Box.Mins.Z < m.At.Z + RoomLint.HullHeight && p.Box.Maxs.Z > m.At.Z - 1 && p.Box.LevelDistanceTo(m.At.X, m.At.Y) < RoomDresser.MarkerClear))
                 Add(MarkerClear, $"{p.What} stands {p.Box.LevelDistanceTo(m.At.X, m.At.Y):0.#} from the {m.Type} marker at ({m.At}); dressing keeps {RoomDresser.MarkerClear} clear");
+            // The room compile stands its standing agent at every point of interest with the static props solid
+            // (map tools 1.0.7): a solid prop in a marker's agent box refuses the room, above the clearance too.
+            if (p.Solid && p.Entity?.ClassName == "prop_static")
+                foreach (var m in markers.Where(m => Breakables.AgentSweep(m.At).Overlaps(p.Box)))
+                    Add(MarkerClear, $"{p.What} ({p.Box.Mins})-({p.Box.Maxs}) stands in the room compile's agent box at the {m.Type} marker at ({m.At}): its standing agent ({2 * Breakables.AgentHalfWidth} by {Breakables.AgentHeight}) does not fit there");
             // A centrepiece stands on a hall's plinth, in the air of no surface a jump needs (T1 at most).
             bool centre = p.Role == RoomDresser.Role.Centre;
             if (!skin && !Frame(p) && air.FirstOrDefault(a => a.Overlaps(p.Box) && (!centre || a.Mins.Z > sill + JumpTable.CriticalPathReach)) is { } hit && hit != default)

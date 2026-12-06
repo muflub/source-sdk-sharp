@@ -60,6 +60,9 @@ public sealed partial class RobotRoster
     private readonly int[] _homeMarker;
     private readonly AiVector[] _post;      // the row's own place round its home marker (HO9), and its facing there
     private readonly float[] _postYaw;
+    private readonly RobotSide[] _side;     // the horde's, or the heroes' for a summoned ally (8.6)
+    private readonly int[] _summoner;       // an ally's summoner's hero seat; 0 for none
+    private readonly long[] _expires;       // the tick an ally's lifetime ends; long.MaxValue for none
 
     // Live.
     private readonly RobotState[] _state;
@@ -134,6 +137,9 @@ public sealed partial class RobotRoster
         _homeMarker = new int[capacity];
         _post = new AiVector[capacity];
         _postYaw = new float[capacity];
+        _side = new RobotSide[capacity];
+        _summoner = new int[capacity];
+        _expires = new long[capacity];
         _state = new RobotState[capacity];
         _room = new int[capacity];
         _position = new AiVector[capacity];
@@ -278,6 +284,9 @@ public sealed partial class RobotRoster
         _homeMarker[i] = marker;
         _post[i] = at.Position;
         _postYaw[i] = at.Yaw;
+        _side[i] = RobotSide.Horde;
+        _summoner[i] = 0;
+        _expires[i] = long.MaxValue;
         _state[i] = RobotState.Asleep;
         _room[i] = room;
         _position[i] = at.Position;
@@ -326,6 +335,33 @@ public sealed partial class RobotRoster
     public bool IsChampion(int i) => !_affixes[Row(i)].IsEmpty;
     public bool IsBoss(int i) => _boss[Row(i)];
     public int HomeRoom(int i) => _homeRoom[Row(i)];
+
+    /// <summary>Whose side the robot fights on: the horde's, or the heroes' for a summoned ally (<see cref="Summon"/>).</summary>
+    public RobotSide Side(int i) => _side[Row(i)];
+
+    /// <summary>Whether the robot is a summoned ally, on the heroes' side.</summary>
+    public bool IsAlly(int i) => _side[Row(i)] == RobotSide.Heroes;
+
+    /// <summary>An ally's summoner: the hero seat whose spell put it on the roster; 0 for a robot of the horde.</summary>
+    public int Summoner(int i) => _summoner[Row(i)];
+
+    /// <summary>The tick an ally's lifetime ends; <see cref="long.MaxValue"/> for a robot with none (every robot of the horde).</summary>
+    public long Expires(int i) => _expires[Row(i)];
+
+    /// <summary>
+    /// The room of the level's boss arena while a boss whose home it is lives (plan_descent_logic
+    /// L25 as ruled 2026-12-05: a live boss's arena is beyond every other robot's leash, and its own
+    /// robots rank first for bodies); -1 for a level with no boss arena, or once its boss is dead.
+    /// </summary>
+    public int SealedArena()
+    {
+        if (Level?.Boss is not { } boss)
+            return -1;
+        for (int i = 0; i < Count; i++)
+            if (_boss[i] && _homeRoom[i] == boss.ArenaRoom && _state[i] is not (RobotState.Dead or RobotState.Empty))
+                return boss.ArenaRoom;
+        return -1;
+    }
 
     /// <summary>The index of the home room marker the robot was rolled at; -1 for the boss, who stands at its own spot.</summary>
     public int HomeMarker(int i) => _homeMarker[Row(i)];

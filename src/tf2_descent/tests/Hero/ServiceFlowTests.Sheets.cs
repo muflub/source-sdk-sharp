@@ -195,6 +195,68 @@ public sealed partial class ServiceFlowTests
         Assert.Equal(23, h.Sheets.Of(3)!.Base("brawn"));
     }
 
+    //-------------------------------------------------------------------------
+    // The sheet kills are rolled with (plan X1): the host's, hosted
+    //-------------------------------------------------------------------------
+
+    /// <summary>Slot 3's hero learns a rank of Scavenger (magic find); asserts the stimulus took.</summary>
+    private static void LearnScavenger(Hosted h)
+    {
+        Assert.True(h.Sheets.Apply(3, s => h.Rules.Skills.Buy(s, "scavenger").Sheet).Ok);
+        Assert.Equal(1, h.Sheets.Of(3)!.SkillRanks.GetValueOrDefault("scavenger"));
+    }
+
+    private static int RollScavenger(Hosted h) => h.Sheets.RollSheet(3)!.SkillRanks.GetValueOrDefault("scavenger");
+
+    [Fact]
+    public void A_hosted_heros_kills_roll_with_the_hosts_sheet_until_a_checkpoint_sends_his()
+    {
+        var h = HostedHero(LevelThree);
+        LearnScavenger(h);
+
+        Assert.Equal(0, RollScavenger(h));
+        Assert.NotNull(h.Sheets.TakeCheckpoint(Steam));
+        Assert.Equal(1, RollScavenger(h));
+    }
+
+    [Fact]
+    public async Task A_checkpoint_the_host_refused_puts_the_hosts_sheet_back()
+    {
+        var h = HostedHero(LevelThree);
+        LearnScavenger(h);
+        h.W.Link.CheckpointAnswers.Enqueue(false);
+
+        Assert.False(await h.Players.Checkpoint(Steam));
+
+        Assert.Equal(0, RollScavenger(h));
+    }
+
+    [Fact]
+    public void A_re_lease_rolls_with_the_sheet_the_host_leased()
+    {
+        var h = HostedHero(LevelThree);
+        LearnScavenger(h);
+        var hostSheet = h.Rules.SheetCodec.Read(LevelThree(h.Rules));
+        var withRank = h.Rules.SheetCodec.Write(hostSheet with { SkillRanks = hostSheet.SkillRanks.SetItem("scavenger", 1) });
+
+        Assert.Null(h.Sheets.Leased(3, Steam, withRank, null, null));
+
+        Assert.Equal(1, RollScavenger(h));
+    }
+
+    [Fact]
+    public void An_unhosted_heros_kills_roll_with_his_live_sheet()
+    {
+        var w = Host(HostingMode.Unhosted);
+        w.Host.OnPostInit();
+        var rules = new TF2DescentRules();
+        var sheets = new HeroSheets(rules, w.Host, new FakeClients(), w.Log);
+        Assert.True(sheets.Apply(3, s => rules.Heroes.GainXp(s, rules.Heroes.XpAtLevel(3)).Sheet).Ok);
+        Assert.True(sheets.Apply(3, s => rules.Skills.Buy(s, "scavenger").Sheet).Ok);
+
+        Assert.Equal(1, sheets.RollSheet(3)!.SkillRanks.GetValueOrDefault("scavenger"));
+    }
+
     /// <summary>Completes the first delay at once and never the next: the checkpoint loop runs one round.</summary>
     private sealed class OnceScheduler : IFrameScheduler
     {

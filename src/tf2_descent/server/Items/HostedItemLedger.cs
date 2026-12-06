@@ -548,6 +548,35 @@ public sealed class HostedItemLedger(IGameRules rules, IHooks<IItemLedgerHook> h
         }
     }
 
+    /// <summary>
+    /// The host's floor items for <paramref name="hero"/> (his, or nobody's) that are not on this
+    /// floor, put on it at <paramref name="position"/> (plan X6: <c>Items.ListWorldItems</c> after a
+    /// restart on the same instance). Piles stay with the host: a pile's killer is not listed. A
+    /// list the host refuses is logged and recovers nothing.
+    /// </summary>
+    public override async Task<IReadOnlyList<FloorItem>> RecoverFloor(string hero, Vector position)
+    {
+        var listed = await host.ListWorldItems();
+        if (!listed.Ok)
+        {
+            log.Warning($"[TF2Descent] the floor's items for {hero} could not be listed: {Refusal(listed.Refusal!)}\n");
+            return [];
+        }
+        var onFloor = Floor.Select(f => f.Id).ToHashSet();
+        var recovered = new List<FloorItem>();
+        foreach (var item in listed.Value)
+        {
+            if (item.IsAustraliumPile || item.State is not (HostItemState.Live or HostItemState.Unspecified)
+                || (item.ForCharacter.Length > 0 && item.ForCharacter != hero) || onFloor.Contains(IdOf(item.Id)))
+                continue;
+            if (OnFloor(item, hero, position) is { } placed)
+                recovered.Add(placed);
+        }
+        if (recovered.Count > 0)
+            log.Msg($"[TF2Descent] recovered {recovered.Count} of the host's floor items for {hero}\n");
+        return recovered;
+    }
+
     /// <summary>Refused: a potion is no item to the host's <c>KillRoll</c>, and no host call mints one.</summary>
     public override Task<DropResult> PotionDrop(string hero, string potionBase, uint killSeq, int depth, Vector position) =>
         Task.FromResult(DropResult.Refused(LedgerRefusals.HostUnsupported));

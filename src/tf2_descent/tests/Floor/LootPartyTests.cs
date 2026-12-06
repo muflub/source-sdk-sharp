@@ -29,7 +29,7 @@ public sealed class LootPartyTests
             Rig.Engine.ReturnsEachCall("Players.IsAlive", () => !Dead.Contains(Rig.Engine.Calls[^1].ArgAs<EntityHandle>(0)));
             Parties = new InMemoryParties(Rig.Rules, new Party.PartyChanges().Hooks);
             var roster = new PartyRoster(Parties, new EnginePartySlots(Rig.Heroes, Rig.Keys()));
-            Party = new HeroLootParty(Rig.Heroes, Rig.Keys(), Rig.Engine, Rig.Engine, Rig.Rules, roster);
+            Party = new HeroLootParty(Rig.Heroes, Rig.Keys(), Rig.Engine, Rig.Engine, Rig.Rules, roster, Rig.Sheets);
         }
 
         /// <summary>The heroes in these slots form one party (WO9).</summary>
@@ -57,6 +57,19 @@ public sealed class LootPartyTests
         var near = p.Party.Near(default, killer: 0);
 
         Assert.Equal([3, 4], near.Select(m => m.Player));
+    }
+
+    [Fact]
+    public void Each_seat_carries_the_sheet_its_kills_roll_with()
+    {
+        var p = new PartyRig();
+        p.Hero(3, new Vector(10, 0, 0));
+        Assert.True(p.Rig.Sheets.Apply(3, s => s with { Name = "Scav" }).Ok);
+
+        var member = Assert.Single(p.Party.Near(default, killer: 0));
+
+        Assert.Same(p.Rig.Sheets.RollSheet(3), member.Roller);
+        Assert.Equal("Scav", member.Roller!.Name);
     }
 
     [Fact]

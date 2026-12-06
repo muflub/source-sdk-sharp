@@ -100,13 +100,47 @@ Status: APPROVED by the user 2026-10-03 (with the store plan attached as Appendi
 | P2 | M1 and M2 with a recording fake link: death leads to keep, screen, RecordDeath at once, HopReady held until 3 s after the death, respawn refused; unhosted is stock; a failing RecordDeath is retried and, after 60 s, the player is disconnected | `make check` |
 | P3 | M3: the teleporter entity and placing it, the town exit pads with the arc layout (a fact per pad count, 1-8, with no overlap), the host calls (after the host ships them) | `make check`, `make town` |
 | P4 | M4: own body looted once, others' refused, the fresh-instance notice | `make check` |
-| P6 | M5: (a) spike, a runtime cubemap through `WindowImposter` on a pad; (b) client capture, the native render-to-target bound interface, and facts on the face layout; (c) transport through the store and fastdl; (d) live, where the pad shows the teleporter's view and the perspective shifts as the player moves | `make check`, live |
+| P6 | M5: (a) spike, a runtime cubemap through `WindowImposter` on a pad; (b) client capture, the native render-to-target bound interface, and facts on the face layout; (c) transport through the store and fastdl; (d) live, where the pad shows the teleporter's view and the perspective shifts as the player moves | `make check`, live. **Landed on branch d12-p6, 2026-12-05** (below) |
 | P5 | Live on k3s with the host session: die on depth 1 (`kill`), place a teleporter, die, see the screen, land in town, take the exit pad, arrive at the teleporter, walk to the body, loot it. Also: the party member stays; a second death works; after a reap the body is lost | gate 2x, k3s run, numbers |
 
 P1 landed on main at bc10ca92. P2 landed on this branch at d56f80d2
 (2026-10-08): the DeathServiceTests facts are the gate sentences above,
 run by the tf2_descent leg, plus two HostLinkTests facts for the
 ReadyAfterHold seam.
+
+P6 landed on branch d12-p6 (2026-12-05), on the town portals of
+plan_descent_logic WO4 (src/tf2_descent/server/Portal):
+
+- **(a)** An exit pad (`ClientPortalPad`) draws a 40 x 64 face over its deck,
+  turned about the vertical to the eye, with a `WindowImposter` material over a
+  cube VTF the client writes under `download/materials/descent/portalview/`
+  (`PortalViews`; the name carries the faces' hash, so a new view is a new
+  material). Under HDR the material system loads `<name>.hdr.vtf`, so an
+  RGBA16161616F copy is written too, linear over a divisor of 2 measured
+  against a test cube in town (`tf2_descent_portalview_test <portal>`).
+- **(b)** One forwarder row, `IShimViewClient.ReadViewTarget`, reads a view
+  target back as RGB888; a second target `_rt_SSView1` is the captures'.
+  `PortalViewCapture` renders the six faces one a frame at stock buildcubemaps'
+  angles, and `PortalViewCubemap.Encode` turns each as vtex does
+  (`FixCubeMapFacing`): without the turn the faces showed rotated in game.
+  Facts: `PortalViewTests` (the file, the face angles, axes and up vectors,
+  every face's turn), `PortalViewCaptureTests`.
+- **(c)** The opener's client is asked for the view at a hero's eye over the
+  entrance and sends it up in 4 KiB chunks; the level keeps it (hosted: the
+  host's TOWN store, in parts under the 64 KiB value limit; unhosted: the
+  process). The town sends each exit pad's view to its clients in 200-byte user
+  messages, 4 a tick. Facts: `PortalViewWireTests`, `PortalViewRelayTests`,
+  `PortalViewTransportTests`.
+- **(d)** Live, debug, unhosted: a portal opened on tf2_descent-1-s1 sent a
+  49629-byte view in 14 chunks; after the trip up the town's pad showed it,
+  and three eye positions round the pad showed three parts of the level's view.
+- **Diverges from M5:** the faces travel as RGB555, Average-filtered,
+  deflated (about 50 KB), not JPEG: the runtime has no JPEG encoder. The
+  host's fastdl serves only `/maps/`, so the town server sends the views
+  itself; the host would need to serve TOWN store keys for the plan's route.
+  The town reads a missing view again every 5 s, 6 times, rather than on the
+  SDK's `StoreChanged`, which the game does not wire. Not run: hosted (k3s),
+  `make check`.
 
 ## 6. Decisions
 

@@ -69,6 +69,9 @@ public sealed record ResolvedEffect(
 
     /// <summary>The effect's sound (<see cref="EffectDef.Sound"/>), or null.</summary>
     public string? Sound { get; init; }
+
+    /// <summary>The robot template a summon raises (<see cref="EffectDef.Template"/>), or null.</summary>
+    public string? Template { get; init; }
 }
 
 /// <summary>
@@ -270,6 +273,7 @@ public sealed class SkillRules
             {
                 Particle = e.Particle,
                 Sound = e.Sound,
+                Template = e.Template,
             });
         }
         double cd = Math.Max(0, cooldown.At(rank) * (1 + cooldownPct / 100));

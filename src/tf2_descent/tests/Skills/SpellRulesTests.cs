@@ -52,10 +52,10 @@ public sealed class SpellRulesTests
     [Fact]
     public void The_merasmus_spells_load_as_actions_of_one_damage_type()
     {
-        // The four first shipped, then the rest of the stock spellbook's (§8.6, 2026-12-05).
+        // The four first shipped, then the rest of the stock spellbook's (§8.6, 2026-12-05), its two summons last.
         Assert.Equal(["fireball", "lightning_ball", "pumpkin_mirv", "blast_jump", "bats", "overheal", "stealth", "teleport", "athletic",
-            "meteor_shower"], Content.Spells.Rows.Select(s => s.Id));
-        Assert.Equal(["fire", "shock", "blast", "blast", "blast", "blast", "blast", "blast", "blast", "fire"],
+            "meteor_shower", "skeleton_horde", "summon_monoculus"], Content.Spells.Rows.Select(s => s.Id));
+        Assert.Equal(["fire", "shock", "blast", "blast", "blast", "blast", "blast", "blast", "blast", "fire", "blast", "blast"],
             Content.Spells.Rows.Select(s => s.DamageType));
         Assert.All(Content.Spells.Rows, s =>
         {

@@ -23,7 +23,11 @@ public enum Primitive
     Buff,
     /// <summary>Stats and conditions on enemies hit or within <c>radius</c> for <c>duration</c>.</summary>
     Debuff,
-    /// <summary><c>count</c> allies that live for <c>duration</c> with <c>life</c>.</summary>
+    /// <summary>
+    /// <c>count</c> allies of the effect's robot <c>template</c> on the heroes' side, each living <c>duration</c> seconds, at
+    /// <c>scale</c> (0: the template's roll), risen at the aim's mark within <c>range</c> (0: a step ahead of the caster)
+    /// (plan_descent_logic 8.6).
+    /// </summary>
     Summon,
     /// <summary>A launch: <c>impulse</c> along the aim, or to a point within <c>range</c>.</summary>
     Dash,
@@ -77,7 +81,7 @@ public static class Primitives
         new(Primitive.Aura, "aura", ["radius", "duration"], new Dictionary<string, double>(), false),
         new(Primitive.Buff, "buff", ["duration"], new Dictionary<string, double> { ["radius"] = 0 }, false),
         new(Primitive.Debuff, "debuff", ["duration"], new Dictionary<string, double> { ["radius"] = 0, ["bossDuration"] = 0 }, false),
-        new(Primitive.Summon, "summon", ["count", "duration"], new Dictionary<string, double> { ["life"] = 0 }, false),
+        new(Primitive.Summon, "summon", ["count", "duration"], new Dictionary<string, double> { ["scale"] = 0, ["range"] = 0 }, false),
         new(Primitive.Dash, "dash", ["impulse"], new Dictionary<string, double> { ["range"] = 0 }, false),
         new(Primitive.Heal, "heal", [],
             new Dictionary<string, double> { ["amount"] = 0, ["pctMaxLife"] = 0, ["duration"] = 0, ["radius"] = 0 }, false),
@@ -157,7 +161,8 @@ public static class Primitives
         "bleed",             // the target bleeds (E9's bleed on a robot)
         "stealth",           // the hero is stealthed (TF_COND_STEALTHED_USER_BUFF): robots do not see him
         "speed_boost",       // the hero runs faster (TF_COND_SPEED_BOOST)
-        "air_dash",          // the hero can jump again in the air (TF_COND_HALLOWEEN_SPEED_BOOST's CanAirDash)
+        "air_dash",          // the hero takes the halloween speed boost (TF_COND_HALLOWEEN_SPEED_BOOST): TF_COND_SPEED_BOOST, quicker shots and reloads, a higher jump, and CanAirDash's jump in the air
+        "tiny",              // the hero shrinks to half size (TF_COND_HALLOWEEN_TINY)
         "lamp_beacon",       // robots see the hero's lit lamp from farther (horde.json sight.beaconReachScale; Lamplighter, L26)
     ];
 

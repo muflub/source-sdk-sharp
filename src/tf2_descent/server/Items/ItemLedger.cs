@@ -112,6 +112,7 @@ public sealed class ItemLedger(
     public Task<LedgerResult> Give(string hero, string baseId, int rarity, int itemLevel) => Current.Give(hero, baseId, rarity, itemLevel);
     public Task<bool> RecordDeath(string hero, Vector position) => Current.RecordDeath(hero, position);
     public Task<LootAnswer> LootCorpse(string hero) => Current.LootCorpse(hero);
+    public Task<IReadOnlyList<FloorItem>> RecoverFloor(string hero, Vector position) => Current.RecoverFloor(hero, position);
     public LedgerCorpse? Corpse(string hero) => Current.Corpse(hero);
     public IReadOnlyList<string> CorpsesLost() => Current.CorpsesLost();
     public LedgerCorpse? LostAndFound(string hero) => Current.LostAndFound(hero);

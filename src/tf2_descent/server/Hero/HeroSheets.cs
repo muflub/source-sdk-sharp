@@ -13,9 +13,10 @@ namespace TF2.Descent.Server.Hero;
 /// <summary>
 /// A checkpoint taken from <see cref="HeroSheets"/>: what it hands the host,
 /// and the evidence it drained, which <see cref="HeroSheets.Restore"/> puts
-/// back when the host did not take it.
+/// back when the host did not take it, with the sheet the host held before it
+/// (<see cref="HeroSheets.RollSheet"/>), which it also puts back.
 /// </summary>
-public sealed record HeroCheckpoint(string SteamId, SheetCheckpoint Payload, CheckpointProof Drained);
+public sealed record HeroCheckpoint(string SteamId, SheetCheckpoint Payload, CheckpointProof Drained, HeroSheet? HostBefore = null);
 
 /// <summary>
 /// The live hero sheet of every hero in the game (plan_descent_logic HE2), and
@@ -44,6 +45,10 @@ public sealed class HeroSheets(TF2DescentRules rules, HostService host, IConnect
     private sealed class Held(HeroSheet sheet)
     {
         public HeroSheet Sheet { get; set; } = sheet;
+
+        /// <summary>Hosted: the sheet the host holds for the hero (the join's, then each checkpoint's); null unhosted.</summary>
+        public HeroSheet? HostSheet { get; set; }
+
         public long Xp { get; set; }
         public Dictionary<string, int> Kills { get; } = new(StringComparer.Ordinal);
     }
@@ -76,6 +81,16 @@ public sealed class HeroSheets(TF2DescentRules rules, HostService host, IConnect
     /// new character of <see cref="NewHeroClass"/>.
     /// </summary>
     public HeroSheet? Of(int entIndex) => HeldOf(entIndex)?.Sheet;
+
+    /// <summary>
+    /// The sheet the slot's kill rolls are made with (plan X1: <see cref="TF2DescentRules.SeatRoll"/>,
+    /// the hero's magic find): hosted, the sheet the host holds, the one its <c>KillRoll</c> replays a
+    /// reveal with (the join's, then each checkpoint's as it is sent), so a Scavenger rank learned since
+    /// the last checkpoint rolls nothing the host would refuse as forged; unhosted, the live sheet.
+    /// Null for a slot with no sheet.
+    /// </summary>
+    public HeroSheet? RollSheet(int entIndex) =>
+        HeldOf(entIndex) is not { } held ? null : Hosted ? held.HostSheet ?? held.Sheet : held.Sheet;
 
     private Held? HeldOf(int entIndex)
     {
@@ -174,7 +189,19 @@ public sealed class HeroSheets(TF2DescentRules rules, HostService host, IConnect
 
             if (sheet is not { Data.Length: > 0 })
                 log.Warning($"[TF2Descent/Hero] the join of {steamId} carried no sheet: a new {hero.ClassId}\n");
-            _byKey[steamId] = new Held(hero);
+            _byKey[steamId] = new Held(hero) { HostSheet = hero };
+        }
+        else if (sheet is { Data.Length: > 0 })
+        {
+            // A re-lease keeps the game's sheet, which is ahead; the host's is the one it replays rolls with.
+            try
+            {
+                _byKey[steamId].HostSheet = rules.SheetCodec.Read(sheet);
+            }
+            catch (Exception e) when (e is InvalidDataException or ArgumentException)
+            {
+                log.Warning($"[TF2Descent/Hero] {steamId}'s re-leased sheet cannot be read: {e.Message}\n");
+            }
         }
 
         _hosted[entIndex] = steamId;
@@ -195,7 +222,9 @@ public sealed class HeroSheets(TF2DescentRules rules, HostService host, IConnect
         held.Xp = 0;
         held.Kills.Clear();
         var payload = new SheetCheckpoint(rules.SheetCodec.Write(held.Sheet), rules.Evidence.Write(proof));
-        return new HeroCheckpoint(steamId, payload, proof);
+        var before = held.HostSheet;
+        held.HostSheet = held.Sheet;
+        return new HeroCheckpoint(steamId, payload, proof, before);
     }
 
     /// <summary>The host did not take <paramref name="failed"/>: its evidence is owed again, beside anything earned since.</summary>
@@ -204,6 +233,8 @@ public sealed class HeroSheets(TF2DescentRules rules, HostService host, IConnect
         if (!_byKey.TryGetValue(failed.SteamId, out var held))
             return;
 
+        if (failed.HostBefore is not null)
+            held.HostSheet = failed.HostBefore;
         held.Xp += failed.Drained.XpEarned;
         foreach (var (template, count) in failed.Drained.Kills)
             held.Kills[template] = held.Kills.GetValueOrDefault(template) + count;

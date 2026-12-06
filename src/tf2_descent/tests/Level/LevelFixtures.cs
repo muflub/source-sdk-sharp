@@ -75,6 +75,33 @@ public sealed record LevelFixture(string Map, int Depth, ulong Seed, byte[] Nav3
         }
         return [.. rooms.OrderBy(r => r.Name, StringComparer.Ordinal)];
     }
+
+    /// <summary>
+    /// <see cref="LibraryRooms"/> with each room's footprint and door sockets as the host fills them
+    /// from library.json (Host.Contracts 1.4, the host's LibraryManifest.SocketsOf at sdk-2.10): its
+    /// <c>sockets</c> by the tools' names (<c>east1</c>), else a one-cell room's <c>doors</c>; <c>cells</c> a side.
+    /// </summary>
+    public IReadOnlyList<RoomInfo> LibraryRoomsWithSockets()
+    {
+        using var doc = JsonDocument.Parse(LibraryJson);
+        var entries = doc.RootElement.GetProperty("rooms");
+        string[] walls = ["north", "east", "south", "west"];
+        DoorSocket Socket(string name)
+        {
+            string wall = name.TrimEnd('0', '1', '2', '3', '4', '5', '6', '7', '8', '9');
+            int side = Array.IndexOf(walls, wall);
+            Assert.True(side >= 0, $"socket '{name}' is not a wall");
+            return new DoorSocket((RoomSide)side, wall.Length == name.Length ? 0 : int.Parse(name[wall.Length..], CultureInfo.InvariantCulture));
+        }
+        return [.. LibraryRooms().Select(r =>
+        {
+            JsonElement e = entries.GetProperty(r.Name);
+            int cells = e.TryGetProperty("cells", out var c) ? c.GetInt32() : 1;
+            var named = e.TryGetProperty("sockets", out var s) ? s : e.GetProperty("doors");
+            Assert.True(cells == 1 || e.TryGetProperty("sockets", out _), $"larger room '{r.Name}' lists no sockets");
+            return r with { CellsX = cells, CellsY = cells, Sockets = [.. named.EnumerateArray().Select(x => Socket(x.GetString()!))] };
+        })];
+    }
 }
 
 /// <summary>A fact over a level this tree built; skipped, with the command to build it, when the tree has none (per-tree build output, CLAUDE.md).</summary>

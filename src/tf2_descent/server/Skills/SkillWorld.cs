@@ -18,10 +18,11 @@ public readonly record struct SkillAim(Vector Eyes, Vector Forward, Vector Right
 /// One projectile a skill fires: its TF class, the hero it is fired by, where
 /// and how fast, what its hit is worth, the team it flies for, and the weapon
 /// name its damage is dealt as (the skill's own, <see cref="SkillHits.WeaponNameOf"/>,
-/// so no carried item's attributes are read for it: R17).
+/// so no carried item's attributes are read for it: R17), and the radius its
+/// blast spreads over (the effect's <c>radius</c>; null is the TF projectile's own).
 /// </summary>
 public readonly record struct SkillShot(string ClassName, EntityHandle Owner, Vector Origin, Vector Velocity,
-                                        float Damage, int Team, string WeaponName);
+                                        float Damage, int Team, string WeaponName, float? Radius = null);
 
 /// <summary>
 /// The engine work a skill's binders do (plan_descent_logic HE6), behind one
@@ -161,6 +162,7 @@ public sealed class EngineSkillWorld(IEngineEnvironment environment, IEngineEnti
         {
             Team = shot.Team,
             WeaponName = shot.WeaponName,
+            Radius = shot.Radius,
         };
         return spawner.Spawn(in spawn)?.Handle ?? EntityHandle.None;
     }

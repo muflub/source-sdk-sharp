@@ -190,4 +190,63 @@ public sealed class HordeViewTests
         Assert.Contains(Mates(ViewOf(rig, ab)), m => m.Id == rig.Brains.BrainAt(rig.Roster.Body(b.Index)));
         Assert.Equal(HuntDecider.Node.Hold, rig.NodeOf(ab));
     }
+
+    //-------------------------------------------------------------------------
+    // A live boss's arena on the view's HUD (the coordinator's ruling of 2026-12-05, R3)
+    //-------------------------------------------------------------------------
+
+    /// <summary>Four rooms in a row, the boss's arena room 3, a soldier lent a body in room 0 and two ticks run; answers its body.</summary>
+    private static (BrainRig Rig, int Body) ArenaLevel()
+    {
+        var rig = new BrainRig(Row(4, markers: 0, boss: new Ai.Level.HordeBoss("major_crits", 3, new Ai.Level.PackMarker(At(3 * RoomSize + 200, 200), 0))));
+        int body = rig.Lend(rig.Robot(Centre(0), "soldier"));
+        rig.Tick(2);
+        return (rig, body);
+    }
+
+    [Fact]
+    public void A_view_names_the_live_bosss_arena_on_its_hud()
+    {
+        var (rig, body) = ArenaLevel();
+
+        Assert.Equal(3, HordeHud.SealedArenaOf(ViewOf(rig, body)));
+    }
+
+    [Fact]
+    public void A_view_names_no_arena_once_the_boss_is_dead()
+    {
+        var (rig, body) = ArenaLevel();
+        rig.Roster.Hurt(Enumerable.Range(0, rig.Roster.Count).Single(rig.Roster.IsBoss), 1e12);
+
+        rig.Tick();
+
+        Assert.Equal(-1, HordeHud.SealedArenaOf(ViewOf(rig, body)));
+    }
+
+    [Fact]
+    public void The_views_hud_is_one_object_while_the_boss_lives_so_a_recording_writes_it_once()
+    {
+        var (rig, body) = ArenaLevel();
+        var first = ViewOf(rig, body).GameHud;
+
+        rig.Tick();
+
+        Assert.NotNull(first);
+        Assert.Same(first, ViewOf(rig, body).GameHud);
+    }
+
+    [Fact]
+    public void A_recorded_hud_reads_back_the_arena_it_names()
+    {
+        var view = new PerceivedView(4);
+        view.SetGameHud(new RecordedGameHud(new HordeHud(17).Recorded()));
+
+        Assert.Equal(17, HordeHud.SealedArenaOf(view));
+    }
+
+    [Fact]
+    public void A_view_with_no_hud_names_no_arena()
+    {
+        Assert.Equal(-1, HordeHud.SealedArenaOf(new PerceivedView(4)));
+    }
 }

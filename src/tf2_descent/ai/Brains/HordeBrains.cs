@@ -13,7 +13,7 @@ namespace TF2.Descent.Ai.Brains;
 /// A level's robot brains on the AI core (plan_descent_logic 3.6, HO4, HO5):
 /// one <see cref="AiSession"/> of <see cref="HordeSlots.Slots"/> slots, a brain
 /// at each lent body's pool index under the lease's actor, heroes as actors at
-/// slots 50 to 53 (<see cref="HeroSlots"/>), the team layer off. The game thread
+/// slots 65 to 68 (<see cref="HeroSlots"/>), the team layer off. The game thread
 /// drives it a tick at a time, never waiting on the workers:
 ///
 /// <list type="number">
@@ -50,7 +50,7 @@ namespace TF2.Descent.Ai.Brains;
 /// <see cref="EventsDiscarded"/>, so in = processed + discarded + waiting.
 /// </para>
 /// </summary>
-public sealed class HordeBrains : IHordeSightSink
+public sealed class HordeBrains : IHordeSightSink, IHordeSideSightSink
 {
     /// <summary>The robots' team and the heroes' as the views give them (TF2's BLU and RED).</summary>
     public const int RobotTeam = 3, HeroTeam = 2;
@@ -90,6 +90,17 @@ public sealed class HordeBrains : IHordeSightSink
     private readonly int[] _mates = new int[HordeView.PackMates];
     private readonly float[] _mateDistance = new float[HordeView.PackMates];
     private int _addedCount;
+    private readonly HordeHud _openHud = new(-1);
+    private readonly HordeHud _sealedHud;
+    private readonly HordeSideSight _sideSight;
+    private readonly BodyEye[] _sideEyes;
+    private readonly RobotSide[] _sides;
+    private readonly AiVector[] _feet;
+    private readonly AiVector[] _velocities;
+    private readonly HordeHud?[] _followHud;
+    private readonly int[] _foes = new int[HordeSlots.Heroes];
+    private readonly float[] _foeDistance = new float[HordeSlots.Heroes];
+    private int _allies;
 
     public HordeBrains(AiSession session, RobotRoster roster, BodyPool pool, HordeLevel level, TF2DescentRules rules, HordeSkillMap map,
                        SkillCurves curves, HeroSlots heroes, HordeVision vision, IHordeBodyPoses poses, float tickSeconds, Body[] bodies, BodyEye[] eyes,
@@ -114,6 +125,13 @@ public sealed class HordeBrains : IHordeSightSink
         _body = bodies;
         _eyes = eyes;
         _added = new int[bodies.Length];
+        _sealedHud = new HordeHud(level.Boss?.ArenaRoom ?? -1);
+        _sideSight = HordeSideSight.For(bodies.Length - 1);
+        _sideEyes = new BodyEye[bodies.Length];
+        _sides = new RobotSide[bodies.Length];
+        _feet = new AiVector[bodies.Length];
+        _velocities = new AiVector[bodies.Length];
+        _followHud = new HordeHud?[bodies.Length];
     }
 
     /// <summary>
@@ -169,6 +187,9 @@ public sealed class HordeBrains : IHordeSightSink
     public AiSession Session => _session;
 
     public HordeVision Vision => _vision;
+
+    /// <summary>Sight between the robots of the two sides (8.6: a summoned ally and the horde's robots).</summary>
+    public HordeSideSight SideSight => _sideSight;
 
     /// <summary>The level's alert log (dev), or none.</summary>
     public HordeAlerts? Alerts => _alerts;
@@ -419,7 +440,12 @@ public sealed class HordeBrains : IHordeSightSink
             Hearing = HordeSkillMap.Extra(_curves, profile, "hearingScale"),
             NavClass = (int)HordeHulls.ClassOf(scale),
             Scaled = HordeView.Scaled(scale),
+            Side = _roster.Side(row),
         };
+        _sides[b] = s.Side;
+        if (s.Side == RobotSide.Heroes)
+            _allies++;
+        _sideSight.Drop(b, null);
         _vision.ForgetBody(b);
         _session.AddBot(actor, _roster.Seed(row), levels, home: HomeOf(row));
         BrainsAdded++;
@@ -456,11 +482,16 @@ public sealed class HordeBrains : IHordeSightSink
     private void Remove(int b)
     {
         ref Body s = ref _body[b];
+        _sideSight.Drop(b, this);   // its foes lose it now, told while it still has its actor
         _session.RemoveBot(s.Brain);
         EventsDiscarded += s.Pending;
         BrainsRemoved++;
         _vision.ForgetBody(b);
+        if (s.Side == RobotSide.Heroes)
+            _allies--;
         s = new Body();
+        _sides[b] = RobotSide.Horde;
+        _followHud[b] = null;
     }
 
     /// <summary>One tick of sight over <paramref name="lines"/> (see <see cref="HordeVision"/>).</summary>
@@ -477,8 +508,13 @@ public sealed class HordeBrains : IHordeSightSink
             }
 
             AiVector at = _poses.Position(b);
-            _eyes[b] = new BodyEye(true, at + new AiVector(0f, 0f, s.EyeHeight), _poses.Yaw(b), s.Range, s.CosHalfCone, s.RecognizeTicks, s.LostTicks,
-                                   s.Around);
+            var eye = new BodyEye(true, at + new AiVector(0f, 0f, s.EyeHeight), _poses.Yaw(b), s.Range, s.CosHalfCone, s.RecognizeTicks, s.LostTicks,
+                                  s.Around);
+            // A summoned ally hunts no hero (8.6): it has no eye for them, only for the horde's robots.
+            _eyes[b] = s.Side == RobotSide.Heroes ? default : eye;
+            _sideEyes[b] = eye;
+            _feet[b] = at;
+            _velocities[b] = s.Velocity;
         }
 
         for (int h = 0; h < _hero.Length; h++)
@@ -498,6 +534,31 @@ public sealed class HordeBrains : IHordeSightSink
         }
 
         _vision.Run(now, _eyes, _targets, lines, this);
+        if (_allies > 0)
+        {
+            for (int b = 1; b < _body.Length; b++)
+                if (!_body[b].Brain.IsValid)
+                    _sideEyes[b] = default;
+            _sideSight.Run(now, _sideEyes, _sides, _feet, _velocities, lines, this);
+        }
+    }
+
+    void IHordeSideSightSink.Gained(int body, int target, AiVector at, AiVector velocity)
+    {
+        ref Body s = ref _body[body];
+        Push(body, AiEvent.SightGained(s.Brain, new Tick((int)_now), _body[target].Brain, at, velocity, 1f));
+        if (s.Side != RobotSide.Horde)
+            return;
+        // A robot of the horde that sees a hero's ally calls its pack to it as to any contact that names no hero.
+        int room = _level.RoomAt(at);
+        Alert(s.Row, AlertCause.Sight, SoundKind.Unknown, _poses.Position(body), at, -1, true);
+        AlertPackLogged(s.Row, room >= 0 ? room : _roster.Room(s.Row), at, -1);
+    }
+
+    void IHordeSideSightSink.Lost(int body, int target, AiVector at, AiVector velocity)
+    {
+        if (_body[body].Brain.IsValid && _body[target].Brain.IsValid)
+            Push(body, AiEvent.SightLost(_body[body].Brain, new Tick((int)_now), _body[target].Brain, at, velocity));
     }
 
     /// <summary>
@@ -707,8 +768,8 @@ public sealed class HordeBrains : IHordeSightSink
             for (int b = only > 0 ? only : 1; b < (only > 0 ? only + 1 : _body.Length); b++)
             {
                 ref readonly Body s = ref _body[b];
-                if (!s.Brain.IsValid)
-                    continue;
+                if (!s.Brain.IsValid || s.Side == RobotSide.Heroes)
+                    continue;   // a sound is the horde's lead to a hero: a summoned ally follows its summoner, not his noise
                 if (!Reaches(b, sound.Room, sound.Position, sound.Reach, out float loudness, _senses.Hearing.RoomsFor(sound.Seat)))
                     continue;
                 Push(b, AiEvent.SoundHeard(s.Brain, tick, sound.Kind, sound.Position, loudness, source, -1));
@@ -729,15 +790,17 @@ public sealed class HordeBrains : IHordeSightSink
     /// sound where it stands, the hero who caused it its source (so the cry is a lead
     /// to him, and goes when he dies: the core forgets a dead hero's sounds). Earshot
     /// is the walk from the hit within the pain's or the death's reach times the
-    /// hearer's hearing.
+    /// hearer's hearing. A hit by a robot of the other side (8.6: a summoned ally's, or the horde's on an
+    /// ally) names the robot in <paramref name="attackerBody"/> as the attacker, towards where it stands.
     /// </summary>
-    public void Hit(long now, RobotId robot, int attackerSeat, float taken, bool killed, AiVector at)
+    public void Hit(long now, RobotId robot, int attackerSeat, float taken, bool killed, AiVector at, int attackerBody = 0)
     {
         _now = now;
         if (!_roster.IsLive(robot))
             return;
         var tick = new Tick((int)now);
-        ActorId attacker = attackerSeat > 0 ? _heroes.ActorOf(attackerSeat) : ActorId.None;
+        bool byRobot = attackerSeat <= 0 && attackerBody > 0 && attackerBody < _body.Length && _body[attackerBody].Brain.IsValid;
+        ActorId attacker = attackerSeat > 0 ? _heroes.ActorOf(attackerSeat) : byRobot ? _body[attackerBody].Brain : ActorId.None;
         int pack = _roster.Pack(robot.Index);
         int room = _level.RoomAt(at);
         int hurtBody = _roster.Body(robot.Index);
@@ -750,7 +813,9 @@ public sealed class HordeBrains : IHordeSightSink
             if (s.Row == robot.Index)
             {
                 AiVector dir = default;
-                if (attacker.IsValid && _hero[attacker.Slot - HordeSlots.FirstHero] is { Present: true } hero)
+                if (byRobot)
+                    dir = (_poses.Position(attackerBody) - at).Normalised();
+                else if (attacker.IsValid && _hero[attacker.Slot - HordeSlots.FirstHero] is { Present: true } hero)
                     dir = (hero.Feet - at).Normalised();
                 Push(b, AiEvent.Damaged(s.Brain, tick, attacker, taken, dir, 0));
                 Alert(s.Row, AlertCause.Damage, SoundKind.Unknown, _poses.Position(b), at, attackerSeat, true);
@@ -832,6 +897,8 @@ public sealed class HordeBrains : IHordeSightSink
         }
 
         int epoch = _paths?.Epoch ?? 0;
+        // A live boss's arena, on every view's HUD (HordeHud): one object a state, so a recording writes it only when it changes.
+        HordeHud hud = _roster.SealedArena() >= 0 ? _sealedHud : _openHud;
         AiSnapshot snap = _session.Snapshots.BeginWrite(tick);
         for (int b = 1; b < _body.Length; b++)
         {
@@ -860,17 +927,84 @@ public sealed class HordeBrains : IHordeSightSink
                                      _roster.Clip(row), line, SelfFlags.Alive | SelfFlags.Grounded, AltAmmo: epoch, Grenades: s.NavClass,
                                      Team: RobotTeam, Class: s.Class, Metal: s.Scaled);
             PerceivedView view = snap.Add(s.Brain, self);
+            view.SetGameHud(s.Side == RobotSide.Heroes ? FollowHud(b, row, hud) : hud);
+            int foes = 0;
             for (int h = 0; h < _hero.Length; h++)
             {
                 ref readonly Hero hero = ref _hero[h];
                 if (hero.Present && _vision.Holds(b, h))
+                {
                     view.AddSighted(new ActorFacts(hero.Actor, hero.Feet, hero.Velocity, HordeView.Hero(hero.Yaw), ActorActivity.None, _vision.Fraction(b, h), Team: HeroTeam));
+                    foes++;
+                }
             }
 
+            if (_allies > 0)
+                AddFoes(b, view, HordeSlots.Heroes - foes);
             AddMates(b, view);
         }
 
         return snap;
+    }
+
+    /// <summary>
+    /// The robots of the other side body <paramref name="b"/> holds sight of (<see cref="HordeSideSight"/>), the
+    /// nearest <paramref name="room"/> (the view's foe slots the heroes in sight left), nearest first, each as
+    /// a foe (<see cref="HeroTeam"/>: the view's teams are the robot's own, <see cref="HordeView"/>) with the
+    /// yaw it faces (<see cref="HordeView.Hero"/>), as a hero in sight is.
+    /// </summary>
+    private void AddFoes(int b, PerceivedView view, int room)
+    {
+        if (room <= 0)
+            return;
+        AiVector me = _body[b].LastPos;
+        int n = 0;
+        for (int c = 1; c < _body.Length; c++)
+        {
+            if (!_body[c].Brain.IsValid || !_sideSight.Holds(b, c))
+                continue;
+            float d = me.DistanceTo(_body[c].LastPos);
+            int k = n < room ? n++ : room;
+            if (k == room)
+            {
+                if (d >= _foeDistance[k - 1])
+                    continue;
+                k--;
+            }
+
+            while (k > 0 && _foeDistance[k - 1] > d)
+            {
+                _foes[k] = _foes[k - 1];
+                _foeDistance[k] = _foeDistance[k - 1];
+                k--;
+            }
+
+            _foes[k] = c;
+            _foeDistance[k] = d;
+        }
+
+        for (int i = 0; i < n; i++)
+        {
+            ref readonly Body o = ref _body[_foes[i]];
+            view.AddSighted(new ActorFacts(o.Brain, o.LastPos, o.Velocity, HordeView.Hero(_poses.Yaw(_foes[i])), ActorActivity.None, 1f, Team: HeroTeam));
+        }
+    }
+
+    /// <summary>How far a summoner moves before his ally's view is given a new HUD naming where he stands.</summary>
+    public const float FollowRefreshUnits = 32f;
+
+    /// <summary>
+    /// A summoned ally's HUD (8.6): the live boss's arena as every view's, and where its summoner stands (its home:
+    /// <see cref="RobotRoster.Post"/>, which <see cref="RobotRoster.Follow"/> moves). One object while neither
+    /// changes (the summoner within <see cref="FollowRefreshUnits"/> of the place it names), so a recording writes
+    /// it only when it moves.
+    /// </summary>
+    private HordeHud FollowHud(int b, int row, HordeHud shared)
+    {
+        AiVector at = _roster.Post(row);
+        if (_followHud[b] is { Follow: { } was } last && last.SealedArena == shared.SealedArena && was.DistanceTo(at) <= FollowRefreshUnits)
+            return last;
+        return _followHud[b] = new HordeHud(shared.SealedArena, at);
     }
 
     /// <summary>
@@ -1075,6 +1209,9 @@ public sealed class HordeBrains : IHordeSightSink
 
         /// <summary>The robot's scale as its view carries it (<see cref="HordeView.Scaled"/>).</summary>
         public int Scaled;
+
+        /// <summary>Whose side the robot fights on (8.6).</summary>
+        public RobotSide Side;
         public int Pending;
         public ActorId AppliedActor;
         public int AppliedSeq;

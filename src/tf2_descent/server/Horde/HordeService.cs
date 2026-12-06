@@ -1,5 +1,8 @@
 using SourceSharp.Abi;
+using SourceSharp.Host.Sdk;
 using SourceSharp.Server;
+
+using TF2.Descent.Server.Level;
 
 using TF2.Descent.Server.Mode;
 
@@ -7,8 +10,10 @@ namespace TF2.Descent.Server.Horde;
 
 /// <summary>
 /// The horde's life with the level (plan_descent_logic HO2). At level ready,
-/// when the Descent mode plays and the map is a level
-/// (<see cref="DescentLevelName"/>: a generated <c>tf2_descent-&lt;depth&gt;-s&lt;seed&gt;</c>,
+/// when the Descent mode plays and the map is a level (<see cref="DescentLevelName"/>:
+/// a generated <c>tf2_descent-&lt;depth&gt;-s&lt;seed&gt;</c>; or a hosted pool instance,
+/// <c>tf2_descent-&lt;depth&gt;-&lt;hash&gt;</c> (<see cref="LevelNames"/>), whose seed is
+/// Booting's: one ready before Booting answers waits for it and begins on the next tick;
 /// never the town), it asks the level source for the level, measures each pack
 /// marker's clearance (HO9), asks the party present (D11), makes the one
 /// controller, has it roll the roster through the spawn director and make the
@@ -24,8 +29,14 @@ namespace TF2.Descent.Server.Horde;
 public sealed class HordeService(IDescentModeState mode, IHordeLevelSource levels, IHordeSpawner spawner, IHordeClock clock,
                                  HordeParking parking, HordeCensus census, HordeTickTimer timer, ILog log,
                                  Director.IMarkerClearances clearances, Director.IHordeParty party, Nav.HordeNav nav)
-    : IGameLifecycle, IFrameLifecycle
+    : IGameLifecycle, IFrameLifecycle, IHostBootHook
 {
+    /// <summary>This level's seed as Booting gave it (hosted), until the level shuts down.</summary>
+    private ulong? _bootSeed;
+
+    /// <summary>A hosted level that was ready before Booting answered: its horde begins at the next tick after.</summary>
+    private string? _waiting;
+
     public const int Order = ModStages.First + 500;
 
     public int LifecycleOrder => Order;
@@ -48,10 +59,31 @@ public sealed class HordeService(IDescentModeState mode, IHordeLevelSource level
 
         if (!DescentLevelName.TryParse(mapName, out int depth, out ulong seed))
         {
-            log.Msg($"[TF2Descent/Horde] {mapName} is not a level: no horde\n");
-            return;
+            if (!LevelNames.IsLevel(mapName))
+            {
+                log.Msg($"[TF2Descent/Horde] {mapName} is not a level: no horde\n");
+                return;
+            }
+
+            if (_bootSeed is not { } booted)
+            {
+                _waiting = mapName;
+                log.Msg($"[TF2Descent/Horde] {mapName}: a hosted level; the horde waits for Booting's seed\n");
+                return;
+            }
+
+            depth = LevelNames.Depth(mapName);
+            seed = booted;
         }
 
+        Begin(mapName, depth, seed);
+    }
+
+    /// <summary>Booting answered: a hosted level's horde rolls from its instance seed.</summary>
+    public void OnBooted(BootInfo info) => _bootSeed = info.InstanceSeed;
+
+    private void Begin(string mapName, int depth, ulong seed)
+    {
         var level = levels.LevelFor(mapName, depth, seed);
         if (level is null)
         {
@@ -89,6 +121,13 @@ public sealed class HordeService(IDescentModeState mode, IHordeLevelSource level
 
     public void OnThink(float frameTime)
     {
+        // A tick after Booting, so the level's own services have heard it first.
+        if (_waiting is { } map && _bootSeed is { } seed && mode.Active)
+        {
+            _waiting = null;
+            Begin(map, LevelNames.Depth(map), seed);
+        }
+
         if (Current is not { Begun: true } controller)
             return;
 
@@ -99,7 +138,12 @@ public sealed class HordeService(IDescentModeState mode, IHordeLevelSource level
         census.Watch(controller);
     }
 
-    public void OnLevelShutdownPreEntity() => Drop();
+    public void OnLevelShutdownPreEntity()
+    {
+        Drop();
+        _bootSeed = null;
+        _waiting = null;
+    }
 
     private void Drop()
     {

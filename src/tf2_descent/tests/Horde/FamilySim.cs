@@ -60,6 +60,9 @@ internal sealed class FamilySim
     /// </summary>
     public bool Beams { get; set; } = true;
 
+    /// <summary>The HUD each view carries (<see cref="HordeHud"/>: a live boss's arena); none by default.</summary>
+    public GameHud? Hud { get; set; }
+
     public static float HealRate => (float)TheRules.Attacks.HealPerSecond(1);
 
     public static int HoldTicks => (int)TF2.Descent.Rules.Robots.RobotAttackRules.Ticks(TheRules.Attacks.Settings.Heal.HoldSeconds, 1 / Tick, 1);
@@ -156,6 +159,7 @@ internal sealed class FamilySim
                 var self = new SelfState(b.At, b.Velocity, b.Eye, (int)MathF.Ceiling(b.Life), (int)MathF.Ceiling(b.Most), b.Family, -1, line,
                                          SelfFlags.Alive | SelfFlags.Grounded, Team: HordeBrains.RobotTeam, Metal: HordeView.Scaled(b.Scale));
                 var view = snap.Add(b.Id, self);
+                view.SetGameHud(Hud);
                 foreach (var h in Heroes)
                     if (h.Seen)
                         view.AddSighted(new ActorFacts(h.Id, h.At, h.Velocity, HordeView.Hero(h.Yaw), ActorActivity.None, 1f, Team: HordeBrains.HeroTeam));

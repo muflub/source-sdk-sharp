@@ -68,11 +68,11 @@
   },
   {
     "id": "athletic", "name": "Minify", "maxRank": 5, "damageType": "blast",
-    "description": "Mends your life and makes you run faster and jump again in the air.",
+    "description": "Shrinks you, mends your life, and makes you run, shoot and reload faster and jump higher, again in the air.",
     "manaCost": { "from": 16, "to": 24 }, "cooldown": 25, "smarts": { "perRank": 10 },
     "effect": [
       { "primitive": "heal", "target": "self", "amount": { "from": 100, "to": 200 }, "sound": "Halloween.spell_athletic" },
-      { "primitive": "buff", "target": "self", "duration": { "from": 20, "to": 30 }, "conditions": [ "speed_boost", "air_dash" ] } ]
+      { "primitive": "buff", "target": "self", "duration": { "from": 20, "to": 30 }, "conditions": [ "tiny", "air_dash" ] } ]
   },
   {
     "id": "meteor_shower", "name": "Meteor Shower", "maxRank": 5, "damageType": "fire",
@@ -80,5 +80,19 @@
     "manaCost": { "from": 20, "to": 32 }, "cooldown": 12, "smarts": { "perRank": 10 },
     "effect": [
       { "primitive": "area_burst", "target": "point", "damage": { "from": 50, "to": 110 }, "radius": 200, "count": 30, "area": 400, "duration": 4, "delay": 0.6, "sound": "Halloween.spell_fireball_impact", "particle": "spell_fireball_tendril_parent_{team}" } ]
+  },
+  {
+    "id": "skeleton_horde", "name": "Skeleton Horde", "maxRank": 5, "damageType": "blast",
+    "description": "Raises three skeletons at the spot you aim at, to fight the robots beside you for thirty seconds.",
+    "manaCost": { "from": 20, "to": 32 }, "cooldown": 12, "smarts": { "perRank": 10 },
+    "effect": [
+      { "primitive": "summon", "target": "point", "template": "skeleton", "count": 3, "duration": 30, "range": 1000, "sound": "Halloween.spell_skeleton_horde_rise", "particle": "spell_pumpkin_mirv_goop_{team}" } ]
+  },
+  {
+    "id": "summon_monoculus", "name": "Summon Monoculus", "maxRank": 5, "damageType": "blast",
+    "description": "Calls the Monoculus to the spot you aim at, to rain rockets on the robots for eight seconds.",
+    "manaCost": { "from": 30, "to": 45 }, "cooldown": 20, "smarts": { "perRank": 10 },
+    "effect": [
+      { "primitive": "summon", "target": "point", "template": "monoculus", "count": 1, "duration": 8, "range": 1000, "sound": "Halloween.spell_spawn_boss", "particle": "eyeboss_death" } ]
   }
 ]

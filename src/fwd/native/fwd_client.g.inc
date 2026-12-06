@@ -2491,7 +2491,7 @@ static void *const s_ShimStandaloneClientSlots[] = {
 static const SSForwarderTable s_ShimStandaloneClientTable = { s_ShimStandaloneClientSlots, 27 };
 
 //-----------------------------------------------------------------------------
-// ShimViewClient: 33 forwarder(s) over IShimViewClient.
+// ShimViewClient: 34 forwarder(s) over IShimViewClient.
 //-----------------------------------------------------------------------------
 // void IShimViewClient::ConNPrintf( void *, int32_t, const char * )
 static void SSFwd_ShimViewClient_ConNPrintf( IShimViewClient *self, void * a0, int32_t a1, const char * a2 ) { self->ConNPrintf( a0, a1, a2 ); }
@@ -2559,6 +2559,8 @@ static int32_t SSFwd_ShimViewClient_ScreenOverlayGet( IShimViewClient *self, cha
 static int32_t SSFwd_ShimViewClient_ClientSolidEntities( IShimViewClient *self, int32_t * a0, float * a1, int32_t a2 ) { return self->ClientSolidEntities( a0, a1, a2 ); }
 // int32_t IShimViewClient::ClientClipHullToEntities( const float *, const float *, const float *, const float *, int32_t, const int32_t *, int32_t, SourceSharpMoveTraceResult * )
 static int32_t SSFwd_ShimViewClient_ClientClipHullToEntities( IShimViewClient *self, const float * a0, const float * a1, const float * a2, const float * a3, int32_t a4, const int32_t * a5, int32_t a6, SourceSharpMoveTraceResult * a7 ) { return self->ClientClipHullToEntities( a0, a1, a2, a3, a4, a5, a6, a7 ); }
+// int32_t IShimViewClient::ReadViewTarget( int32_t, int32_t, int32_t, uint8_t *, int32_t )
+static int32_t SSFwd_ShimViewClient_ReadViewTarget( IShimViewClient *self, int32_t a0, int32_t a1, int32_t a2, uint8_t * a3, int32_t a4 ) { return self->ReadViewTarget( a0, a1, a2, a3, a4 ); }
 
 static void *const s_ShimViewClientSlots[] = {
 	reinterpret_cast< void * >( &SSFwd_ShimViewClient_ConNPrintf ),
@@ -2594,9 +2596,10 @@ static void *const s_ShimViewClientSlots[] = {
 	reinterpret_cast< void * >( &SSFwd_ShimViewClient_ScreenOverlayGet ),
 	reinterpret_cast< void * >( &SSFwd_ShimViewClient_ClientSolidEntities ),
 	reinterpret_cast< void * >( &SSFwd_ShimViewClient_ClientClipHullToEntities ),
+	reinterpret_cast< void * >( &SSFwd_ShimViewClient_ReadViewTarget ),
 };
 
-static const SSForwarderTable s_ShimViewClientTable = { s_ShimViewClientSlots, 33 };
+static const SSForwarderTable s_ShimViewClientTable = { s_ShimViewClientSlots, 34 };
 
 //-----------------------------------------------------------------------------
 // ShimUserMessagesClient: 2 forwarder(s) over IShimUserMessagesClient.

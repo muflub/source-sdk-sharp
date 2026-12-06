@@ -38,7 +38,7 @@ public sealed class HordeVisionTests
         var lines = new FakeLines { Clear = (_, _) => false };   // every pair costs both its lines
         var bodies = new BodyEye[HordeSlots.LastBody + 1];
         for (int b = 1; b <= HordeSlots.LastBody; b++)
-            bodies[b] = Eye(At(10 * b, 0, 64), yaw: 90f);
+            bodies[b] = Eye(At(5 * b, 0, 64), yaw: 90f);
         var heroes = new HeroTarget[HordeSlots.Heroes];
         for (int h = 0; h < heroes.Length; h++)
             heroes[h] = Hero(At(100 * h, 500, 0));
@@ -54,7 +54,7 @@ public sealed class HordeVisionTests
             candidates = vision.CandidatesThisTick;
         }
 
-        // 49 bodies by 4 heroes, two lines each: every pair is served within ceil(2 * 196 / 32) = 13 ticks.
+        // 64 bodies by 4 heroes, two lines each: every pair is served within ceil(2 * 256 / 32) = 16 ticks.
         Assert.Equal(HordeSlots.LastBody * HordeSlots.Heroes, candidates);
         Assert.Equal(budget, maxTraces);
         Assert.InRange(vision.LongestWait, 1, (2 * candidates + budget - 1) / budget);

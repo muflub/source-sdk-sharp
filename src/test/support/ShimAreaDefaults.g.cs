@@ -469,6 +469,7 @@ internal sealed unsafe class DefaultViewClientArea : IViewClientArea
     public int ScreenOverlayGet(byte* a0, int a1) => default;
     public int ClientSolidEntities(int* a0, float* a1, int a2) => default;
     public int ClientClipHullToEntities(float* a0, float* a1, float* a2, float* a3, int a4, int* a5, int a6, MoveTraceBlob* a7) => default;
+    public int ReadViewTarget(int a0, int a1, int a2, byte* a3, int a4) => default;
 }
 
 /// <summary><see cref="IUserMessagesClientArea"/> for a test with no engine: every call answers its default.</summary>

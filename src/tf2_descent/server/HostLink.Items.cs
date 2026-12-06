@@ -153,4 +153,7 @@ public sealed partial class HostLink : IHostItems
 
     public Task<HostResult<IReadOnlyList<HostItem>>> Merge(string steamId, string fromItemId, string intoItemId) =>
         Leased(steamId, (sdk, held) => sdk.Items.Merge(held.Lease, fromItemId, intoItemId));
+
+    public Task<HostResult<IReadOnlyList<HostItem>>> ListWorldItems() =>
+        Call(async sdk => Named(await sdk.Items.ListWorldItems()));
 }

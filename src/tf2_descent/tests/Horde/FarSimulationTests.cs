@@ -329,6 +329,59 @@ public sealed class FarSimulationTests
     }
 
     //-------------------------------------------------------------------------
+    // A live boss's arena (the coordinator's ruling of 2026-12-05, R3): beyond every other leash
+    //-------------------------------------------------------------------------
+
+    /// <summary>Six rooms in a row, the boss's arena room 3; the far rig and the pack placed in room 2, next door.</summary>
+    private static (Far Far, int Pack) NextToTheArena()
+    {
+        var far = new Far(Row(6, boss: new HordeBoss("major_crits", 3, new PackMarker(At(3 * RoomSize + 200, 200), 0))));
+        int pack = Enumerable.Range(0, far.Roster.PackCount).First(p => far.Roster.PackRoom(p) == 2 && !far.Roster.IsBoss(far.Roster.PackFirst(p)));
+        Assert.Equal(3, far.Roster.SealedArena());
+        return (far, pack);
+    }
+
+    [Fact]
+    public void A_far_pack_next_to_a_live_bosss_arena_does_not_go_into_it_and_stays_home()
+    {
+        var (far, pack) = NextToTheArena();
+
+        far.Roster.AlertPack(pack, 3, Centre(3), far.Now, 0);
+        for (int t = 0; t < 40; t++) far.Tick();
+
+        Assert.Equal(AlertLevel.Calm, far.Roster.PackAlert(pack));
+        Assert.All(far.Pack(pack), i => Assert.Equal(2, far.Roster.Room(i)));
+    }
+
+    [Fact]
+    public void A_far_pack_next_to_an_arena_whose_boss_is_dead_goes_into_it()
+    {
+        var (far, pack) = NextToTheArena();
+        int boss = Enumerable.Range(0, far.Roster.Count).Single(far.Roster.IsBoss);
+        far.Roster.Hurt(boss, 1e12);
+        Assert.Equal(-1, far.Roster.SealedArena());
+
+        far.Roster.AlertPack(pack, 3, Centre(3), far.Now, 0);
+        for (int t = 0; t < 40; t++) far.Tick();
+
+        Assert.Equal(AlertLevel.Alerted, far.Roster.PackAlert(pack));
+        Assert.All(far.Pack(pack), i => Assert.Equal((3, FarActivity.Converge), (far.Roster.Room(i), far.Roster.Activity(i))));
+    }
+
+    [Fact]
+    public void A_far_pack_whose_walk_to_its_contact_would_cross_a_live_bosss_arena_stays_home()
+    {
+        // The pack's contact in room 4 is two doors from its home in room 2, within three, but the walk there enters the arena.
+        var (far, pack) = NextToTheArena();
+
+        far.Roster.AlertPack(pack, 4, Centre(4), far.Now, 0);
+        for (int t = 0; t < 40; t++) far.Tick();
+
+        Assert.Equal(AlertLevel.Calm, far.Roster.PackAlert(pack));
+        Assert.All(far.Pack(pack), i => Assert.Equal(2, far.Roster.Room(i)));
+    }
+
+    //-------------------------------------------------------------------------
     // Patrol and statuses
     //-------------------------------------------------------------------------
 

@@ -133,7 +133,7 @@ public sealed class HordeSessionTests
         var (rig, session, workers, _) = Make(inline: false, threads: 2);
         Assert.NotNull(session.Brains);
         Assert.Equal(2, workers.Pool.Alive);
-        Assert.Contains(rig.Log.Lines, l => l.Text.Contains("AI session 1: 54 slots") && l.Text.Contains("pooled, 2 threads"));
+        Assert.Contains(rig.Log.Lines, l => l.Text.Contains("AI session 1: 69 slots") && l.Text.Contains("pooled, 2 threads"));
 
         rig.Controller.End();
         Assert.Null(session.Brains);

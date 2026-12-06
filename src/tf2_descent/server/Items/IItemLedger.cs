@@ -417,6 +417,15 @@ public interface IItemLedger
     Task<LootAnswer> LootCorpse(string hero);
 
     /// <summary>
+    /// The items the host still holds on this instance's floor for <paramref name="hero"/> (dropped
+    /// for him, or for nobody) that this ledger's floor does not (plan X6: a server restarted on the
+    /// same instance starts with an empty floor), put on its floor at <paramref name="position"/>,
+    /// since the host keeps no place: <c>Items.ListWorldItems</c>. Piles are not recovered. Unhosted
+    /// the floor never outlives the process: nothing.
+    /// </summary>
+    Task<IReadOnlyList<FloorItem>> RecoverFloor(string hero, Vector position);
+
+    /// <summary>
     /// What the hero's corpse holds (WO5): the items' ids, in the order a loot takes them, and the
     /// Australium; null when the hero has no corpse, or when the ledger cannot say (hosted: the
     /// host's SDK lists no corpse).

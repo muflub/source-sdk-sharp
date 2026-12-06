@@ -186,8 +186,8 @@ public enum TakeOutcome
 /// </summary>
 [SideService(Side.Server)]
 public sealed class LootFloor(IDescentModeState mode, ILootSpawner spawner, IRoomActivity rooms, IItemLedger ledger, ILootParty party,
-                              IEngineEntities entities, IUserMessageSender sender, ClientMessages messages, ILog log)
-    : IGameLifecycle, IFrameLifecycle, IClientLifecycle
+                              IEngineEntities entities, IUserMessageSender sender, ClientMessages messages, ILevelData level, ILog log)
+    : IGameLifecycle, IFrameLifecycle, IClientLifecycle, IHeroJoinHook, IOrderedHook
 {
     /// <summary>The floor's entities a level (section 2's budget).</summary>
     public const int PoolSize = 64;
@@ -222,6 +222,12 @@ public sealed class LootFloor(IDescentModeState mode, ILootSpawner spawner, IRoo
     public int FrameOrder => Order;
 
     public int ClientLifecycleOrder => Order;
+
+    /// <summary>In the join chain after the item ledger's load (First + 7).</summary>
+    public int HookOrder => Order;
+
+    /// <summary>How far apart recovered items lie, one drop each.</summary>
+    public const float RecoveredSpacing = 20f;
 
     /// <summary>Counts levels: a take or a drop that was waiting on the ledger across a level change does nothing.</summary>
     public int Level { get; private set; }
@@ -323,6 +329,53 @@ public sealed class LootFloor(IDescentModeState mode, ILootSpawner spawner, IRoo
 
         Refill();
         return folded;
+    }
+
+    //-------------------------------------------------------------------------
+    // Recovery (plan X6)
+    //-------------------------------------------------------------------------
+
+    /// <summary>A hero's join (hosted: his lease held) recovers what the host still holds on this floor for him (<see cref="Recover"/>).</summary>
+    public void OnHeroJoined(int entIndex, string steamId) => _ = Recover(steamId, entIndex);
+
+    /// <summary>
+    /// Puts back on the floor what the host still holds on this instance's floor for
+    /// <paramref name="hero"/> in client slot <paramref name="player"/> and this floor does not
+    /// (<see cref="IItemLedger.RecoverFloor"/>: a server restarted on the same instance starts with
+    /// an empty floor), one drop an item, side by side from the level's first arrival point (the
+    /// host keeps no place), else from where the hero stands. Answers the drops placed: none
+    /// unhosted, off the Descent mode, with no place to put them, or when the level ended while the
+    /// host answered.
+    /// </summary>
+    public async Task<int> Recover(string hero, int player)
+    {
+        if (!mode.Active)
+            return 0;
+        Vector at;
+        if (level.Current is { Arrivals: { IsDefaultOrEmpty: false } arrivals })
+            at = arrivals[0].Position;
+        else if (party.Origin(player) is { } origin)
+            at = origin;
+        else
+            return 0;
+
+        int levelAt = Level;
+        try
+        {
+            var items = await ledger.RecoverFloor(hero, at);
+            if (Level != levelAt)
+                return 0;
+            int placed = 0;
+            for (int i = 0; i < items.Count; i++)
+                if (Place(at + new Vector(i * RecoveredSpacing, 0f, 0f), [new LootShare(hero, player, items[i], 0)]) is not null)
+                    placed++;
+            return placed;
+        }
+        catch (Exception e) when (e is not OutOfMemoryException)
+        {
+            log.Warning($"[TF2Descent/Loot] the floor's items for {hero} were not recovered: {e.GetType().Name}: {e.Message}\n");
+            return 0;
+        }
     }
 
     //-------------------------------------------------------------------------

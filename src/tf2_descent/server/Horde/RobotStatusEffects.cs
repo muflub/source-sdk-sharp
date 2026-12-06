@@ -315,8 +315,8 @@ public sealed class RobotStatusEffects(IHordeCurrent horde, IEntityDirectory dir
     private (HordeController Controller, RobotBody Body, int Row)? Resolve(EntityHandle entity)
     {
         if (horde.Current is not { Roster: { } roster } c || directory.Get(entity) is not RobotBody { Parked: false } body
-            || !roster.IsLive(body.Robot) || roster.State(body.Robot.Index) != RobotState.Embodied)
-            return null;
+            || !roster.IsLive(body.Robot) || roster.State(body.Robot.Index) != RobotState.Embodied || roster.IsAlly(body.Robot.Index))
+            return null;   // a summoned ally is no robot to a hero's skill (8.6): nothing a hero casts lands on it
         return (c, body, body.Robot.Index);
     }
 

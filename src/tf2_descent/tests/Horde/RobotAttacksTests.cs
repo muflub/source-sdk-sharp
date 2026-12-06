@@ -540,4 +540,18 @@ public sealed class RobotAttacksTests
         Assert.Equal(0, rig.Attacks.AsksLeft(body.Index));
         Assert.Equal(0, rig.Attacks.RefusedAll(AttackRefusal.Cooling));
     }
+
+    /// <summary>The pool's last body (64: horde.json's 63 and the boss) has its own row in the hands'
+    /// per-body tables, which are indexed by body number (a 64-entry table left it out: the boss of a
+    /// full pool never attacked, found when the pool grew to 64 on 2026-12-05).</summary>
+    [Fact]
+    public void The_pools_last_body_number_has_its_own_row_in_the_hands_tables()
+    {
+        var rig = new AttackRig();
+
+        rig.Attacks.AskByHand(64, 3);
+
+        Assert.Equal(3, rig.Attacks.AsksLeft(64));
+        Assert.Equal(0, rig.Attacks.AsksLeft(65));
+    }
 }

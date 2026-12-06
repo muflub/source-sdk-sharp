@@ -250,7 +250,7 @@ internal sealed class FurnitureRig
         LootSpawner = new RigLootSpawner(Registry) { EdictCount = 0 };
         Ledger = new InMemoryItemLedger(Rules, new NoLedgerHooks(), new StartingKit(Rules));
         var used = ledger?.Invoke(Ledger) ?? Ledger;   // a fact may see what the service asks of the ledger
-        Floor = new LootFloor(Mode, LootSpawner, Rooms, used, Party, Engine, Engine, new ClientMessages(Engine), Log);
+        Floor = new LootFloor(Mode, LootSpawner, Rooms, used, Party, Engine, Engine, new ClientMessages(Engine), Level, Log);
         Service = new FurnitureService(Mode, Level, Rules, Spawner, Rooms, World, Heroes, used, Floor, new RigGround(), Buffs, Parking,
             Hazards, new ClientMessages(Engine), Log, Automap, Parties, Breaks);
         World.IsParked = Parking.IsParked;

@@ -20,8 +20,11 @@ namespace TF2.Descent.Ai.Embodiment;
 /// <item><b>Claimants</b> are far robots (and a waking room's sleepers) within the wake distance
 /// of a hero, and a far robot queued at a door a hero sees through at any distance (it can go no
 /// further bodiless; live on level 5's maze a hero's PVS reached past the wake distance and a
-/// queued pack waited out its alert there), ranked: same room as a hero, then a pack alerted to a hero, then nearer by
-/// room-graph distance; at the same rung and distance a champion first, then the lower row.</item>
+/// queued pack waited out its alert there), ranked: a robot whose home is a live boss's arena first
+/// (<see cref="RobotRoster.SealedArena"/>: the boss's adds, the arena's own packs; the coordinator's
+/// ruling of 2026-12-05, R3), then a hero's summoned ally (8.6), then same room as a hero, then a pack
+/// alerted to a hero, then nearer by room-graph distance; at the same rung and distance a champion first,
+/// then the lower row. A summoned ally takes its body in view (it is seen arriving) and is never demoted.</item>
 /// <item><b>Demotion.</b> No hero within the wake distance and none in sight for
 /// <see cref="HordeSettings.DemoteDelaySeconds"/>. Under pressure, a claimant with no free body
 /// takes the lowest-ranked unseen body that ranks below it.</item>
@@ -47,6 +50,7 @@ public sealed class EmbodimentRules
     private readonly long[] _holdKey;       // per body holder
     private readonly int[] _holdRow;
     private readonly bool[] _holdSeen;
+    private int _arena = -1;                // this decision's live boss arena, -1 for none
 
     public EmbodimentRules(HordeSettings settings, HordeLevel level, long demoteTicks, long sleepTicks, int[] heroDistance, int[] bodiesIn,
         bool[] free, long[] claimKey, int[] claimRow, long[] holdKey, int[] holdRow, bool[] holdSeen)
@@ -97,6 +101,7 @@ public sealed class EmbodimentRules
     {
         orders.Clear();
         HeroDistances(heroes);
+        _arena = roster.SealedArena();
         int wake = _settings.WakeRooms;
 
         Array.Clear(_bodiesIn);
@@ -129,7 +134,8 @@ public sealed class EmbodimentRules
             if (state != RobotState.Embodied) continue;
             bool boss = roster.BossAt(i);
             bool seen = sight.CanSee(roster.PositionRef(i));
-            if (!seen && !(boss && HeroIn(heroes, roster.HomeRoom(i))) && roster.LastNear(i) <= now - _demoteTicks)
+            // An ally follows its summoner and is never sent away bodiless (8.6): it holds its body until it dies.
+            if (!seen && !roster.AllyAt(i) && !(boss && HeroIn(heroes, roster.HomeRoom(i))) && roster.LastNear(i) <= now - _demoteTicks)
             {
                 orders.Add(HordeOrder.Demote(roster.Id(i), body));
                 _free[body] = true;
@@ -176,7 +182,7 @@ public sealed class EmbodimentRules
         for (int c = 0; c < claims; c++)
         {
             int i = _claimRow[c];
-            if (sight.CanSee(roster.PositionRef(i))) continue;   // never in view
+            if (!roster.AllyAt(i) && sight.CanSee(roster.PositionRef(i))) continue;   // never in view (an ally is seen arriving, 8.6)
             while (nextFree <= pool.PoolBodies && !_free[nextFree]) nextFree++;
             if (nextFree <= pool.PoolBodies)
             {
@@ -194,14 +200,18 @@ public sealed class EmbodimentRules
     }
 
     /// <summary>
-    /// A robot's rank, lower first: the rung (0 same room as a hero, 1 its pack alerted to a
-    /// hero, 2 the rest), then room-graph distance to the nearest hero, then champion before
-    /// ordinary, then the row. Every robot has its own rank, so the order is total.
+    /// A robot's rank, lower first: the rung (0 its home is the live boss arena of the last
+    /// <see cref="Decide"/>, 1 a hero's summoned ally (8.6: just after the arena's own robots), 2 same
+    /// room as a hero, 3 its pack alerted to a hero, 4 the rest), then room-graph distance to the nearest
+    /// hero, then champion before ordinary, then the row. Every robot has its own rank, so the order is total.
     /// </summary>
     public long Rank(RobotRoster roster, int i)
     {
         int d = _heroDistance[roster.RoomRef(i)];
-        long rung = d == 0 ? 0 : roster.PackAlertedToHero(roster.PackAt(i)) ? 1 : 2;
+        long rung = _arena >= 0 && roster.HomeRoom(i) == _arena ? 0
+            : roster.AllyAt(i) ? 1
+            : d == 0 ? 2
+            : roster.PackAlertedToHero(roster.PackAt(i)) ? 3 : 4;
         long distance = Math.Min(d, 0xFFFF);
         long ordinary = roster.ChampionAt(i) ? 0 : 1;
         return (rung << 48) | (distance << 32) | (ordinary << 31) | (uint)i;

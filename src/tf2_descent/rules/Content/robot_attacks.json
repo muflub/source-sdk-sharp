@@ -41,6 +41,12 @@
       "damageType": "bullet" },
     { "id": "tank_track", "kind": "melee", "intervalSeconds": 60, "windupSeconds": 0, "damageShare": 0, "clip": 0, "reloadSeconds": 0,
       "pellets": 1, "spreadDegrees": 0, "rangeUnits": 0, "hullUnits": 1, "coneDegrees": 0, "projectile": "", "speed": 0,
+      "damageType": "blast" },
+    { "id": "skeleton_claw", "kind": "melee", "intervalSeconds": 1.0, "windupSeconds": 0, "damageShare": 1, "clip": 0, "reloadSeconds": 0,
+      "pellets": 1, "spreadDegrees": 0, "rangeUnits": 0, "hullUnits": 18, "coneDegrees": 0, "projectile": "", "speed": 0,
+      "damageType": "bullet" },
+    { "id": "monoculus_rockets", "kind": "projectile", "intervalSeconds": 0.3, "windupSeconds": 0, "damageShare": 1, "clip": 3, "reloadSeconds": 0.5,
+      "pellets": 1, "spreadDegrees": 0, "rangeUnits": 0, "hullUnits": 0, "coneDegrees": 0, "projectile": "tf_projectile_rocket", "speed": 1100,
       "damageType": "blast" }
   ]
 }

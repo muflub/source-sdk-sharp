@@ -134,7 +134,7 @@ public static class DescentRooms
 
         string library = LibraryName(depth);
         Put(library + ".vmf", Library(depth, rooms).Build().Write());
-        Put("library.json", LibraryManifestWriter.Write(library, rooms));
+        Put("library.json", LibraryManifestWriter.Write(library, rooms, depth));
         return written;
     }
 

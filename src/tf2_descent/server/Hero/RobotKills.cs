@@ -84,7 +84,9 @@ public sealed class HordeKillRoster(HordeService horde) : IKillRoster
 /// </list>
 ///
 /// A row is told once by its <see cref="RobotId"/> (row and serial), whichever
-/// way it is found first. The kill number restarts with each level's roster.
+/// way it is found first. The kill number restarts with each level's roster. A
+/// summoned ally's death or end (plan_descent_logic 8.6) is no kill: it is logged
+/// and told to no hook, so it pays no XP and drops no loot.
 /// </summary>
 [SideService(Side.Server)]
 public sealed class RobotKills(IKillRoster horde, IEntityDirectory directory, IEngineEntities entities,
@@ -161,6 +163,14 @@ public sealed class RobotKills(IKillRoster horde, IEntityDirectory directory, IE
         var id = roster.Id(i);
         if (!_told.Add(id))
             return;
+
+        if (roster.IsAlly(i))
+        {
+            // A summoned ally's end (8.6) pays for nothing: no XP, no loot, no bestiary kill, no kill number.
+            log.Msg(System.FormattableString.Invariant(
+                $"[TF2Descent/Kills] {id} {roster.Template(i)}, player {roster.Summoner(i)}'s ally, is gone at ({at.X:0} {at.Y:0} {at.Z:0}): no kill\n"));
+            return;
+        }
 
         var kill = new RobotKill(_next++, id, roster.Template(i), roster.MonsterLevel(i), roster.Scale(i), roster.Affixes(i),
                                  roster.IsBoss(i), roster.Stats(i), at, killer, attacker);

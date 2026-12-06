@@ -134,6 +134,9 @@ public abstract class ItemLedgerBase : IItemLedger
 
     public abstract Task<LootAnswer> LootCorpse(string hero);
 
+    /// <summary>Nothing to recover: only the host's floor outlives the process (<see cref="HostedItemLedger"/>).</summary>
+    public virtual Task<IReadOnlyList<FloorItem>> RecoverFloor(string hero, Vector position) => Task.FromResult<IReadOnlyList<FloorItem>>([]);
+
     /// <summary>What the hero's corpse holds; null when the ledger cannot say (the hosted ledger: the SDK lists no corpse).</summary>
     public virtual LedgerCorpse? Corpse(string hero) => null;
 
