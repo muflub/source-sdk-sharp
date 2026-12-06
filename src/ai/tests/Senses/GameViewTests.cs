@@ -52,6 +52,10 @@ public sealed class GameViewTests
 
         public bool Solid(EntityHandle viewer, EntityHandle them) => Solids(viewer, them);
 
+        public Func<EntityHandle, bool> Smoke { get; set; } = _ => false;
+
+        public bool Disguising(EntityHandle viewer, EntityHandle them) => Smoke(them);
+
         public void Things(List<ThingRead> into)
         {
             into.Clear();
@@ -67,6 +71,8 @@ public sealed class GameViewTests
         }
 
         public bool Frozen(EntityHandle bot) => false;
+
+        public HitFeedback HitShown(EntityHandle attacker, EntityHandle victim, bool critical) => HitFeedback.Shown;
     }
 
     /// <summary>HL2MP's game with a scripted view.</summary>
@@ -163,17 +169,163 @@ public sealed class GameViewTests
     [Fact]
     public void ADrawingThatChangesInSightIsALossAndAGainAndEverythingNamesTheNewActor()
     {
-        ActorId real = _pass.ActorIn(2), alias = ActorId.Alias(2, 1);
+        ActorId real = _pass.ActorIn(2), alias = InPersonsName(ActorId.Alias(2, 1));
         Assert.Equal(real, _builder.Shown.Told(AiEvent.SightGained(_bot.Id, new Tick(_tick), real, default, default, 1f), PlayerOf).Other);
         Assert.Empty(Told());   // the control: nothing changed, nothing told
 
-        _view.Shown = (_, _, _) => alias;
+        _view.Shown = (_, _, _) => Bare(alias);
         List<AiEvent> changed = Told();
-        Assert.Equal([(AiEventKind.SightLost, real), (AiEventKind.SightGained, alias)], changed.Select(e => (e.Kind, e.Other)));
+        Assert.Equal([(AiEventKind.SightLost, real), (AiEventKind.SightGained, alias), (AiEventKind.SeenDisguising, alias)], changed.Select(e => (e.Kind, e.Other)));
         Assert.Equal(alias, Assert.Single(Build().Sighted.ToArray()).Id);
         Assert.Equal(alias, _builder.Shown.Told(AiEvent.SoundHeard(_bot.Id, new Tick(_tick), SoundKind.Footstep, default, 1f, real, -1), PlayerOf).Other);
         Assert.Equal(alias, _builder.Shown.Told(AiEvent.SightLost(_bot.Id, new Tick(_tick), real, default, default), PlayerOf).Other);
         Assert.Equal(ActorId.None, _builder.Shown.HeldFor(1, 2));
+    }
+
+    /// <summary>The player in slot 2 is a person (a human's actor): an alias in his name carries his mark, as ShownActors draws it.</summary>
+    private static ActorId InPersonsName(ActorId alias) => alias with { Serial = alias.Serial | ActorDirectory.HumanSerialBit };
+
+    private static ActorId Bare(ActorId shown) => shown with { Serial = shown.Serial & ~ActorDirectory.HumanSerialBit };
+
+    /// <summary>
+    /// Review r3-spy finding 2: an alias drawn under a person's name carries the person's mark (the role deal reads a person
+    /// by it), and one drawn under a bot's name does not: the game's alias is the same, the name's player differs.
+    /// </summary>
+    [Fact]
+    public void AnAliasInAPersonsNameCarriesTheMarkAndInABotsNameNot()
+    {
+        Assert.NotEqual(0, _pass.ActorIn(2).Serial & ActorDirectory.HumanSerialBit);
+        Assert.Equal(0, _bot.Id.Serial & ActorDirectory.HumanSerialBit);
+        TickAt(_tick++);
+        _view.Shown = (_, _, _) => ActorId.Alias(2, 1);
+        Assert.Equal(InPersonsName(ActorId.Alias(2, 1)), _builder.Shown.ShownAs(_bot.Player, _them.Handle, _pass.ActorIn(2)));
+        _view.Shown = (_, _, _) => ActorId.Alias(_bot.Id.Slot, 1);
+        Assert.Equal(ActorId.Alias(_bot.Id.Slot, 1), _builder.Shown.ShownAs(_bot.Player, _them.Handle, _pass.ActorIn(2)));
+    }
+
+    /// <summary>
+    /// A disguise put on in sight is watched (stock's RealizeSpy on TF_COND_DISGUISING in sight): the turn into an alias, and
+    /// from one alias into another (a re-dress), each tell the new actor seen disguising. The control: the turn back into the
+    /// real player (the disguise dropped) tells none.
+    /// </summary>
+    [Fact]
+    public void ADrawingTurnedInSightIntoAnotherIsSeenDisguisingAndTheDroppedOneIsNot()
+    {
+        ActorId real = _pass.ActorIn(2), first = InPersonsName(ActorId.Alias(2, 1)), second = InPersonsName(ActorId.Alias(2, 2));
+        _builder.Shown.Told(AiEvent.SightGained(_bot.Id, new Tick(_tick), real, default, default, 1f), PlayerOf);
+        _view.Shown = (_, _, _) => Bare(first);
+        Assert.Single(Told(), e => e.Kind == AiEventKind.SeenDisguising && e.Other == first);
+        _view.Shown = (_, _, _) => Bare(second);
+        Assert.Single(Told(), e => e.Kind == AiEventKind.SeenDisguising && e.Other == second);
+        _view.Shown = (_, _, r) => r;
+        List<AiEvent> dropped = Told();
+        Assert.Contains(dropped, e => e.Kind == AiEventKind.SightGained && e.Other == real);
+        Assert.DoesNotContain(dropped, e => e.Kind == AiEventKind.SeenDisguising);
+        Assert.Equal(2, _builder.Shown.Redresses);
+    }
+
+    /// <summary>
+    /// Review r3-spy-2 finding 3: the name's slot changing hands (its person goes, a bot takes it) changes an alias only by
+    /// its person mark, which is no new drawing: no loss, no gain, no disguising seen, and the view keeps the actor told.
+    /// The control: another alias in the same name is a change.
+    /// </summary>
+    [Fact]
+    public void AnAliasThatLosesOnlyItsPersonMarkIsNoChange()
+    {
+        // The Spy (slot 2) wears the name of slot 3's player, a person standing out of the way.
+        SenseWorld.Player named = _w.Add(3, new AiVector(-3000f, 0f, 0f));
+        ActorId real = _pass.ActorIn(2);
+        _builder.Shown.Told(AiEvent.SightGained(_bot.Id, new Tick(_tick), real, default, default, 1f), PlayerOf);
+        _view.Shown = (_, them, r) => them == _them.Handle ? ActorId.Alias(3, 1) : r;
+        Changes(_tick++);
+        ActorId held = _builder.Shown.HeldFor(1, 2);
+        Assert.Equal(InPersonsName(ActorId.Alias(3, 1)), held);
+
+        // Slot 3 changes hands: the quota's bot is in it now, so the alias loses its mark; nothing a player sees changed.
+        var asBot = new SensedBot(new ActorId(3, 5), named.Handle, Eyes);
+        List<AiEvent> told = Changes(_tick++, asBot);
+        Assert.Equal(ActorId.Alias(3, 1), _builder.Shown.ShownAs(_bot.Player, _them.Handle, real));
+        Assert.DoesNotContain(told, e => e.Kind is AiEventKind.SightLost or AiEventKind.SightGained or AiEventKind.SeenDisguising);
+        Assert.Equal(held, _builder.Shown.HeldFor(1, 2));
+
+        // The control: another disguise in the same name is a change.
+        _view.Shown = (_, them, r) => them == _them.Handle ? ActorId.Alias(3, 2) : r;
+        Assert.Contains(Changes(_tick++, asBot), e => e.Kind == AiEventKind.SightGained);
+    }
+
+    /// <summary>The changes Refresh tells at <paramref name="tick"/>, with <paramref name="others"/> among the living as bots.</summary>
+    private List<AiEvent> Changes(int tick, params SensedBot[] others)
+    {
+        var changes = new List<AiEvent>();
+        _pass.Run(new Tick(tick), 0.015f, [_bot], _w.Living([_bot, .. others]), []);
+        _builder.Shown.Refresh(new Tick(tick), [_bot], _pass, changes);
+        return changes;
+    }
+
+    /// <summary>
+    /// A new level clears who was a person (the tick goes back): a slot's mark is the new level's player's. The control is
+    /// the same refresh without the tick going back, which keeps it.
+    /// </summary>
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public void ANewLevelClearsThePersonMarks(bool newLevel, bool marked)
+    {
+        _view.Shown = (_, _, _) => ActorId.Alias(2, 1);
+        TickAt(5000);                                               // slot 2 seen living as a person
+        _them.Alive = false;                           // not living on the next refresh: nothing re-notes it
+        Changes(newLevel ? 10 : 5001);
+        Assert.Equal(marked, (_builder.Shown.ShownAs(_bot.Player, _them.Handle, _pass.ActorIn(2)).Serial & ActorDirectory.HumanSerialBit) != 0);
+    }
+
+    /// <summary>
+    /// Review r3-spy-2 finding 5: a disguise held in sight that dies is told dead under the alias the bot took it for (the
+    /// game's feed names the Spy, not the name he wore), and is held no more. The control: a real player held in sight who
+    /// dies is left to the game's feed.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ADisguiseHeldInSightThatDiesIsToldDeadUnderItsAlias(bool disguised)
+    {
+        ActorId real = _pass.ActorIn(2), alias = InPersonsName(ActorId.Alias(2, 1));
+        _builder.Shown.NotePersons(_pass);
+        if (disguised)
+            _view.Shown = (_, _, _) => Bare(alias);
+        _builder.Shown.Told(AiEvent.SightGained(_bot.Id, new Tick(_tick), real, default, default, 1f), PlayerOf);
+        TickAt(_tick++);
+        _them.Alive = false;
+        List<AiEvent> told = Changes(_tick++);
+        if (disguised)
+        {
+            Assert.Single(told, e => e.Kind == AiEventKind.KillFeed && e.Other == alias);
+            Assert.Equal(ActorId.None, _builder.Shown.HeldFor(1, 2));
+        }
+        else
+        {
+            Assert.DoesNotContain(told, e => e.Kind == AiEventKind.KillFeed);
+        }
+    }
+
+    /// <summary>
+    /// The smoke round a held disguise is seen putting a disguise on (stock's RealizeSpy on TF_COND_DISGUISING in sight):
+    /// told SeenDisguising while it goes on, at most once a half second. The controls: no smoke, none; the smoke round a
+    /// body the bot takes for himself (not an alias), none.
+    /// </summary>
+    [Fact]
+    public void TheSmokeRoundAHeldDisguiseIsSeenDisguising()
+    {
+        ActorId real = _pass.ActorIn(2), alias = InPersonsName(ActorId.Alias(2, 1));
+        _builder.Shown.Told(AiEvent.SightGained(_bot.Id, new Tick(_tick), real, default, default, 1f), PlayerOf);
+        _view.Smoke = _ => true;
+        Assert.DoesNotContain(TickAt(_tick++), e => e.Kind == AiEventKind.SeenDisguising);   // himself: no news
+        _view.Smoke = _ => false;
+        _view.Shown = (_, _, _) => Bare(alias);
+        TickAt(_tick++);                                                                      // the alias held (its own change told)
+        Assert.DoesNotContain(TickAt(_tick++), e => e.Kind == AiEventKind.SeenDisguising);   // no smoke
+        _view.Smoke = _ => true;
+        Assert.Single(TickAt(_tick++), e => e.Kind == AiEventKind.SeenDisguising && e.Other == alias);
+        Assert.Equal(1, _builder.Shown.Smokes);
     }
 
     [Fact]
@@ -227,6 +379,22 @@ public sealed class GameViewTests
         _view.All.Add(Rocket(1, new AiVector(300, 0, 40)));
         _w.Occluder(new AiVector(150, -100, -10), new AiVector(166, 100, 300), SenseWorld.Solid);
         Assert.Equal(0, Build().ThingCount);
+    }
+
+    /// <summary>
+    /// A thing the game says the bot knows wherever it is (TF2: his own sticky, the user's ruling of 2026-11-26) is in his
+    /// view behind a wall, behind him and outside his PVS; the same thing known to another player is not.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AThingKnownToTheBotIsInItsViewWhereverItIs(bool his)
+    {
+        ThingRead sticky = Rocket(1, new AiVector(-300, 0, 40)) with { KnownTo = his ? _bot.Player.EntryIndex : _bot.Player.EntryIndex + 1 };
+        _view.All.Add(sticky);
+        _w.Occluder(new AiVector(-166, -100, -10), new AiVector(-150, 100, 300), SenseWorld.Solid);
+        _w.Pvs = (_, _, _) => false;
+        Assert.Equal(his ? 1 : 0, Build().ThingCount);
     }
 
     [Fact]
@@ -285,14 +453,18 @@ public sealed class GameViewTests
         Assert.Same(objectives, copy.Objectives);
     }
 
-    /// <summary>The wiring: the HUD's game rows are asked by the bot's HUD, a player's drawing by the snapshot builder, and nothing else asks.</summary>
+    /// <summary>
+    /// The wiring: the HUD's game rows are asked by the bot's HUD, a player's drawing by the snapshot builder, a thing's by the
+    /// thing sight and by the hit sense (a building the bot's hit showed: lane r3hit), and nothing else asks.
+    /// </summary>
     [Fact]
     public void TheHudAndTheBuilderAskTheGameWhatItDraws()
     {
         System.Reflection.Assembly[] binding = [typeof(VisionPass).Assembly];
         Assert.Equal([typeof(EngineBotHud).FullName!], IlCallCensus.Callers(m => m.DeclaringType == typeof(IBotGameView) && m.Name == nameof(IBotGameView.Hud), binding));
         Assert.Equal([typeof(SnapshotBuilder).FullName!], IlCallCensus.Callers(m => m.DeclaringType == typeof(IBotGameView) && m.Name == nameof(IBotGameView.Render), binding));
-        Assert.Equal([typeof(ThingSight).FullName!], IlCallCensus.Callers(m => m.DeclaringType == typeof(IBotGameView) && m.Name == nameof(IBotGameView.RenderThing), binding));
+        Assert.Equal([typeof(HitSense).FullName!, typeof(ThingSight).FullName!],
+                     IlCallCensus.Callers(m => m.DeclaringType == typeof(IBotGameView) && m.Name == nameof(IBotGameView.RenderThing), binding));
     }
 
     /// <summary>The vision and the changes at <paramref name="tick"/>, the vision's events told first (AiSenses' order).</summary>
@@ -343,8 +515,9 @@ public sealed class GameViewTests
     public void ARefreshTellsATouchOnlyOfABodyTheGameCallsSolid()
     {
         _them.Origin = new AiVector(40f, 0f, 0f);
-        ActorId real = _pass.ActorIn(2), alias = ActorId.Alias(2, 1);
-        _view.Shown = (_, _, _) => alias;
+        ActorId real = _pass.ActorIn(2), alias = InPersonsName(ActorId.Alias(2, 1));
+        _view.Shown = (_, _, _) => Bare(alias);
+        _builder.Shown.NotePersons(_pass);   // as each sense tick does before anything is told
         _builder.Shown.Told(AiEvent.SightGained(_bot.Id, new Tick(_tick), real, default, default, 1f), PlayerOf);
         Assert.DoesNotContain(TickAt(_tick++), e => e.Kind == AiEventKind.Bumped);
         _view.Solids = (_, _) => true;

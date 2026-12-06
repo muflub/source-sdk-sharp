@@ -95,6 +95,26 @@ public unsafe class PlayerShadowTests
         Assert.Equal(0, _queue.Depth(handle));
     }
 
+    /// <summary>
+    /// CBasePlayer::Spawn's SetCollisionGroup( COLLISION_GROUP_PLAYER ) (player.cpp:5134): the group the game rules'
+    /// player arms read. Left in COLLISION_GROUP_NONE, a TF2 grenade's solver met every player on his box.
+    /// </summary>
+    [Fact]
+    public void SpawningPutsThePlayerInThePlayersGroup()
+    {
+        var engine = Rig();
+        var player = new SsPlayer(engine, engine, TestServices.Impacts(engine), TestServices.Fluid(), TestServices.InfiniteAux(), TestServices.PrintDamage(),
+                                shadows: new RecordingPlayerShadows(engine));
+        player.BindAreas(TestServices.Areas(engine));
+        player.State.BindLocal();
+
+        player.OnSpawn();
+
+        EngineCall? set = engine.Last("EntityPhysics.SetCollisionGroup");
+        Assert.True(set is not null, "the spawn set no collision group");
+        Assert.Equal(CollisionGroup.Player, set!.Value.ArgAs<CollisionGroup>(1));
+    }
+
     [Fact]
     public void SpawningAsksForAPhysicsShadow()
     {
@@ -412,7 +432,7 @@ public unsafe class PlayerShadowTests
             Path.Combine(RepoLayout.SdkTree, "src", "sourcesharp", "managed",
                          "SourceSharp.Server.Interop", "PlayerCommandQueue.cs")));
 
-        int stage2 = loop.IndexOf("runMove(player, i, 2, in cmd);", StringComparison.Ordinal);
+        int stage2 = loop.IndexOf("runMove(player, i, StageFinish, in cmd);", StringComparison.Ordinal);
         int step = loop.IndexOf("Shadow.Step(side, player, i, shadowEnabled);", StringComparison.Ordinal);
 
         Assert.True(stage2 >= 0, "stage 2 is still driven from the managed loop");

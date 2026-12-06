@@ -178,6 +178,8 @@ public sealed class TFWeaponTypes : IWeaponTypeSource
             "tf_weapon_rocketlauncher_fireball",
             // The Wrap Assassin: the scout's bat with a ball of its own (CTFBat_Giftwrap).
             TFWeaponNames.Name(TFWeaponId.BatGiftwrap).ToLowerInvariant(),
+            // The Sandman (items_working.tsv:44), its parent CTFBat_Wood: the same ball, the stun ball's.
+            TFWeaponNames.Name(TFWeaponId.BatWood).ToLowerInvariant(),
             // The Half-Zatoichi (items_working.tsv:357) the same way: the
             // soldier's and demoman's unlock, held as the loadout item whose
             // class is the katana's own row.

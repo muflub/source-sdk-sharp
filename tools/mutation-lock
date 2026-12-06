@@ -1,0 +1,278 @@
+#!/usr/bin/env python3
+"""One lock for a tree's mutants and its builds: bin/mutation.lock.
+
+A mutation harness writes a mutant into a source file, builds and runs the facts, and restores the file. A build that
+starts in that window compiles the mutant into the DLLs a game then runs (lane r3snp's build B2 was made with a mutant
+in TFSniper.cs, review r3-snp finding 1). So each holds this tree's lock while it works: tools/mutate-managed,
+tools/mutate-native and tools/ai-mutations for the whole of a mutant's life, the build (tools/build/buildsourcesharp,
+so `make debug`) while it builds. Whichever comes second waits, and says what it waits for.
+
+  tools/mutation-lock run [--say WHAT] [--timeout S] [--build-apart] -- CMD ARGS...   run CMD holding the lock
+  tools/mutation-lock --self-test
+
+A harness runs with --build-apart (tools/mutate-managed, tools/mutate-native and tools/ai-mutations do; a lane's own
+harness must too): its CMD gets SourceSharpConfig=mutants, which MSBuild reads as the property Directory.Build.props
+names every managed output by, so its builds and test legs write bin/mutants/..., never the game dirs
+bin/<config>/bin/managed a game copies at launch (lane r5fast: a test build there left a mutant DLL deployed after the
+source was restored, and a batch played it). And the wrapper hashes every deployed DLL and .so (bin/<config>/bin/managed,
+bin/<config>/bin/linux64, every config but mutants) before and after CMD: any that changed is named and the run fails
+(exit 76) whatever CMD returned, so a harness that still writes there is caught, not trusted.
+
+The lock is flock(2) on bin/mutation.lock in the tree this script is in (from its own location, never a worktree path),
+so it dies with its holder. CMD runs with SS_MUTATION_LOCK_HELD=1 in its environment, and a run under a holder does not
+take the lock again: a harness's own build (or `make debug` inside a held run) goes on at once. --timeout S gives up
+after S seconds (exit 75) where the default waits as long as it takes.
+
+Wired: tools/mutate-managed, tools/mutate-native, tools/ai-mutations and tools/build/buildsourcesharp. NOT covered:
+- a harness run without --build-apart (its builds write the game dirs as any build does);
+- a native mutant's build: CMake does not read SourceSharpConfig, so it builds in the farm's tree as ever; the
+  deployed-hash check fails such a run if it relinked a deployed library;
+- a test leg (`make ai-test`, `make managed-test`) started from another session, which builds outside the lock;
+- another tree: the variable names no tree, so a holder of this tree's lock that builds another tree skips that
+  tree's lock, and an exported SS_MUTATION_LOCK_HELD=1 turns the lock off.
+A frozen batch still means no build, test or mutant in its tree until it ends.
+"""
+import fcntl
+import hashlib
+import io
+import os
+import signal
+import subprocess
+import sys
+import tempfile
+import time
+
+ROOT = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
+HELD = "SS_MUTATION_LOCK_HELD"
+GAVE_UP = 75
+DEPLOYED_CHANGED = 76
+MUTANT_CONFIG = "mutants"
+
+
+def lock_path(root=ROOT):
+    return os.path.join(root, "bin", "mutation.lock")
+
+
+def acquire(path, say="", timeout=None, out=sys.stderr):
+    """An open file holding the exclusive lock on `path`, or None when `timeout` seconds passed first."""
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    f = open(path, "a")
+    try:
+        fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        return f
+    except BlockingIOError:
+        pass
+    print("mutation-lock: %s waits for %s (a mutant in the tree, or a build)" % (say or "this run", path), file=out, flush=True)
+    end = None if timeout is None else time.monotonic() + timeout
+    while True:
+        try:
+            fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            return f
+        except BlockingIOError:
+            if end is not None and time.monotonic() >= end:
+                f.close()
+                return None
+            time.sleep(0.2)
+
+
+def call(cmd, env):
+    """CMD's exit status (128 + the signal for one a signal ended), with SIGTERM and SIGHUP sent on to it and SIGINT left
+    to the process group: a kill of this wrapper alone (make signals its direct child) ends the command before the lock
+    goes, never leaving it running unlocked."""
+    child = subprocess.Popen(cmd, env=env)
+    forward = lambda sig, _frame: child.send_signal(sig)
+    before = {sig: signal.signal(sig, forward) for sig in (signal.SIGTERM, signal.SIGHUP)}
+    before[signal.SIGINT] = signal.signal(signal.SIGINT, lambda _sig, _frame: None)
+    try:
+        rc = child.wait()
+    finally:
+        for sig, handler in before.items():
+            signal.signal(sig, handler)
+    return 128 - rc if rc < 0 else rc
+
+
+def deployed(root=ROOT):
+    """The sha256 of every DLL and .so a game is launched from: bin/<config>/bin/managed/*.dll and bin/<config>/bin/linux64/*.so,
+    every config but the mutants'."""
+    out = {}
+    base = os.path.join(root, "bin")
+    for config in sorted(os.listdir(base)) if os.path.isdir(base) else []:
+        if config == MUTANT_CONFIG:
+            continue
+        for sub, ext in (("managed", ".dll"), ("linux64", ".so")):
+            d = os.path.join(base, config, "bin", sub)
+            if not os.path.isdir(d):
+                continue
+            for name in sorted(os.listdir(d)):
+                p = os.path.join(d, name)
+                if name.endswith(ext) and os.path.isfile(p) and not os.path.islink(p):
+                    with open(p, "rb") as f:
+                        out[os.path.relpath(p, root)] = hashlib.sha256(f.read()).hexdigest()
+    return out
+
+
+def apart_call(cmd, env, apart, root):
+    """CMD's status; with <apart>, its builds go to bin/mutants and a deployed library it changed fails the run."""
+    if not apart:
+        return call(cmd, env)
+    env = dict(env, SourceSharpConfig=MUTANT_CONFIG)
+    before = deployed(root)
+    rc = call(cmd, env)
+    after = deployed(root)
+    changed = sorted(p for p in set(before) | set(after) if before.get(p) != after.get(p))
+    if changed:
+        print("mutation-lock: the harness changed %d deployed librar%s, which a game would now run: %s"
+              % (len(changed), "y" if len(changed) == 1 else "ies", ", ".join(changed)), file=sys.stderr)
+        return DEPLOYED_CHANGED
+    return rc
+
+
+def run(cmd, say="", timeout=None, path=None, env=None, apart=False, root=ROOT):
+    """CMD's exit status, run holding the lock (or at once under a holder); GAVE_UP when the wait timed out; with
+    <apart>, DEPLOYED_CHANGED when it changed a deployed library."""
+    env = dict(os.environ if env is None else env)
+    if env.get(HELD) == "1":
+        return apart_call(cmd, env, apart, root)
+    held = acquire(path or lock_path(root), say, timeout)
+    if held is None:
+        print("mutation-lock: gave up after %gs" % timeout, file=sys.stderr)
+        return GAVE_UP
+    try:
+        env[HELD] = "1"
+        return apart_call(cmd, env, apart, root)
+    finally:
+        held.close()
+
+
+def self_test():
+    """A held lock makes a run wait (and give up at its timeout); a free one, or a run under the holder, goes at once."""
+    fails = []
+    with tempfile.TemporaryDirectory() as d:
+        path = os.path.join(d, "bin", "mutation.lock")
+        free = run(["true"], "free", timeout=1, path=path, env={k: v for k, v in os.environ.items() if k != HELD})
+        if free != 0:
+            fails.append("a run on a free lock exited %d" % free)
+        holder = acquire(path, "holder", timeout=1)
+        if holder is None:
+            fails.append("the holder could not take a free lock")
+        else:
+            # Another process: flock locks belong to the open file, so the child's own open must wait.
+            t0 = time.monotonic()
+            p = subprocess.run([sys.executable, os.path.realpath(__file__), "_probe", path, "0.6"], capture_output=True, text=True,
+                               env={k: v for k, v in os.environ.items() if k != HELD})
+            waited = time.monotonic() - t0
+            if p.returncode != GAVE_UP or waited < 0.5 or "waits for" not in p.stderr:
+                fails.append("a run on a held lock exited %d after %.2fs (want %d after >= 0.5s): %s" % (p.returncode, waited, GAVE_UP, p.stderr.strip()))
+            nested = run(["true"], "nested", timeout=0.3, path=path, env=dict(os.environ, **{HELD: "1"}))
+            if nested != 0:
+                fails.append("a run under the holder exited %d" % nested)
+            holder.close()
+            p = subprocess.run([sys.executable, os.path.realpath(__file__), "_probe", path, "1"], capture_output=True, text=True,
+                               env={k: v for k, v in os.environ.items() if k != HELD})
+            if p.returncode != 0:
+                fails.append("a run after the holder let go exited %d: %s" % (p.returncode, p.stderr.strip()))
+        # CMD runs told the lock is held (so a build under it does not wait for its own holder).
+        told = run([sys.executable, "-c", "import os, sys; sys.exit(0 if os.environ.get(%r) == '1' else 3)" % HELD], "told", timeout=1,
+                   path=path, env={k: v for k, v in os.environ.items() if k != HELD})
+        if told != 0:
+            fails.append("CMD under a free lock did not see %s=1 (exit %d)" % (HELD, told))
+        clean = {k: v for k, v in os.environ.items() if k != HELD}
+        # CMD's exit status comes back (a failed build is no success).
+        status = run(["sh", "-c", "exit 7"], "status", timeout=1, path=path, env=clean)
+        if status != 7:
+            fails.append("a run of a command exiting 7 exited %d" % status)
+        # A `run` holds the lock while its CMD runs, by handshake: the command prints its pid once it runs (after the lock is
+        # taken) and waits on its stdin; a probe meanwhile gives up. A SIGTERM to the wrapper alone then ends the command too.
+        holder = subprocess.Popen([sys.executable, os.path.realpath(__file__), "_hold", path], env=clean, stdin=subprocess.PIPE,
+                                  stdout=subprocess.PIPE, text=True)
+        pid = None
+        try:
+            line = holder.stdout.readline().strip()
+            pid = int(line) if line.isdigit() else None
+            p = subprocess.run([sys.executable, os.path.realpath(__file__), "_probe", path, "0.3"], capture_output=True, text=True, env=clean)
+            if pid is None or p.returncode != GAVE_UP:
+                fails.append("a run of a waiting command did not hold the lock (pid %r, probe exit %d)" % (pid, p.returncode))
+            holder.terminate()
+            try:
+                rc = holder.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                rc = None
+            alive = pid is not None and os.path.exists("/proc/%d" % pid)
+            if alive or rc != 128 + signal.SIGTERM:
+                fails.append("a SIGTERM to the wrapper left its command %s (wrapper exit %r)" % ("running" if alive else "gone", rc))
+        finally:
+            if holder.stdin:
+                holder.stdin.close()
+            if pid is not None and os.path.exists("/proc/%d" % pid):
+                os.kill(pid, signal.SIGKILL)
+            if holder.poll() is None:
+                holder.kill()
+                holder.wait()
+    for f in fails:
+        print("mutation-lock self-test: " + f, file=sys.stderr)
+    fails += self_test_apart()
+    print("mutation-lock self-test: %s" % ("FAIL" if fails else "ok (11 cases)"))
+    return 1 if fails else 0
+
+
+def self_test_apart():
+    """A --build-apart run tells CMD the mutants' config; a plain one does not; a CMD that rewrites a deployed DLL fails the
+    run however it exits, and one that writes only the mutants' dir passes."""
+    fails = []
+    with tempfile.TemporaryDirectory() as root:
+        path = os.path.join(root, "bin", "mutation.lock")
+        managed = os.path.join(root, "bin", "debug", "bin", "managed")
+        os.makedirs(managed)
+        with open(os.path.join(managed, "Game.dll"), "wb") as f:
+            f.write(b"clean")
+        clean = {k: v for k, v in os.environ.items() if k not in (HELD, "SourceSharpConfig")}
+        probe = [sys.executable, "-c", "import os, sys; sys.exit(0 if os.environ.get('SourceSharpConfig') == %r else 3)" % MUTANT_CONFIG]
+        told, plain = run(probe, path=path, env=clean, apart=True, root=root), run(probe, path=path, env=clean, root=root)
+        if (told, plain) != (0, 3):
+            fails.append("SourceSharpConfig=%s reached CMD with --build-apart %s, without %s (want told, untold)" % (MUTANT_CONFIG, told == 0, plain == 0))
+        writes = [sys.executable, "-c", "open(%r, 'wb').write(b'mutant')" % os.path.join(managed, "Game.dll")]
+        said, sys.stderr = sys.stderr, io.StringIO()
+        try:
+            caught = run(writes, path=path, env=clean, apart=True, root=root)
+            named = "bin/debug/bin/managed/Game.dll" in sys.stderr.getvalue()
+        finally:
+            sys.stderr = said
+        if caught != DEPLOYED_CHANGED or not named:
+            fails.append("a --build-apart CMD that rewrote a deployed DLL exited %d, the DLL %snamed" % (caught, "" if named else "not "))
+        aside = os.path.join(root, "bin", MUTANT_CONFIG, "bin", "managed", "Game.dll")
+        writes_aside = [sys.executable, "-c", "import os; os.makedirs(os.path.dirname(%r), exist_ok=True); open(%r, 'wb').write(b'm')" % (aside, aside)]
+        if run(writes_aside, path=path, env=clean, apart=True, root=root) != 0:
+            fails.append("a --build-apart CMD that wrote only the mutants' dir was failed")
+    return fails
+
+
+def main(argv):
+    if argv == ["--self-test"]:
+        return self_test()
+    if argv[:1] == ["_probe"] and len(argv) == 3:
+        return run(["true"], "probe", timeout=float(argv[2]), path=argv[1])
+    if argv[:1] == ["_hold"] and len(argv) == 2:
+        return run(["sh", "-c", "echo $$; read x"], "holder", path=argv[1])
+    if argv[:1] != ["run"] or "--" not in argv:
+        print(__doc__, file=sys.stderr)
+        return 2
+    opts, cmd = argv[1:argv.index("--")], argv[argv.index("--") + 1:]
+    say, timeout, apart = "", None, False
+    while opts:
+        if opts[0] == "--say" and len(opts) > 1:
+            say, opts = opts[1], opts[2:]
+        elif opts[0] == "--timeout" and len(opts) > 1:
+            timeout, opts = float(opts[1]), opts[2:]
+        elif opts[0] == "--build-apart":
+            apart, opts = True, opts[1:]
+        else:
+            print("mutation-lock: unknown option %s" % opts[0], file=sys.stderr)
+            return 2
+    if not cmd:
+        print("mutation-lock: no command after --", file=sys.stderr)
+        return 2
+    return run(cmd, say, timeout, apart=apart)
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

@@ -22,7 +22,8 @@ public sealed class RobotContentTests
     {
         string[] classes = ["scout", "soldier", "pyro", "demoman", "heavy", "engineer", "medic", "sniper", "spy"];
 
-        var ordinary = Content.Robots.Rows.Where(r => r.Size == "ordinary" && r.Class != "tank").ToList();   // HO13: the Tank is a machine of its own
+        // HO13: the Tank is a machine of its own; 8.6: a summoned ally's template (the skeleton) is no robot of the horde's.
+        var ordinary = Horde().Where(r => r.Size == "ordinary" && r.Class != "tank").ToList();
 
         Assert.Equal(classes.Order(), ordinary.Select(r => r.Class).Order());
         Assert.All(ordinary, r => Assert.Equal((0.85, 1.15), (r.ScaleMin, r.ScaleMax)));
@@ -240,9 +241,18 @@ public sealed class RobotContentTests
 
     //-------------------------------------------------------------------------
 
-    private static IEnumerable<RobotTemplate> Giants() => Content.Robots.Rows.Where(r => r.Size == "giant" && r.Attack != "sentry_buster");
+    private static IEnumerable<RobotTemplate> Giants() => Horde().Where(r => r.Size == "giant" && r.Attack != "sentry_buster");
 
-    private static RobotTemplate Ordinary(RobotTemplate giant) => Content.Robots.Rows.Single(r => r.Size == "ordinary" && r.Class == giant.Class);
+    private static RobotTemplate Ordinary(RobotTemplate giant) => Horde().Single(r => r.Size == "ordinary" && r.Class == giant.Class);
+
+    /// <summary>The templates of the horde's robots: every template but those a spell summons as a hero's ally (8.6: the skeleton, the Monoculus).</summary>
+    private static IEnumerable<RobotTemplate> Horde()
+    {
+        var summoned = Content.Spells.Rows.SelectMany(s => s.Effect).Where(e => e.Primitive == TF2.Descent.Rules.Skills.Primitive.Summon)
+            .Select(e => e.Template).ToHashSet();
+        Assert.Equal(["monoculus", "skeleton"], summoned.Order());   // the stimulus: the summons the filter leaves out
+        return Content.Robots.Rows.Where(r => !summoned.Contains(r.Id));
+    }
 
     private static JsonObject Row(JsonNode table, string id) =>
         table.AsArray().Select(n => n!.AsObject()).Single(o => (string?)o["id"] == id);

@@ -116,8 +116,18 @@ public static class TFJump
                         secondsSinceDeploy))
             return 0f;
 
+        return DashSpeed * JumpMod(activeWeapon, attribs, playerAttributes);
+    }
+
+    /// <summary>
+    /// <c>flJumpMod</c>, the jump-height attributes both jumps read (the air dash's :997-1005, the ground jump's
+    /// :1287-1300): the player's passive <c>mod_jump_height</c> — the halloween speed boost's 1.5 among its
+    /// sources — then the active weapon's <c>mod_jump_height_from_weapon</c>. The agility rune's 1.8 (:1310-1313)
+    /// is not ported (deferred.tsv).
+    /// </summary>
+    public static float JumpMod(IAttributeProvider? activeWeapon, AttributeHooks attribs, IAttributeProvider? playerAttributes)
+    {
         float jumpMod = attribs.Float(1f, JumpHeightAttrib, playerAttributes);
-        jumpMod = attribs.Float(jumpMod, JumpHeightFromWeaponAttrib, activeWeapon);
-        return DashSpeed * jumpMod;
+        return attribs.Float(jumpMod, JumpHeightFromWeaponAttrib, activeWeapon);
     }
 }

@@ -194,14 +194,58 @@ public sealed class TFFeelSwitchTests
         return convar;
     }
 
-    /// <summary>The service over ten convars of its own, each at its default but the one named <paramref name="off"/>, held at 0.</summary>
+    /// <summary>The service over twelve convars of its own, each at its default but the one named <paramref name="off"/>, held at 0.</summary>
     internal static TFFeelSwitchConVars Switches(string? off = null)
         => new(ConVar<TFFeelCarrierConVar>(off), ConVar<TFFeelSearchConVar>(off), ConVar<TFFeelAimConVar>(off), ConVar<TFFeelRetreatConVar>(off),
                ConVar<TFFeelFriendGateConVar>(off), ConVar<TFFeelGlanceConVar>(off), ConVar<TFFeelPrefireConVar>(off), ConVar<TFFeelJumpHealthConVar>(off),
-               ConVar<TFFeelFightConVar>(off), ConVar<TFFeelRoutesConVar>(off));
+               ConVar<TFFeelFightConVar>(off), ConVar<TFFeelRoutesConVar>(off), ConVar<TFFeelSpyTouchConVar>(off), ConVar<TFFeelSplashConVar>(off),
+               ConVar<TFFeelDirectHitFocusConVar>(off), ConVar<TFFeelHitShotConVar>(off));
+
+    /// <summary>Lane r5sol: <c>ai_tf_feel_hitshot</c> at 0 switches off the hit shot and nothing else.</summary>
+    [Fact]
+    public void TheHitShotConVarAtZeroSwitchesOffTheHitShotAndNoOther()
+    {
+        Assert.Equal(TFFeelSwitches.All with { HitShot = false }, Switches(off: "ai_tf_feel_hitshot").Read());
+        Assert.Equal(TFFeelSwitches.All, Switches().Read());
+    }
+
+    /// <summary>Lane r5sol: <c>ai_tf_feel_dhfocus</c> at 0 switches off the Direct Hit's focus on a sentry and nothing else.</summary>
+    [Fact]
+    public void TheDirectHitFocusConVarAtZeroSwitchesOffTheFocusAndNoOther()
+    {
+        Assert.Equal(TFFeelSwitches.All with { DirectHitFocus = false }, Switches(off: "ai_tf_feel_dhfocus").Read());
+        Assert.Equal(TFFeelSwitches.All, Switches().Read());
+    }
+
+    /// <summary>
+    /// The server's registration fills lane r5sol's switches: every convar the assembly declares published to the container, the
+    /// switches built by it, and <c>ai_tf_feel_dhfocus</c> and <c>ai_tf_feel_hitshot</c> held at 0 read off (the optional
+    /// parameters' default, on, would hide a convar the container never had).
+    /// </summary>
+    [Fact]
+    public void TheRegisteredSwitchesReadTheLaneR5SolConVars()
+    {
+        var convars = new ConVarRegistry(new NoEngineConVars());
+        convars.RegisterAll(typeof(TFFeelSwitchConVars).Assembly);
+        var services = new ServiceContainer();
+        convars.PublishTo(services);
+        SideServices.Register(services, Side.Server, [typeof(TFFeelSwitchConVars)]);
+        convars.Declared<TFFeelDirectHitFocusConVar>().Hold("0");
+        convars.Declared<TFFeelHitShotConVar>().Hold("0");
+        TFFeelSwitches read = services.Require<TFFeelSwitchConVars>().Read();
+        Assert.Equal((false, false), (read.DirectHitFocus, read.HitShot));
+    }
+
+    /// <summary>Lane r3sol: <c>ai_tf_feel_splash</c> at 0 switches off the Soldier's splash on a sentry's Engineer and nothing else.</summary>
+    [Fact]
+    public void TheSplashConVarAtZeroSwitchesOffTheSplashAndNoOther()
+    {
+        Assert.Equal(TFFeelSwitches.All with { Splash = false }, Switches(off: "ai_tf_feel_splash").Read());
+        Assert.Equal(TFFeelSwitches.All, Switches().Read());
+    }
 
     [Fact]
-    public void AsDeclaredEveryPartIsOn()
+    public void AsDeclaredEveryPartButTheSpyTouchIsOn()
         => Assert.Equal(new TFFeelSwitches(true, true, true, true, true, true, true, true, true, true), Switches().Read());
 
     /// <summary>Lane Groutes: <c>ai_tf_feel_routes</c> at 0 switches off the bots' own ways and nothing else.</summary>
@@ -210,6 +254,23 @@ public sealed class TFFeelSwitchTests
     {
         Assert.Equal(TFFeelSwitches.All with { Routes = false }, Switches(off: "ai_tf_feel_routes").Read());
         Assert.Equal(TFFeelSwitches.All, Switches().Read());
+    }
+
+    /// <summary>
+    /// Lane r3spy: <c>ai_tf_feel_spytouch</c> ships at 0, so a bot added by default has no touched Spy's blown cover (batch 14
+    /// ruling); held at 1 it turns on that rule and nothing else.
+    /// </summary>
+    [Fact]
+    public void TheSpyTouchConVarShipsOffAndAtOneSwitchesOnTheTouchRuleAndNoOther()
+    {
+        Assert.False(Switches().Read().SpyTouch);
+        TFFeelSpyTouchConVar on = DeclaredConVars.Fresh<TFFeelSpyTouchConVar>();
+        on.Hold("1");
+        Assert.Equal(TFFeelSwitches.All with { SpyTouch = true },
+                     new TFFeelSwitchConVars(ConVar<TFFeelCarrierConVar>(null), ConVar<TFFeelSearchConVar>(null), ConVar<TFFeelAimConVar>(null),
+                                             ConVar<TFFeelRetreatConVar>(null), ConVar<TFFeelFriendGateConVar>(null), ConVar<TFFeelGlanceConVar>(null),
+                                             ConVar<TFFeelPrefireConVar>(null), ConVar<TFFeelJumpHealthConVar>(null), ConVar<TFFeelFightConVar>(null),
+                                             ConVar<TFFeelRoutesConVar>(null), on, ConVar<TFFeelSplashConVar>(null)).Read());
     }
 
     [Theory]
@@ -240,6 +301,9 @@ public sealed class TFFeelSwitchTests
     [InlineData(typeof(TFFeelJumpHealthConVar))]
     [InlineData(typeof(TFFeelFightConVar))]
     [InlineData(typeof(TFFeelRoutesConVar))]
+    [InlineData(typeof(TFFeelSpyTouchConVar))]
+    [InlineData(typeof(TFFeelDirectHitFocusConVar))]
+    [InlineData(typeof(TFFeelHitShotConVar))]
     public void EachSwitchIsACheat(Type convar)
         => Assert.Equal(ConVarFlags.Cheat, convar.GetCustomAttribute<ConVarAttribute>()!.Flags & ConVarFlags.Cheat);
 }

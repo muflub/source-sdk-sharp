@@ -325,10 +325,12 @@ public sealed unsafe class ServerPlayerCommandsTests : IDisposable
         // own command (the in-air arms, gamemovement.cpp:4549-4560, 4647).
         var duckCmd = new UserCmd { CommandNumber = 1, Buttons = GameMovement.InDuck };
         Assert.Equal(1, commands.Stage(Player, 0, 0, in duckCmd));
+        Assert.Equal(1, commands.Stage(Player, 0, PlayerCommandQueue.StageSetup, in duckCmd));
         Assert.Equal(1, commands.Stage(Player, 0, 1, in duckCmd));
         int afterDuck = bounds.Calls.Count(c => c.Member == "Entities.SetBounds");
         var standCmd = new UserCmd { CommandNumber = 2 };
         Assert.Equal(1, commands.Stage(Player, 0, 0, in standCmd));
+        Assert.Equal(1, commands.Stage(Player, 0, PlayerCommandQueue.StageSetup, in standCmd));
         Assert.Equal(1, commands.Stage(Player, 0, 1, in standCmd));
 
         EngineCall[] sized = bounds.Calls.Where(c => c.Member == "Entities.SetBounds").ToArray();
@@ -735,6 +737,49 @@ public sealed unsafe class ServerPlayerCommandsTests : IDisposable
 
         Assert.True(taken && m.Move.Velocity.Equals(new Vector(10f, 5f, 200f)),
                     $"taken {taken}, velocity {m.Move.Velocity}");
+    }
+
+    /// <summary>A mod's impulse rule that multiplies what a player takes, or throws.</summary>
+    private sealed class ScaleRule(float scale, bool throws = false) : IPlayerImpulseRule
+    {
+        public Vector Impulse(EntityHandle player, Vector impulse) => throws ? throw new InvalidOperationException("broken") : impulse * scale;
+    }
+
+    private sealed class RuleHooks(params IPlayerImpulseRule[] all) : IHooks<IPlayerImpulseRule>
+    {
+        public IReadOnlyList<IPlayerImpulseRule> All => all;
+
+        public void Each(string what, Action<IPlayerImpulseRule> call)
+        {
+            foreach (var hook in all)
+                call(hook);
+        }
+    }
+
+    [Fact]
+    public void AnImpulseLandsAsTheModsRulesFoldIt()
+    {
+        // A stock player's ApplyAbsVelocityImpulse override (CTFPlayer's, tf_player.cpp:3339-3363) is the
+        // mod's impulse rules here: each scales the running impulse in its order.
+        ServerPlayerMove m = Standing(Vector.Zero);
+        var route = PlayerRoute();
+        route.ImpulseRules = new RuleHooks(new ScaleRule(2f), new ScaleRule(1.5f));
+
+        route.ApplyVelocityImpulse(Player, new Vector(10f, 0f, 20f), clearGround: false);
+
+        Assert.True(m.Move.Velocity.Equals(new Vector(30f, 0f, 60f)), $"{m.Move.Velocity}");
+    }
+
+    [Fact]
+    public void ARuleThatThrowsIsSkipped()
+    {
+        ServerPlayerMove m = Standing(Vector.Zero);
+        var route = PlayerRoute();
+        route.ImpulseRules = new RuleHooks(new ScaleRule(2f, throws: true), new ScaleRule(3f));
+
+        route.ApplyVelocityImpulse(Player, new Vector(10f, 0f, 0f), clearGround: false);
+
+        Assert.True(m.Move.Velocity.Equals(new Vector(30f, 0f, 0f)), $"{m.Move.Velocity}");
     }
 
     [Fact]

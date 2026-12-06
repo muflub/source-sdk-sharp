@@ -136,6 +136,42 @@ public sealed class TFClientTauntCameraTests
         Assert.Empty(rig.Camera.Calls);
     }
 
+    /// <summary>HandleTaunting's list (:5693): Minify's TF_COND_HALLOWEEN_TINY takes the camera out as the taunt does.</summary>
+    [Fact]
+    public void The_locals_tiny_puts_the_camera_in_third_person()
+    {
+        var rig = Local();
+
+        rig.Hook.OnAdded(Player, Cond.HalloweenTiny);
+
+        Assert.Equal(["to-third", "set-data"], rig.Camera.Calls);
+    }
+
+    [Fact]
+    public void The_tinys_removal_puts_the_camera_back_in_the_head()
+    {
+        var rig = Local();
+
+        rig.Hook.OnAdded(Player, Cond.HalloweenTiny);
+        rig.Hook.OnRemoved(Player, Cond.HalloweenTiny);
+
+        Assert.Equal(["to-third", "set-data", "to-first", "clear-data"], rig.Camera.Calls);
+    }
+
+    /// <summary>The off arm wants every listed condition gone (:5714-5726): a taunt ending while tiny keeps the camera out.</summary>
+    [Fact]
+    public void A_taunt_ending_while_tiny_keeps_the_camera_out()
+    {
+        var rig = Local();
+
+        rig.Hook.OnAdded(Player, Cond.HalloweenTiny);
+        rig.Hook.OnAdded(Player, Cond.Taunting);
+        rig.Hook.OnRemoved(Player, Cond.Taunting);
+
+        Assert.Equal(["to-third", "set-data"], rig.Camera.Calls);
+        Assert.True(rig.Camera.IsThirdPerson);
+    }
+
     [Fact]
     public void The_taunt_lands_one_cycle_of_the_held_pose_on_the_gesture_slot()
     {

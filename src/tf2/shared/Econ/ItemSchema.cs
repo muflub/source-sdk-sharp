@@ -158,6 +158,31 @@ public sealed class ItemSchema(IEngineFiles files, ILog log)
     public IReadOnlyList<AttributeDefinition> AttributesOfClass(string attributeClass) =>
         EnsureLoaded() && _contents!.AttributesByClass.TryGetValue(attributeClass, out var defs) ? defs : [];
 
+    /// <summary>
+    /// <c>GetAttributeControlledParticleSystem( id )</c> (econ_item_schema.cpp:6850-6856):
+    /// the attached particle system an attribute value names; null for an
+    /// unknown id or an unloaded schema.
+    /// </summary>
+    public AttachedParticleSystem? AttachedParticle(int id) =>
+        EnsureLoaded() && _contents!.AttachedParticles.TryGetValue(id, out var system) ? system : null;
+
+    /// <summary>
+    /// <c>FindAttributeControlledParticleSystem( name )</c> (:6858-6866): the
+    /// entry whose system has this name, case-insensitively; null for none.
+    /// </summary>
+    public AttachedParticleSystem? FindAttachedParticle(string systemName)
+    {
+        if (!EnsureLoaded())
+            return null;
+
+        foreach (var system in _contents!.AttachedParticles.Values)
+        {
+            if (string.Equals(system.SystemName, systemName, StringComparison.OrdinalIgnoreCase))
+                return system;
+        }
+        return null;
+    }
+
     private void Fail(string why)
     {
         Failure = why;

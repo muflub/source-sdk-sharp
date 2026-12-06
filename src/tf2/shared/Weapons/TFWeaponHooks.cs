@@ -75,7 +75,9 @@ public sealed class TFAttributeWeaponHook(AttributeHooks attributes,
     /// <summary>
     /// <c>CTFWeaponBaseGun::PrimaryAttack</c>' clock: the script delay through
     /// <c>ApplyFireDelay</c>' <c>mult_postfiredelay</c>
-    /// (<c>tf_weaponbase.cpp:1897-1898</c>), then the blast-jump pair
+    /// (<c>tf_weaponbase.cpp:1897-1898</c>), the player's
+    /// <c>hwn_mult_postfiredelay</c> as the <c>ON_OTHER</c> hook takes it (the
+    /// halloween speed boost's, <c>tf_weaponbase_gun.cpp:103</c>), then the blast-jump pair
     /// (<c>tf_weaponbase_gun.cpp:114-121</c>): the owner blasting off takes
     /// <c>rocketjump_attackrate_bonus</c>, from the ground
     /// <c>mul_nonrocketjump_attackrate</c>. Same gated style as
@@ -84,6 +86,7 @@ public sealed class TFAttributeWeaponHook(AttributeHooks attributes,
     public float ModifyInterval(in TFWeaponHookContext weapon, float interval)
     {
         float delay = interval * attributes.Float(1f, "mult_postfiredelay", weapon.Item);   // :1897
+        delay = attributes.Float(delay, "hwn_mult_postfiredelay", weapon.Manager);           // gun :103, on the player
         return weapon.Conditions?.Has(TFCond.Blastjumping) == true                            // :114
             ? attributes.Float(delay, "rocketjump_attackrate_bonus", weapon.Item)             // :116
             : attributes.Float(delay, "mul_nonrocketjump_attackrate", weapon.Item);           // :120

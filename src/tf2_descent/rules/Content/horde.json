@@ -1,6 +1,6 @@
 {
   "rosterCapacity": 256,
-  "poolBodies": 48,
+  "poolBodies": 63,
   "bossBodies": 1,
   "wakeRooms": 2,
   "demoteDelaySeconds": 10,

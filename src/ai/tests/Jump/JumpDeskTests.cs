@@ -41,6 +41,43 @@ public class JumpDeskTests
         Assert.Equal((1L, planner.Flights, 1L), (counts.Planned, counts.Flights, counts.Floods));
     }
 
+    /// <summary>
+    /// Under <c>ai_lockstep 1</c> the main thread settles the desk each tick: a stretch asked with no worker to cue is
+    /// answered when <see cref="JumpDesk.Settle"/> returns, and the next ask has its plan.
+    /// </summary>
+    [Fact]
+    public void SettleAnswersEveryStretchAskedBeforeItReturns()
+    {
+        JumpDesk desk = Desk(out _);
+        desk.Cue = () => { };
+        Assert.Null(desk.Book.Advise(At(160f)));
+        Assert.Equal(1, desk.Book.Counts.Waiting);
+
+        Assert.Equal(1, desk.Settle());
+
+        Assert.Equal(0, desk.Book.Counts.Waiting);
+        Assert.Equal(JumpPlannerTests.OpenPlan.Recipe, desk.Book.Advise(At(204f, 112))?.Recipe);
+        Assert.Equal(0, desk.Settle());
+    }
+
+    /// <summary>A worker already at the desk is waited for: Settle returns only once its stretch is answered.</summary>
+    [Fact]
+    public async Task SettleWaitsForAWorkerAlreadyAtIt()
+    {
+        JumpDesk desk = Desk(out _);
+        Task? worker = null;
+        using var started = new ManualResetEventSlim(false);
+        desk.Cue = () => worker = Task.Run(() => { started.Set(); desk.Work(); });
+        Assert.Null(desk.Book.Advise(At(160f)));
+        Assert.True(started.Wait(TimeSpan.FromSeconds(10)), "the control: the cue started a worker");
+
+        desk.Settle();
+
+        Assert.Equal(0, desk.Book.Counts.Waiting);
+        Assert.NotNull(desk.Book.Advise(At(204f, 112)));
+        await worker!.WaitAsync(TimeSpan.FromSeconds(10));
+    }
+
     [Fact]
     public void WithNoLevelOpenNothingIsPlanned()
     {

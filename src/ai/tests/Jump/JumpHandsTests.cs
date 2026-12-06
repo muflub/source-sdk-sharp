@@ -340,6 +340,39 @@ public class JumpHandsTests
         Assert.True(live.Program.LentLooks > 0 && live.Program.LentWeapons > 0);
     }
 
+    /// <summary>The first command of <paramref name="lent"/> after the launch whose view is within 5 degrees of <paramref name="look"/>, or -1.</summary>
+    private static int Arrives(List<UserCmd> lent, AiAngles look)
+        => lent.FindIndex(c => JumpPilot.ViewGap(new Vector(c.Pitch, c.Yaw, 0f), new Vector(look.Pitch, look.Yaw, 0f)) < 5f);
+
+    /// <summary>
+    /// A look the program planned pays no reaction (lane r3sol, the coordinator's ruling of 2026-11-27): lent as planned the view
+    /// reaches it sooner than the same look lent as a new thing to react to, which waits the reaction first.
+    /// </summary>
+    [Fact]
+    public void APlannedLentLookPaysNoReaction()
+    {
+        var down = new AiAngles(60f, 90f, 0f);
+        int Arrival(bool planned) => Arrives(FlownAsking(Bot(), Plan, _ => new AirAsk(JumpLive.Bot) { Look = down, Planned = planned }), down);
+        int plannedAt = Arrival(true), reactedAt = Arrival(false);
+        Assert.True(plannedAt >= 0 && reactedAt > plannedAt + 5, $"planned {plannedAt}, reacted {reactedAt}");
+    }
+
+    /// <summary>A lent world point is turned into the view from the body's eye each command: the view comes to the angles of that point.</summary>
+    [Fact]
+    public void ALentWorldPointIsLookedAtFromTheBody()
+    {
+        JumpLive live = Bot();
+        var point = new AiVector(Plan.Touch.X + 128f, Plan.Touch.Y + 400f, Plan.Touch.Z);
+        List<UserCmd> lent = FlownAsking(live, Plan, _ => new AirAsk(JumpLive.Bot) { LookAt = point, Planned = true });
+        int launch = live.Sent.Count - lent.Count;
+        Assert.Contains(Enumerable.Range(0, lent.Count), i =>
+        {
+            var at = live.Track[launch + i].Origin;
+            AiAngles want = SourceSharp.Ai.Server.BotCommandApplier.AnglesTo(new AiVector(at.X, at.Y, at.Z + 45f), point);
+            return !live.Track[launch + i].OnGround && JumpPilot.ViewGap(new Vector(lent[i].Pitch, lent[i].Yaw, 0f), new Vector(want.Pitch, want.Yaw, 0f)) < 5f;
+        });
+    }
+
     [Fact]
     public void AnAskStandingWhenTheJumpBeganIsNeverLent()
     {

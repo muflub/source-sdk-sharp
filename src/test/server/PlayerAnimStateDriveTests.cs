@@ -11,7 +11,8 @@ namespace SourceSharp.Tests;
 
 /// <summary>
 /// The server's copy of the shared animation machine, as <see cref="SsPlayer"/>
-/// drives it from the tail of its PreThink (phase 0.10).
+/// drives it after each command's weapon frame, stock's PostThink
+/// (<see cref="PlayerClientData.AfterCommand"/>; phase 0.10).
 ///
 /// <para>
 /// The machine's own rules are AnimStateMachineTests'; what is pinned here is
@@ -108,13 +109,66 @@ public class PlayerAnimStateDriveTests
     private static List<int> SkeletonWrites(RecordingEngine engine)
         => engine.AllOf("EntityRender.SetSequence").Select(c => c.ArgAs<int>(1)).ToList();
 
+    private sealed class OnePlayer(SsPlayer player) : IEntityDirectory
+    {
+        public ScriptedEntity? Get(EntityHandle handle) => handle == player.Handle ? player : null;
+        public ScriptedEntity? FindByName(string name) => null;
+        public IEnumerable<ScriptedEntity> OfClass(string className) => [];
+        public bool IsRegistered(string className) => false;
+        public IReadOnlyList<ScriptedClassInfo> DescribeClasses() => [];
+    }
+
+    [Fact]
+    public void ACommandsPostThinkDrivesTheMachine()
+    {
+        var (player, engine) = Running();
+
+        new PlayerClientData(new OnePlayer(player), new RecordingLog()).AfterCommand(player.Handle, 10f, 0.015f);
+
+        Assert.Equal(new[] { RunSequence }, SkeletonWrites(engine));
+    }
+
+    [Fact]
+    public void AThrowingDriveCostsTheDriveNotTheCommandAndIsSaidOnce()
+    {
+        var (player, engine) = Running();
+        engine.ReturnsEachCall("EntityRender.GetModelName", () => throw new InvalidOperationException("a pose lookup failed"));
+        var log = new RecordingLog();
+        var thinks = new PlayerClientData(new OnePlayer(player), log);
+
+        thinks.AfterCommand(player.Handle, 10f, 0.015f);
+        thinks.AfterCommand(player.Handle, 10.015f, 0.015f);
+
+        // A drive that threw did not finish, so it is not counted.
+        Assert.Equal(0L, thinks.Drives);
+        Assert.Single(log.Lines, l => l.Warning && l.Text.Contains("PlayerClientData.AfterCommand threw", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void ThePreThinkDoesNotDriveTheMachine()
+    {
+        var (player, engine) = Running();
+        engine.Returns("Entities.GetHealth", 100).Returns("Entities.GetIndex", 3).Returns("Entities.IsValid", true)
+              .Returns("Entities.GetOrigin", Vector.Zero);
+
+        // Stock's PreThink has no animation drive: its PostThink has (tf_player.cpp:2689).
+        var log = new RecordingLog();
+        var thinks = new PlayerClientData(new OnePlayer(player), log);
+        thinks.OnCommand(player.Handle, 10f);
+
+        // The think ran to its end (a throw is contained and would also write nothing), and wrote no skeleton.
+        Assert.DoesNotContain(log.Lines, l => l.Warning);
+        Assert.Equal(1L, thinks.Thinks);
+        Assert.Empty(SkeletonWrites(engine));
+    }
+
     [Fact]
     public void TheServersSkeletonIsHandedAGaitOnceAndNotEveryTick()
     {
         var (player, engine) = Running();
 
         for (int tick = 0; tick < 10; tick++)
-            player.UpdateAnimState(10f + tick * 0.015f);
+            player.UpdateAnimState(10f + tick * 0.015f, 0.015f);
 
         var writes = SkeletonWrites(engine);
 
@@ -128,12 +182,12 @@ public class PlayerAnimStateDriveTests
     {
         var (player, engine) = Running();
 
-        player.UpdateAnimState(10f);
-        player.UpdateAnimState(10.015f);
+        player.UpdateAnimState(10f, 0.015f);
+        player.UpdateAnimState(10.015f, 0.015f);
 
         player.State.Flags = 0u;                      // left the ground
-        player.UpdateAnimState(10.03f);
-        player.UpdateAnimState(10.045f);
+        player.UpdateAnimState(10.03f, 0.015f);
+        player.UpdateAnimState(10.045f, 0.015f);
 
         var writes = SkeletonWrites(engine);
 
@@ -151,11 +205,11 @@ public class PlayerAnimStateDriveTests
     public void AGaitTheSkeletonNoLongerPlaysAfterAModelChangeIsWrittenAgain()
     {
         var (player, engine) = Running();
-        player.UpdateAnimState(10f);
-        player.UpdateAnimState(10.015f);
+        player.UpdateAnimState(10f, 0.015f);
+        player.UpdateAnimState(10.015f, 0.015f);
 
         engine.Returns("EntityRender.SequenceState.sequence", 0);
-        player.UpdateAnimState(10.03f);
+        player.UpdateAnimState(10.03f, 0.015f);
 
         var writes = SkeletonWrites(engine);
         Assert.True(writes.SequenceEqual(new[] { RunSequence, RunSequence }),
@@ -180,8 +234,8 @@ public class PlayerAnimStateDriveTests
         var (player, engine) = Running();
         engine.Returns("Entities.GetEyeAngles", new Vector(-40f, 0f, 0f));
 
-        player.UpdateAnimState(10f);
-        player.UpdateAnimState(10.015f);
+        player.UpdateAnimState(10f, 0.015f);
+        player.UpdateAnimState(10.015f, 0.015f);
 
         var pitch = PoseWrites(engine, BodyPitch);
         Assert.True(pitch.Count > 0 && pitch[^1] == 40f,
@@ -200,8 +254,8 @@ public class PlayerAnimStateDriveTests
         var (player, engine) = Running();
         engine.Returns("EntityRender.SequenceGroundSpeed", 300f);
 
-        player.UpdateAnimState(10f);
-        player.UpdateAnimState(10.015f);
+        player.UpdateAnimState(10f, 0.015f);
+        player.UpdateAnimState(10.015f, 0.015f);
 
         var x = PoseWrites(engine, MoveX);
         var y = PoseWrites(engine, MoveY);
@@ -225,9 +279,9 @@ public class PlayerAnimStateDriveTests
         engine.Returns("Entities.GetEyeAngles", new Vector(0f, 40f, 0f));
         engine.Returns("Entities.GetAngles", Vector.Zero);
 
-        player.UpdateAnimState(10f);
-        player.UpdateAnimState(10.015f);
-        player.UpdateAnimState(10.03f);
+        player.UpdateAnimState(10f, 0.015f);
+        player.UpdateAnimState(10.015f, 0.015f);
+        player.UpdateAnimState(10.03f, 0.015f);
 
         var yaw = PoseWrites(engine, BodyYaw);
         Assert.True(yaw.Count > 0 && yaw.All(v => v == 0f),
@@ -245,8 +299,8 @@ public class PlayerAnimStateDriveTests
     public void AModelChangeLooksTheLegDialsUpAgain()
     {
         var (player, engine) = Running();
-        player.UpdateAnimState(10f);
-        player.UpdateAnimState(10.015f);
+        player.UpdateAnimState(10f, 0.015f);
+        player.UpdateAnimState(10.015f, 0.015f);
 
         engine.Returns("EntityRender.GetModelName", "models/humans/group03/female_01.mdl");
         engine.ReturnsEachCall("EntityRender.LookupPoseParameter",
@@ -257,8 +311,8 @@ public class PlayerAnimStateDriveTests
                                    string name => PoseIndex(name),
                                });
         int before = engine.AllOf("EntityRender.SetPoseParameter").Count();
-        player.UpdateAnimState(10.03f);
-        player.UpdateAnimState(10.045f);
+        player.UpdateAnimState(10.03f, 0.015f);
+        player.UpdateAnimState(10.045f, 0.015f);
 
         var after = engine.AllOf("EntityRender.SetPoseParameter").Skip(before).ToList();
         float LastAt(int index) => after.Last(c => c.ArgAs<int>(1) == index).ArgAs<float>(2);
@@ -312,8 +366,8 @@ public class PlayerAnimStateDriveTests
         var before = new BeforeHl2(claims: true);
         var (player, engine) = Running(Composition(before));
 
-        player.UpdateAnimState(10f);
-        player.UpdateAnimState(10.015f);
+        player.UpdateAnimState(10f, 0.015f);
+        player.UpdateAnimState(10.015f, 0.015f);
 
         var writes = SkeletonWrites(engine);
 
@@ -329,8 +383,8 @@ public class PlayerAnimStateDriveTests
         var after = new AfterHl2(claims: true);
         var (player, engine) = Running(Composition(after, before));
 
-        player.UpdateAnimState(10f);
-        player.UpdateAnimState(10.015f);
+        player.UpdateAnimState(10f, 0.015f);
+        player.UpdateAnimState(10.015f, 0.015f);
 
         var writes = SkeletonWrites(engine);
 
@@ -368,8 +422,8 @@ public class PlayerAnimStateDriveTests
         var (player, engine) = Running(Composition(probe));
         engine.Returns("Entities.GetIndex", 7);
 
-        player.UpdateAnimState(10f);
-        player.UpdateAnimState(10.015f);
+        player.UpdateAnimState(10f, 0.015f);
+        player.UpdateAnimState(10.015f, 0.015f);
 
         Assert.Equal(7, probe.SawEntityIndex);
     }
@@ -382,8 +436,8 @@ public class PlayerAnimStateDriveTests
 
         for (int tick = 0; tick < 3; tick++)
         {
-            player.UpdateAnimState(10f + tick * 0.015f);
-            bare.UpdateAnimState(10f + tick * 0.015f);
+            player.UpdateAnimState(10f + tick * 0.015f, 0.015f);
+            bare.UpdateAnimState(10f + tick * 0.015f, 0.015f);
         }
 
         var layers = player.AnimStateOrNull!.Layers;

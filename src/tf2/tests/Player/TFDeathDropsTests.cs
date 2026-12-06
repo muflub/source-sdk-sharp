@@ -2008,4 +2008,49 @@ public sealed class TFDeathDropsTests
         public void SetBounds(EntityHandle entity, Vector mins, Vector maxs) => _engine.SetBounds(entity, mins, maxs);
         public void SetSpawnFlags(EntityHandle entity, int spawnFlags) => _engine.SetSpawnFlags(entity, spawnFlags);
     }
+
+    // ---- a fall credited to a pusher keeps the engine's attacker (stock's pPlayerAttacker, tf_player.cpp:11580) ----
+
+    /// <summary>The Candy Cane in the pusher's hands drops no kit for a credited fall: stock asks the engine's attacker (:12307), none.</summary>
+    [Fact]
+    public void A_credited_fall_drops_no_kit_for_the_pusher()
+    {
+        var attacker = new EntityHandle(0x0001_0003u);
+        var rig = new Rig();
+        rig.Engine.Returns("Entities.GetWorldSpaceCenter", new Vector(1f, 2f, 3f));
+        var owners = new FakeOwners();
+        owners.Held[attacker.EntryIndex] = "tf_weapon_candy_cane";
+        var item = new AttributeContainer();
+        item.Set(AttributeValue.OfFloat(new AttributeDefinition(30053, "kill drop", "drop_health_pack_on_kill",
+                                                                AttributeDescriptionFormat.Additive, AttributeEffectType.Neutral,
+                                                                false, false, AttributeValueType.Default,
+                                                                MergedKeys.Block("c")), 1f));
+        owners.Items[attacker.EntryIndex] = item;
+
+        rig.Hook(new AttributeHooks(), owners)
+           .OnPlayerDied(rig.Death with { Attacker = attacker, EngineAttacker = EntityHandle.None });
+
+        Assert.DoesNotContain(HealthKitSmall.SmallClass, rig.World.CreatedClasses);
+        Assert.Empty(rig.Packs.Kits);
+    }
+
+    /// <summary>The Air Strike in the pusher's hands gains no head for a credited fall (the kill carries no weapon, :11136).</summary>
+    [Fact]
+    public void A_credited_fall_adds_no_head_to_the_pushers_air_strike()
+    {
+        var rig = new Rig();
+        var attacker = rig.Map.Add().Handle;
+        rig.Registry.KeyValue(attacker, EntityNames.Player, "targetname", "clip_grow_fixture");
+        rig.Give(attacker, AirStrike);
+        var owners = new FakeOwners();
+        owners.Held[attacker.EntryIndex] = AirStrike;
+        owners.Items[attacker.EntryIndex] = ClipGrowItem(2f);
+        var heads = new HeadsStates();
+        heads.ByIndex[attacker.EntryIndex] = HeadsState();
+
+        rig.Hook(new AttributeHooks(), owners, playerData: heads)
+           .OnPlayerDied(rig.Death with { Attacker = attacker, EngineAttacker = EntityHandle.None });
+
+        Assert.Equal(0, heads.ByIndex[attacker.EntryIndex]!.Decapitations);
+    }
 }

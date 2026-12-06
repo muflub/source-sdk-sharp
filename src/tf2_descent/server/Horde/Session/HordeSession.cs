@@ -196,7 +196,9 @@ public sealed class HordeSession(IRobotMotion motion, IRobotActionSink actions, 
         _gathered = n;
         for (int k = 0; k < n; k++)
             _poses[k] = new HeroPose(_places[k].Seat, _places[k].Position, HordeVectors.ToAi(_eyes[k].Eye), _places[k].Room, _eyes[k].Yaw,
-                                     (float)visibility.SightScale(_eyes[k].Player), VeilOf(_places[k].Seat, now), (float)visibility.LampReach(_eyes[k].Player),
+                                     (float)visibility.SightScale(_eyes[k].Player),
+                                     visibility.Unseen(_eyes[k].Player) ? HeroVeil.Hidden : VeilOf(_places[k].Seat, now),
+                                     (float)visibility.LampReach(_eyes[k].Player),
                                      visibility.Beacon(_eyes[k].Player));
         brains.Heroes(now, _poses.AsSpan(0, n));
         for (int k = 0; k < n; k++)
@@ -345,7 +347,18 @@ public sealed class HordeSession(IRobotMotion motion, IRobotActionSink actions, 
             return;
         RobotHits++;
         int seat = SeatOf(hit.Attacker.EntryIndex);
-        brains.Hit(clock.Tick, hit.Robot, seat > 0 ? seat : -1, (float)hit.Taken, hit.Killed, bodies.Body(hit.Body).Position);
+        brains.Hit(clock.Tick, hit.Robot, seat > 0 ? seat : -1, (float)hit.Taken, hit.Killed, bodies.Body(hit.Body).Position,
+                   seat == RobotOwner ? BodyOf(hit.Attacker) : 0);
+    }
+
+    /// <summary>The body index of <paramref name="entity"/> when it is one of the level's robot bodies (8.6: an ally's hit, or a hit on one); else 0.</summary>
+    private int BodyOf(EntityHandle entity)
+    {
+        if (_horde?.Bodies is { } bodies && entity != EntityHandle.None)
+            for (int b = 1; b <= bodies.LastBody; b++)
+                if (bodies.Body(b).Handle == entity)
+                    return b;
+        return 0;
     }
 
     /// <summary>

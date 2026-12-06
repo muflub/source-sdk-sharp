@@ -61,14 +61,49 @@ public sealed class TFFeelFightConVar : BoolConVar { }
 public sealed class TFFeelRoutesConVar : BoolConVar { }
 
 /// <summary>
-/// The feel layer's switches as the ten convars stand now. <see cref="TFBotGame"/> reads them when
+/// <c>ai_tf_feel_splash</c> (lane r3sol, the user's 2026-11-26 ask): 0 and a Soldier shoots a sentry, and a sentry's Engineer,
+/// as before: no rocket at the floor between them (<see cref="TFFeelSwitches.Splash"/>, TFSoldierSplash.cs).
+/// </summary>
+[ConVar("ai_tf_feel_splash", "1", Help = "0: a Soldier does not aim its rockets to splash a sentry's Engineer; for bots added afterwards", Flags = ConVarFlags.Cheat)]
+public sealed class TFFeelSplashConVar : BoolConVar { }
+
+/// <summary>
+/// <c>ai_tf_feel_spytouch</c> (lane r3spy): 1 and a Spy whose unmasked victim stands within touch has his cover blown to
+/// him and stabs at once (<see cref="TFFeelSwitches.SpyTouch"/>, TFSpyPlay's TouchedVictim). Off by default (batch 14 ruling,
+/// 2026-11-27): stock has no such rule, and in the lane's A/B on one build it cost the Spy kills (7.5 to 5) and backstabs
+/// (7.5 to 4) and prevented no lock.
+/// </summary>
+[ConVar("ai_tf_feel_spytouch", "0", Help = "1: a Spy whose unmasked victim is within touch has his cover blown and stabs at once (off as stock); for bots added afterwards", Flags = ConVarFlags.Cheat)]
+public sealed class TFFeelSpyTouchConVar : BoolConVar { }
+
+/// <summary>
+/// <c>ai_tf_feel_dhfocus</c> (lane r5sol, the r3sol row's A/B): 0 and a Direct Hit Soldier splashes a sentry's Engineer as the
+/// stock launcher does, where by default it shoots the sentry itself (the user, 2026-11-26: "direct hit should focus on sentry
+/// as it fires fast enough to negate repairs"; <see cref="TFFeelSwitches.DirectHitFocus"/>, TFSoldierSplash.cs).
+/// </summary>
+[ConVar("ai_tf_feel_dhfocus", "1", Help = "0: a Direct Hit Soldier splashes a sentry's Engineer as the stock launcher does, not the sentry; for bots added afterwards", Flags = ConVarFlags.Cheat)]
+public sealed class TFFeelDirectHitFocusConVar : BoolConVar { }
+
+/// <summary>
+/// <c>ai_tf_feel_hitshot</c> (lane r5sol, the r4hit row on the repeat at a thrown body): 0 and a Soldier puts no rocket at
+/// the place a hit nobody was seen to take showed (its own blast's), and leaves it to the search the hit begins
+/// (<see cref="TFFeelSwitches.HitShot"/>, TFDecider.Prefire.cs).
+/// </summary>
+[ConVar("ai_tf_feel_hitshot", "1", Help = "0: a Soldier fires no rocket again where a hit nobody was seen to take showed, and only searches it; for bots added afterwards", Flags = ConVarFlags.Cheat)]
+public sealed class TFFeelHitShotConVar : BoolConVar { }
+
+/// <summary>
+/// The feel layer's switches as the fourteen convars stand now. <see cref="TFBotGame"/> reads them when
 /// it makes a bot's decider, which keeps them for its life.
 /// </summary>
 [SideService(Side.Server)]
 public sealed class TFFeelSwitchConVars(TFFeelCarrierConVar carrier, TFFeelSearchConVar search, TFFeelAimConVar aim, TFFeelRetreatConVar retreat,
                                         TFFeelFriendGateConVar friendGate, TFFeelGlanceConVar glance, TFFeelPrefireConVar prefire,
-                                        TFFeelJumpHealthConVar jumpHealth, TFFeelFightConVar fight, TFFeelRoutesConVar routes)
+                                        TFFeelJumpHealthConVar jumpHealth, TFFeelFightConVar fight, TFFeelRoutesConVar routes,
+                                        TFFeelSpyTouchConVar spyTouch, TFFeelSplashConVar? splash = null, TFFeelDirectHitFocusConVar? directHitFocus = null,
+                                        TFFeelHitShotConVar? hitShot = null)
 {
     public TFFeelSwitches Read() => new(carrier.Value, search.Value, aim.Value, retreat.Value, friendGate.Value, glance.Value, prefire.Value, jumpHealth.Value,
-                                        fight.Value, routes.Value);
+                                        fight.Value, routes.Value, splash?.Value ?? true, spyTouch.Value, directHitFocus?.Value ?? true,
+                                        hitShot?.Value ?? true);
 }

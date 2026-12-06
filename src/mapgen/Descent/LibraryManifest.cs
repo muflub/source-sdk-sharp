@@ -33,8 +33,10 @@ public sealed record RoomEntry(IReadOnlyList<string> Tags, int Weight = 1, int M
 /// at 9a70c1c): <c>mod</c>, <c>library</c>, and per room <c>tags</c>,
 /// <c>weight</c>, <c>depths</c> [min, max], <c>jump</c>, <c>low</c> and
 /// <c>markers</c>, the fields its lint reads; plus <c>doors</c> (the walls a
-/// room opens on) and <c>height</c>, which plan task G1 asks the host to
-/// read and which it ignores until then, <c>breakables</c> (how many
+/// room opens on), and for a larger room <c>cells</c> and <c>sockets</c> (every
+/// socket by the tools' name, <c>east1</c>), from which the host fills
+/// <c>RoomInfo</c>'s sockets (Host.Contracts 1.4); <c>height</c>, which plan
+/// task G1 asks the host to read and which it ignores until then, <c>breakables</c> (how many
 /// breakable points it holds, M34, which <c>descent-level</c> sums against
 /// the level cap), and <c>focus</c> (where a
 /// visitor's eye goes, room-local) and <c>cell</c>, which the preview's
@@ -52,7 +54,13 @@ public static class LibraryManifestWriter
     public static IReadOnlyList<string> KnownTags { get; } = ["start", "stairs", "boss_arena", "treasure", "corridor", "junction", "shrine"];
 
     /// <summary>The manifest of <paramref name="rooms"/>, a library called <paramref name="library"/>, in the rooms' order.</summary>
-    public static string Write(string library, IEnumerable<Room> rooms)
+    /// <param name="depth">
+    /// The one depth the library is built for (<see cref="DescentRooms.Write"/>: dressed in its act's theme, its
+    /// breakables capped by its room count), written as every room's <c>depths</c>, since the host's lint holds a
+    /// library to place an arrival and stairs at every depth any room names; each room's own range must hold it.
+    /// Null writes each room's own range.
+    /// </param>
+    public static string Write(string library, IEnumerable<Room> rooms, int? depth = null)
     {
         var buffer = new MemoryStream();
         using (var w = new Utf8JsonWriter(buffer, new JsonWriterOptions { Indented = true, NewLine = "\n" }))
@@ -65,6 +73,13 @@ public static class LibraryManifestWriter
             {
                 RoomEntry e = room.Entry;
                 Check(room.Name, e);
+                if (depth is { } only)
+                {
+                    if (only < e.MinDepth || only > e.MaxDepth)
+                        throw new ArgumentException($"room {room.Name}: depths [{e.MinDepth}, {e.MaxDepth}] do not hold the library's depth {only}");
+                    e = e with { MinDepth = only, MaxDepth = only };
+                }
+
                 w.WriteStartObject(room.Name);
                 w.WriteStartArray("tags");
                 foreach (string tag in e.Tags)
@@ -94,7 +109,15 @@ public static class LibraryManifestWriter
                 w.WriteNumber("cell", room.Kit.Cell);
                 w.WriteNumber("breakables", Breakables.Of(room).Count);
                 if (room.Cells > 1)
+                {
                     w.WriteNumber("cells", room.Cells);
+                    // A larger room's doors do not say which cell edges open (an arena chooses some):
+                    // the host reads its sockets by the tools' names (Host.Contracts 1.4, plan X2).
+                    w.WriteStartArray("sockets");
+                    foreach (var (face, offset) in room.Sockets)
+                        w.WriteStringValue(room.SocketName(face, offset));
+                    w.WriteEndArray();
+                }
                 var (at, yaw) = PreviewCamera.Of(room);
                 w.WriteStartArray("camera");
                 w.WriteNumberValue(at.X);

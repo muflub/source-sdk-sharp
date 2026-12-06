@@ -354,6 +354,34 @@ public sealed class TFRouteVariationTests
         return (v, g, g.Cell(start).Centre);
     }
 
+    /// <summary>
+    /// In lockstep (<c>ai_lockstep 1</c>) a life's first ask waits for its goal's corridors and comes back with its corridor's
+    /// field, the one a later ask has; out of lockstep the first ask, made while they are still being found, is the team's own.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task InLockstepTheFirstAskWaitsForTheCorridors(bool locked)
+    {
+        var (g, start, goal, _) = Loop(40, 17, 8);
+        Assert.True(SkillPresets.TryGet("normal", out SkillProfile? normal));
+        var v = new TFRouteVariation(Feed(g.Cell(goal).Centre), DeclaredConVars.FreshAt<SourceSharp.Ai.Server.Senses.AiLockstepConVar>(locked ? "1" : "0"));
+        v.Seat([new AiBot(Bot, "b", normal!) { SeedIndex = 6 }], true);
+        v.Note(Bot.Slot, true);
+        AiVector at = g.Cell(start).Centre;
+
+        NavHazardAllowance first = v.For(Bot.Slot, g, Blue, default, Plain(g), at);
+        await v.Settled().WaitAsync(TimeSpan.FromSeconds(30));
+        NavHazardAllowance later = v.For(Bot.Slot, g, Blue, default, Plain(g), at);
+
+        Assert.NotNull(later.Hazard);
+        Assert.Equal(locked ? 1 : 0, v.LockstepWaits);
+        if (locked)
+            Assert.Same(later.Hazard, first.Hazard);
+        else
+            Assert.Null(first.Hazard);
+    }
+
     /// <summary>What the bot's searches mind once its goal's corridors are found.</summary>
     private static async Task<NavHazardAllowance> Asked(TFRouteVariation v, NavGraph g, AiVector at, NavHazardAllowance minded = default)
     {
@@ -388,6 +416,125 @@ public sealed class TFRouteVariationTests
     /// <summary>The lone draw of a bot of <paramref name="seedIndex"/> in its first life, to the loop's goal (id 1).</summary>
     private static int Alone(IReadOnlyList<RouteCorridor> corridors, int seedIndex)
         => TFRouteVariation.Choose(corridors, AiRandom.SeedFor(TFRouteVariation.SeedOf(seedIndex, 1), 1), NormalTeamwork());
+
+    /// <summary>
+    /// Through <see cref="TFRouteVariation.For"/>: a slot whose class play said it flanks (the Demoman's knights, told by
+    /// <see cref="TFRouteVariation.Flanks"/> in this life) never draws the shortest of the loop's two ways, over 12 seeds,
+    /// where the same lives unflagged take it in some.
+    /// </summary>
+    [Fact]
+    public async Task AFlaggedSlotNeverDrawsTheShortestWay()
+    {
+        int shortestUnflagged = 0;
+        for (int pair = 0; pair < 12; pair++)
+        {
+            var (v, g, at, corridors) = Pair(1 + pair, 31 + pair);
+            int shortest = corridors.Select((c, i) => (c.Ratio, i)).Min().i;
+            v.ReadFlanks();
+            v.Flanks(Bot.Slot, true);
+            await Asked(v, g, at);
+            Assert.NotEqual(shortest, ChoiceOf(v, Bot));
+            shortestUnflagged += Alone(corridors, 1 + pair) == shortest ? 1 : 0;
+        }
+
+        Assert.True(shortestUnflagged > 0, "unflagged, no life took the shortest: the fact shows nothing");
+    }
+
+    /// <summary>
+    /// A Bonk Boy's slot flanks: its class play says so (the Flanker's does not), and that answer told to the routes never
+    /// draws the shortest of the loop's two ways, over 12 seeds where the same lives unflagged take it in some.
+    /// </summary>
+    [Fact]
+    public async Task ABonkBoysSlotNeverDrawsTheShortestWay()
+    {
+        static bool Flanks(string archetype)
+        {
+            var f = new TFField(pin: (TFClass.Scout, archetype));
+            f.Step(TFField.Self(new AiVector(2048f, 256f, 0f), health: 125, playerClass: TFClass.Scout), null);
+            return f.Decider.Flanks;
+        }
+
+        bool boy = Flanks(SourceSharp.Ai.TF2.Trees.TFScoutClass.BonkBoy);
+        Assert.Equal((true, false), (boy, Flanks(SourceSharp.Ai.TF2.Trees.TFScoutClass.Flanker)));
+        int shortestUnflagged = 0;
+        for (int pair = 0; pair < 12; pair++)
+        {
+            var (v, g, at, corridors) = Pair(1 + pair, 31 + pair);
+            int shortest = corridors.Select((c, i) => (c.Ratio, i)).Min().i;
+            v.ReadFlanks();
+            v.Flanks(Bot.Slot, boy);
+            await Asked(v, g, at);
+            Assert.NotEqual(shortest, ChoiceOf(v, Bot));
+            shortestUnflagged += Alone(corridors, 1 + pair) == shortest ? 1 : 0;
+        }
+
+        Assert.True(shortestUnflagged > 0, "unflagged, no life took the shortest: the fact shows nothing");
+    }
+
+    /// <summary>
+    /// A life is drawn only on its own flank answer: a knight's life 1 said it flanks; he comes back (life 2, a Soldier now)
+    /// and no answer has come for it yet, so nothing is drawn; told it does not flank, it draws as a lone unflagged bot.
+    /// </summary>
+    [Fact]
+    public async Task ALifeIsDrawnOnlyOnItsOwnFlankAnswer()
+    {
+        for (int pair = 0; pair < 12; pair++)
+        {
+            var (v, g, at, corridors) = Pair(1 + pair, 31 + pair);
+            v.ReadFlanks();
+            v.Flanks(Bot.Slot, true);
+            await Asked(v, g, at);
+            v.Note(Bot.Slot, false);
+            v.Note(Bot.Slot, true);
+            v.For(Bot.Slot, g, Blue, default, Plain(g), at);
+            Assert.Equal(-1, ChoiceOf(v, Bot));
+            v.Flanks(Bot.Slot, false);
+            v.For(Bot.Slot, g, Blue, default, Plain(g), at);
+            Assert.Equal(TFRouteVariation.Choose(corridors, AiRandom.SeedFor(TFRouteVariation.SeedOf(1 + pair, 2), 1), NormalTeamwork()), ChoiceOf(v, Bot));
+        }
+    }
+
+    /// <summary>
+    /// A late flag: a life that drew its corridor before its flank answer came (no reads: drawn at once, as an unflagged
+    /// bot) draws again when the answer says it flanks, and then never takes the shortest way, over 12 seeds where the
+    /// unflagged draw took it in some. So a knight's first life flanks too.
+    /// </summary>
+    [Fact]
+    public async Task ALateFlagRedrawsTheLifesCorridor()
+    {
+        int tookShortest = 0;
+        for (int pair = 0; pair < 12; pair++)
+        {
+            var (v, g, at, corridors) = Pair(1 + pair, 31 + pair);
+            int shortest = corridors.Select((c, i) => (c.Ratio, i)).Min().i;
+            await Asked(v, g, at);
+            tookShortest += ChoiceOf(v, Bot) == shortest ? 1 : 0;
+            v.Flanks(Bot.Slot, true);
+            v.For(Bot.Slot, g, Blue, default, Plain(g), at);
+            Assert.NotEqual(shortest, ChoiceOf(v, Bot));
+        }
+
+        Assert.True(tookShortest > 0, "no unflagged first draw took the shortest: the fact shows nothing");
+    }
+
+    /// <summary>
+    /// A new bot seated in the slot clears the last bot's flank answer: its first life (life 1, as the last bot's was) waits
+    /// for its own answer instead of drawing on the old one.
+    /// </summary>
+    [Fact]
+    public async Task ANewBotInTheSlotClearsTheFlag()
+    {
+        var (v, g, at, _) = Pair(1, 31);
+        v.ReadFlanks();
+        v.Flanks(Bot.Slot, true);
+        await Asked(v, g, at);
+        Assert.True(SkillPresets.TryGet("normal", out SkillProfile? normal));
+        v.Seat([new AiBot(Bot, "c", normal!) { SeedIndex = 77 }, new AiBot(Mate, "b", normal!) { SeedIndex = 31 }], true);
+        v.Note(Bot.Slot, false);
+        v.Note(Bot.Slot, true);
+        v.For(Bot.Slot, g, Blue, default, Plain(g), at);
+        Assert.Equal(-1, ChoiceOf(v, Bot));
+    }
 
     /// <summary>The user, 2026-11-20: "Bots should take different ways to the same objective if arriving at the same time."</summary>
     [Fact]

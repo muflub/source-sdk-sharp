@@ -147,6 +147,9 @@ public static partial class RoomDresser
         private readonly FloorPlan plan;
         private readonly Box[] doors;
         private readonly Point[] markers;
+
+        /// <summary>The agent box (<see cref="Breakables.AgentSweep"/>) of each of the room's own points of interest: no solid static prop may stand in one.</summary>
+        private readonly Box[] markerSweeps;
         private readonly List<Brush> brushes = [];
         private readonly List<RoomEntity> added = [];
         private readonly List<(Box Box, Role Role)> placed = [];
@@ -191,6 +194,7 @@ public static partial class RoomDresser
             solids = new RoomSolids(room);
             doors = [.. room.Sockets.Select(s => Box.DoorOpening(kit, s.Face, s.Offset, room.Cells))];
             markers = [.. room.Entities.Where(e => e.ClassName == "info_poi" && e.Origin is not null).Select(e => e.Origin!.Value)];
+            markerSweeps = [.. markers.Select(Breakables.AgentSweep)];
             ledgeAir = [.. LedgeAir(plan)];
             keepClear = [.. room.KeepClear.Select(k => new Box(k.Mins, k.Maxs))];
             breakAway = [.. room.Entities.Where(e => e.Key("targetname")?.StartsWith(BossNames.PlatformPrefix, StringComparison.Ordinal) == true)
@@ -368,6 +372,10 @@ public static partial class RoomDresser
                 return false;
             // A solid piece keeps out of a breakable's agent box, or the room compile refuses the breakable's point.
             if (solid && !breakable && sweeps.Any(s => s.Overlaps(box)))
+                return false;
+            // And out of every marker's: the room compile stands its agent at each point of interest with the
+            // static props solid (map tools 1.0.7), a box higher than a marker's clearance reaches.
+            if (solid && !breakable && markerSweeps.Any(s => s.Overlaps(box)))
                 return false;
             if (floorStanding && box.Mins.Z <= sill + RoomLint.Step && hazardAreas.Any(a => box.Mins.X < a.X1 && box.Maxs.X > a.X0 && box.Mins.Y < a.Y1 && box.Maxs.Y > a.Y0))
                 return false;

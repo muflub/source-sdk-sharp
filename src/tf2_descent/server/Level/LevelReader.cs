@@ -237,8 +237,20 @@ public static class LevelReader
         return null;
     }
 
-    private static (string Family, bool Low, bool Jump) Facts(string name) =>
-        RoomName.TryParse(name, out RoomShape? shape, out _)
+    /// <summary>
+    /// A placed room's name in the layout codec: the host's link qualifies each room by its library
+    /// (<c>descent_d05.arena_a-n0e0s1-h-2x2-j.s2.b1</c>), the map generator's does not. The qualifier is what stands
+    /// before a '.' ahead of the name's first '-' (a codec name's flags, after its first '-', may hold '.').
+    /// </summary>
+    internal static string LayoutName(string placed)
+    {
+        int dot = placed.IndexOf('.', StringComparison.Ordinal), dash = placed.IndexOf('-', StringComparison.Ordinal);
+        return dot >= 0 && (dash < 0 || dot < dash) ? placed[(dot + 1)..] : placed;
+    }
+
+    /// <summary>A placed room's family, height and jump facts from its name (<see cref="LayoutName"/>); a free name is its own family.</summary>
+    internal static (string Family, bool Low, bool Jump) Facts(string name) =>
+        RoomName.TryParse(LayoutName(name), out RoomShape? shape, out _)
             ? (shape!.Family, shape.Height == HeightClass.Low, shape.IsJumpRoom)
             : (name, false, false);
 
@@ -291,7 +303,7 @@ public static class LevelReader
             // name's, turned with the room) says which of the cells after it, naming it too, are its.
             int x = c % nav.Columns, y = c / nav.Columns;
             int w = 1, d = 1;
-            if (RoomName.TryParse(name, out RoomShape? shape, out _) && shape!.IsMultiCell)
+            if (RoomName.TryParse(LayoutName(name), out RoomShape? shape, out _) && shape!.IsMultiCell)
                 (w, d) = placed.Rotation % 2 == 0 ? (shape.CellsX, shape.CellsY) : (shape.CellsY, shape.CellsX);
             int top = nav.CellHeight(c);
             for (int dy = 0; dy < d; dy++)

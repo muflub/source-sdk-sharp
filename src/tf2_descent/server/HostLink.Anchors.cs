@@ -19,6 +19,12 @@ public sealed record PortalAnchor(string Owner, string LevelId, int Depth, Vecto
 /// </summary>
 public interface IHostAnchors
 {
+    /// <summary>
+    /// Whether the host's Join for the hero has answered here, so his lease is held. A hero stands in the
+    /// world before that; a question about his teleporters asked then has no lease to ask with.
+    /// </summary>
+    bool Holds(string steamId);
+
     /// <summary>On a level: the hero's teleporter is here (a new one replaces the old). False on a refusal, logged.</summary>
     Task<bool> Place(string steamId, Vector at, float yaw);
 
@@ -69,6 +75,8 @@ public sealed partial class HostLink : IHostAnchors
             _log.Warning($"[TF2Descent/Portal] the host refused to clear {steamId}'s teleporter: {cleared.Refusal!.Error} ({cleared.Refusal.Reason})\n");
         return cleared.Ok;
     });
+
+    public bool Holds(string steamId) => _held.TryGetValue(steamId, out var held) && held.Lease.IsHeld;
 
     public Task<IReadOnlyList<PortalAnchor>> Party(string steamId) => Call<IReadOnlyList<PortalAnchor>>(async sdk =>
     {

@@ -52,6 +52,9 @@ public sealed class HuntDeciderTests
         /// <summary>A hero in sight at <paramref name="hero"/> this tick; none for no sight.</summary>
         public AiVector? Seen { get; set; }
 
+        /// <summary>The HUD each view carries (<see cref="HordeHud"/>: a live boss's arena); none by default.</summary>
+        public GameHud? Hud { get; set; }
+
         /// <summary>The level graph's epoch the robot's view carries (<see cref="HordeView.NavEpoch"/>); 0 for no graph, so the room route walks.</summary>
         public int NavEpoch { get; set; }
 
@@ -72,6 +75,7 @@ public sealed class HuntDeciderTests
                 _tick++;
                 AiSnapshot snap = _s.Snapshots.BeginWrite(new Tick(_tick));
                 var view = snap.Add(Bot, new SelfState(At, default, default, 100, 0, Weapon, -1, 0, SelfFlags.Alive | SelfFlags.Grounded, Team: HordeBrains.RobotTeam, AltAmmo: NavEpoch));
+                view.SetGameHud(Hud);
                 if (Seen is { } h)
                     view.AddSighted(new ActorFacts(HeroActor, h, default, -1, ActorActivity.None, 1f, Team: HordeBrains.HeroTeam));
                 _s.Publish(snap);
@@ -348,6 +352,19 @@ public sealed class HuntDeciderTests
     }
 
     [Fact]
+    public void A_summoned_allys_leash_runs_from_its_summoners_room()
+    {
+        // 8.6: the last fact's robot and quarry, but its HUD names a summoner in room 5: its home is his room, a door off the quarry.
+        var sim = Leashed(2);
+        sim.Hud = new HordeHud(-1, Centre(5));
+        sim.Seen = Centre(4);
+
+        sim.Step(12);
+
+        Assert.Equal(HuntDecider.Node.Chase, sim.Node);
+    }
+
+    [Fact]
     public void A_hero_it_chased_who_runs_past_its_leash_is_let_go()
     {
         var sim = Leashed(0);
@@ -456,5 +473,72 @@ public sealed class HuntDeciderTests
         sim.Step(12);
 
         Assert.Equal(HuntDecider.Node.Chase, sim.Node);
+    }
+
+    //-------------------------------------------------------------------------
+    // A live boss's arena (the coordinator's ruling of 2026-12-05, R3): room 3, two doors from home 1
+    //-------------------------------------------------------------------------
+
+    /// <summary>A robot at home in room 1 of eight rooms in a row, on a leash of three doors, the hero in sight in room 3, the views' HUD <paramref name="hud"/>.</summary>
+    private static Sim NextButOneToTheArena(GameHud? hud)
+    {
+        var sim = new Sim(Levels.Eleven(), Centre(1), Row(8, markers: 0), leash: ThreeDoors, home: Centre(1)) { Hud = hud, Seen = Centre(3) };
+        Assert.True(Centre(1).DistanceTo(Centre(3)) > HordeWeapons.EngageRange(HordeWeapons.RocketLauncher) * 1.5f, "out of its engage range");
+        return sim;
+    }
+
+    [Fact]
+    public void A_hero_in_a_live_bosss_arena_within_its_leash_is_let_go_and_it_holds_at_home()
+    {
+        var sim = NextButOneToTheArena(new HordeHud(3));
+
+        sim.Step(12);
+
+        Assert.Equal(HuntDecider.Node.Hold, sim.Node);
+        Assert.Equal(Centre(1), sim.At);
+    }
+
+    [Fact]
+    public void A_hunter_at_a_live_bosss_arena_door_turns_for_home()
+    {
+        // A melee robot from room 1 standing in room 2, next door to the arena, the hero in the arena's middle out of its reach.
+        var sim = new Sim(Levels.Eleven(), Centre(2), Row(8, markers: 0), HordeWeapons.Melee, leash: ThreeDoors, home: Centre(1)) { Hud = new HordeHud(3), Seen = Centre(3) };
+
+        sim.Step(12);
+
+        Assert.Equal(HuntDecider.Node.Home, sim.Node);
+        Assert.True(sim.At.X < Centre(2).X, $"it turned for home, at {sim.At}");
+    }
+
+    [Fact]
+    public void A_hunter_at_the_door_of_an_arena_whose_boss_is_dead_goes_in()
+    {
+        var sim = new Sim(Levels.Eleven(), Centre(2), Row(8, markers: 0), HordeWeapons.Melee, leash: ThreeDoors, home: Centre(1)) { Hud = new HordeHud(-1), Seen = Centre(3) };
+
+        sim.Step(12);
+
+        Assert.Equal(HuntDecider.Node.Chase, sim.Node);
+        Assert.True(sim.At.X > Centre(2).X, $"it went towards the hero, at {sim.At}");
+    }
+
+    [Fact]
+    public void A_hero_in_an_arena_whose_boss_is_dead_is_chased_into_it()
+    {
+        var sim = NextButOneToTheArena(new HordeHud(-1));
+
+        sim.Step(12);
+
+        Assert.Equal(HuntDecider.Node.Chase, sim.Node);
+        Assert.True(sim.At.X > Centre(1).X, $"it came towards the hero, at {sim.At}");
+    }
+
+    [Fact]
+    public void A_recorded_hud_naming_a_live_bosss_arena_lets_the_hero_go_as_the_live_one_does()
+    {
+        var sim = NextButOneToTheArena(new RecordedGameHud(new HordeHud(3).Recorded()));
+
+        sim.Step(12);
+
+        Assert.Equal((HuntDecider.Node.Hold, Centre(1)), (sim.Node, sim.At));
     }
 }

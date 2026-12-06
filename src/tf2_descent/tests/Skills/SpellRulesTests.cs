@@ -50,17 +50,37 @@ public sealed class SpellRulesTests
     //-------------------------------------------------------------------------
 
     [Fact]
-    public void The_four_merasmus_spells_load_as_actions_of_one_damage_type()
+    public void The_merasmus_spells_load_as_actions_of_one_damage_type()
     {
-        Assert.Equal(["fireball", "lightning_ball", "pumpkin_mirv", "blast_jump"], Content.Spells.Rows.Select(s => s.Id));
-        Assert.Equal(["fire", "shock", "blast", "blast"], Content.Spells.Rows.Select(s => s.DamageType));
+        // The four first shipped, then the rest of the stock spellbook's (§8.6, 2026-12-05), its two summons last.
+        Assert.Equal(["fireball", "lightning_ball", "pumpkin_mirv", "blast_jump", "bats", "overheal", "stealth", "teleport", "athletic",
+            "meteor_shower", "skeleton_horde", "summon_monoculus"], Content.Spells.Rows.Select(s => s.Id));
+        Assert.Equal(["fire", "shock", "blast", "blast", "blast", "blast", "blast", "blast", "blast", "fire", "blast", "blast"],
+            Content.Spells.Rows.Select(s => s.DamageType));
         Assert.All(Content.Spells.Rows, s =>
         {
             Assert.Equal(5, s.MaxRank);
             Assert.Null(s.Scope);
-            Assert.Contains(s.Effect, e => e.DealsDamage);
             Assert.All(s.Effect, e => Assert.Null(e.Family));
         });
+    }
+
+    [Fact]
+    public void The_spells_that_deal_damage_are_the_stock_spellbooks_that_do()
+    {
+        // Overheal, Stealth, Shadow Leap and Minify heal, hide, move and hasten: stock's deal no damage either.
+        Assert.Equal(["fireball", "lightning_ball", "pumpkin_mirv", "blast_jump", "bats", "meteor_shower"],
+            Content.Spells.Rows.Where(s => s.Effect.Any(e => e.DealsDamage)).Select(s => s.Id));
+    }
+
+    [Fact]
+    public void A_spell_with_no_description_is_a_load_error()
+    {
+        var errors = Errors(Planted(ContentTables.Spells, t => Row(t, "bats")["description"] = " "));
+
+        var e = Assert.Single(errors);
+        Assert.Equal((ContentRule.Malformed, "bats"), (e.Rule, e.Row));
+        Assert.Contains("'description' is empty", e.Message);
     }
 
     [Fact]

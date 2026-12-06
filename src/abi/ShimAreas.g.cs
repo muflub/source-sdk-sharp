@@ -1282,6 +1282,7 @@ internal unsafe interface IViewClientArea
     int ScreenOverlayGet(byte* a0, int a1);
     int ClientSolidEntities(int* a0, float* a1, int a2);
     int ClientClipHullToEntities(float* a0, float* a1, float* a2, float* a3, int a4, int* a5, int a6, MoveTraceBlob* a7);
+    int ReadViewTarget(int a0, int a1, int a2, byte* a3, int a4);
 }
 
 /// <summary>
@@ -1326,6 +1327,7 @@ internal sealed unsafe class ViewClientArea : IViewClientArea
     public int ScreenOverlayGet(byte* a0, int a1) { return _shim.Table->ScreenOverlayGet(_shim.Self, a0, a1); }
     public int ClientSolidEntities(int* a0, float* a1, int a2) { return _shim.Table->ClientSolidEntities(_shim.Self, a0, a1, a2); }
     public int ClientClipHullToEntities(float* a0, float* a1, float* a2, float* a3, int a4, int* a5, int a6, MoveTraceBlob* a7) { return _shim.Table->ClientClipHullToEntities(_shim.Self, a0, a1, a2, a3, a4, a5, a6, a7); }
+    public int ReadViewTarget(int a0, int a1, int a2, byte* a3, int a4) { return _shim.Table->ReadViewTarget(_shim.Self, a0, a1, a2, a3, a4); }
 }
 
 /// <summary>

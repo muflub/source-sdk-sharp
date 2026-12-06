@@ -27,13 +27,13 @@ public static class MazeShape
     public const int Height = 400;
 
     /// <summary>What a maze cell's variant name starts with (<c>tee_mazea</c>).</summary>
-    public const string VariantPrefix = "maze";
+    public const string VariantPrefix = MazeLayout.VariantPrefix;
 
     /// <summary>The families a maze cell's doors make: one door, two opposite, two at a corner, three, four.</summary>
     public static IReadOnlyList<string> Families { get; } = ["stub", "drift", "bend", "tee", "cross"];
 
     /// <summary>The variants of every mask: the bare tunnel, and one with a pack (or a dead end's reward) and a breakable.</summary>
-    public static IReadOnlyList<char> VariantLetters { get; } = ['a', 'b'];
+    public static IReadOnlyList<char> VariantLetters => MazeLayout.VariantLetters;
 
     /// <summary>The dim warm fill in each cell's hub: enough for the lint's lit rule, little to see by.</summary>
     public static Lamp Fill { get; } = new("255 170 130", 48, 192, 576);
@@ -45,14 +45,7 @@ public static class MazeShape
     public const int LampAbove = 224;
 
     /// <summary>The connector family a door mask makes.</summary>
-    public static string FamilyOf(Doors mask) => DoorSets.Count(mask) switch
-    {
-        1 => "stub",
-        2 => mask is (Doors.East | Doors.West) or (Doors.North | Doors.South) ? "drift" : "bend",
-        3 => "tee",
-        4 => "cross",
-        _ => throw new ArgumentOutOfRangeException(nameof(mask), mask, "a maze cell has 1 to 4 doors"),
-    };
+    public static string FamilyOf(Doors mask) => MazeLayout.FamilyOf(mask);
 
     /// <summary>Every door mask, in mask order.</summary>
     public static IEnumerable<Doors> Masks => Enumerable.Range(1, 15).Select(m => (Doors)m);

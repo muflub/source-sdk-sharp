@@ -39,9 +39,12 @@ namespace SourceSharp.Client;
 /// </summary>
 public sealed class PredictionPlayerClip(IClientStandalones standalones, IEngineEntityRender render,
                                          IHooks<IEntityCollideRule> rules, Func<int> maxClients,
+                                         CollisionGroups groups,
                                          PredictionEntityClip? entities = null,
                                          IHooks<IPredictionTraceClip>? clips = null)
 {
+    private readonly CollisionGroups _groups = groups;
+
     /// <summary><c>DIST_EPSILON</c> (enginetrace / cmodel): the gap a trace keeps from what it hits.</summary>
     public const float DistEpsilon = 0.03125f;
 
@@ -94,7 +97,7 @@ public sealed class PredictionPlayerClip(IClientStandalones standalones, IEngine
 
         // CEngineTrace::TraceRay: a world trace stopped at its start asks no entity.
         if (_hulls && world.Fraction != 0f && ((int)mask & ContentsMonster) != 0
-            && CollisionRules.ShouldCollide((EngineCollisionGroup)collisionGroup, EngineCollisionGroup.Player))
+            && _groups.Collide(collisionGroup, (int)EngineCollisionGroup.Player))
         {
             int count = maxClients();
             for (int index = 1; index <= count; index++)

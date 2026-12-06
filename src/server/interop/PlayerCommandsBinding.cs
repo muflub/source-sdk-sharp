@@ -89,9 +89,16 @@ public sealed unsafe class PlayerCommandsBinding(Crossings crossings, ILog log, 
         var player = new EntityHandle(a0);
         _serverCommands?.AdjustTickBase(player, a1);
 
+        // The frame's curtime, before the commands set their own: stock's
+        // m_flLastUserCommandTime is the saved frame time (player.cpp:3373).
+        float frameCurTime = _serverCommands?.Now ?? 0f;
+
         // No command stages (a binding built without them) refuses each
         // command at its prepare, as native refused a player it had not got.
-        return commands.Run(player, a1, _serverCommands?.Stage ?? new PlayerCommandStage(Refuse), engine?.Api, module, game, shadowEnabled());
+        int ran = commands.Run(player, a1, _serverCommands?.Stage ?? new PlayerCommandStage(Refuse), engine?.Api, module, game, shadowEnabled());
+        if (ran > 0)
+            commands.StampCommandTime(player, frameCurTime);
+        return ran;
     }
 
     /// <summary>One packet, whole: decoded, queued, and answered in run order.</summary>

@@ -18,25 +18,41 @@ public static class BossDoorway
     public const float Lift = 8f;
 
     /// <summary>
-    /// The spot outside the boss arena's first doorway (by door id) and the yaw that faces into
-    /// the arena; null when the level has no arena or no door into it.
+    /// The spot outside the boss arena's doorway and the yaw that faces into the arena; null when the
+    /// level has no arena or no door into it. The doorway is the one the boss faces when the level
+    /// says where he stands (its <c>ARNA</c>: the door the way in reaches first, lane d12-maps), else
+    /// the arena's first door by id.
     /// </summary>
     public static (Vector At, float Yaw)? Outside(LevelData level)
     {
         if (level.BossArena is not { } arena)
             return null;
+        LevelDoor? pick = null;
+        float best = float.MaxValue;
         foreach (var door in level.Doors.OrderBy(d => d.Id))
         {
             if (door.RoomA != arena && door.RoomB != arena)
                 continue;
-            // Normal points from RoomA into RoomB: into the arena when it is RoomB.
-            float into = door.RoomB == arena ? 1f : -1f;
-            var inward = new Vector(door.Normal.X * into, door.Normal.Y * into, 0f);
-            var at = new Vector(door.Position.X - inward.X * StepBack, door.Position.Y - inward.Y * StepBack, door.Position.Z + Lift);
-            float yaw = MathF.Atan2(inward.Y, inward.X) * 180f / MathF.PI;
-            return (at, yaw);
+            float off = level.Arena is { } a ? FacingOff(a, door) : 0f;
+            if (off < best)
+                (pick, best) = (door, off);
         }
-        return null;
+        if (pick is null)
+            return null;
+        // Normal points from RoomA into RoomB: into the arena when it is RoomB.
+        float into = pick.RoomB == arena ? 1f : -1f;
+        var inward = new Vector(pick.Normal.X * into, pick.Normal.Y * into, 0f);
+        var at = new Vector(pick.Position.X - inward.X * StepBack, pick.Position.Y - inward.Y * StepBack, pick.Position.Z + Lift);
+        float yaw = MathF.Atan2(inward.Y, inward.X) * 180f / MathF.PI;
+        return (at, yaw);
+    }
+
+    /// <summary>How many degrees <paramref name="door"/> lies off the boss's facing, seen from his spot (0 to 180).</summary>
+    private static float FacingOff(ArenaLayout arena, LevelDoor door)
+    {
+        float bearing = MathF.Atan2(door.Position.Y - arena.Spot.Y, door.Position.X - arena.Spot.X) * 180f / MathF.PI;
+        float d = MathF.Abs(bearing - arena.SpotYaw) % 360f;
+        return d > 180f ? 360f - d : d;
     }
 }
 

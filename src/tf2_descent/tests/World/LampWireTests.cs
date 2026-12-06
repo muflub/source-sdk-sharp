@@ -21,6 +21,7 @@ public sealed class LampWireTests
     {
         public bool IsAlive(EntityHandle player) => true;
         public double Pitch(EntityHandle player) => 0;
+        public bool RoomsMeasured => false;
         public int Depth => 12;
     }
 

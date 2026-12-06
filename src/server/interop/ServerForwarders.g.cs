@@ -13,7 +13,7 @@ using System.Runtime.InteropServices;
 namespace SourceSharp.Abi;
 
 /// <summary>
-/// <c>IVEngineServer</c> through its forwarders (SSFwd_EngineServer): 34 slot(s).
+/// <c>IVEngineServer</c> through its forwarders (SSFwd_EngineServer): 35 slot(s).
 /// </summary>
 [StructLayout(LayoutKind.Sequential)]
 internal unsafe struct EngineServerFwd : IForwarderTable
@@ -122,6 +122,9 @@ internal unsafe struct EngineServerFwd : IForwarderTable
 
     // void IVEngineServer::SetFakeClientConVarValue( edict_t *, const char *, const char * )
     public delegate* unmanaged<void*, void*, byte*, byte*, void> SetFakeClientConVarValue;
+
+    // void IVEngineServer::SetDedicatedServerBenchmarkMode( bool )
+    public delegate* unmanaged<void*, byte, void> SetDedicatedServerBenchmarkMode;
 }
 
 /// <summary>

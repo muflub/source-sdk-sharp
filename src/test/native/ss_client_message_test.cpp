@@ -178,6 +178,32 @@ TEST(ClientMessage, TheServersCopyHasNoWriterAndRefusesToWrite)
 	EXPECT_EQ(0, out.GetNumBitsWritten());
 }
 
+TEST(ClientMessage, WireBitsAreWhatTheWriterWrites)
+{
+	static unsigned char data[3592];
+	CSourceSharpClientMessage msg(NULL, SourceSharp_WriteClientMessage);
+	ASSERT_TRUE(msg.Set("tf2_descent:portalview", data, sizeof(data)));
+	Wire w(0);
+	ASSERT_TRUE(msg.WriteToBuffer(w.out));
+	EXPECT_EQ(msg.WireBits(), w.out.GetNumBitsWritten());
+}
+
+TEST(ClientMessage, AnEmptyReliableStreamTakesTheLargestMessage)
+{
+	EXPECT_TRUE(SourceSharp_ReliableStreamTakes(0, (SOURCESHARP_CLIENT_MESSAGE_MAX_BYTES + 100) * 8));
+}
+
+TEST(ClientMessage, AStreamHoldingAViewChunkRefusesTheNext)
+{
+	const int nChunk = (3592 + 22 + 4) * 8;
+	EXPECT_FALSE(SourceSharp_ReliableStreamTakes(nChunk, nChunk));
+}
+
+TEST(ClientMessage, AStreamHoldingASmallMessageTakesAChunkThatFits)
+{
+	EXPECT_TRUE(SourceSharp_ReliableStreamTakes(200 * 8, (3592 + 22 + 4) * 8));
+}
+
 TEST(ClientMessage, ItsTypeIsClearOfTheEnginesAndFitsTheTypeField)
 {
 	CSourceSharpClientMessage m;

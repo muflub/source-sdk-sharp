@@ -469,7 +469,7 @@ public class EntityMotionTests
         var directory = new EntityDirectory(new RecordingLog());
 
         return (new EntityMotion(new RecordingLog(), engine, engine, DeclaredConVars.Holding<SvGravityConVar>("600"), DeclaredConVars.Fresh<MoversBlockedConVar>(), DeclaredConVars.Fresh<MoversPushedConVar>(), engine, directory,
-            new PhysicsPushedEntities(new EnginePushWorld(engine, engine, engine, directory), new RecordingLog())), engine, directory);
+            new PhysicsPushedEntities(new EnginePushWorld(engine, engine, engine, directory), new RecordingLog(), CollisionGroups.Shared())), engine, directory);
     }
 
     /// <summary>A shell that records the impacts it was told about.</summary>
@@ -624,6 +624,49 @@ public class EntityMotionTests
         Assert.False(engine.Called("WorldQuery.TraceLine"), "a hulled flyer traced a ray as well");
     }
 
+    /// <summary>
+    /// A flyer launched in a collision group sweeps in it, stock's <c>UTIL_TraceEntity</c> taking the entity's group
+    /// (a TF rocket's passes grenades); one in <c>COLLISION_GROUP_NONE</c> asks no group trace.
+    /// </summary>
+    [Fact]
+    public void AFlyerInACollisionGroupSweepsInIt()
+    {
+        var (motion, engine, directory) = AMotionPass();
+        Bound(directory, TheProjectile);
+        engine.Returns("Entities.GetParent", EntityHandle.None)
+              .Returns("Entities.GetOrigin", Vector.Zero)
+              .Returns("WorldQuery.TraceEntityInGroup", new TraceResult(false, 1f, Vector.Zero, Vector.Zero, EntityHandle.None))
+              .Ignores("Entities.SetOrigin", "Entities.SetVelocity");
+
+        motion.Launch(TheProjectile, new Vector(0f, 1000f, 0f), 0f, 0, TheShooter, hull: new Vector(1f, 1f, 1f),
+                      mask: TraceMask.Solid, collisionGroup: 24);
+        motion.RunFrame(0.015f);
+
+        EngineCall? swept = engine.Last("WorldQuery.TraceEntityInGroup");
+        Assert.True(swept is not null, "a grouped flyer made no group sweep");
+        Assert.Equal((new Vector(1f, 1f, 1f), TraceMask.Solid, TheProjectile, 24),
+                     (swept!.Value.ArgAs<Vector>(2), swept.Value.ArgAs<TraceMask>(3), swept.Value.ArgAs<EntityHandle>(4),
+                      swept.Value.ArgAs<int>(5)));
+        Assert.False(engine.Called("WorldQuery.TraceBox"), "a grouped flyer swept a plain box as well");
+    }
+
+    [Fact]
+    public void AFlyerInNoGroupAsksNoGroupSweep()
+    {
+        var (motion, engine, directory) = AMotionPass();
+        Bound(directory, TheProjectile);
+        engine.Returns("Entities.GetParent", EntityHandle.None)
+              .Returns("Entities.GetOrigin", Vector.Zero)
+              .Returns("WorldQuery.TraceLine", new TraceResult(false, 1f, Vector.Zero, Vector.Zero, EntityHandle.None))
+              .Ignores("Entities.SetOrigin", "Entities.SetVelocity");
+
+        motion.Launch(TheProjectile, new Vector(0f, 1000f, 0f), 0f, 0, TheShooter);
+        motion.RunFrame(0.015f);
+
+        Assert.False(engine.Called("WorldQuery.TraceEntityInGroup"));
+        Assert.True(engine.Called("WorldQuery.TraceLine"));
+    }
+
     [Fact]
     public void AFlyerWithNoHullTracesAPoint()
     {
@@ -667,7 +710,7 @@ public class EntityMotionTests
         var directory = new EntityDirectory(new RecordingLog());
         var gravity = DeclaredConVars.Holding<SvGravityConVar>("600");
         var motion = new EntityMotion(new RecordingLog(), engine, engine, gravity, DeclaredConVars.Fresh<MoversBlockedConVar>(), DeclaredConVars.Fresh<MoversPushedConVar>(), engine, directory,
-            new PhysicsPushedEntities(new EnginePushWorld(engine, engine, engine, directory), new RecordingLog()));
+            new PhysicsPushedEntities(new EnginePushWorld(engine, engine, engine, directory), new RecordingLog(), CollisionGroups.Shared()));
         Bound(directory, TheProjectile);
 
         engine.Returns("Entities.GetParent", EntityHandle.None)

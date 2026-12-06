@@ -262,7 +262,7 @@ internal sealed class EquipmentRig
         public Task<HostResult<BootInfo>> Booting(string map) => throw new NotSupportedException();
         public Task<HostResult<int>> MapReady(int port, string map) => throw new NotSupportedException();
         public void Players(int count) { }
-        public Task<JoinOutcome> Join(string peer, string engineSteamId, BootInfo boot, string className) => throw new NotSupportedException();
+        public Task<JoinOutcome> Join(string peer, string engineSteamId, BootInfo boot, string className, string playerName) => throw new NotSupportedException();
         public Task<bool> Checkpoint(string steamId, SheetCheckpoint? sheet) => throw new NotSupportedException();
         public Task<bool> Leave(string steamId, string peer, SheetCheckpoint? sheet) => throw new NotSupportedException();
         public void ReplyExec(string commandId, string output) { }

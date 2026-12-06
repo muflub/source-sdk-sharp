@@ -13,8 +13,13 @@ namespace TF2.Descent.Ai.Level;
 /// it would go and look. A room not known (-1: a place in no room) is not asked.
 /// <para><see cref="Doors"/> below 1 is no leash (<c>default</c>): a boss, which holds its arena,
 /// and deciders made without the level's rules.</para>
+/// <para><b>A live boss's arena</b> (the coordinator's ruling of 2026-12-05, R3): <see cref="Arena"/>,
+/// the room of a boss arena whose boss lives (<see cref="TF2.Descent.Ai.Roster.RobotRoster.SealedArena"/>; -1 for
+/// none), is past the leash of every robot whose home is another room, however few doors off: a
+/// hunter outside stops at its door and walks home, as at the leash. Once the boss is dead the
+/// caller passes -1 and the arena is an ordinary room.</para>
 /// </summary>
-public readonly record struct HordeLeash(int Doors)
+public readonly record struct HordeLeash(int Doors, int Arena = -1)
 {
     /// <summary>Whether the leash holds a robot back at all.</summary>
     public bool Binds => Doors >= 1;
@@ -28,8 +33,11 @@ public readonly record struct HordeLeash(int Doors)
         ArgumentNullException.ThrowIfNull(level);
         if (!Binds || (uint)home >= (uint)level.RoomCount || quarry == home)
             return false;
-        return Beyond(level, home, quarry) || Beyond(level, home, next);
+        return Beyond(level, home, quarry) || Beyond(level, home, next) || Barred(home, quarry) || Barred(home, next);
     }
+
+    /// <summary>This leash with <paramref name="arena"/> as the live boss's arena (-1 for none).</summary>
+    public HordeLeash Sealing(int arena) => this with { Arena = arena };
 
     /// <summary>
     /// <see cref="Past(HordeLevel, int, int, int)"/> for a robot at <paramref name="from"/> going to
@@ -61,6 +69,8 @@ public readonly record struct HordeLeash(int Doors)
             return -1;
         return room == quarry ? quarry : level.NextRoom(room, quarry);
     }
+
+    private bool Barred(int home, int room) => Arena >= 0 && room == Arena && home != Arena;
 
     private bool Beyond(HordeLevel level, int home, int room) => (uint)room < (uint)level.RoomCount && level.Distance(home, room) > Doors;
 }

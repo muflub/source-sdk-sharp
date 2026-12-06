@@ -130,7 +130,7 @@ TEST(EngineHeapDeathTest, FreeingWithNoTier0InTheProcessStopsTheProcess)
 			SS_DEATH_NO_CORE();
 			ss::EngineHeapFree((void*)0x1000);
 		},
-		"no libtier0.so g_pMemAlloc");
+		"no libtier0_srv.so or libtier0.so g_pMemAlloc");
 }
 
 TEST(EngineHeap, FreeingNullIsNothingEvenWithNoTier0)

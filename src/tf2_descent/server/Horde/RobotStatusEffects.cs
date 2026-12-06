@@ -213,6 +213,23 @@ public sealed class RobotStatusEffects(IHordeCurrent horde, IEntityDirectory dir
         return RobotStatusAnswer.Applied;
     }
 
+    public RobotStatusAnswer Shove(EntityHandle robot, Vector velocity, EntityHandle hero, string skillId)
+    {
+        if (Resolve(robot) is not (HordeController c, RobotBody body, int i))
+            return horde.Current is null ? RobotStatusAnswer.NotAvailable : RobotStatusAnswer.NotARobot;
+
+        var roster = c.Roster!;
+        if (rules.Rules.Bosses.Shrugs(roster.Template(i), KnockUpWord))
+            return RobotStatusAnswer.Immune;   // what is not thrown up is not shoved either (HO13's Tank)
+        float keep = (float)(1 - Math.Clamp(roster.Stats(i).KnockbackResistPct, 0, 100) / 100);
+        return velocity.Length > 0 && impulse.Push(body.Index, new AiVector(velocity.X * keep, velocity.Y * keep, velocity.Z * keep))
+            ? RobotStatusAnswer.Applied
+            : RobotStatusAnswer.NotAvailable;
+    }
+
+    /// <summary>The condition word a boss's shrug list names for throws.</summary>
+    private const string KnockUpWord = "knock_up";
+
     public double DamageMultiplier(RobotId robot)
     {
         if (horde.Current?.Roster is not { } roster || !roster.IsLive(robot))
@@ -298,8 +315,8 @@ public sealed class RobotStatusEffects(IHordeCurrent horde, IEntityDirectory dir
     private (HordeController Controller, RobotBody Body, int Row)? Resolve(EntityHandle entity)
     {
         if (horde.Current is not { Roster: { } roster } c || directory.Get(entity) is not RobotBody { Parked: false } body
-            || !roster.IsLive(body.Robot) || roster.State(body.Robot.Index) != RobotState.Embodied)
-            return null;
+            || !roster.IsLive(body.Robot) || roster.State(body.Robot.Index) != RobotState.Embodied || roster.IsAlly(body.Robot.Index))
+            return null;   // a summoned ally is no robot to a hero's skill (8.6): nothing a hero casts lands on it
         return (c, body, body.Robot.Index);
     }
 

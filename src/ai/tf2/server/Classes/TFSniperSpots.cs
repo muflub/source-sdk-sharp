@@ -10,8 +10,8 @@ using SourceSharp.Ai.Server.Nav;
 
 namespace SourceSharp.Ai.TF2.Trees;
 
-/// <summary>A place a Sniper holds (its cell's middle on the floor), what it watches from there, and its score.</summary>
-public readonly record struct TFSniperSpot(AiVector At, int Cell, AiVector Watch, float Score);
+/// <summary>A place a Sniper holds (its cell's middle on the floor), what it watches from there, its score, and whether it is in stock's band.</summary>
+public readonly record struct TFSniperSpot(AiVector At, int Cell, AiVector Watch, float Score, bool StockBand = false);
 
 /// <summary>
 /// Where a Sniper stands to hold a sight line onto what its team fights over (plan_bots_teams_tf2 C.3.2, the Sniper's
@@ -40,6 +40,15 @@ public static class TFSniperSpots
 
     /// <summary>An attacker's vantage is this much nearer its own spawn than the objective; a defender's at most this much further (stock's 750 u, ours shortened for the attacker: the straight line is not the route).</summary>
     public const float AttackBackUnits = 250f, DefendPastUnits = 750f;
+
+    /// <summary>
+    /// Stock's own band, kept first: a vantage at least this far from what it watches (tf_bot_sniper_spot_min_range 1,000,
+    /// tf_bot.cpp:52, :2444-2448) and, attacking, this much further back than the objective (tf_bot_sniper_spot_point_tolerance
+    /// 750, tf_bot.cpp:55, :2389-2396; here on the straight line, which is never longer than stock's route). When the level has
+    /// such vantages they come first, before any of the wider band above (the r3 lane's first Ready game on cp_granary: the
+    /// Marksman's spot stood 744 u off the middle point, it held a line 3 % of its life and died near it four times in 300 s).
+    /// </summary>
+    public const float StockRangeUnits = 1000f, StockAttackBackUnits = 750f;
 
     /// <summary>How far round the watched place a choke point is part of the watched set.</summary>
     public const float ChokeReach = 1200f;
@@ -114,11 +123,14 @@ public static class TFSniperSpots
                 seen = 1f;
             float height = Math.Clamp((at.Z - watch.Z) / 256f, 0f, 1f);
             float score = seen + 0.6f * MathF.Min(d / best, 1f) + 0.5f * height - (sight?.Exposure(cell) ?? 0f);
-            scored.Add(new TFSniperSpot(at, cell, looks, score));
+            scored.Add(new TFSniperSpot(at, cell, looks, score, d >= StockRangeUnits && (!attack || fromSpawn <= objectiveFromSpawn - StockAttackBackUnits)));
         }
 
-        // Best first; the cell index breaks a tie, so the order is the same on every run.
-        scored.Sort((a, b) => a.Score != b.Score ? b.Score.CompareTo(a.Score) : a.Cell.CompareTo(b.Cell));
+        // Stock's band first, then best first; the cell index breaks a tie, so the order is the same on every run. The kept list
+        // fills from the wider band when stock's has fewer vantages than it keeps (granary's middle point has one), so a
+        // relocation still has somewhere to go.
+        scored.Sort((a, b) => a.StockBand != b.StockBand ? (a.StockBand ? -1 : 1)
+                              : a.Score != b.Score ? b.Score.CompareTo(a.Score) : a.Cell.CompareTo(b.Cell));
         var kept = ImmutableArray.CreateBuilder<TFSniperSpot>();
         foreach (TFSniperSpot s in scored)
         {

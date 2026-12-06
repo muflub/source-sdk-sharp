@@ -70,6 +70,30 @@ public sealed class SkillBinderTests
     }
 
     [Fact]
+    public void A_skill_projectile_carries_its_effects_radius_to_the_spawn()
+    {
+        var rig = new SkillRig();
+        rig.Join(level: 2);
+
+        rig.Binders.Of(Primitive.Projectile)!.Fire(Caster(rig), Cast(rig, "patriot_missile", []),
+            Effect(Primitive.Projectile, "enemies", new Dictionary<string, double> { ["damage"] = 30, ["radius"] = 175 }));
+
+        Assert.Equal(175f, Assert.Single(rig.World.Spawned).Radius);
+    }
+
+    [Fact]
+    public void A_skill_projectile_with_no_radius_leaves_the_spawn_its_classes_own()
+    {
+        var rig = new SkillRig();
+        rig.Join(level: 2);
+
+        rig.Binders.Of(Primitive.Projectile)!.Fire(Caster(rig), Cast(rig, "patriot_missile", []),
+            Effect(Primitive.Projectile, "enemies", new Dictionary<string, double> { ["damage"] = 30 }));
+
+        Assert.Null(Assert.Single(rig.World.Spawned).Radius);
+    }
+
+    [Fact]
     public void A_hitscan_hurts_what_the_line_hits_with_the_rules_damage_as_the_skills_weapon()
     {
         var rig = new SkillRig();
@@ -227,16 +251,6 @@ public sealed class SkillBinderTests
         rig.Binders.Of(Primitive.Threat)!.Fire(Caster(rig), Cast(rig, "patriot_missile", [threat]), threat);
 
         Assert.Equal([(Robot, 4.0, "patriot_missile")], rig.Robots.Threats);
-    }
-
-    [Fact]
-    public void Summon_has_no_binder_and_no_shipped_skill_or_spell_summons()
-    {
-        var rig = new SkillRig();
-        rig.Join(level: 2);
-
-        Assert.Null(rig.Binders.Of(Primitive.Summon));
-        Assert.DoesNotContain(rig.Heroes.Rules.Content.Skills.Rows, s => s.Effect.Any(e => e.Primitive == Primitive.Summon));
     }
 
     [Fact]

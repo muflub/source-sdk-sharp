@@ -1,6 +1,7 @@
 using SourceSharp.Abi;
 using SourceSharp.Server;
 using SourceSharp.Shared;
+using TF2.Descent.Server.Party;
 
 namespace TF2.Descent.Server;
 
@@ -23,6 +24,7 @@ public sealed class DeathService(
     ClientMessages messages,
     IConnectedClients clients,
     IFrameScheduler scheduler,
+    IPartyDeathLine party,
     ILog log) : IPlayerDeathHook, IRespawnGate, IHopReadyHold, IClientLifecycle, IGameLifecycle
 {
     /// <summary>How long the death screen shows before the hop may say Ready (plan §1.3).</summary>
@@ -57,6 +59,9 @@ public sealed class DeathService(
     /// stock cycle just made, show the screen, tell the party, and put the
     /// record with the host before anything else can end the level.
     /// </summary>
+    /// <summary>The death screen's line: one notice of two lines, as the HUD shows one notice at a time.</summary>
+    public const string DeathLine = "You have died\nReturning to town…";
+
     public void OnPlayerDied(PlayerDeath death)
     {
         if (host.Mode != HostingMode.Hosted)
@@ -73,9 +78,10 @@ public sealed class DeathService(
 
         // The screen: dark red, held until the HUD's own timer lifts it.
         screen.Fade(death.Player, 120, 0, 0, 255, duration: 0f, holdTime: 0f, FadeFlags.StayOut);
-        messages.Notice(death.EntIndex, "You have died");
-        messages.Notice(death.EntIndex, "Returning to town…");
-        messages.Notice(0, $"{entry.Name ?? "Someone"} has died");
+        // The party's line to his mates here, then his own: a notice holds the HUD's one notice channel until the
+        // next, so his own line is the one his death screen shows.
+        party.Died(death.EntIndex, entry.SteamId);
+        messages.Notice(death.EntIndex, DeathLine);
 
         // Fire-and-forget task: the first RecordDeath call runs synchronously
         // to its await, so a link that answers at once is fully asked before

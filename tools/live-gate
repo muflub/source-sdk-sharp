@@ -362,6 +362,18 @@ WALKING_OPS = ("ServerPlayerRunCommands",)
 # fall out of the budget.
 MIN_FRAMES_FOR_RATE = 20
 
+# STEPS GATED NET OF THE BACKGROUND (coordinator ruling 2026-12-05). In the full
+# gate the bodies earlier steps leave standing make physics friction and
+# collision callbacks every frame: the steps around gib-ragdoll ran at 35-37
+# crossings per frame, nearly all of it ServerPhysicsCollisionFriction and
+# ServerPhysicsSolverShouldCollide. gib-ragdoll's ceiling (28.728) was measured
+# with the step run alone, at 11.5-12.5, so in the full order it read 28.4 and
+# 34.6 against it while the step itself added little. Ceilings never rise
+# (§5), so for these steps the rate a short window before the step shows --
+# the world as the step finds it -- is taken off the step's own before the
+# ceiling is applied. The window is game seconds, so a slow box waits longer.
+NET_OF_BACKGROUND = {"gib-ragdoll": 0.5}
+
 # How many CLIENT frames step_render's window spans: well over
 # MIN_FRAMES_FOR_RATE, so the row is rate-gated, and a few seconds of a
 # rendering client at most.
@@ -630,6 +642,20 @@ def saveload_launch(port, mapname):
 #-----------------------------------------------------------------------------
 # Pure arithmetic, so --self-test can reach it without a game.
 #-----------------------------------------------------------------------------
+def net_total(total, frames, background=None):
+    """The crossings a step is held to: its own total, or, for a step in NET_OF_BACKGROUND, what it added over
+    `background` ((total, frames) of the window before it) across its `frames`, never below zero. One number feeds the
+    rate arm, the short-run total arm and --record alike, so the row is recorded in what it gates. PURE."""
+    if background is None:
+        return total
+    return max(0, total - int(round(per_frame(*background) * frames)))
+
+
+def gated_rate(total, frames, background=None):
+    """The per-frame rate a step's ceiling is held to: net_total over its frames."""
+    return per_frame(net_total(total, frames, background), frames)
+
+
 def per_frame(total, frames):
     """Crossings per server frame. Zero frames is zero, not a division fault.
 
@@ -2030,6 +2056,15 @@ class Gate:
             self.failures.append((self._step, message))
         return bool(ok)
 
+    def before_managed_reload(self):
+        """Keeps the step's managed log up to now (StepLog.before_reload): call it right before cs_sv_reload, whose new
+        log would otherwise hide every line the step logged before it."""
+        if getattr(self, "step_log", None) is not None:
+            try:
+                self.step_log.before_reload(self.api)
+            except ApiError as why:
+                self.check(False, "the managed log could not be read before the reload: %s" % why)
+
     def mark(self, label):
         """Where a long step is, in wall seconds since it began: a step whose
         total is two minutes says which of its waits took them."""
@@ -2415,9 +2450,27 @@ def step_jump(g):
     g.check(peak - start > 8.0, "the player left the ground (peak +%.1f)" % (peak - start))
 
 
+# How near an item_healthkit a player may stand before the damage step: a kit's touch reaches about the player's hull
+# (32 wide, 72 tall) around its own box, and a player on one is healed in the ticks after the damage.
+KIT_CLEARANCE = 96.0
+
+
 def step_take_damage(g):
-    """5. take damage -- through the damage path, which needs no cheats."""
+    """5. take damage -- through the damage path, which needs no cheats.
+
+    ON THE OPEN FLOOR, AWAY FROM EVERY HEALTH KIT. Run after `join` alone
+    (`--steps damage,pickup`) the player was where it spawned, and one spawn
+    of dm_lockdown sits on an item_healthkit: the damage reply said 100 -> 60
+    and the entity then read 85, the kit's 25 taken in the ticks between
+    (docs/todo.md, 2026-10-27). In the full order `jump` had already put the
+    player on the open floor, which is why only the subset failed."""
+    g.teleport(g.scen["openFloor"], g.scen["openFloorAngles"], settle=1.2)
     player = g.api.player(g.scen["playerClass"])
+    kits = g.api.ents(g.scen["healthItemClass"])
+    nearest = min((distance(k["origin"], player["origin"]) for k in kits), default=None) if player else None
+    g.check(player is not None and (nearest is None or nearest > KIT_CLEARANCE),
+            "the player stands clear of every %s (nearest %s units)" % (
+                g.scen["healthItemClass"], "none" if nearest is None else "%.0f" % nearest))
     reply = g.api.get("hurtclass", g.scen["playerClass"], 40)
     hit = reply.get("hit", [{}])[0]
 
@@ -3738,6 +3791,20 @@ def _plan_positions(line):
     return ([float(v) for v in o.group(1).split(",")], [float(v) for v in s.group(1).split(",")])
 
 
+def own_plan_lines(lines, handle):
+    """(the plan lines of player `handle`, {tag: count} of every player's): the trace prints a line per command of EVERY
+    player ("#<handle> plan cmd"), so another player's lines -- a bot, a second client -- would be read as ours. With no
+    handle, or none of its lines, every line (as before). PURE."""
+    tags = {}
+    for line in lines:
+        m = re.search(r"#(\d+) plan cmd", line)
+        if m:
+            tags[m.group(1)] = tags.get(m.group(1), 0) + 1
+    if handle is None or str(handle) not in tags:
+        return list(lines), tags
+    return [l for l in lines if re.search(r"#%d plan cmd" % int(handle), l)], tags
+
+
 def shadow_catch_up(g, jump, destination, timeout=3.0):
     """How many commands after the player arrives at `destination` their shadow
     takes to be within SHADOW_REACH of them, read from cs_sv_playershadow_trace;
@@ -3752,12 +3819,17 @@ def shadow_catch_up(g, jump, destination, timeout=3.0):
     # The trace is managed output, so it is read from the debug API's log from
     # where the command started, not from a console file whose path depends on
     # how the game was launched.
-    start = (g.api.cmd("cs_sv_playershadow_trace 1") or {}).get("logFrom", 0)
+    me = g.api.player(g.scen["playerClass"]) if hasattr(g, "scen") else None
+    handle = me.get("handle") if me else None
+    reply = g.api.cmd("cs_sv_playershadow_trace 1") or {}
+    start = reply.get("logFrom", 0)
+    plans, arrived_at, tags = [], None, {}
     try:
         jump()
         deadline = time.time() + timeout
         while time.time() < deadline:
-            plans = [l for l in g.api.log_from(start, 2000) if SHADOW_PLAN in l]
+            every = [l for l in g.api.log_from(start, 2000) if SHADOW_PLAN in l]
+            plans, tags = own_plan_lines(every, handle)
             arrived_at = None
             for i, line in enumerate(plans):
                 pos = _plan_positions(line)
@@ -3768,6 +3840,12 @@ def shadow_catch_up(g, jump, destination, timeout=3.0):
                 if distance(pos[0], pos[1]) <= SHADOW_REACH:
                     return i - arrived_at
             time.sleep(0.05)
+        # WHY NONE, said where it happened: no trace read, never arrived, or arrived and the shadow stayed away.
+        first = _plan_positions(plans[0]) if plans else None
+        last = _plan_positions(plans[-1]) if plans else None
+        g.say("    diag  shadow trace from log %s (cmd reply keys %s): %d plan line(s) of #%s (lines by player tag %s), "
+              "arrived at %s, destination %s; first origin/shadow %s, last %s"
+              % (start, sorted(reply)[:6], len(plans), handle, tags, arrived_at, [round(v, 1) for v in destination], first, last))
         return None
     finally:
         g.api.cmd("cs_sv_playershadow_trace 0")
@@ -4471,6 +4549,25 @@ def step_respawn(g):
             "and standing at a spawn point %s" % (live["origin"] if live else None,))
 
 
+def newcomer_predicting(view, seconds=60.0, step=0.5):
+    """(predicting, first, last, waited): whether the newcomer's client made usercmds (ClientInputCreateMove, the
+    engine's IInput::CreateMove for each command it builds) between two reads at least `step` apart, so it is out of
+    its loading screen and sending them. (ClientMoveProcessMovement no longer crosses per command: the client's
+    prediction loop is managed end to end, and it read 0 -> 0 for a newcomer that then walked 600 units.) Its player is Alive on the server several seconds before that, and a
+    walk driven in between moves nothing: on slow passes (22 s, 1500+ ticks) the second-client step's walk read 0.0
+    units (docs/todo.md, 2026-10-27). A deadline, not a sleep: a newcomer that never predicts is reported as such."""
+    def count():
+        return view.crossings().get("ops", {}).get("ClientInputCreateMove", 0)
+    t0 = time.time()
+    first = last = count()
+    while time.time() - t0 < seconds:
+        time.sleep(step)
+        last = count()
+        if last > first:
+            return (True, first, last, time.time() - t0)
+    return (False, first, last, time.time() - t0)
+
+
 def newcomer_ops(api, seconds=90.0, step=1.0):
     """The newcomer client's crossing counters, WAITED FOR rather than sampled.
 
@@ -4724,8 +4821,12 @@ def step_second_client(g):
             return fields.get("Alive") == "true"
 
         server.wait_for(newcomer_alive, 30.0)
+        predicting, cmds_before, cmds_after, cmd_wait = newcomer_predicting(ClientView(server, newcomer_slot, client.api))
+        g.check(predicting, "the newcomer's client is sending usercmds (ClientInputCreateMove %d -> %d, %.1f s after "
+                            "its player was alive)" % (cmds_before, cmds_after, cmd_wait))
 
         moved = 0.0
+        walk_ticks = [server.status().get("ticks")]
         for _ in range(3):
             was = [p for p in server.ents(scen["playerClass"])
                    if p["index"] == newcomer["index"]]
@@ -4741,8 +4842,10 @@ def step_second_client(g):
             if moved > 16.0:
                 break
 
+        walk_ticks.append(server.status().get("ticks"))
         g.check(moved > 16.0,
-                "the newcomer's own input moved its player %.1f units on the server" % moved)
+                "the newcomer's own input moved its player %.1f units on the server (server ticks %s -> %s)"
+                % (moved, walk_ticks[0], walk_ticks[1]))
 
         client.api.cmd("disconnect")
         left = server.wait_for(
@@ -6105,6 +6208,7 @@ and a door's are MovingBrush's.
             return None
 
     epoch_before = epoch()
+    g.before_managed_reload()
     g.api.cmd("cs_sv_reload")
     g.mark("cs_sv_reload sent")
     #========================================================================
@@ -9079,6 +9183,44 @@ def step_chat_notices(g):
     g.api.cmd("sv_gravity %s" % before)
 
 
+def chat_runs(draws):
+    """The text of each run of adjacent rows of Text draws within one UI element, rows joined: a chat line that wraps
+    (a long name at 640x480) is two rows of one element, one row under the other, and its notice is read whole. A row
+    is the element's draws at one height, left to right, a shadow (the same text a pixel or two off) once; rows are
+    adjacent when the next starts within one and a half row heights of the last. PURE: the self-test holds it."""
+    by_element = {}
+    for d in draws:
+        if d.get("kind") == "Text" and d.get("text"):
+            by_element.setdefault(d.get("element"), []).append(d)
+    runs = []
+    for items in by_element.values():
+        rows = []
+        for d in sorted(items, key=lambda d: (d["y0"], d["x0"])):
+            row = rows[-1] if rows and abs(d["y0"] - rows[-1][0]["y0"]) <= 2 else None
+            if row is None:
+                rows.append([d])
+            elif not any(e["text"] == d["text"] and abs(e["x0"] - d["x0"]) <= 2 for e in row):
+                row.append(d)
+        run, last = [], None
+        for row in rows:
+            height = max(1, row[0]["y1"] - row[0]["y0"])
+            text = "".join(d["text"] for d in sorted(row, key=lambda d: d["x0"]))
+            if last is not None and row[0]["y0"] - last[0]["y0"] > 1.5 * height:
+                runs.append(" ".join(run))
+                run = []
+            run.append(text)
+            last = row
+        if run:
+            runs.append(" ".join(run))
+    return runs
+
+
+def notice_count(draws, needle):
+    """How many times `needle` is drawn, read across a wrapped line's rows (chat_runs), whitespace aside."""
+    flat = "".join(needle.split())
+    return sum("".join(run.split()).count(flat) for run in chat_runs(draws))
+
+
 def step_changename(g):
     """
     A RENAME IS player_changename, AND THE CHAT SAYS SO (lane player-msgs's
@@ -9098,8 +9240,9 @@ def step_changename(g):
     new = "renamed%d" % (int(time.time()) % 100000)
 
     def notices():
-        return [t for t in (d.get("text", "") for d in g.api.get("client", str(slot), "ui").get("draws", [])
-                            if d.get("kind") == "Text") if "changed name to " + new in t]
+        # Read across a wrapped line: a long old name pushes "changed name to <new>" onto the chat's next row.
+        draws = g.api.get("client", str(slot), "ui").get("draws", [])
+        return ["changed name to " + new] * notice_count(draws, "changed name to " + new)
 
     g.check(not notices(), "control: no %s notice before" % new)
     g.api.cmd("cs_sv_rename %d %s" % (slot, new))
@@ -9779,6 +9922,7 @@ def step_ai_reload(g):
         starts = [i for i, l in enumerate(lines) if "server: managed reload queued" in l]
         return "\n".join(lines[starts[-1]:]) if starts else ""
 
+    g.before_managed_reload()
     g.api.cmd("cs_sv_reload")
     g.api.wait_for(lambda: (epoch() not in (None, earlier)) or None, 90.0, 0.25)
     if not g.api.alive():
@@ -11796,19 +11940,6 @@ def attach_console(g, api):
     return mirror
 
 
-def console_file(api):
-    """The file this game's console is written to, as /console follows it.
-
-    For a reader that needs byte offsets rather than lines. A game whose
-    /console names no file has no console to read: that is an error, never
-    a guess at bin/<config>/mods/test/console.log.
-    """
-    path = api.get("console", 0, 1).get("path") or ""
-    if not path:
-        raise ApiError("/console names no console file")
-    return path
-
-
 def count_in(path, needle):
     """How many lines of `path` carry `needle`.
 
@@ -11899,19 +12030,74 @@ def log_since(api, seq, page=500, pages=200):
     complete is False when the window held more than `pages` pages, or the
     log restarted under it (a relaunched game), so the caller can say what it
     did not read rather than read it as clean."""
-    lines, cur, complete = [], seq, True
+    lines, truncated, restarted, _ = log_read(api, seq, page, pages)
+    return lines, not (truncated or restarted)
+
+
+def log_read(api, seq, page=500, pages=200):
+    """log_since's read, its two ways of being partial apart: (lines, truncated, restarted, next) -- truncated when
+    the window held more than `pages` pages, restarted when the log was shorter than `seq` (a new game, or a managed
+    reload's new log) and was read from its start; next is where a later read carries on."""
+    lines, cur, restarted, truncated = [], seq, False, False
     for _ in range(pages):
         reply = api.get("log", cur, page)
         batch = reply.get("lines", [])
         if not batch and reply.get("next", 0) < cur:
             # The log is shorter than where the step began: a new game.
-            cur, complete = 0, False
+            cur, restarted = 0, True
             continue
+        if batch and batch[0].get("seq", cur) > cur:
+            # The ring (4096 lines) overwrote lines the window had not read yet.
+            truncated = True
         lines += [l.get("text", "").rstrip() for l in batch]
+        cur = batch[-1]["seq"] + 1 if batch and "seq" in batch[-1] else reply.get("next", cur + len(batch))
         if len(batch) < page:
-            return lines, complete
-        cur = reply.get("next", cur + len(batch))
-    return lines, False
+            return lines, truncated, restarted, cur
+    return lines, True, restarted, cur
+
+
+class StepLog:
+    """A step's managed log window, kept across a managed reload.
+
+    A reload (cs_sv_reload) replaces the server and its log, which starts again
+    at sequence 0: read from the step's start afterwards, the window held only
+    the new log and said "NOT ALL", and the lines between the step's start and
+    the reload -- an EXCEPTION IN among them -- were never looked at
+    (docs/todo.md). before_reload() reads the old log up to the reload and keeps
+    it; lines() then reads on from there, from the new log's start if the log
+    restarted, which is expected after a reload and reported only otherwise."""
+
+    def __init__(self, mark, epoch=None):
+        self.cursor, self.kept, self.partial, self.reloads, self.epoch = mark, [], False, 0, epoch
+
+    @staticmethod
+    def server_epoch(api):
+        """The dev API server's start time, as /console reports it: a managed reload's new server has another, and its
+        log starts again at 0 however long it has grown by the time it is read."""
+        return api.get("console", 0, 1).get("epoch")
+
+    def before_reload(self, api):
+        self._carry_on(api)
+        lines, truncated, restarted, self.cursor = log_read(api, self.cursor)
+        self.kept += lines
+        self.partial = self.partial or truncated or restarted
+        self.reloads += 1
+        self.epoch = self.server_epoch(api)
+        self.expected = True
+
+    def _carry_on(self, api):
+        """A new server since the last read starts its log at 0: expected after before_reload, a gap otherwise."""
+        now = self.server_epoch(api)
+        if self.epoch is not None and now != self.epoch:
+            self.cursor = 0
+            self.partial = self.partial or not getattr(self, "expected", False)
+        self.epoch, self.expected = now, False
+
+    def lines(self, api):
+        """(lines, complete) for the whole window."""
+        self._carry_on(api)
+        lines, truncated, restarted, self.cursor = log_read(api, self.cursor)
+        return self.kept + lines, not (self.partial or truncated or (restarted and not self.reloads))
 
 
 DEATH_NEEDLES = (" killed by #", " killed by the world")
@@ -11947,11 +12133,25 @@ def run_step(gate, step_id, budget, recorded, report):
         log_mark = log_next(gate.api)
     except ApiError:
         log_mark = None
+    try:
+        log_epoch = StepLog.server_epoch(gate.api) if log_mark is not None else None
+    except ApiError:
+        log_epoch = None
+    gate.step_log = StepLog(log_mark, log_epoch) if log_mark is not None else None
 
     # Scoped to THIS step. Crossings.Reset's own docstring says this is what it
     # is for: counters that only accumulate would make every stage's budget a
     # subtraction, and a subtraction of two numbers taken a frame apart is
     # where an off-by-one frame hides.
+    background = None
+    if step_id in NET_OF_BACKGROUND:
+        try:
+            bmark = crossings_mark(gate.api)
+            gate.ticks(NET_OF_BACKGROUND[step_id])
+            bwin = crossings_since(gate.api, bmark)
+            background = (bwin.get("total", 0), bwin.get("serverFrames", 0))
+        except ApiError:
+            background = None
     mark = crossings_mark(gate.api)
     began = time.time()
     gate.began = began
@@ -11979,7 +12179,7 @@ def run_step(gate, step_id, budget, recorded, report):
                               "exceptions and refused acquisitions were not looked for")
         else:
             try:
-                lines, complete = log_since(gate.api, log_mark)
+                lines, complete = gate.step_log.lines(gate.api)
                 step_lines = lines
                 faults = faults_in(lines, step_id)
                 gate.check(not faults,
@@ -12008,6 +12208,18 @@ def run_step(gate, step_id, budget, recorded, report):
         unit = crossings.get("unit", unit)
     except ApiError:
         ops = {}
+    # A SECOND BACKGROUND WINDOW, AFTER THE STEP. Bodies the step woke settle
+    # while it runs, so the window before it can read busier than the world it
+    # ended in; the lower of the two rates is taken off (review r5-flaky5 S5).
+    background_after = None
+    if step_id in NET_OF_BACKGROUND and background is not None:
+        try:
+            amark = crossings_mark(gate.api)
+            gate.ticks(NET_OF_BACKGROUND[step_id])
+            awin = crossings_since(gate.api, amark)
+            background_after = (awin.get("total", 0), awin.get("serverFrames", 0))
+        except ApiError:
+            background_after = None
     if not DEBUG_COMMANDS:
         gate.say("    note  %s build: no cs_sv_crossings reset, so this window is a "
                  "snapshot delta" % CONFIG)
@@ -12039,9 +12251,25 @@ def run_step(gate, step_id, budget, recorded, report):
              % (wall, frames, frames * TICK_SECONDS))
 
     rate = per_frame(total, frames)
-    recorded.append((step_id, total, frames))
     gate.say("    budget  %d crossings / %d %s = %.3f per frame"
              % (total, frames, unit, rate))
+    if step_id in NET_OF_BACKGROUND:
+        if background is None or background[1] < MIN_FRAMES_FOR_RATE:
+            gate.check(False, "the background window before %s ran %s server frames, too few for a rate to take off"
+                              % (step_id, background[1] if background else "no"))
+            verdict = "fail"
+        else:
+            windows = [w for w in (background, background_after) if w is not None and w[1] >= MIN_FRAMES_FOR_RATE]
+            lower = min(windows, key=lambda w: per_frame(*w))
+            unclamped = per_frame(total, frames) - per_frame(*lower)
+            total = net_total(total, frames, lower)
+            rate = per_frame(total, frames)
+            gate.say("    net     background %.3f per frame before the step, %s after; %.3f (the lower) taken off: the "
+                     "step added %.3f per frame (unclamped), %d crossings, %.3f per frame, which its ceiling holds and "
+                     "--record records"
+                     % (per_frame(*background), "%.3f" % per_frame(*background_after) if background_after else "unread",
+                        per_frame(*lower), unclamped, total, rate))
+    recorded.append((step_id, total, frames))
     # WHERE THE CROSSINGS WENT. A stage over budget is a question about which
     # op grew; without the breakdown the only answer was a bisect.
     top = sorted(ops.items(), key=lambda kv: -kv[1])[:6]
@@ -12513,6 +12741,218 @@ def self_test():
        "step 1 still takes step 3c's GetPlayerState and IPlayerInfo readouts; "
        "deleting the call leaves join asserting only that a player exists")
 
+    #-- a step's managed log window survives a managed reload -------------
+    class _ReloadingLog:
+        """A server's /log and /console epoch; reload() starts a new log at sequence 0, as cs_sv_reload does."""
+        def __init__(self, texts):
+            self.texts, self.epoch = list(texts), 1
+
+        def get(self, what, since=0, count=0):
+            if what == "console":
+                return {"epoch": self.epoch, "lines": [], "next": 0}
+            assert what == "log"
+            lines = [{"seq": i, "text": t} for i, t in enumerate(self.texts)][since:since + count]
+            return {"next": len(self.texts), "lines": lines}
+
+        def reload(self, texts):
+            self.texts, self.epoch = list(texts), self.epoch + 1
+
+    old = ["boot"] * 3
+    api = _ReloadingLog(old)
+    window = StepLog(len(old), 1)
+    api.texts += ["step begins", "EXCEPTION IN Thing.Think: boom"]
+    window.before_reload(api)
+    api.reload(["reload complete"] + ["new"] * 9)
+    lines, complete = window.lines(api)
+    ok([k for k, _ in faults_in(lines, "hot-reload")] and complete
+       and lines == ["step begins", "EXCEPTION IN Thing.Think: boom", "reload complete"] + ["new"] * 9,
+       "a step's EXCEPTION IN logged before a managed reload is read, and the window is whole: %r %r" % (lines[:3], complete))
+    api2 = _ReloadingLog(old)
+    plain = StepLog(len(old), 1)
+    api2.texts += ["step begins"]
+    api2.reload(["new"] * 9)
+    lines2, complete2 = plain.lines(api2)
+    ok(not complete2, "a log that restarted with no reload marked is still reported NOT ALL: %r" % (lines2,))
+    api3 = _ReloadingLog(old)
+    still = StepLog(len(old), 1)
+    api3.texts += ["a", "b"]
+    ok(still.lines(api3) == (["a", "b"], True), "a step with no reload reads its window as before")
+    paged = log_read(_ReloadingLog(["x%d" % i for i in range(1200)]), 0)
+    ok(len(paged[0]) == 1200 and paged[0][-1] == "x1199" and paged[1:3] == (False, False),
+       "a window of 1,200 lines is read whole, page after page, though /log's next is the log's end: %r" % (paged[1:],))
+
+    class _OverflowedLog(_ReloadingLog):
+        """A ring that dropped the oldest lines: asked from 0, it answers from sequence 100."""
+        def get(self, what, since=0, count=0):
+            reply = _ReloadingLog.get(self, what, max(since, 100), count)
+            return reply
+    over = log_read(_OverflowedLog(["y"] * 300), 0)
+    ok(over[1] is True and len(over[0]) == 200, "a ring that overwrote unread lines reads as truncated, not whole: %r" % (over[1:],))
+
+    #-- the second client walks only once its client sends usercmds -------
+    class _PredictingView:
+        def __init__(self, counts):
+            self.counts = list(counts)
+
+        def crossings(self):
+            value = self.counts[0] if len(self.counts) == 1 else self.counts.pop(0)
+            return {"ops": {"ClientInputCreateMove": value}}
+
+    late = newcomer_predicting(_PredictingView([0, 0, 0, 5]), seconds=2.0, step=0.01)
+    ok(late[0] and late[1:3] == (0, 5), "a newcomer whose prediction starts late is waited for, not walked early: %r" % (late,))
+    idle = newcomer_predicting(_PredictingView([3]), seconds=0.1, step=0.01)
+    ok(not idle[0] and idle[1:3] == (3, 3), "a newcomer that never predicts is reported, not waited for forever: %r" % (idle,))
+
+    #-- gib-ragdoll is held to its ceiling net of the background -----------
+    busy = (35 * 33, 33)                       # the full gate's leftover bodies: 35 per frame
+    ok(gated_rate(40 * 80, 80, busy) == 5.0 and gated_rate(40 * 80, 80, busy) <= 28.728,
+       "a cheap step in a busy world is held to what it added (40 - 35 = 5 per frame), under the ceiling")
+    ok(gated_rate(65 * 80, 80, busy) == 30.0 and gated_rate(65 * 80, 80, busy) > 28.728,
+       "a step that adds 30 per frame over the background is over the 28.728 ceiling")
+    ok(gated_rate(10 * 80, 80, busy) == 0.0, "a step quieter than the window before it adds nothing, not a negative rate")
+    ok(gated_rate(40 * 80, 80) == 40.0, "a step not gated net of the background keeps its own rate")
+    ok(net_total(3834, 103, (1291, 37)) == 3834 - round(1291 / 37 * 103) and net_total(5, 10, busy) == 0,
+       "the net total is the step's crossings less the background's rate over its frames, never below zero")
+    ok(set(NET_OF_BACKGROUND) <= set(BY_ID) and all(t * (1 / TICK_SECONDS) >= MIN_FRAMES_FOR_RATE for t in NET_OF_BACKGROUND.values()),
+       "every net-of-background step exists and its window is long enough for a rate")
+
+    #-- run_step gates a net-of-background step on what it added ---------
+    class _NetApi:
+        """A debug build's counters (reset by cs_sv_crossings reset): `wait_ticks` runs the world at `background` per
+        frame, the step's own frames run at `during`; `broken` makes the background window unreadable."""
+        def __init__(self, background, during, broken=False, after=None):
+            self.background, self.during, self.broken = background, during, broken
+            self.after, self.stepped = after, False
+            self.total = self.frames = 0
+
+        def cmd(self, line):
+            if line == "cs_sv_crossings reset":
+                self.total = self.frames = 0
+            return ""
+
+        def wait_ticks(self, n):
+            if self.broken:
+                raise ApiError("the dev API did not answer the wait")
+            self.frames += int(n)
+            self.total += int(n) * (self.after if self.stepped and self.after is not None else self.background)
+
+        def run(self, frames):
+            self.frames += frames
+            self.total += frames * self.during
+            self.stepped = True
+
+        def crossings(self):
+            return {"total": self.total, "serverFrames": self.frames, "ops": {"ServerGameFrame": self.frames}}
+
+        def get(self, what, seq=0, limit=0):
+            if what == "console":
+                return {"epoch": 1, "lines": [], "next": 0}
+            return {"lines": [], "next": 0}
+
+        def player(self, _cls):
+            return {"health": 100}
+
+        def status(self):
+            return {"consoleLinesLost": 0}
+
+    def _net_run(api):
+        saved_step, saved_dbg = BY_ID["gib-ragdoll"], globals()["DEBUG_COMMANDS"]
+        try:
+            globals()["DEBUG_COMMANDS"] = True
+            BY_ID["gib-ragdoll"] = ("gib-ragdoll", "gib-ragdoll", lambda g: api.run(100))
+            gate = Gate(api, {"playerClass": "player"}, verbose=False)
+            recorded = []
+            row = BudgetRow(28.728, 2129, "rate", 12.485, 1286, 103, 3, 937, 1286)
+            verdict, rate = run_step(gate, "gib-ragdoll", {"gib-ragdoll": row}, recorded, {})
+            return verdict, rate, recorded, gate.failures
+        finally:
+            BY_ID["gib-ragdoll"], globals()["DEBUG_COMMANDS"] = saved_step, saved_dbg
+
+    cheap = _net_run(_NetApi(35, 37))
+    ok(cheap[0] == "pass" and abs(cheap[1] - 2.0) < 1e-9 and cheap[2] == [("gib-ragdoll", 200, 100)],
+       "run_step holds a cheap step in a busy world (35 then 37 per frame) to the 2 it added, and records that: %r" % (cheap[:3],))
+    settled = _net_run(_NetApi(35, 37, after=30))
+    ok(settled[0] == "pass" and abs(settled[1] - 7.0) < 1e-9 and settled[2] == [("gib-ragdoll", 700, 100)],
+       "the lower of the windows before (35) and after (30) the step is taken off, not the busier one: %r" % (settled[:3],))
+    costly = _net_run(_NetApi(35, 37 + 30))
+    ok(costly[0] == "fail" and any("over budget" in f[1] for f in costly[3]),
+       "a step adding 32 per frame over the background is over the 28.728 ceiling: %r" % (costly[:2],))
+    # Cheap in raw terms too (5 per frame), so only the missing window can fail it.
+    blind = _net_run(_NetApi(35, 5, broken=True))
+    ok(blind[0] == "fail" and any("background window" in f[1] for f in blind[3]),
+       "an unreadable background window fails the step's verdict, not only the run: %r" % ((blind[0], blind[3]),))
+
+    #-- the shadow trace is read for our own player only -----------------
+    trace = ["[cs_sv_playershadow_trace] #7 plan cmd 1: origin (1, 2, 3) old (0, 0, 0) shadow (1, 2, 3)",
+             "[cs_sv_playershadow_trace] #9 plan cmd 1: origin (5, 5, 5) old (0, 0, 0) shadow (5, 5, 5)",
+             "[cs_sv_playershadow_trace] #7 recover: origin (1, 2, 3)"]
+    mine, tags = own_plan_lines(trace, 7)
+    ok(mine == [trace[0]] and tags == {"7": 1, "9": 1}, "another player's plan lines are not read as ours: %r %r" % (mine, tags))
+    ok(own_plan_lines(trace, 4)[0] == trace and own_plan_lines(trace, None)[0] == trace,
+       "with no handle, or one with no lines, every line is read as before")
+
+    #-- the rename notice is read across a wrapped chat line -------------
+    def _text(element, x, y, text):
+        return {"kind": "Text", "element": element, "x0": x, "y0": y, "x1": x + 8 * len(text), "y1": y + 14, "text": text}
+    wrapped = [_text(7, 10, 300, "Player averyveryverylongsteamname changed name"), _text(7, 11, 301, "Player averyveryverylongsteamname changed name"),
+               _text(7, 10, 315, "to renamed123")]
+    ok(notice_count(wrapped, "changed name to renamed123") == 1,
+       "a notice wrapped across two rows of the chat (with its shadow) is read once: %r" % chat_runs(wrapped))
+    apart = [_text(7, 10, 300, "Player bob changed name"), _text(9, 10, 315, "to renamed123")]
+    ok(notice_count(apart, "changed name to renamed123") == 0, "two rows of different panels are not one line")
+    gap = [_text(7, 10, 300, "Player bob changed name"), _text(7, 10, 345, "to renamed123")]
+    ok(notice_count(gap, "changed name to renamed123") == 0, "rows that are not adjacent are not one line")
+    shadowed = [_text(7, 10, 300, "Player bob changed name to renamed123"), _text(7, 11, 301, "Player bob changed name to renamed123")]
+    ok(notice_count(shadowed, "changed name to renamed123") == 1, "a notice drawn with its shadow counts once")
+    segments = [_text(7, 10, 300, "Player "), _text(7, 66, 300, "bob"), _text(7, 90, 300, " changed name to renamed123")]
+    ok(notice_count(segments, "changed name to renamed123") == 1, "a row of coloured segments reads left to right as one line")
+
+    #-- the damage step stands clear of health kits -----------------------
+    # A player spawned on an item_healthkit was healed 25 between the damage
+    # and the read-back (100 -> 60, then 85): the step moves to the open floor.
+    class _KitWorld:
+        """A server whose player starts on a health kit, which heals 25 once when the player is hurt on it."""
+        def __init__(self, spawn, kit):
+            self.origin, self.kit, self.health, self.used = list(spawn), kit, 100, False
+
+        def player(self, cls):
+            if self.health < 100 and not self.used and distance(self.origin, self.kit) < 32:
+                self.health, self.used = min(100, self.health + 25), True
+            return {"index": 1, "health": self.health, "origin": list(self.origin)}
+
+        def get(self, what, cls, amount):
+            assert what == "hurtclass"
+            before, self.health = self.health, self.health - amount
+            return {"hit": [{"healthBefore": before, "healthAfter": self.health}]}
+
+        def ents(self, cls):
+            return [{"origin": list(self.kit)}] if cls == "item_healthkit" else []
+
+    class _DamageGate:
+        def __init__(self, world):
+            self.api, self.checks = world, []
+            self.scen = {"playerClass": "player", "healthItemClass": "item_healthkit",
+                         "openFloor": [-3843, 2894, 0], "openFloorAngles": [25, 90, 0]}
+
+        def teleport(self, pos, angles=None, settle=1.0):
+            self.api.origin = list(pos)
+
+        def say(self, text):
+            pass
+
+        def check(self, cond, name):
+            self.checks.append((bool(cond), name))
+
+    on_kit = _DamageGate(_KitWorld([-4116.0, 4600.0, 3.0], [-4116.0, 4600.0, 0.0]))
+    step_take_damage(on_kit)
+    ok(on_kit.checks and all(c for c, _ in on_kit.checks),
+       "a player spawned on a health kit takes the damage on the open floor, so the entity reads the reply's health: %r"
+       % [n for c, n in on_kit.checks if not c])
+    near = _DamageGate(_KitWorld([0, 0, 0], [-3843, 2930, 0]))
+    step_take_damage(near)
+    ok(any(not c and "stands clear" in n for c, n in near.checks),
+       "a scenario whose open floor is within reach of a health kit fails by name")
+
     class _FakeGate:
         def __init__(self, line):
             self.line = line
@@ -12557,14 +12997,6 @@ def self_test():
        "boneprobe_rows reads the game's console through /console, the last row of its kind")
     ok("os.path.join(MOD_DIR, \"console.log\")" not in src,
        "no reader guesses bin/<config>/mods/test/console.log: it asks /console")
-    ok(console_file(capi) == "/tmp/ssi-u/1/test/mine.log",
-       "console_file answers the file /console follows")
-    try:
-        console_file(_FakeConsoleApi([], ""))
-        refused = False
-    except ApiError:
-        refused = True
-    ok(refused, "console_file refuses a /console that names no file, rather than guessing one")
 
     # `status` is the third of step 3c's readouts and the only ENGINE-side one.
     # What can be checked with no game is that the step still asks for it and
@@ -12997,6 +13429,8 @@ def self_test():
             return ""
 
         def get(self, what, seq, limit):
+            if what == "console":   # the server's epoch, which StepLog reads
+                return {"epoch": 1, "lines": [], "next": 0}
             assert what == "log"
             # /log's shape: the window's lines from `seq`, and the next seq.
             if seq == 999999:

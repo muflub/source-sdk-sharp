@@ -1259,6 +1259,8 @@ void CParticleSystemsClient::WatchOneShot(CShellNewParticleEffect* pEffect)
 // Backwards, since entries are removed mid-walk.
 void CParticleSystemsClient::Sweep(Systems_t& systems)
 {
+	COMPILE_TIME_ASSERT(kBoneScratch == MAXSTUDIOBONES);
+
 	for (int i = systems.Count() - 1; i >= 0; i--)
 	{
 		CShellNewParticleEffect* pEffect = systems[i].pEffect.GetObject();
@@ -1304,7 +1306,27 @@ void CParticleSystemsClient::Sweep(Systems_t& systems)
 
 			Vector vecAt;
 			matrix3x4_t mat;
-			if (pRenderable->GetAttachment(systems[i].nFollowAttachment[nPoint], mat))
+			const int nBone = SourceSharpParticleFollow_BoneOf(systems[i].nFollowAttachment[nPoint]);
+			if (nBone >= 0)
+			{
+				// A bone, as stock's PATTACH_ROOTBONE_FOLLOW takes the root bone's position and
+				// orientation (particle_property.cpp:642-656, 661).
+				vecAt = pRenderable->GetRenderOrigin();
+				if (nBone < kBoneScratch &&
+					pRenderable->SetupBones(m_BoneScratch, nBone + 1, BONE_USED_BY_ANYTHING,
+											m_Engines.m_pGlobals->curtime))
+				{
+					Vector vecForward, vecRight, vecUp;
+					// MatrixVectors' columns: forward, left (negated to right), up.
+					MatrixGetColumn(m_BoneScratch[nBone], 0, vecForward);
+					MatrixGetColumn(m_BoneScratch[nBone], 1, vecRight);
+					MatrixGetColumn(m_BoneScratch[nBone], 2, vecUp);
+					MatrixGetColumn(m_BoneScratch[nBone], 3, vecAt);
+					vecRight = -vecRight;
+					pEffect->SetControlPointOrientation(nPoint, vecForward, vecRight, vecUp);
+				}
+			}
+			else if (pRenderable->GetAttachment(systems[i].nFollowAttachment[nPoint], mat))
 			{
 				MatrixGetColumn(mat, 3, vecAt);
 			}

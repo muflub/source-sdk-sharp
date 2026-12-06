@@ -25,13 +25,14 @@ internal sealed class PortalRig
     public readonly FakeAnchors Anchors = new();
     public readonly RigMode Mode = new();
     public readonly ListLog Log = new();
+    public readonly RecordingViewer Viewer = new();
     public readonly TownPortals Portals;
 
     public PortalRig(bool hosted = false, IPortalParty? party = null)
     {
         Route.Hosted = hosted;
         Portals = new TownPortals(Mode, World, Route, Anchors,
-                                  party ?? new Server.Party.PartyPortalParty(new Server.Party.InMemoryParties(new Rules.TF2DescentRules(), new Party.PartyChanges().Hooks)), Log);
+                                  party ?? new Server.Party.PartyPortalParty(new Server.Party.InMemoryParties(new Rules.TF2DescentRules(), new Party.PartyChanges().Hooks)), Viewer, Log);
         World.Heroes[Slot] = new FakeHero(Hero) { Feet = new Vector(0f, 0f, 0f) };
     }
 
@@ -71,6 +72,15 @@ internal sealed class PortalRig
 
     /// <summary>The pad standing on this map for <paramref name="portal"/>, or null.</summary>
     public FakePad? PadOf(PortalRecord portal) => World.Pads.Values.FirstOrDefault(p => p.Portal == portal.Id);
+
+    /// <summary>What the town portals told the views: each portal opened (and by whom) and each exit pad that stood.</summary>
+    internal sealed class RecordingViewer : IPortalViewer
+    {
+        public List<(int Portal, int Player)> Opened { get; } = [];
+        public List<int> Exits { get; } = [];
+        void IPortalViewer.Opened(PortalRecord portal, int player) => Opened.Add((portal.Id, player));
+        public void ExitStands(PortalRecord portal) => Exits.Add(portal.Id);
+    }
 
     internal sealed class RigMode : IDescentModeState
     {
@@ -189,6 +199,11 @@ internal sealed class PortalRig
         public List<PortalAnchor> LevelAnswer { get; } = [];
         public Dictionary<string, string> Arrivals { get; } = [];
 
+        /// <summary>The heroes whose lease the host has not answered yet: <see cref="Holds"/> says no.</summary>
+        public HashSet<string> NotHeld { get; } = [];
+
+        public bool Holds(string steamId) => !NotHeld.Contains(steamId);
+
         public Task<bool> Place(string steamId, Vector at, float yaw)
         {
             Calls.Add($"place {steamId} ({at.X:0} {at.Y:0} {at.Z:0}) {yaw:0}");
@@ -204,7 +219,8 @@ internal sealed class PortalRig
         public Task<IReadOnlyList<PortalAnchor>> Party(string steamId)
         {
             Calls.Add("party " + steamId);
-            return Task.FromResult<IReadOnlyList<PortalAnchor>>(PartyAnswer);
+            // As HostLink does: no lease held yet, nothing to ask with, so nothing listed.
+            return Task.FromResult<IReadOnlyList<PortalAnchor>>(NotHeld.Contains(steamId) ? [] : PartyAnswer);
         }
 
         public TravelAnswer ReturnAnswer { get; set; } = new(TravelState.Started, TimeSpan.Zero, "");

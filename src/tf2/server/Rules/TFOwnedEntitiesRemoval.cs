@@ -170,6 +170,7 @@ public sealed class TFOwnedEntitiesRemoval(IEngineEntities entities, IEntityDire
         TFProjectileEntityNames.Cleaver,
         TFProjectileEntityNames.BallOfFire,
         TFProjectileEntityNames.BallOrnament,
+        TFStunBallDefs.EntityName,
         TFProjectileEntityNames.EnergyRing,
         TFProjectileEntityNames.EnergyBall,
     ];

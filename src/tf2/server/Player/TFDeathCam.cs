@@ -62,10 +62,12 @@ public sealed class TFDeathCam(IEntityDirectory directory, Observers observers, 
         watcher.Observer.DeathTime = now;
 
         // Event_Killed's target: the killer when a player who is not us killed
-        // us, else nobody.
-        watcher.State.ObserverTarget = death.Attacker != EntityHandle.None && death.Attacker != death.Player
-                                       && directory.Get(death.Attacker) is SsPlayer
-            ? death.Attacker.Value
+        // us, else nobody. Stock's pPlayerAttacker is the engine's attacker
+        // (tf_player.cpp:11580, :12431), not the one a fall's credit re-points.
+        EntityHandle killer = death.FromEngine;
+        watcher.State.ObserverTarget = killer != EntityHandle.None && killer != death.Player
+                                       && directory.Get(killer) is SsPlayer
+            ? killer.Value
             : EntityHandle.None.Value;
 
         if (observers.StartDeathCam(watcher))

@@ -24,22 +24,24 @@ import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DOTNET = os.environ.get("DOTNET", os.path.expanduser("~/.dotnet/dotnet"))
+# The config the builds write (tools/mutation-lock --build-apart sets mutants, so no build reaches a game dir).
+CONFIG = os.environ.get("SourceSharpConfig") or "debug"
 # Each test project an arm can run: its project, its test assembly, and the
 # subject assemblies as the run loads them (a mutant must change one). The AI's
 # own facts are "ai"; the core services the AI needs (§3.1, §3.2) are held by
 # the server's facts.
 PROJECTS = {
     "ai": (os.path.join(ROOT, "src", "ai", "tests", "SourceSharp.Ai.Tests.csproj"),
-           os.path.join(ROOT, "bin", "debug", "ai-tests", "SourceSharp.Ai.Tests.dll"),
-           [os.path.join(ROOT, "bin", "debug", "ai-tests", n) for n in ("SourceSharp.Ai.dll", "SourceSharp.Ai.Nav.dll", "SourceSharp.Ai.Server.dll", "SourceSharp.Ai.Hl2mp.dll", "SourceSharp.Ai.Replay.dll",
+           os.path.join(ROOT, "bin", CONFIG, "ai-tests", "SourceSharp.Ai.Tests.dll"),
+           [os.path.join(ROOT, "bin", CONFIG, "ai-tests", n) for n in ("SourceSharp.Ai.dll", "SourceSharp.Ai.Nav.dll", "SourceSharp.Ai.Server.dll", "SourceSharp.Ai.Hl2mp.dll", "SourceSharp.Ai.Replay.dll",
                                                                          "SourceSharp.Ai.Hl2mp.Client.dll")]),
     "server": (os.path.join(ROOT, "src", "test", "server", "SourceSharp.Server.Tests.csproj"),
-               os.path.join(ROOT, "bin", "debug", "tests-server", "SourceSharp.Server.Tests.dll"),
-               [os.path.join(ROOT, "bin", "debug", "tests-server", n)
+               os.path.join(ROOT, "bin", CONFIG, "tests-server", "SourceSharp.Server.Tests.dll"),
+               [os.path.join(ROOT, "bin", CONFIG, "tests-server", n)
                 for n in ("SourceSharp.Server.dll", "SourceSharp.Server.Interop.dll", "Debug.Api.Server.dll")]),
     "client": (os.path.join(ROOT, "src", "test", "client", "SourceSharp.Client.Tests.csproj"),
-               os.path.join(ROOT, "bin", "debug", "tests-client", "SourceSharp.Client.Tests.dll"),
-               [os.path.join(ROOT, "bin", "debug", "tests-client", n)
+               os.path.join(ROOT, "bin", CONFIG, "tests-client", "SourceSharp.Client.Tests.dll"),
+               [os.path.join(ROOT, "bin", CONFIG, "tests-client", n)
                 for n in ("SourceSharp.Client.dll", "SourceSharp.Client.Ui.dll", "SourceSharp.Client.Ui.Toolkit.dll", "SourceSharp.Ai.Hl2mp.Ui.dll")]),
 }
 
@@ -3140,4 +3142,9 @@ def main(argv):
 
 
 if __name__ == "__main__":
+    # Every arm under the tree's mutation lock (tools/mutation-lock), so no `make debug` builds a mutant into a game; --list
+    # writes nothing.
+    if os.environ.get("SourceSharpConfig") != "mutants" and "--list" not in sys.argv[1:]:
+        lock = os.path.join(ROOT, "tools", "mutation-lock")
+        os.execv(lock, [lock, "run", "--say", "tools/ai-mutations", "--build-apart", "--", sys.executable, os.path.abspath(__file__)] + sys.argv[1:])
     sys.exit(main(sys.argv[1:]))

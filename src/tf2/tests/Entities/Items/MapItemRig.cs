@@ -66,7 +66,8 @@ internal sealed class FakeMapPlayers : ITFMapPlayers
 
     /// <summary>An unknown handle has no team to name — the suicide-team read asks about strangers.</summary>
     public int Team(EntityHandle player) => All.TryGetValue(player, out var p) ? p.Team : 0;
-    public TFClass ClassOf(EntityHandle player) => P(player).Class;
+    /// <summary>An unknown handle is no player's, as the server's carriers answer it (TFPlayerCarriers.ClassOf): a building's killer may be an entity.</summary>
+    public TFClass ClassOf(EntityHandle player) => All.TryGetValue(player, out var p) ? p.Class : TFClass.Undefined;
     public int Health(EntityHandle player) => P(player).Health;
     public int MaxHealth(EntityHandle player) => P(player).MaxHealth;
 

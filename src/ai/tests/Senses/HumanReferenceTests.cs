@@ -442,7 +442,7 @@ public sealed class HumanReferenceTests : IDisposable
         var senses = new AiSenses(_bots, _ai, w.Pass, builder, null!, null!, _log, w.Reference);
         var meter = new AimMeter(_bots, w.Pass, _ai, AtTick(50), Indexes(), w.World.Engine(), WeaponCatalog.Stock(), TestGames.Hl2mp());
         var weapons = new WeaponEventTap(senses, w.Pass, _bots, Indexes(), AtTick(50), shots, meter);
-        var combat = new CombatTap(senses, w.Pass, _bots, w.World.Engine(), Indexes(), null!, AtTick(50), shots, meter, new FakeTeams(), TestGames.Hl2mp());
+        var combat = new CombatTap(senses, w.Pass, _bots, w.World.Engine(), Indexes(), null!, AtTick(50), shots, meter, new FakeTeams(), TestGames.Hl2mp(), null!);
         Start();
         w.Run(1);
         weapons.OnWeaponEvent(w.Person.Handle, 3, PlayerWeaponEvent.Fired, 1);

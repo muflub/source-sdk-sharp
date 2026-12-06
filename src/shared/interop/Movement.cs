@@ -830,8 +830,18 @@ public sealed partial class GameMovement
     /// </summary>
     private int _previousTextureType;
 
-    /// <summary><c>m_flStuckCheckTime[player][server?0:1]</c>.</summary>
-    private readonly float[] _stuckCheckTime = new float[2];
+    /// <summary>
+    /// <c>MAX_PLAYERS_ARRAY_SAFE</c> (shareddefs.h:262): TF2's and HL2MP's
+    /// <c>MAX_PLAYERS</c> of 101, plus one for an entity index.
+    /// </summary>
+    public const int MaxPlayersArraySafe = 102;
+
+    /// <summary>
+    /// <c>m_flStuckCheckTime[player][server?0:1]</c> (gamemovement.h:285): one
+    /// stamp per player (flat, <c>[player * 2 + idx]</c>), so two players wedged
+    /// on one tick each get their try.
+    /// </summary>
+    private readonly float[] _stuckCheckTime = new float[MaxPlayersArraySafe * 2];
 
     /// <summary>Whether the last <see cref="ProcessMovement"/> ran at all.</summary>
     public bool LastCommandRan { get; private set; }
@@ -3064,9 +3074,19 @@ public sealed partial class GameMovement
         int idx = _s.IsServer ? 0 : 1;
         float time = _w.EngineTime();
 
-        if (_stuckCheckTime[idx] >= time - CheckStuckMinTime)
+        // IsIndexIntoPlayerArrayValid (gamemovement.cpp:3447-3452): out of range, not stuck.
+        int player = _s.EntIndex;
+        if (player < 0 || player >= MaxPlayersArraySafe)
+            return 0;
+
+        // Too soon? A stamp AHEAD of the clock is not too soon but stale: the
+        // clock went back, which stock's engine->Time() never does, but the
+        // server's movement clock does where it is the game's (MovementClock:
+        // a level's curtime restarts, the benchmark mode switches source).
+        float stamp = _stuckCheckTime[player * 2 + idx];
+        if (stamp >= time - CheckStuckMinTime && stamp <= time)
             return 1;
-        _stuckCheckTime[idx] = time;
+        _stuckCheckTime[player * 2 + idx] = time;
 
         _w.AddToTouched(traceresult, _s.Velocity);
 

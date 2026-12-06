@@ -697,6 +697,12 @@ int32_t CShimViewClient::ClientClipHullToEntities(const float* pStartXYZ, const 
 														 nEntities, pOut);
 }
 
+int32_t CShimViewClient::ReadViewTarget(int32_t nTarget, int32_t nWidth, int32_t nHeight, uint8_t* pOut,
+										int32_t nOutBytes)
+{
+	return m_pViewTargetsClient->ReadViewTarget(nTarget, nWidth, nHeight, pOut, nOutBytes);
+}
+
 int32_t CShimDiagnosticsClient::ClientNotShipped(int32_t iIndex, char* pOutName, int32_t nNameBytes, char* pOutReason,
 												 int32_t nReasonBytes, int32_t* pOutCount, int32_t* pOutTotal)
 {

@@ -1,6 +1,7 @@
 using SourceSharp.Abi;
 using SourceSharp.Ai;
 
+using TF2.Descent.Ai.Roster;
 using TF2.Descent.Rules.Robots;
 
 namespace TF2.Descent.Server.Horde;
@@ -124,7 +125,13 @@ public static class RobotLooks
     /// stock's <c>CTFTankBoss</c> sets none, so its BLU tank is family 0 (its
     /// second is the <c>tankbody2_final</c> look).
     /// </summary>
-    public static int BodySkin(string model) => model == TankModel ? 0 : BluSkin;
+    public static int BodySkin(string model, RobotSide side = RobotSide.Horde) => model == TankModel ? 0 : SkinOf(side);
+
+    /// <summary>The RED skin: a hero's summoned ally (8.6) is drawn in the heroes' colour, as stock's spells draw a caster's creatures in his team's.</summary>
+    public const int RedSkin = 0;
+
+    /// <summary>The skin of a robot of <paramref name="side"/> and its weapon: BLU for the horde's, RED for a hero's ally.</summary>
+    public static int SkinOf(RobotSide side) => side == RobotSide.Heroes ? RedSkin : BluSkin;
 
     /// <summary>
     /// Whether the template's death leaves a ragdoll (<see cref="RobotRagdolls"/>):

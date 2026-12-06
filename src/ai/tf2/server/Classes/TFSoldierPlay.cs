@@ -18,8 +18,10 @@ public sealed partial class TFDecider
     /// rocket jump on the general play, and the hands by the bot's own kit, whatever launcher, secondary and melee it
     /// carries:
     /// <list type="bullet">
-    /// <item><b>Point blank.</b> A target inside the launcher's own blast (<see cref="SelfBlastUnits"/>) is not held fire
-    /// at: the secondary gun if it is loaded, else the melee weapon at its reach (research mistake 1).</item>
+    /// <item><b>Point blank.</b> A target so near that the rocket's blast would not leave the Soldier alive by
+    /// <see cref="CloseRocketEstimateMargin"/> (<see cref="CloseRocketPays"/>; the user's rulings of 2026-11-27, which replaced the
+    /// fixed 160 u, and 2026-12-05, survival in place of a 50 floor) is not held fire at: the secondary gun if it is loaded, else the melee weapon at its reach (research
+    /// mistake 1).</item>
     /// <item><b>Dry.</b> A launcher empty with the target inside stock's <see cref="SoldierDrySwap"/>
     /// (<c>tf_bot.cpp:3377-3390</c>): the secondary gun if loaded, else the melee weapon when the target is within
     /// <see cref="SoldierMeleeSwap"/>, else the tree backs off to load. A banner or the Gunboats is no gun.</item>
@@ -44,20 +46,27 @@ public sealed partial class TFDecider
     /// </summary>
     private sealed partial class SoldierPlay(TFDecider d) : ClassPlay(d, TFClass.Soldier)
     {
-        private readonly Dictionary<int, int> _clips = [];
+        private readonly Dictionary<int, int> _clips = [], _reserves = [];
         private Tick _gunSince, _fullSince, _foughtAt, _bannerOutSince, _bannerRestUntil;
         private bool _wasFull, _bannerOut;
         private float _lastRage = -1f;
-        private int _reflectHolds, _pointBlankSwaps, _drySwaps, _meleeSwaps, _bannerPops, _sentryShots, _shellDecides, _shellGiveUps;
+        private int _reflectHolds, _pointBlankSwaps, _drySwaps, _meleeSwaps, _bannerPops, _sentryShots, _shellDecides, _shellGiveUps, _gunLoads, _pyroFeetShots;
 
         /// <summary>The Soldier's rocket jump (TFDecider.Soldier.cs, TFDecider.Jump.cs): the Soldier's alone.</summary>
-        public override void OneShots() => D.RocketJump();
+        public override void OneShots()
+        {
+            WatchSentries();
+            D.RocketJump();
+        }
 
         public override void Died()
         {
+            TallyDeath();
             _clips.Clear();
+            _reserves.Clear();
             _wasFull = _bannerOut = false;
             _lastRage = -1f;
+            _gunSince = _fullSince = _foughtAt = _bannerOutSince = _bannerRestUntil = default;
         }
 
         public override void Count(List<KeyValuePair<string, long>> into)
@@ -70,17 +79,23 @@ public sealed partial class TFDecider
             into.Add(new("soldier.sentry_shots", _sentryShots));
             into.Add(new("soldier.shell_decides", _shellDecides));
             into.Add(new("soldier.shell_give_ups", _shellGiveUps));
+            into.Add(new("soldier.gun_loads", _gunLoads));
+            into.Add(new("soldier.pyro_feet_shots", _pyroFeetShots));
             into.Add(new("soldier.rocket_jumps", D.RocketJumps));
             CountAir(into);
+            CountSplash(into);
+            CountPara(into);
+            CountSamurai(into);
+            CountPocket(into);
         }
 
         // ------------------------------------------------------------------ the kit
 
         private int LauncherKind => D.PrimaryKind;
 
-        /// <summary>The secondary when it is a gun (a shotgun); -1 for a banner, the Gunboats (worn), none.</summary>
+        /// <summary>The secondary when it is a gun (a shotgun); -1 for a banner, the B.A.S.E. Jumper (wielded, but no gun: the review's C4), the Gunboats (worn), none.</summary>
         private int GunKind(TFHud kit)
-            => kit.TryWielded(TFLoadoutSlot.Secondary, out TFKitItem item) && !IsBanner(item) ? item.WeaponKind : -1;
+            => kit.TryWielded(TFLoadoutSlot.Secondary, out TFKitItem item) && !IsBanner(item) && !item.Has(ParachuteAttribute) ? item.WeaponKind : -1;
 
         private static int MeleeKind(TFHud kit) => kit.TryWielded(TFLoadoutSlot.Melee, out TFKitItem item) ? item.WeaponKind : -1;
 
@@ -99,6 +114,7 @@ public sealed partial class TFDecider
 
         public override void Hands()
         {
+            Tally();
             if (D.Kit is not { } kit)
             {
                 D.GeneralHands();
@@ -109,8 +125,13 @@ public sealed partial class TFDecider
             if (D._targetSighted)
                 _foughtAt = D._now;
             else if (_clips.Count > 0 && (D._now - _foughtAt) * D._tick > SoldierClipMemorySeconds)
+            {
                 _clips.Clear(); // a long lull: a cabinet or a respawn may have filled what was empty
+                _reserves.Clear();
+            }
+
             _clips[active] = D._self.Clip;
+            _reserves[active] = D._self.Reserve;
             if (D._action.Kind != ActionKind.None || D.Busy || D._now < D._handsAt)
                 return;
             int launcher = LauncherKind, gun = GunKind(kit), melee = MeleeKind(kit);
@@ -128,28 +149,75 @@ public sealed partial class TFDecider
                 return;
             }
 
+            // The gun out in a lull to be loaded (the review's C8: a holstered weapon does not reload, so a shotgun emptied in a
+            // fight stayed empty for the life): it stays out while it loads, and gives way to the launcher once full.
+            if (active == gun && gun >= 0 && !(launcher >= 0 && Short(launcher)) && LullLoads())
+                return;
+            if (SamuraiKeepsBlade(kit, active))
+                return;
             if (launcher >= 0 && active != launcher && !(Banner(kit, out TFKitItem b) && b.WeaponKind == active))
             {
                 D.Select(launcher);
                 return;
             }
 
-            // A lull's reload.
-            if (D.HeldFacts(out WeaponFacts own) && own.HasClip && D._self.Clip < own.ClipSize && D._self.Reserve > 0
-                && (D._self.Flags & SelfFlags.Reloading) == 0)
+            // A lull's reload: the launcher's, then a gun left short in the last fight.
+            if (LullLoads())
+                return;
+            if (gun >= 0 && active == launcher && Short(gun))
+            {
+                D.Select(gun);
+                _gunLoads++;
+            }
+        }
+
+        /// <summary>A lull's reload of the weapon in hand: true while it loads or is told to.</summary>
+        private bool LullLoads()
+        {
+            if (!D.HeldFacts(out WeaponFacts own) || !own.HasClip || D._self.Clip >= own.ClipSize || D._self.Reserve <= 0)
+                return false;
+            if ((D._self.Flags & SelfFlags.Reloading) == 0)
             {
                 D._action = new ActionIntent(ActionKind.Reload, FireStyle.Tap, 0, ++D._oneShot);
                 D._handsAt = D._now + (int)(SwitchSeconds / D._tick);
             }
+
+            return true;
+        }
+
+        /// <summary>
+        /// Whether weapon <paramref name="kind"/> was left with fewer rounds than its clip holds, and rounds in reserve to load, when it
+        /// was last in hand: a short clip with none to load is no reason to swap (the review's C5: a launcher at 1 of 4 with no
+        /// rockets left and a short shotgun swapped the hands back and forth, and the shotgun was never loaded).
+        /// </summary>
+        private bool Short(int kind)
+        {
+            if (!_clips.TryGetValue(kind, out int clip) || !_reserves.TryGetValue(kind, out int reserve) || reserve <= 0
+                || !D._map.Weapons.TryGet(kind, out WeaponFacts facts))
+                return false;
+            if (D.Kit is { } kit)
+            {
+                foreach (TFKitItem item in kit.Kit)
+                {
+                    if (item.WeaponKind == kind)
+                        facts = TFItemFacts.Apply(in facts, item); // a Black Box's clip of three
+                }
+            }
+
+            return facts.HasClip && clip < facts.ClipSize;
         }
 
         private void FightHands(TFHud kit, int active, int launcher, int gun, int melee)
         {
             float dist = D._targetDist;
+            if (SamuraiFightHands(kit, active, dist))
+                return;
             if (active == launcher)
             {
                 bool dry = D._self.Clip <= 0;
-                bool near = dist < SelfBlastUnits || PyroCanReflect();
+                // Point blank is where the rocket would take too much off him (the user's ruling of 2026-11-27), not a fixed range:
+                // tested at the point the engage aimed at, as the engage's own hold tests it (review r4-hit).
+                bool near = !D.CloseRocketPays(D.EngageAim, CloseRocketShotMargin) || PyroCanReflect();
                 if (!near && !(dry && dist < SoldierDrySwap))
                     return;
                 if (gun >= 0 && ClipOf(gun) > 0)
@@ -238,7 +306,7 @@ public sealed partial class TFDecider
             if (D._self.ActiveWeapon != LauncherKind)
                 return D.FightAtRange();
             if (!PyroCanReflect())
-                return Is(TFSoldierClass.DirectHitter) ? DirectHitBand() : D.FightAtRange();
+                return ParaFootwork() || (Is(TFSoldierClass.DirectHitter) ? DirectHitBand() : D.FightAtRange());
             if (D.Feel.Fight)
                 D.FightStep(-0.6f);
             else
@@ -282,6 +350,8 @@ public sealed partial class TFDecider
             _wasFull = full;
             if (!full || D.Carrying)
                 return false;
+            if (ConchDue(item))
+                return true;
             bool mate = MateWithin(BannerReach);
             if (!mate)
                 return false;
@@ -306,6 +376,7 @@ public sealed partial class TFDecider
 
         public override void Engage()
         {
+            CountSplashRockets();
             if (D.Kit is not { } kit)
             {
                 D.GeneralEngage();
@@ -348,6 +419,10 @@ public sealed partial class TFDecider
                 return;
             }
 
+            // The Soldierai's blade comes out before any shot (TFSoldierSamurai.cs).
+            if (SamuraiDraws(kit, active))
+                return;
+
             D.GeneralEngage();
             if (!D._targetSighted || D._target is null || D.Busy)
             {
@@ -356,16 +431,36 @@ public sealed partial class TFDecider
             }
 
             if (active != LauncherKind)
-                return;
-            if (PyroCanReflect())
             {
-                // A rocket into a Pyro's airblast comes back (research mistake 2): hold it.
-                if (D._action.Kind == ActionKind.Fire)
-                    D._action = ActionIntent.None;
-                _reflectHolds++;
+                // Other hands out at the sentry's Engineer and not firing them (the launcher coming out): the Direct Hit's look goes
+                // to the gun ahead of its shot (TFSoldierSplash.cs, LeadDirectHit). Not with the melee out: it is kept to swing at
+                // him, and its look on him is the one the swing waits for (review r5-sol3 finding 2).
+                if (D._action.Kind != ActionKind.Fire && !D.HoldingMelee && D._view.TryActor(D._target.Id, out ActorFacts engineer) && engineer.Class == (int)TFClass.Engineer
+                    && Scene(engineer.Origin, out SplashScene scene))
+                    LeadDirectHit(scene.Sentry);
                 return;
             }
 
+            if (PyroCanReflect())
+            {
+                // A rocket into a Pyro's airblast comes back (research mistake 2): held while a loaded gun is there to take out.
+                // With none (a banner, the Gunboats, a dry gun) the rocket goes at his feet as the bot backs off (research §4.3,
+                // the review's C7): held, nothing fired until the melee's reach.
+                if (GunKind(kit) is var gun && gun >= 0 && ClipOf(gun) > 0)
+                {
+                    if (D._action.Kind == ActionKind.Fire)
+                        D._action = ActionIntent.None;
+                    _reflectHolds++;
+                    return;
+                }
+
+                if (D._action.Kind == ActionKind.Fire)
+                    _pyroFeetShots++;
+            }
+
+            // The sentry's Engineer in sight: the rocket at the floor between him and his sentry (TFSoldierSplash.cs).
+            if (D._view.TryActor(D._target.Id, out ActorFacts target) && target.Class == (int)TFClass.Engineer && SplashAim(kit, target.Origin, sighted: true))
+                return;
             if (DirectHit(kit))
                 DirectHitAim();
         }
@@ -440,10 +535,12 @@ public sealed partial class TFDecider
         /// <summary>Whether the bot is fit to shell a sentry: a launcher in its kit (read live: with none, a replay, the general play's edge), health over half, nothing carried.</summary>
         private bool MayShell => D.Kit is not null && LauncherKind >= 0 && D.HealthShare > SoldierShellHealth && !D.Carrying;
 
-        public override float PlaceUtility() => MayShell && ShellTarget(out _) ? SoldierShellUtility : 0f;
+        public override float PlaceUtility() => Math.Max(PocketPlaceUtility(), MayShell && ShellTarget(out _) ? SoldierShellUtility : 0f);
 
         public override bool GoPlace()
         {
+            if (GoPocketPlace())
+                return true;
             if (!MayShell || !ShellTarget(out SeenSentry sentry))
                 return false;
             if (sentry.Id != _shellId)
@@ -501,15 +598,40 @@ public sealed partial class TFDecider
             return false;
         }
 
-        /// <summary>With no player in sight: a sentry in view within the band is fired at, at its body, the launcher loaded.</summary>
+        /// <summary>
+        /// Nobody else to find (review r5-sol3 finding 1): no sound being looked into, and no enemy known but the gun's own Engineer
+        /// by it. A lead held through a known enemy out of sight would keep the view on the gun while the fight turns him to that
+        /// enemy's place, and the glances that would find him want the path's look.
+        /// </summary>
+        private bool LeadFree(AiVector sentry)
+            => D._root.Chosen?.Name != TFDecider.Search
+               && (D._target is null
+                   || (D._target.ClassBelieved == (int)TFClass.Engineer && D._targetPos.DistanceTo(sentry) <= SplashSceneReach));
+
+        /// <summary>
+        /// With no player in sight: a sentry in view within the band is fired at, at its body, the launcher loaded. Out of the band,
+        /// reloading or with other hands out, the Direct Hit's look is led onto the gun (<see cref="LeadDirectHit"/>).
+        /// </summary>
         private void Shell()
         {
-            if (D._targetSighted || D.Busy || !MayShell || !D.HoldingLauncher || D._self.Clip <= 0 || !ShellTarget(out SeenSentry sentry)
-                || !SentryInView(sentry, out AiVector at))
+            if (D._targetSighted || D.Busy || !MayShell || !ShellTarget(out SeenSentry sentry) || !SentryInView(sentry, out AiVector at))
                 return;
             float dist = D._self.Origin.DistanceTo(at);
-            if (dist < TFKnowledge.SentryRange * SoldierShellNear || dist > FireReach)
+            if (!D.HoldingLauncher || D._self.Clip <= 0 || dist < TFKnowledge.SentryRange * SoldierShellNear || dist > FireReach)
+            {
+                if (LeadFree(at))
+                    LeadDirectHit(at);
                 return;
+            }
+
+            // Its Engineer known beside it: the splash's floor point instead (TFSoldierSplash.cs); the Direct Hit, the body.
+            if (D.Kit is { } kit && SplashAim(kit, at, sighted: false))
+            {
+                // A shot, not a decide the Direct Hit held for its view (review r5-sol finding 2).
+                _sentryShots += D._action.Kind == ActionKind.Fire ? 1 : 0;
+                return;
+            }
+
             var body = new AiVector(at.X, at.Y, at.Z + SentryBody);
             D._look = new LookIntent(LookKind.Point, body, ActorId.None, AimPoint.Body, 0f, 0);
             D._action = new ActionIntent(ActionKind.Fire, FireStyle.Spray, 0, 0);
@@ -528,10 +650,11 @@ public sealed partial class TFDecider
                 TFClass.Scout when distance > SoldierScoutChase => -ScoutFarDiscount,
                 _ => 0f,
             };
+            bonus += ParaBonus((TFClass)target.ClassBelieved, distance);
             // The Direct Hit's airshot: a target in the air (research §4.3 E).
             if (Is(TFSoldierClass.DirectHitter) && sighted && MathF.Abs(target.LastSeenVel.Z) > AirborneSpeed)
                 bonus += AirshotBonus;
-            return bonus;
+            return bonus + PocketTargetBonus(target);
         }
 
         // ------------------------------------------------------------------ the archetypes (research §4.3 C, D, E)
@@ -548,7 +671,7 @@ public sealed partial class TFDecider
                : D.Kit is { } kit && LauncherHas(kit, BlackBoxHeal) ? RoamerBlackBoxShare : RoamerHurtShare;
 
         /// <summary>The archetype's factor on a root branch (<see cref="TFSoldierClass.BranchFactor"/>), with its kit read live.</summary>
-        public override float Weigh(string branch) => D.Kit is null ? 1f : TFSoldierClass.BranchFactor(Archetype, branch);
+        public override float Weigh(string branch) => D.Kit is null ? 1f : TFSoldierClass.BranchFactor(Archetype, branch) * PocketWeigh(branch);
     }
 
     /// <summary>The kit's item classes and attributes the Soldier's hands read.</summary>

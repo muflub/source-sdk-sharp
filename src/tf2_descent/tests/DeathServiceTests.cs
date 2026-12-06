@@ -42,7 +42,7 @@ public sealed class DeathServiceTests
         public Task<HostResult<BootInfo>> Booting(string map) { Calls.Add("booting " + map); return Task.FromResult(BootAnswers.Dequeue()); }
         public Task<HostResult<int>> MapReady(int port, string map) { Calls.Add($"mapready {port} {map}"); return Task.FromResult(MapReadyAnswer); }
         public void Players(int count) => Calls.Add($"players {count}");
-        public Task<JoinOutcome> Join(string peer, string engineSteamId, BootInfo boot, string className)
+        public Task<JoinOutcome> Join(string peer, string engineSteamId, BootInfo boot, string className, string playerName)
         {
             Calls.Add($"join {peer} {engineSteamId} {boot.InstanceKind} {className}");
             return Task.FromResult(JoinAnswer with { SteamId = engineSteamId, ClientAddr = "198.51.100.9:27005" });
@@ -167,6 +167,13 @@ public sealed class DeathServiceTests
         public IReadOnlyList<ScriptedClassInfo> DescribeClasses() => Array.Empty<ScriptedClassInfo>();
     }
 
+    /// <summary>The party's death line as the death service asks it: who died, in which slot.</summary>
+    private sealed class PartyLine : TF2.Descent.Server.Party.IPartyDeathLine
+    {
+        public List<(int Slot, string Hero)> Asked { get; } = [];
+        public void Died(int slot, string hero) => Asked.Add((slot, hero));
+    }
+
     private sealed class None : IHostBootHook
     {
         public void OnBooted(BootInfo info) { }
@@ -178,7 +185,10 @@ public sealed class DeathServiceTests
 
     private sealed record Kit(
         FakeLink Link, HostService Host, PlayerService Players, FakeClients Clients,
-        Corpses Corpses, SsRagdoll Body, FakeScreen Screen, RecordingEngine Net, ListLog Log);
+        Corpses Corpses, SsRagdoll Body, FakeScreen Screen, RecordingEngine Net, ListLog Log)
+    {
+        public PartyLine Party { get; } = new();
+    }
 
     /// <summary>
     /// The world of a death: this level booted (hosted only), player 3 joined
@@ -229,7 +239,7 @@ public sealed class DeathServiceTests
     {
         var sched = scheduler ?? new VirtualScheduler();
         return new DeathService(w.Link, w.Host, w.Players, w.Corpses, w.Screen, new ClientMessages(w.Net),
-                                w.Clients, sched, w.Log)
+                                w.Clients, sched, w.Party, w.Log)
         {
             Clock = sched switch
             {
@@ -313,13 +323,26 @@ public sealed class DeathServiceTests
         Die(deaths);
 
         var toPlayer = Notices(w.Net).Where(c => (int)c.Arg(2)! == 3).Select(NoticeText).ToArray();
-        Assert.Contains("You have died", toPlayer);
-        Assert.Contains("Returning to town…", toPlayer);
+        Assert.Equal(["You have died\nReturning to town…"], toPlayer);
 
-        // The party line goes to everyone (player 0) and names the dead by the
-        // name the join answered with, not the SteamID.
-        Assert.Contains(Notices(w.Net).Where(c => (int)c.Arg(2)! == 0).Select(NoticeText),
-                        t => t == "hero has died");
+        // The party's line is the party's to send (PartyNotices.Died: his mates here only), asked with his slot and
+        // the host's SteamID; nothing goes to every player.
+        Assert.Equal([(3, w.Players.ByEntity(3)!.SteamId)], w.Party.Asked);
+        Assert.DoesNotContain(Notices(w.Net), c => (int)c.Arg(2)! == 0);
+    }
+
+    /// <summary>The HUD shows one notice at a time (its notice channel): what reaches the dead player last is his own line.</summary>
+    [Fact]
+    public void The_dead_players_last_notice_is_his_death_line()
+    {
+        var w = World();
+        var deaths = Deaths(w);
+
+        Die(deaths);
+
+        var reaching = Notices(w.Net).Where(c => (int)c.Arg(2)! is 3 or 0).Select(NoticeText).ToArray();
+        Assert.NotEmpty(w.Party.Asked);
+        Assert.Equal("You have died\nReturning to town…", reaching[^1]);
     }
 
     [Fact]

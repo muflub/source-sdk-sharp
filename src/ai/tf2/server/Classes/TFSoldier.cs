@@ -28,9 +28,14 @@ public static class TFSoldierClass
     public static TFArchetypeTable Archetypes() => new(TFClass.Soldier,
     [
         new TFArchetype(Stock, 0.6f, [new(TFLoadoutSlot.Primary, [18]), new(TFLoadoutSlot.Secondary, [10]), new(TFLoadoutSlot.Melee, [6])]),
+        // The Pocket (TFMedicPocket.cs, the Medic lane's), stock's kit: pin-only (weight 0) until a controlled measure on one build
+        // (coordinator, 2026-11-27); soldier.md §4.2 would give it half of the stock Soldier's share.
+        new TFArchetype(TFMedicPocket.Archetype, 0f, [new(TFLoadoutSlot.Primary, [18]), new(TFLoadoutSlot.Secondary, [10]), new(TFLoadoutSlot.Melee, [6])]),
         new TFArchetype(Roamer, 0.05f, [new(TFLoadoutSlot.Primary, [228, 18]), new(TFLoadoutSlot.Secondary, [133]), new(TFLoadoutSlot.Melee, [6])]),
         new TFArchetype(Bannerman, 0.15f, [new(TFLoadoutSlot.Primary, [18]), new(TFLoadoutSlot.Secondary, [129]), new(TFLoadoutSlot.Melee, [6])]),
         new TFArchetype(DirectHitter, 0.2f, [new(TFLoadoutSlot.Primary, [127]), new(TFLoadoutSlot.Secondary, [415, 10]), new(TFLoadoutSlot.Melee, [6])]),
+        new TFArchetype(Soldierai, 0.02f, [new(TFLoadoutSlot.Primary, [228, 127]), new(TFLoadoutSlot.Secondary, [354]), new(TFLoadoutSlot.Melee, [357])]),
+        new TFArchetype(Paratrooper, 0f, [new(TFLoadoutSlot.Primary, [1104, 18]), new(TFLoadoutSlot.Secondary, [1101]), new(TFLoadoutSlot.Melee, [416, 6])]),
     ]);
 
     /// <summary>The stock all-rounder (research §2 A): Rocket Launcher, Shotgun, Shovel, each standing for its reskins; every archetype's control.</summary>
@@ -44,6 +49,21 @@ public static class TFSoldierClass
 
     /// <summary>The Direct Hit Soldier (research §2 E): long range, body shots and airshots, the sentry killer; the Reserve Shooter beside it.</summary>
     public const string DirectHitter = "DirectHit";
+
+    /// <summary>
+    /// The Paratrooper (round 2 §5, the subclass guide's): the Air Strike, the B.A.S.E. Jumper and the Market Gardener; fires
+    /// from its jumps' air, opens the chute over a target, picks Scouts and Medics from range, keeps off Heavies and Snipers
+    /// (TFSoldierPara.cs). Pin-only, weight 0 (the coordinator, 2026-11-27, on the review: nothing that defines it ran live,
+    /// and it was slower and weaker than Stock in its A/B).
+    /// </summary>
+    public const string Paratrooper = "Paratrooper";
+
+    /// <summary>
+    /// The Soldierai (round 2 §5, the subclass guide's): the Black Box (else the Direct Hit), the Concheror and the Half-Zatoichi;
+    /// rockets at range, the katana up close and against a katana, the Concheror for its heal on hit (TFSoldierSamurai.cs). The
+    /// blade's honourbound toll is the game's (TFHonorBound). Weighed low until its A/B says otherwise.
+    /// </summary>
+    public const string Soldierai = "Soldierai";
 
     /// <summary>
     /// The archetype's factor on root branch <paramref name="branch"/> (the play's <c>Weigh</c>), each kept inside the bounds

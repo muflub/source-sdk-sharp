@@ -7,7 +7,8 @@
 
 // Frees blocks the engine's tier0 allocator made (vectors an engine interface grows
 // for its caller). server.so does not link tier0, so the allocator is found in the
-// loaded libtier0.so. No libtier0 in the process aborts rather than freeing into the wrong heap.
+// loaded libtier0_srv.so (a dedicated server's engine) or else libtier0.so. No libtier0
+// in the process aborts rather than freeing into the wrong heap.
 
 #pragma once
 
@@ -25,7 +26,8 @@ public:
 	virtual void Free(void* pMem) = 0;
 };
 
-// The process's tier0 allocator, or NULL when no libtier0.so is loaded.
+// The engine's tier0 allocator: libtier0_srv.so's when it is loaded, else
+// libtier0.so's, or NULL when neither is.
 IEngineHeap* FindEngineHeap();
 
 // The g_pMemAlloc a loaded module (named by file, e.g. "engine.so") resolves,

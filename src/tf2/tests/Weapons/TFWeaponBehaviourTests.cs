@@ -219,6 +219,23 @@ public sealed class TFWeaponBehaviourTests
     }
 
     /// <summary>
+    /// The halloween speed boost's fire rate: <c>CALL_ATTRIB_HOOK_FLOAT_ON_OTHER( pPlayer, flFireDelay,
+    /// hwn_mult_postfiredelay )</c> (tf_weaponbase_gun.cpp:103), read off the player's own manager after the
+    /// item's delay.
+    /// </summary>
+    [Fact]
+    public void A_players_manager_halloween_fire_rate_halves_the_next_shot()
+    {
+        var world = new TFWeaponWorld();
+        world.Owners.Managers[TFWeaponWorld.Owner] = PercentageItem(9120, "hwn_mult_postfiredelay", 0.5f);
+        var (w, vm) = world.Armed(Scattergun, clip: 6, reserve: 32);
+
+        world.Run(w, vm, Attack, now: 10f, seed: TFWeaponWorld.GunSeed(200, 10000));
+
+        Assert.Equal(10f + 0.3125f, w.NextPrimaryAttack, 4);   // TimeFireDelay 0.625, halved
+    }
+
+    /// <summary>
     /// Index 0 is nobody, not entity 0 to be found: an ownerless ask (a bare
     /// give, a world-side tick) scales from nothing. The item parked behind
     /// index 0 carries both hooks, so a wiring that asks the owners for

@@ -20,6 +20,7 @@ public sealed partial class RobotRoster
     internal RobotState StateAt(int i) => _state[i];
     internal int PackAt(int i) => _pack[i];
     internal bool BossAt(int i) => _boss[i];
+    internal bool AllyAt(int i) => _side[i] == RobotSide.Heroes;
     internal bool ChampionAt(int i) => !_affixes[i].IsEmpty;
     internal double SpeedAt(int i) => _stats[i].Speed;
 
@@ -58,6 +59,9 @@ public sealed partial class RobotRoster
             w.Write(_homeMarker[i]);
             Write(w, _post[i]);
             w.Write(_postYaw[i]);
+            w.Write((byte)_side[i]);
+            w.Write(_summoner[i]);
+            w.Write(_expires[i]);
             w.Write((byte)_state[i]);
             w.Write(_room[i]);
             Write(w, _position[i]);

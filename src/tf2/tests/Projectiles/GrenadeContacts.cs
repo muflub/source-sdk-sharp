@@ -37,4 +37,16 @@ internal static class GrenadeContacts
         building.StartPlacement(builder);
         return building;
     }
+
+    /// <summary>A solver contact between <paramref name="sticky"/> (side 0) and <paramref name="other"/>: the one door the stick has.</summary>
+    public static void Collide(TF2.Server.Projectiles.TFStickybomb sticky, EntityHandle other)
+    {
+        var ev = new PhysicsEvent
+        {
+            Flags = PhysicsEvent.FlagCollision,
+            Entity0 = sticky.Handle.Value,
+            Entity1 = other.Value,
+        };
+        sticky.OnVPhysicsCollision(in ev, 0);
+    }
 }

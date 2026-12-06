@@ -90,6 +90,7 @@ public sealed class RobotBodies : IRobotBodies
         var flags = (_roster.IsChampion(i) ? RobotFlags.Champion : 0) | (_roster.IsBoss(i) ? RobotFlags.Boss : 0);
         string model = RobotLooks.BodyModel(t);
 
+        body.Side = _roster.Side(i);
         body.Lend(lease, robot, model, (float)_roster.Scale(i), start.Position, start.Yaw, start.Life, stats.Life,
                   TemplateId(t.Id), (byte)Math.Clamp(_roster.MonsterLevel(i), 0, 255), flags, (byte)_roster.StatusBits(i));
         body.Paces((float)stats.Speed);
@@ -169,9 +170,10 @@ public sealed class RobotBodies : IRobotBodies
         if (_roster.State(i) != RobotState.Embodied)
             return 0;
 
-        // Robots are one team, as TF2's are: a robot's attack hurts the heroes and, by its own blast, itself
-        // (L12: hurt and pushed as a player is, and a player is not hurt or pushed by a teammate's rocket).
-        if (!statusTick && attacker != body.Handle && IsBody(attacker))
+        // Robots of one side are one team, as TF2's are: a robot's attack hurts the other side and, by its own blast,
+        // itself (L12: hurt and pushed as a player is, and a player is not hurt or pushed by a teammate's rocket). A
+        // summoned ally is hurt by the horde's robots and by nothing else (8.6: no hero's hit, no trap).
+        if (!statusTick && attacker != body.Handle && (BodyAt(attacker) is { } by ? by.Side == body.Side : body.Side == RobotSide.Heroes))
             return 0;
 
         string type = statusTick ? _tickType : TypeOf(bits);
@@ -195,18 +197,18 @@ public sealed class RobotBodies : IRobotBodies
         return answer;
     }
 
-    /// <summary>True when <paramref name="entity"/> is one of the pool's bodies, lent or parked (a rocket outlives its robot's lease).</summary>
-    private bool IsBody(EntityHandle entity)
+    /// <summary>The pool's body <paramref name="entity"/> is, lent or parked (a rocket outlives its robot's lease); null for anything else.</summary>
+    private RobotBody? BodyAt(EntityHandle entity)
     {
         if (entity == EntityHandle.None)
-            return false;
+            return null;
         for (int b = 1; b < _bodies.Length; b++)
         {
             if (_bodies[b].Handle == entity)
-                return true;
+                return _bodies[b];
         }
 
-        return false;
+        return null;
     }
 
     /// <summary>

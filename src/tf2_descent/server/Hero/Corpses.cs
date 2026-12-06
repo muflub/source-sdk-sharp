@@ -278,6 +278,16 @@ public sealed class HeroCorpses(IDescentModeState mode, Heroes heroes, HeroKeys 
         held is null ? "contents unknown (the ledger lists no corpse)"
         : $"{held.Items.Count} item(s) [{string.Join(' ', held.Items)}] and {held.Australium} Australium";
 
+    /// <summary>
+    /// Hosted: the host's reap moved <paramref name="hero"/>'s corpse to its Lost &amp; Found (<see cref="HostedLostNotices"/>
+    /// read <paramref name="entries"/> new entries there): he is told as an unhosted hero is when his level goes.
+    /// </summary>
+    public void LostOnHost(string hero, int entries)
+    {
+        _toTell.Add(hero);
+        log.Msg($"[TF2Descent/Corpse] {hero}'s corpse went to the host's Lost & Found ({entries} new item(s))\n");
+    }
+
     /// <summary>A new level: the last level's corpses went with it, and what was on them to the Lost &amp; Found (R5).</summary>
     public void OnLevelInit(string mapName)
     {

@@ -188,5 +188,7 @@ public static class HordeFamilies
         deciders.Register(HordeWeapons.SniperRifle, (setup, routes) => new SniperDecider(setup, routes, numbers));
         deciders.Register(HordeWeapons.Knife, (setup, routes) => new SpyDecider(setup, routes, numbers));
         deciders.Register(HordeWeapons.SentryBuster, (setup, routes) => new BusterDecider(setup, routes, numbers));
+        deciders.Register(HordeWeapons.SkeletonClaw, (setup, routes) => new RusherDecider(setup, routes, numbers));      // 8.6: a summoned skeleton
+        deciders.Register(HordeWeapons.MonoculusRockets, (setup, routes) => new SoldierDecider(setup, routes, numbers)); // 8.6: a summoned Monoculus
     }
 }

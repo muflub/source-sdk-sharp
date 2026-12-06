@@ -41,9 +41,16 @@ public sealed class MotdPanel(IUserMessageSender messages, HostnameConVar hostna
         // logged and refuses nothing.
         bool shown = true;
         gates?.Each(nameof(IMotdGate.ShowsMotd), g => shown &= g.ShowsMotd(entIndex));
-        if (!shown)
-            return;
+        if (shown)
+            Show(entIndex);
+    }
 
+    /// <summary>
+    /// Sends <paramref name="entIndex"/> the panel now, no gate asked: a game whose gate kept it from an activation
+    /// because it could not yet tell (a hosted player whose join had not answered) shows it here when it can.
+    /// </summary>
+    public void Show(int entIndex)
+    {
         string title = hostname.HasValue ? hostname.Value : DefaultTitle;
 
         bool sent = messages.Send(new VguiMenu

@@ -35,12 +35,15 @@ public sealed partial class ServiceFlowTests
         public Task<HostResult<BootInfo>> Booting(string map) { Calls.Add("booting " + map); return Task.FromResult(BootAnswers.Dequeue()); }
         public Task<HostResult<int>> MapReady(int port, string map) { Calls.Add($"mapready {port} {map}"); return Task.FromResult(MapReadyAnswer); }
         public void Players(int count) => PlayersReported = count;
+        /// <summary>The player name each join was handed, in order.</summary>
+        public List<string> JoinNames { get; } = new();
         /// <summary>Who the host knows behind a peer (the gateway's validated SteamID); a peer not here falls back to the engine's id, as the SDK does.</summary>
         public Dictionary<string, string> HostIds { get; } = new();
 
-        public Task<JoinOutcome> Join(string peer, string engineSteamId, BootInfo boot, string className)
+        public Task<JoinOutcome> Join(string peer, string engineSteamId, BootInfo boot, string className, string playerName)
         {
             Calls.Add($"join {peer} {engineSteamId} {boot.InstanceKind} {className}");
+            JoinNames.Add(playerName);
             if (!JoinAnswer.Joined)
                 return Task.FromResult(JoinAnswer);
 
@@ -96,7 +99,9 @@ public sealed partial class ServiceFlowTests
     {
         // The interface's former default body (plan_shim_areas_split phase 4: interface assemblies hold no bodies).
         public float? AvgLatency(int entIndex) => null;
-        public string? ClientConVar(int entIndex, string name) => null;
+        /// <summary>Each slot's client <c>name</c> convar.</summary>
+        public Dictionary<int, string> Names { get; } = new();
+        public string? ClientConVar(int entIndex, string name) => name == "name" ? Names.GetValueOrDefault(entIndex) : null;
 
         public List<string> Calls { get; } = new();
         public Dictionary<int, (ulong Steam, string? Address)> Slots { get; } = new();
@@ -393,6 +398,26 @@ public sealed partial class ServiceFlowTests
         Assert.Null(players.OnClientConnecting("p", "1.2.3.4:5"));
         players.Draining = true;
         Assert.Contains("closing", players.OnClientConnecting("p", "1.2.3.4:5"));
+    }
+
+    [Fact]
+    public void A_join_hands_the_host_the_players_name_for_a_new_character()
+    {
+        var (w, players, clients, _) = Players();
+        clients.Slots[3] = (76561197960287930UL, "203.0.113.7:27005");
+        clients.Names[3] = "Alice";
+
+        players.OnClientActive(3);
+
+        Assert.Equal(["Alice"], w.Link.JoinNames);
+    }
+
+    [Fact]
+    public void A_new_characters_name_is_the_players_cleaned_else_his_steamid()
+    {
+        Assert.Equal(("Alice", "Bob", new string('x', HostLink.CharacterNameLength), "hero-7656"),
+            (HostLink.CharacterName("Alice", "7656"), HostLink.CharacterName("  B\u0001ob \n", "7656"),
+             HostLink.CharacterName(new string('x', 40), "7656"), HostLink.CharacterName(" ", "7656")));
     }
 
     [Fact]

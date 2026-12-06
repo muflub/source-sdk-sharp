@@ -178,8 +178,12 @@ internal static class DefaultForwarders
 #if TEST_SUPPORT_SERVER
     /// <summary>An engine server with no level answering nothing: no names, no indices (-1 where 0 is a real one), no effects.</summary>
     internal sealed unsafe class NoEngineServer : IFwdEngineServer, ISaveMemory, SourceSharp.Server.Interop.IAreaPortalEngine,
-                                                 SourceSharp.Server.Interop.IEdictSlots, SourceSharp.Server.Interop.IFakeClients
+                                                 SourceSharp.Server.Interop.IEdictSlots, SourceSharp.Server.Interop.IFakeClients,
+                                                 SourceSharp.Server.Interop.IDedicatedBenchmark, SourceSharp.Server.Interop.IWallClock
     {
+        // No host to change: the benchmark mode is a no-op.
+        public void SetBenchmarkMode(bool on) { }
+
         // No client slots: every bot refused, as a full server refuses one.
         public int CreateFakeClient(string name) => 0;
 

@@ -29,6 +29,8 @@ public sealed class DescentLibraryManifestTests
         [JsonPropertyName("low")] public bool Low { get; set; }
         [JsonPropertyName("markers")] public List<string> Markers { get; set; } = [];
         [JsonPropertyName("doors")] public List<string> Doors { get; set; } = [];
+        [JsonPropertyName("cells")] public int Cells { get; set; } = 1;
+        [JsonPropertyName("sockets")] public List<string>? Sockets { get; set; }
     }
 
     private static RoomBuilder New(string name) => new(name, RoomKit.Normal, RoomTheme.Grey);
@@ -62,6 +64,20 @@ public sealed class DescentLibraryManifestTests
     }
 
     [Fact]
+    public void A_depths_library_lists_every_room_at_its_depth_alone()
+    {
+        var e = Read(LibraryManifestWriter.Write("l", [Hall()], depth: 4)).Rooms["hall"];
+
+        Assert.Equal([4, 4], e.Depths);
+    }
+
+    [Fact]
+    public void A_depths_library_refuses_a_room_that_cannot_stand_at_its_depth()
+    {
+        Assert.Throws<ArgumentException>(() => LibraryManifestWriter.Write("l", [Hall()], depth: 10));
+    }
+
+    [Fact]
     public void A_rooms_markers_are_each_marker_type_it_holds_once()
     {
         var e = Read(LibraryManifestWriter.Write("l", [Hall()])).Rooms["hall"];
@@ -76,6 +92,34 @@ public sealed class DescentLibraryManifestTests
 
         Assert.Equal(["east", "west"], m.Rooms["hall"].Doors);
         Assert.Equal(["north", "south"], m.Rooms["drift"].Doors);
+    }
+
+    [Fact]
+    public void A_larger_room_lists_the_sockets_it_chose()
+    {
+        Room arena = New("arena_x").WithFootprint(3).WithHeight(1024).WithSockets((CellFace.West, 1), (CellFace.East, 1)).Build();
+
+        var e = Read(LibraryManifestWriter.Write("l", [arena])).Rooms["arena_x"];
+
+        Assert.Equal(3, e.Cells);
+        Assert.Equal(["east1", "west1"], e.Sockets!);
+    }
+
+    [Fact]
+    public void A_larger_room_open_on_every_edge_lists_each()
+    {
+        Room hall = New("hall_x").WithFootprint(2).WithHeight(512).Build();
+
+        var e = Read(LibraryManifestWriter.Write("l", [hall])).Rooms["hall_x"];
+
+        Assert.Equal(8, e.Sockets!.Count); // four walls of two cell edges
+        Assert.Contains("north1", e.Sockets);
+    }
+
+    [Fact]
+    public void A_room_of_one_cell_lists_no_sockets()
+    {
+        Assert.Null(Read(LibraryManifestWriter.Write("l", [Hall()])).Rooms["hall"].Sockets);
     }
 
     [Fact]

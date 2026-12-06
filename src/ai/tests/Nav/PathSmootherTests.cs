@@ -59,7 +59,23 @@ public class PathSmootherTests
         var corners = new List<PathCorner>();
         PathSmoother.Funnel(g, cells, g.Cell(Grids.At(ids, 0, 0)).Centre, g.Cell(Grids.At(ids, 3, 3)).Centre, corners);
         PathSmoother.Shortcut(g, ClearanceClass.Stand, new NavObstacleState(0), corners);
-        Assert.Equal(3, corners.Count);
+        // Both corners round the inner one stay: a line cut between them passes within WallMargin of its walls.
+        Assert.Equal(4, corners.Count);
+    }
+
+    /// <summary>
+    /// A portal's end with a place beyond it is no wall: the funnel still pulls to it. In the wide corridor the cheapest
+    /// cell path runs along one side, and the funnel's bends sit on the corridor's inner cell sides, exactly.
+    /// </summary>
+    [Fact]
+    public void AFunnelCornerWithAPlaceBeyondItStaysOnTheCellSide()
+    {
+        var (g, ids) = Grids.Parse(Corridor);
+        var (_, cells) = Corridor4Connected(ids, g, Grids.At(ids, 0, 2), Grids.At(ids, 11, 0));
+        var corners = new List<PathCorner>();
+        PathSmoother.Funnel(g, cells, g.Cell(Grids.At(ids, 0, 2)).Centre, g.Cell(Grids.At(ids, 11, 0)).Centre, corners);
+        Assert.Contains(corners.Skip(1).SkipLast(1), c => c.Point.X % Grids.Size == 0f && c.Point.Y % Grids.Size == 0f
+                                                          && c.Point.Y > 0f && c.Point.Y < 3 * Grids.Size);
     }
 
     [Fact]
@@ -90,7 +106,7 @@ public class PathSmootherTests
     }
 
     [Fact]
-    public void AnLCorridorBendsOnceAtItsInnerCorner()
+    public void AnLCorridorBendsTwiceRoundItsInnerCornerOffBothWalls()
     {
         var (g, ids) = Grids.Parse(
             ".   ",
@@ -100,8 +116,261 @@ public class PathSmootherTests
         var (_, cells) = Corridor4Connected(ids, g, Grids.At(ids, 0, 0), Grids.At(ids, 3, 3));
         var corners = new List<PathCorner>();
         PathSmoother.Funnel(g, cells, g.Cell(Grids.At(ids, 0, 0)).Centre, g.Cell(Grids.At(ids, 3, 3)).Centre, corners);
-        // Start, the inner corner of the L (x = 32, y = 32), end.
-        Assert.Equal((3, new AiVector(32, 32, 0)), (corners.Count, corners[1].Point));
+        // Start, the inner corner of the L (x = 32, y = 32) passed WallMargin off each of its walls (r3s14: a line along a
+        // wall's cells caught the body on it), end.
+        Assert.Equal("(16 112) (20 32) (32 20) (112 16)", string.Join(" ", corners.Select(c => $"({c.Point.X} {c.Point.Y})")));
+    }
+
+    /// <summary>The nearest the line <paramref name="corners"/> passes to <paramref name="p"/>, in the ground plane.</summary>
+    private static float Nearest(List<PathCorner> corners, AiVector p)
+    {
+        float best = float.MaxValue;
+        for (int i = 0; i + 1 < corners.Count; i++)
+        {
+            AiVector a = corners[i].Point, b = corners[i + 1].Point;
+            float dx = b.X - a.X, dy = b.Y - a.Y, len2 = (dx * dx) + (dy * dy);
+            float t = len2 < 1e-6f ? 0f : Math.Clamp((((p.X - a.X) * dx) + ((p.Y - a.Y) * dy)) / len2, 0f, 1f);
+            float ex = a.X + (t * dx) - p.X, ey = a.Y + (t * dy) - p.Y;
+            best = MathF.Min(best, MathF.Sqrt((ex * ex) + (ey * ey)));
+        }
+
+        return best;
+    }
+
+    /// <summary>
+    /// The L's inner corner is passed as far off in each of its four orientations (the review of r3s14: with one cell asked
+    /// beyond a portal's end, a wall's corner counted on one side of a corner and not the other, and the path ran through
+    /// the corner of the wall in one orientation).
+    /// </summary>
+    [Theory]
+    [InlineData(new[] { ".   ", ".   ", ".   ", "...." }, 0, 0, 3, 3, 32f, 32f)]
+    [InlineData(new[] { "   .", "   .", "   .", "...." }, 3, 0, 0, 3, 96f, 32f)]
+    [InlineData(new[] { "....", ".   ", ".   ", ".   " }, 0, 3, 3, 0, 32f, 96f)]
+    [InlineData(new[] { "....", "   .", "   .", "   ." }, 3, 3, 0, 0, 96f, 96f)]
+    public void AnLsInnerCornerIsPassedAsFarOffWhicheverWayItFaces(string[] rows, int fromX, int fromY, int toX, int toY, float cornerX, float cornerY)
+    {
+        var (g, ids) = Grids.Parse(rows);
+        var (_, cells) = Corridor4Connected(ids, g, Grids.At(ids, fromX, fromY), Grids.At(ids, toX, toY));
+        var corners = new List<PathCorner>();
+        PathSmoother.Funnel(g, cells, g.Cell(Grids.At(ids, fromX, fromY)).Centre, g.Cell(Grids.At(ids, toX, toY)).Centre, corners);
+        PathSmoother.Shortcut(g, ClearanceClass.Stand, new NavObstacleState(0), corners);
+        // 12 u off each wall at the corner: 12 √2 / 2 off the corner itself.
+        Assert.InRange(Nearest(corners, new AiVector(cornerX, cornerY, 0f)), (PathSmoother.WallMargin / MathF.Sqrt(2f)) - 0.01f, PathSmoother.WallMargin);
+    }
+
+    /// <summary>A grid <paramref name="w"/> by <paramref name="h"/> of <paramref name="size"/> u cells, every one a place, its floors <paramref name="floor"/>(x, y), each joined to its four neighbours.</summary>
+    private static (NavGraph Graph, CellId[,] Ids) Field(int w, int h, float size, Func<int, int, float> floor)
+    {
+        var b = new NavGraphBuilder();
+        var ids = new CellId[w, h];
+        for (int x = 0; x < w; x++)
+        {
+            for (int y = 0; y < h; y++)
+                ids[x, y] = b.AddCell(new NavCell(x * size, y * size, (x + 1) * size, (y + 1) * size, floor(x, y), ClearanceClasses.Stand | ClearanceClasses.Crouch, NavCellFlags.None, 1f));
+        }
+
+        for (int x = 0; x < w; x++)
+        {
+            for (int y = 0; y < h; y++)
+            {
+                if (x + 1 < w)
+                    b.AddBoth(ids[x, y], ids[x + 1, y], NavEdgeType.Walk);
+                if (y + 1 < h)
+                    b.AddBoth(ids[x, y], ids[x, y + 1], NavEdgeType.Walk);
+            }
+        }
+
+        return (b.Build(), ids);
+    }
+
+    private static List<PathCorner> Walked(NavGraph g, CellId from, CellId to)
+    {
+        var cells = new List<CellId>();
+        new NavPathfinder().Find(g, from, to, ClearanceClass.Stand, new NavObstacleState(0), cells, 100_000, out _);
+        var corners = new List<PathCorner>();
+        PathSmoother.Funnel(g, cells, g.Cell(from).Centre, g.Cell(to).Centre, corners);
+        PathSmoother.Shortcut(g, ClearanceClass.Stand, new NavObstacleState(0), corners);
+        return corners;
+    }
+
+    /// <summary>
+    /// A wide ramp of the derivation's 16 u cells rising 8 u a column is crossed on the straight, up as well as down (the
+    /// review of r3s14: a side line's first place, 12 u along, was looked for only under it, so every shortcut going up
+    /// was refused).
+    /// </summary>
+    [Fact]
+    public void AWideRampIsCrossedStraightUpAndDown()
+    {
+        var (g, ids) = Field(24, 14, 16f, (x, _) => x * 8f);
+        // From cells in from the ramp's sides, so the straight line keeps the margin off them.
+        Assert.True(g.WalkableLine(ids[2, 4].Index, g.Cell(ids[2, 4]).Centre, g.Cell(ids[21, 8]).Centre, ClearanceClass.Stand, new NavObstacleState(0)));
+        Assert.Equal(2, Walked(g, ids[2, 4], ids[21, 8]).Count);
+        Assert.Equal(2, Walked(g, ids[21, 8], ids[2, 4]).Count);
+    }
+
+    /// <summary>A graph of 16 u cells at z 0 where <paramref name="rows"/> has a '.' (row 0 at the top, y down as the rows go), each joined to its four neighbours.</summary>
+    private static (NavGraph Graph, Dictionary<(int, int), CellId> Ids) Plan16(params string[] rows)
+    {
+        var b = new NavGraphBuilder();
+        var ids = new Dictionary<(int, int), CellId>();
+        for (int r = 0; r < rows.Length; r++)
+        {
+            for (int x = 0; x < rows[r].Length; x++)
+            {
+                if (rows[r][x] != '.')
+                    continue;
+                float y = (rows.Length - 1 - r) * 16f;
+                ids[(x, r)] = b.AddCell(new NavCell(x * 16f, y, (x * 16f) + 16f, y + 16f, 0f, ClearanceClasses.Stand | ClearanceClasses.Crouch, NavCellFlags.None, 1f));
+            }
+        }
+
+        foreach (((int x, int r), CellId id) in ids)
+        {
+            if (ids.TryGetValue((x + 1, r), out CellId e))
+                b.AddBoth(id, e, NavEdgeType.Walk);
+            if (ids.TryGetValue((x, r + 1), out CellId s))
+                b.AddBoth(id, s, NavEdgeType.Walk);
+        }
+
+        return (b.Build(), ids);
+    }
+
+    private static List<PathCorner> Smoothed16(NavGraph g, CellId from, CellId to, AiVector? start = null, AiVector? end = null)
+    {
+        var cells = new List<CellId>();
+        new NavPathfinder().Find(g, from, to, ClearanceClass.Stand, new NavObstacleState(0), cells, 100_000, out _);
+        var corners = new List<PathCorner>();
+        PathSmoother.Funnel(g, cells, start ?? g.Cell(from).Centre, end ?? g.Cell(to).Centre, corners);
+        PathSmoother.Shortcut(g, ClearanceClass.Stand, new NavObstacleState(0), corners);
+        return corners;
+    }
+
+    /// <summary>
+    /// On the derivation's 16 u cells, a corridor two cells wide turning a corner keeps the whole margin off the inner wall:
+    /// the portal's end at the wall moves 12 u, past the edge cells' centres, as its other end is open.
+    /// </summary>
+    [Fact]
+    public void OnSixteenUnitCellsATwoCellCorridorKeepsTheWholeMarginRoundItsCorner()
+    {
+        var (g, ids) = Plan16("..      ", "..      ", "..      ", "..      ", "........", "........");
+        List<PathCorner> corners = Smoothed16(g, ids[(0, 0)], ids[(7, 5)]);
+        // The inner corner of the turn is at (32 32).
+        Assert.InRange(Nearest(corners, new AiVector(32f, 32f, 0f)), (PathSmoother.WallMargin / MathF.Sqrt(2f)) - 0.01f, PathSmoother.WallMargin);
+    }
+
+    /// <summary>
+    /// A strip one 16 u cell wide keeps what its cells keep and no more: its corners stand at its portals' middles, 8 u off
+    /// each side, and never cross (the margin's 12 u from each side would put a 16 u portal's two ends past each other). Round
+    /// the bend the line passes the inner corner (16 16) 8 / √2 = 5.7 u off.
+    /// </summary>
+    [Fact]
+    public void OnSixteenUnitCellsAOneCellStripTurnsOnItsCentreLine()
+    {
+        var (g, ids) = Plan16(".   ", ".   ", ".   ", "....");
+        List<PathCorner> corners = Smoothed16(g, ids[(0, 0)], ids[(3, 3)]);
+        Assert.Equal("(8 56) (8 16) (16 8) (56 8)", string.Join(" ", corners.Select(c => $"({c.Point.X} {c.Point.Y})")));
+    }
+
+    /// <summary>
+    /// A line through a strip narrower than the margin each way, between two rooms, is the walk: no line there keeps the
+    /// margin, so the shortcut takes the plain line and not the funnel's corners at the strip's mouths.
+    /// </summary>
+    [Fact]
+    public void AStripNarrowerThanTheMarginTakesThePlainLine()
+    {
+        var (g, ids) = Plan16(
+            "....          ....",
+            "....          ....",
+            "..................",
+            "....          ....",
+            "....          ....");
+        List<PathCorner> corners = Smoothed16(g, ids[(1, 2)], ids[(16, 2)], new AiVector(24f, 34f, 0f), new AiVector(264f, 46f, 0f));
+        Assert.Equal(2, corners.Count);
+    }
+
+    /// <summary>
+    /// Beyond a wide body's floor the cells that admit only a smaller one are no place for it: the corner of an L whose
+    /// outside is crouch-only floor is passed off its wall by a standing body, and taken tight by a crouching one, for
+    /// which that floor goes on (the review of r3s14: a wide hull got half the change).
+    /// </summary>
+    [Fact]
+    public void FloorThatAdmitsOnlyASmallerBodyIsAWallToALargerOne()
+    {
+        var b = new NavGraphBuilder();
+        var ids = new Dictionary<(int, int), CellId>();
+        // The L of the four-orientation fact, its inner side filled with crouch-only cells.
+        string[] rows = [".ccc", ".ccc", ".ccc", "...."];
+        for (int r = 0; r < 4; r++)
+        {
+            for (int x = 0; x < 4; x++)
+            {
+                ClearanceClasses classes = rows[r][x] == '.' ? ClearanceClasses.Stand | ClearanceClasses.Crouch : ClearanceClasses.Crouch;
+                float y = (3 - r) * 32f;
+                ids[(x, r)] = b.AddCell(new NavCell(x * 32f, y, (x * 32f) + 32f, y + 32f, 0f, classes, NavCellFlags.None, 1f));
+            }
+        }
+
+        foreach (((int x, int r), CellId id) in ids)
+        {
+            if (ids.TryGetValue((x + 1, r), out CellId e))
+                b.AddBoth(id, e, NavEdgeType.Walk);
+            if (ids.TryGetValue((x, r + 1), out CellId s))
+                b.AddBoth(id, s, NavEdgeType.Walk);
+        }
+
+        NavGraph g = b.Build();
+        var cells = new List<CellId>();
+        new NavPathfinder().Find(g, ids[(0, 0)], ids[(3, 3)], ClearanceClass.Stand, new NavObstacleState(0), cells, 100_000, out _);
+        var stand = new List<PathCorner>();
+        var crouch = new List<PathCorner>();
+        PathSmoother.Funnel(g, cells, g.Cell(ids[(0, 0)]).Centre, g.Cell(ids[(3, 3)]).Centre, stand, ClearanceClass.Stand);
+        PathSmoother.Funnel(g, cells, g.Cell(ids[(0, 0)]).Centre, g.Cell(ids[(3, 3)]).Centre, crouch, ClearanceClass.Crouch);
+        var corner = new AiVector(32f, 32f, 0f);
+        Assert.InRange(Nearest(stand, corner), (PathSmoother.WallMargin / MathF.Sqrt(2f)) - 0.01f, PathSmoother.WallMargin);
+        Assert.InRange(Nearest(crouch, corner), 0f, 0.01f);
+    }
+
+    /// <summary>
+    /// The funnel alone (as a follower routing round a stuck spot walks it, with no shortcut) runs straight along a room's
+    /// edge row of 16 u cells beside a wall on any of its four sides, either way: with a portal's ends named by one end's
+    /// side of the cells' centre line, the margin's 12 u move crossed them beside a wall on the -x or -y side, and the
+    /// funnel set a corner at every cell, 4 u to and fro.
+    /// </summary>
+    [Theory]
+    [InlineData("south", false)]
+    [InlineData("south", true)]
+    [InlineData("west", false)]
+    [InlineData("west", true)]
+    [InlineData("north", false)]
+    [InlineData("north", true)]
+    [InlineData("east", false)]
+    [InlineData("east", true)]
+    public void TheFunnelAloneRunsStraightBesideAWallOnAnySide(string wall, bool back)
+    {
+        const int Long = 33, Deep = 6;
+        bool alongX = wall is "south" or "north";
+        var rows = new string[alongX ? Deep : Long];
+        for (int r = 0; r < rows.Length; r++)
+            rows[r] = new string('.', alongX ? Long : Deep);
+        var (g, ids) = Plan16(rows);
+        // Plan16's row 0 is the top (north); column 0 the west.
+        var edge = new List<CellId>();
+        for (int i = 0; i < Long; i++)
+        {
+            edge.Add(wall switch
+            {
+                "south" => ids[(i, Deep - 1)],
+                "north" => ids[(i, 0)],
+                "west" => ids[(0, i)],
+                _ => ids[(Deep - 1, i)],
+            });
+        }
+
+        if (back)
+            edge.Reverse();
+        var corners = new List<PathCorner>();
+        PathSmoother.Funnel(g, edge, g.Cell(edge[0]).Centre, g.Cell(edge[^1]).Centre, corners, ClearanceClass.Stand);
+        Assert.True(corners.Count <= 4, $"{corners.Count} corners: {string.Join(" ", corners.Take(6).Select(c => $"({c.Point.X} {c.Point.Y})"))}");
     }
 
     /// <summary>A corner on the floor under the bot's cell is no straight walk: live, dm_lockdown's stair landing cut to the corner beneath it and held there.</summary>

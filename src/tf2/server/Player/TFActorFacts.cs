@@ -67,7 +67,16 @@ public readonly record struct TFActorFacts(
     /// <summary>Flying on a Thermal Thruster (<c>TF_COND_ROCKETPACK</c>).</summary>
     bool Rocketpack = false,
     /// <summary>Scoped (<c>TF_COND_ZOOMED</c>): a zoomed Sniper, his dot drawn for everyone (tf_weapon_sniperrifle.cpp:541).</summary>
-    bool Zoomed = false);
+    bool Zoomed = false,
+    /// <summary>Aiming, slowed (<c>TF_COND_AIMING</c>): a spun minigun or a drawn bow, as every client draws it.</summary>
+    bool Aiming = false,
+    /// <summary>In a shield charge (<c>TF_COND_SHIELD_CHARGE</c>): its trail and roar, drawn for every client.</summary>
+    bool ShieldCharging = false,
+    /// <summary>
+    /// Putting a disguise on (<c>TF_COND_DISGUISING</c>): the smoke every client draws round him while it goes on, which
+    /// stock's bot reads to realise a Spy in sight (tf_bot_vision.cpp:419-423).
+    /// </summary>
+    bool Disguising = false);
 
 /// <summary>What a client renders of one player, by player index.</summary>
 public interface ITFActorFacts
@@ -124,7 +133,10 @@ public sealed class TFServerActorFacts(ITFPlayerData players, ITeamRoundRoster r
                             || state.InCond(TFCond.PasstimePenaltyDebuff),
             BlastJumping: state.InCond(TFCond.Blastjumping),
             Rocketpack: state.InCond(TFCond.Rocketpack),
-            Zoomed: state.InCond(TFCond.Zoomed));
+            Zoomed: state.InCond(TFCond.Zoomed),
+            Aiming: state.InCond(TFCond.Aiming),
+            ShieldCharging: state.InCond(TFCond.ShieldCharge),
+            Disguising: state.InCond(TFCond.Disguising));
         return true;
     }
 }

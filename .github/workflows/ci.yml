@@ -420,11 +420,11 @@ jobs:
       # make check has built debug here, so they run against it.
       - name: Test (managed facts that read the native build)
         # A filter that matched nothing would pass, so the step also fails
-        # unless every one of the five ran and none skipped.
+        # unless every one of the eleven ran and none skipped.
         run: |
           set -o pipefail
           $HOME/.dotnet/dotnet test bin/debug/tests-server/SourceSharp.Server.Tests.dll --nologo --filter "Needs=DebugBuild" | tee "$RUNNER_TEMP/needs-build.log"
-          grep -E 'Passed: +5, Skipped: +0, Total: +5' "$RUNNER_TEMP/needs-build.log"
+          grep -E 'Passed: +11, Skipped: +0, Total: +11' "$RUNNER_TEMP/needs-build.log"
 
       # Rule 6 of the farm (tools/setup): a build reads the Valve clone and never
       # writes it. A write means an output was linked where it should have been built.

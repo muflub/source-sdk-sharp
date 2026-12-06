@@ -100,6 +100,11 @@ internal sealed class RecordingEffects : ITFWeaponEffects
     public readonly List<(string Weapon, ShotDamage Shot, float Charge)> Projectiles = new();
     public int Detonations;
 
+    /// <summary>The bat ball's room, as the server's trace answers it (<see cref="ITFWeaponEffects.BallRoom"/>): yes unless a fact walls it.</summary>
+    public bool BallRoomAnswer { get; set; } = true;
+
+    public bool BallRoom(in WeaponAttackContext attack) => BallRoomAnswer;
+
     /// <summary>The shove asks, the weapon's name and the presser: the Shortstop's facts read them.</summary>
     public List<(string Weapon, int Owner)> Shoves = new();
     public readonly List<(string Weapon, ShotDamage Shot)> FlameTicks = new();

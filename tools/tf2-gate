@@ -5165,7 +5165,7 @@ def step_teardown(run, state):
 # live-gate's TDM_STEPS are, outside STEP_ORDER and so outside `make tf2-gate`'s
 # default run until a run records their cost (`--steps join,bots-ctf`).
 # ---------------------------------------------------------------------------
-BOT_STEPS = ("bots-ctf", "bots-payload", "bots-jump")
+BOT_STEPS = ("bots-ctf", "bots-payload", "bots-jump", "bots-sentrykill")
 
 # Six a side, as C.8 asks. The window is the first capture's time with margin: MEASURED
 # 2026-11-11 (lane p6e at 6756c06e0, main's TF2 hull: four tools/ai-cost live runs of 12 bots and
@@ -5390,6 +5390,88 @@ def step_bots_jump(run, state):
     return "PASS", numbers
 
 
+# bots-sentrykill: tools/ai-scenario's sentrykill, a red Soldier bot and a blue Engineer bot on ss_ai_tf_jump; once the
+# sentry stands, the Soldier is put down the run lane and fires at it until it falls. The building's death is the
+# only thing in any gate that fires object_destroyed (TFBaseObject.KilledBy): batches 18 and 19 showed its listener
+# line and never the event.
+BOTS_SENTRYKILL_SECONDS = 900.0
+BOTS_SENTRYKILL_PORT = 27465
+BOTS_SENTRYKILL_MAP = "ss_ai_tf_jump"
+# sentrykill's default, a dedicated server: no GPU and no client. MEASURED 2026-12-05 at ce39436a24: the event fires
+# there as on a listen server (dedicated: "obj_sentrygun mode 0 by userid 2" in 9.0 s; --listen: "... by userid 3" in
+# 8.3 s), so the cheaper game is the gate's.
+BOTS_SENTRYKILL_ARGV = ["sentrykill"]
+OBJECT_DESTROYED_RE = re.compile(r"\[TF2/Build\] object_destroyed: (\S+) mode (-?\d+) by userid (-?\d+)")
+
+
+def scenario_json(text):
+    """The JSON object a tools/ai-scenario scenario prints last (its result), or None. PURE."""
+    lines = (text or "").splitlines()
+    starts = [i for i, l in enumerate(lines) if l == "{"]
+    for i in reversed(starts):
+        try:
+            return json.loads("\n".join(lines[i:]))
+        except ValueError:
+            continue
+    return None
+
+
+def sentrykill_verdict(rc, result):
+    """(ok, why) for bots-sentrykill: exactly one object_destroyed line, for an obj_sentrygun, whose scorer is the
+    Soldier's userid. A result, userid or line it could not read is a failure, never a pass. PURE."""
+    if not isinstance(result, dict):
+        return False, "the scenario printed no result (rc %r)" % (rc,)
+    uid = result.get("soldier_userid")
+    if not isinstance(uid, int) or isinstance(uid, bool) or uid <= 0:
+        return False, "the Soldier's userid could not be read (%r)" % (uid,)
+    lines = result.get("object_destroyed") or []
+    parsed = [OBJECT_DESTROYED_RE.search(l) for l in lines]
+    if len(lines) != 1 or not parsed[0]:
+        return False, "%d object_destroyed line(s), not one: %r (the sentry %s)" % (
+            len(lines), lines[:3], "fell" if result.get("destroyed") else "still stands")
+    kind, _mode, scorer = parsed[0].groups()
+    if kind != "obj_sentrygun" or int(scorer) != uid:
+        return False, "the line names %s by userid %s, not obj_sentrygun by the Soldier's %d" % (kind, scorer, uid)
+    if rc != 0:
+        return False, "tools/ai-scenario sentrykill exited %r" % (rc,)
+    return True, ""
+
+
+def step_bots_sentrykill(run, state):
+    """bots-sentrykill: a building destroyed in the game, so object_destroyed fires and is asserted. Runs
+    `tools/ai-scenario sentrykill` (a dedicated server of its own on BOTS_SENTRYKILL_PORT, beside the gate's games):
+    an Engineer bot builds a sentry on ss_ai_tf_jump and a Soldier bot destroys it; the step holds one
+    `[TF2/Build] object_destroyed: obj_sentrygun ... by userid <the Soldier's>` line (sentrykill_verdict). The map's
+    navigation is needed (`make map MAP=ss_ai_tf_jump` builds both); without it the step fails, saying so."""
+    nav = TF_NAV % BOTS_SENTRYKILL_MAP
+    if not os.path.exists(nav):
+        return "FAIL", {"detail": "no %s: `make map MAP=%s` builds it" % (nav, BOTS_SENTRYKILL_MAP)}
+    env = dict(os.environ, AI_SCENARIO_API_DIR=os.path.join(run.scratch, "sentry-api"),
+               AI_SCENARIO_TMPDIR=os.path.join(run.scratch, "sentry-tmp"), AI_SCENARIO_PORT=str(BOTS_SENTRYKILL_PORT))
+    log = os.path.join(run.scratch, "sentrykill.log")
+    run.say("== bots-sentrykill: tools/ai-scenario sentrykill on %s" % BOTS_SENTRYKILL_MAP)
+    with open(log, "w") as f:
+        try:
+            rc = subprocess.call([os.path.join(ROOT, "tools", "ai-scenario")] + BOTS_SENTRYKILL_ARGV, cwd=ROOT, env=env, stdout=f,
+                                 stderr=subprocess.STDOUT, timeout=BOTS_SENTRYKILL_SECONDS)
+        except subprocess.TimeoutExpired:
+            rc = "timeout"
+    try:
+        with open(log, errors="replace") as f:
+            text = f.read()
+    except OSError:
+        text = ""
+    result = scenario_json(text)
+    ok, why = sentrykill_verdict(rc, result)
+    numbers = {"rc": rc, "lines": (result or {}).get("object_destroyed"), "soldier_userid": (result or {}).get("soldier_userid"),
+               "seconds": (result or {}).get("seconds")}
+    run.say("== bots-sentrykill: %s%s (log %s)" % ("PASS" if ok else "FAIL", "" if ok else ": " + why, log))
+    if not ok:
+        numbers["detail"] = why
+        return "FAIL", numbers
+    return "PASS", numbers
+
+
 def step_bots_payload(run, state):
     """P6 step 10, bots-payload: WAITS FOR P8, and fails saying so. A payload
     bot needs the Payload subtree (push, block, guard: plan C.6, P8) and a nav
@@ -5406,7 +5488,8 @@ LIVE_STEPS = {"join": step_join, "teams": step_teams, "classes": step_classes,
               "changelevel": step_changelevel, "payload": step_payload,
               "mode": step_mode, "koth": step_koth, "cp5": step_cp5,
               "rejoin": step_rejoin, "teardown": step_teardown,
-              "bots-ctf": step_bots_ctf, "bots-payload": step_bots_payload, "bots-jump": step_bots_jump}
+              "bots-ctf": step_bots_ctf, "bots-payload": step_bots_payload, "bots-jump": step_bots_jump,
+              "bots-sentrykill": step_bots_sentrykill}
 
 
 def joiner_died_during_heal(step, alive_before, alive_after):
@@ -5980,6 +6063,24 @@ def self_test():
     check(not bots_jump_verdict("course", 1, course_ok)[0] and not bots_jump_verdict("course", "timeout", course_ok)[0],
           "the tool's failure or a timeout fails it")
     check("bots-jump" not in DEFAULT_STEPS and select_steps("bots-jump") == ["bots-jump"], "bots-jump runs only when named")
+    check("bots-sentrykill" not in DEFAULT_STEPS and select_steps("bots-sentrykill") == ["bots-sentrykill"]
+          and "bots-sentrykill" in LIVE_STEPS, "bots-sentrykill runs only when named, and is a live step")
+    good = {"soldier_userid": 3, "destroyed": True,
+            "object_destroyed": ["[TF2/Build] object_destroyed: obj_sentrygun mode 0 by userid 3"]}
+    check(sentrykill_verdict(0, good) == (True, ""), "one obj_sentrygun line by the Soldier's userid passes")
+    for result, rc, needle, what in (
+            (dict(good, object_destroyed=[]), 1, "0 object_destroyed", "no line (the event never emitted) fails"),
+            (dict(good, object_destroyed=good["object_destroyed"] * 2), 0, "2 object_destroyed", "two lines for one sentry fail"),
+            (dict(good, object_destroyed=["[TF2/Build] object_destroyed: obj_sentrygun mode 0 by userid 2"]), 0, "not obj_sentrygun by",
+             "a line naming another scorer fails"),
+            (dict(good, soldier_userid=None), 0, "userid could not be read", "an unreadable userid fails, never passes"),
+            (None, "timeout", "printed no result", "no result fails"),
+            (good, 1, "exited 1", "a scenario that exited non-zero fails")):
+        ok_, why = sentrykill_verdict(rc, result)
+        check(not ok_ and needle in why, "%s: %r" % (what, why))
+    text = "ai-scenario: noise\n{\n \"soldier_userid\": 3,\n \"object_destroyed\": []\n}\n"
+    check(scenario_json(text) == {"soldier_userid": 3, "object_destroyed": []} and scenario_json("no json") is None,
+          "a scenario's printed result is read from its last top-level JSON object")
     check([m for _, m, _ in BOTS_JUMP_RUNS] == ["ss_ai_tf_jump", "ss_ai_tf_course", "ss_ai_tf_double", "ss_ai_tf_wall", "ss_ai_tf_ends", "ss_ai_tf_pack"]
           and all("--reload" in a for _, _, a in BOTS_JUMP_RUNS), "bots-jump runs the ledge, the three courses, the ends and the pack course, each across a reload")
     status, why = step_bots_payload(None, {})

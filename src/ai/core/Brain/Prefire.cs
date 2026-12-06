@@ -40,13 +40,17 @@ public sealed class LineAsks
 }
 
 /// <summary>
-/// Where a bot believes its target is well enough to fire there before seeing it (plan_hl2mp_ai §5.4): just lost sight of,
-/// just heard, or at the corner its habit says, on an approach that pre-aims it. Pure over what the bot knows.
+/// Where a bot believes its target is well enough to fire there before seeing it (plan_hl2mp_ai §5.4): just shown out of sight
+/// by its own hit (lane r3hit), just lost sight of, just heard, or at the corner its habit says, on an approach that pre-aims
+/// it. Pure over what the bot knows.
 /// </summary>
 public static class PrefireBelief
 {
     /// <summary>How long after losing sight, and after hearing, the bot believes it knows where they are; how sure it must still be, and on a habit.</summary>
     public const float SeenSeconds = 2.5f, HeardSeconds = 1.5f, Confidence = 0.5f, HabitConfidence = 0.25f;
+
+    /// <summary>How long after its own hit showed them out of sight (lane r3hit) the bot believes they are where it showed: a sound's while.</summary>
+    public const float HitSeconds = HeardSeconds;
 
     /// <summary>
     /// Whether the bot believes well enough where <paramref name="a"/> is. <paramref name="at"/> is where it believes,
@@ -62,7 +66,14 @@ public static class PrefireBelief
         window = float.MaxValue;
         float seen = a.EverSeen ? (now - a.LastSeenTick) * tickSeconds : float.MaxValue;
         float heard = a.EverHeard ? (now - a.LastHeardTick) * tickSeconds : float.MaxValue;
-        if (a.Confidence >= Confidence && seen <= SeenSeconds)
+        float hit = a.LastHitTick.Value > 0 ? (now - a.LastHitTick) * tickSeconds : float.MaxValue;
+        if (a.Confidence >= Confidence && hit <= HitSeconds && a.LastHitTick > a.LastSeenTick)
+        {
+            // Its own hit showed them there since it last saw them: where the number or the blood was.
+            at = last = a.LastHitPos;
+            (age, window) = (hit, HitSeconds);
+        }
+        else if (a.Confidence >= Confidence && seen <= SeenSeconds)
         {
             at = a.BelievedAt(graph);
             last = a.LastSeenPos;

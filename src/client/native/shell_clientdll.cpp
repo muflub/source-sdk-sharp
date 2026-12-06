@@ -1912,7 +1912,9 @@ int32_t CNetChannelClient::SendServerMessage(const char* pKey, const uint8_t* pD
 
 	// About 4 KiB: on the heap, freed once SendNetMsg has written it.
 	CSourceSharpClientMessage* pMsg = new CSourceSharpClientMessage(NULL, SourceSharp_WriteClientMessage);
-	const bool bSent = pMsg->Set(pKey, pData, nLen) && pChannel->SendNetMsg(*pMsg, true);
+	const bool bSent = pMsg->Set(pKey, pData, nLen) &&
+		SourceSharp_ReliableStreamTakes(pChannel->GetNumBitsWritten(true), pMsg->WireBits()) &&
+		pChannel->SendNetMsg(*pMsg, true);
 	delete pMsg;
 	return bSent ? 1 : 0;
 }

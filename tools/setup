@@ -454,12 +454,15 @@ def clean_build(farm, moved, check, report):
     return 1
 
 
-def apply_links(base, links, check, report, managed_prefixes=None):
+def apply_links(base, links, check, report, managed_prefixes=None,
+                runtime_prefixes=()):
     """Make every link in `links` under `base`; remove stale links.
 
     Stale means a symlink under `base` that the plan does not hold. With
     `managed_prefixes`, only links inside those subtrees are candidates, so
-    runtime files and links the game made are never touched.
+    runtime files and links the game made are never touched; links inside
+    `runtime_prefixes` (a mod's pool/, where a hosted hop and
+    tools/local-hosted link the level files) are the game's, never stale.
     """
     changes = 0
     for rel in sorted(links):
@@ -523,6 +526,8 @@ def apply_links(base, links, check, report, managed_prefixes=None):
             if managed_prefixes is not None and not any(
                     rel == p or rel.startswith(p + "/")
                     for p in managed_prefixes):
+                continue
+            if any(rel.startswith(p + "/") for p in runtime_prefixes):
                 continue
             changes += 1
             report(f"remove stale {full}")
@@ -726,7 +731,8 @@ def run(repo, root, configs, check=False, provision=True,
             os.makedirs(game, exist_ok=True)
         if os.path.isdir(game) or check:
             changes += apply_links(game, bplan, check, report,
-                                   managed_prefixes=managed)
+                                   managed_prefixes=managed,
+                                   runtime_prefixes=runtime_links(mods))
         if provision or runtime_only:
             changes += provision_dotnet(os.path.join(game, "bin", "dotnet"),
                                         check, report, dotnet_root)
@@ -760,6 +766,13 @@ def listing(base):
             out.append(f"{full} {link}")
         dirs[:] = [x for x in dirs if not os.path.islink(os.path.join(d, x))]
     return out
+
+
+def runtime_links(mods):
+    """Where under bin/<config> the game links files itself: each mod's pool/
+    (LevelHop and tools/local-hosted link a hosted level's .bsp, .nav3d and
+    .map2d into pool/maps)."""
+    return [posixpath.normpath(m[1]) + "/pool" for m in mods]
 
 
 def self_test():
@@ -976,6 +989,21 @@ def self_test():
                            lambda m: None) == 0
         bad += not ok
         print(f"{'ok ' if ok else 'BAD'} a seeded cfg/ checks clean")
+    # A mod's pool/: the game's own links there are never stale.
+    with tempfile.TemporaryDirectory() as t:
+        game = os.path.join(t, "bin")
+        os.makedirs(f"{game}/mods/tf2_descent/pool/maps")
+        os.makedirs(f"{game}/mods/tf2_descent/cfg")
+        os.symlink("/nowhere/level.bsp", f"{game}/mods/tf2_descent/pool/maps/level.bsp")
+        os.symlink("/nowhere/old.cfg", f"{game}/mods/tf2_descent/cfg/old.cfg")
+        said = []
+        n = apply_links(game, {}, True, said.append,
+                        managed_prefixes=["mods/tf2_descent"],
+                        runtime_prefixes=runtime_links([("tf2_descent", "mods/tf2_descent", "")]))
+        ok = n == 1 and said == [f"remove stale {game}/mods/tf2_descent/cfg/old.cfg"]
+        bad += not ok
+        print(f"{'ok ' if ok else 'BAD'} a link in a mod's pool/ is the game's, "
+              f"not stale; one elsewhere in the mod is ({said})")
     # The pristine Valve clone: provisioned at the lock, verified after.
     with tempfile.TemporaryDirectory() as t:
         up = os.path.join(t, "upstream")

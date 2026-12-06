@@ -281,7 +281,7 @@ Every other actor's `NameSlot` = its own slot, so the field means the same thing
 | class differs from the name's last-seen class | weak, scaled by Alertness | |
 | a bump (a solid "teammate", the walk-check, `plan:673`) | certain, as stock `RealizeSpy` on touch | |
 | hurt by a friend-drawn actor (`Damaged`) | certain | |
-| the bot's own shot or flame damaged a friend-drawn actor | certain | `DealtDamage`, `CombatTap.cs:138-141` |
+| the bot's own flames burned a friend-drawn actor (flames only: stock's client draws no blood on a disguise in the attacker's team) | certain | `HitSeen`, `HitCues.Burned`, `HitSense.OfPlayer` |
 | burning, Jarated or bleeding (stock always notices these) | strong | |
 | seen disguising (smoke) or placing a sapper | certain | |
 | a teammate's "Spy!" | strong | |
@@ -457,6 +457,32 @@ cue type; time disguised in the enemy half; cloak-time share; feigns per life (A
 - A4 cloak share > 60 % against A1's 20–40 %;
 - A3 saps ≥ 1 per life on a map with a sentry;
 - A5 gun hits outnumber knife swings.
+
+**The sap's look by recognition time** (lane r5spy, 2026-12-05). Build 928b73b44c, ctf_2fort, dedicated at the real
+speed, 300 s, all 8 pinned: two Saboteurs, two Engineers, and four Soldiers (unguarded) or two Pyros posted at their
+nests by `ai_tf_errand` and two Soldiers (guarded); six runs an arm, one game at a time.
+
+| arm | saps a run | sappers placed | sentries built | guarded decides | placed once guarded | first on objective |
+|---|---|---|---|---|---|---|
+| unguarded | 1, 8, 1, 1, 1, 1 (2.2 +- 2.9) | 1, 8, 1, 0, 1, 1 | 2 each run | 0 | 0 | 48.5 +- 5.0 s (n4) |
+| guarded | 2, 2, 0, 1, 1, 1 (1.2 +- 0.8) | 2, 2, 0, 0, 1, 1 | 2, 3, 2, 2, 3, 3 | 8, 0, 34, 0, 40, 49 | 0 | 95.0 +- 74.9 s (n5) |
+
+Every sap went to a building by which no Pyro had been seen; none went on a building after it read guarded. Against
+batch 14's 0.5 saps a run under the fixed 0.75 s (another build, other pinning), the unguarded Saboteurs send a sap in
+every run. 12 logs: 0 `EXCEPTION IN`, `Exception` or `cannot be`.
+
+**The Engineer-first hold ends at a let-go, a divergence** (coordinator ruling 2026-12-05, review r5-spy-2 F4): the
+building's Engineer between the Spy and the building holds the sap until the Spy's fight lets him go (that actor only),
+then the sap goes on with him alive. Stock's `CTFBotSpyAttack` has no stall exit and would suspend the sap again; the
+port's attack stalls where stock's closes, so without the exit the Spy held for good (docs/divergences.md).
+
+**Your Eternal Reward's weight** (lane r5spy, 2026-12-05): kept at 0.05, the round 2 styles' floor. Build
+1a61e923bf, dedicated at the real speed, 300 s, 4 pinned Spies (Eternal against Backstabber on the same names), six
+runs an arm. First on objective held (2fort 47.3 +- 5.9 s against 45.0 +- 1.3; granary 28.0 +- 0.0 against
+28.3 +- 0.5), but the fight did not gain and leaned the other way on both maps: kills 7.7 +- 2.7 against 9.2 +- 1.9
+and 11.3 +- 4.5 against 13.3 +- 2.7, deaths 11.3 against 9.8 and 10.8 against 9.2, backstabs 5.3 against 6.5 and
+10.8 against 12.7. The full meter a disguise by hand costs held it (spy.yer_dress_waits 393 and 935 decides a run).
+No measured gain, so no raise.
 
 **Honesty, live.**
 - Enemy bots shoot a scripted Spy in their own name at once, and do not shoot the same Spy in another living name

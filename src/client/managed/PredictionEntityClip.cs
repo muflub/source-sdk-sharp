@@ -34,7 +34,7 @@ namespace SourceSharp.Client;
 /// case): the shape clause (a brush solid as a brush stops every trace,
 /// anything else only a mask that asks for entities), never the mover itself,
 /// the registered <see cref="IEntityCollideRule"/> chain, then the
-/// collision-group pair (<see cref="CollisionRules"/>, true outside the table).
+/// collision-group pair (the side's <see cref="CollisionGroups"/>, true outside the table).
 /// The owner clause is not asked: no owner is on the wire.
 /// </para>
 ///
@@ -46,8 +46,11 @@ namespace SourceSharp.Client;
 /// the client cannot ask it.
 /// </para>
 /// </summary>
-public sealed class PredictionEntityClip(IEngineWorldQuery world, IHooks<IEntityCollideRule> rules, Func<int> maxClients)
+public sealed class PredictionEntityClip(IEngineWorldQuery world, IHooks<IEntityCollideRule> rules, Func<int> maxClients,
+                                         CollisionGroups groups)
 {
+    private readonly CollisionGroups _groups = groups;
+
     /// <summary><c>CONTENTS_MONSTER</c>: the bit that says a trace wants entities.</summary>
     public const int ContentsMonster = 0x2000000;
 
@@ -143,14 +146,8 @@ public sealed class PredictionEntityClip(IEngineWorldQuery world, IHooks<IEntity
         return GroupsCollide(collisionGroup, solid.CollisionGroup);
     }
 
-    /// <summary><c>CGameRules::ShouldCollide</c>: true for a group outside the shared table.</summary>
-    public static bool GroupsCollide(int group0, int group1)
-    {
-        if ((uint)group0 >= CollisionRules.GroupCount || (uint)group1 >= CollisionRules.GroupCount)
-            return true;
-
-        return CollisionRules.ShouldCollide((EngineCollisionGroup)group0, (EngineCollisionGroup)group1);
-    }
+    /// <summary>The game rules' <c>ShouldCollide</c>, the side's matrix: true for a group outside it.</summary>
+    public bool GroupsCollide(int group0, int group1) => _groups.Collide(group0, group1);
 
     private void List()
     {

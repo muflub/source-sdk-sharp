@@ -58,6 +58,19 @@ public static class TFSpyClass
     /// </summary>
     public const string Backstabber = "Backstabber", Saboteur = "Saboteur", DeadRinger = "DeadRinger", Gunspy = "Gunspy";
 
+    /// <summary>
+    /// Round 2's styles (round2.md §5, from the research's tail, spy.md §2): Conniver's Kunai, Your Eternal Reward, the Cloak
+    /// and Dagger, each the stock kit with its one item. A new style starts low and is raised only on its A/B against the
+    /// Backstabber (the lane's brief).
+    /// </summary>
+    public const string Kunai = "Kunai", Eternal = "Eternal", CloakDagger = "CloakDagger";
+
+    /// <summary>The round 2 items: Conniver's Kunai, Your Eternal Reward, the Cloak and Dagger.</summary>
+    public const int KunaiKnife = 356, EternalReward = 225, CloakAndDagger = 60;
+
+    /// <summary>What a round 2 style weighs in the draw until its A/B raises it.</summary>
+    public const float StyleWeight = 0.05f;
+
     /// <summary>The unlocks the later archetypes name: the Ambassador, the Dead Ringer, the Big Earner.</summary>
     public const int Ambassador = 61, DeadRingerWatch = 59, BigEarner = 461;
 
@@ -77,6 +90,12 @@ public static class TFSpyClass
                                             new(TFLoadoutSlot.Pda2, [DeadRingerWatch]), new(TFLoadoutSlot.Building, [735])]),
         new TFArchetype(Gunspy, 0.10f, [new(TFLoadoutSlot.Secondary, [Ambassador]), new(TFLoadoutSlot.Melee, [BigEarner]),
                                         new(TFLoadoutSlot.Pda2, [30]), new(TFLoadoutSlot.Building, [735])]),
+        new TFArchetype(Kunai, StyleWeight, [new(TFLoadoutSlot.Secondary, [24]), new(TFLoadoutSlot.Melee, [KunaiKnife]), new(TFLoadoutSlot.Pda2, [30]),
+                                             new(TFLoadoutSlot.Building, [735])]),
+        new TFArchetype(Eternal, StyleWeight, [new(TFLoadoutSlot.Secondary, [24]), new(TFLoadoutSlot.Melee, [EternalReward]), new(TFLoadoutSlot.Pda2, [30]),
+                                               new(TFLoadoutSlot.Building, [735])]),
+        new TFArchetype(CloakDagger, StyleWeight, [new(TFLoadoutSlot.Secondary, [24]), new(TFLoadoutSlot.Melee, [4]), new(TFLoadoutSlot.Pda2, [CloakAndDagger]),
+                                                   new(TFLoadoutSlot.Building, [735])]),
     ]);
 
     /// <summary>What the foundation composes: the class, its ready flag, its rows, its archetypes.</summary>

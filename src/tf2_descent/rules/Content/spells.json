@@ -1,30 +1,98 @@
 [
   {
     "id": "fireball", "name": "Fireball", "maxRank": 5, "damageType": "fire",
+    "description": "Hurls a ball of fire that sets the robots it strikes alight.",
     "manaCost": { "from": 8, "to": 16 }, "cooldown": 2, "smarts": { "perRank": 10 },
     "effect": [
-      { "primitive": "projectile", "target": "enemies", "damage": { "from": 40, "to": 120 }, "radius": 200, "speed": 1100 },
+      { "primitive": "projectile", "target": "enemies", "damage": { "from": 40, "to": 120 }, "radius": 200, "speed": 1100, "sound": "Halloween.spell_fireball_cast", "particle": "spell_fireball_small_{team}" },
       { "primitive": "debuff", "target": "enemies", "radius": 200, "duration": 5, "conditions": [ "burn" ] } ]
   },
   {
     "id": "lightning_ball", "name": "Lightning Ball", "maxRank": 5, "damageType": "shock",
+    "description": "Sends a slow ball of lightning drifting ahead, shocking robots near its path.",
     "manaCost": { "from": 12, "to": 20 }, "cooldown": 4, "smarts": { "perRank": 10 },
     "effect": [
-      { "primitive": "projectile", "target": "enemies", "damage": { "from": 15, "to": 40 }, "radius": 200, "speed": 300, "duration": 5 } ]
+      { "primitive": "projectile", "target": "enemies", "damage": { "from": 15, "to": 40 }, "radius": 200, "speed": 300, "duration": 5, "sound": "Halloween.spell_lightning_cast", "particle": "spell_lightningball_parent_{team}" } ]
   },
   {
     "id": "pumpkin_mirv", "name": "Pumpkin MIRV", "maxRank": 5, "damageType": "blast",
+    "description": "Throws a pumpkin bomb that bursts and scatters a ring of smaller bombs.",
     "manaCost": { "from": 14, "to": 24 }, "cooldown": 6, "smarts": { "perRank": 10 },
     "effect": [
-      { "primitive": "projectile", "target": "enemies", "damage": { "from": 30, "to": 80 }, "radius": 150 },
-      { "primitive": "area_burst", "target": "enemies", "damage": { "from": 25, "to": 60 }, "radius": 120, "count": 6, "delay": 2, "area": 300 } ]
+      { "primitive": "projectile", "target": "enemies", "damage": { "from": 30, "to": 80 }, "radius": 150, "sound": "Halloween.spell_mirv_cast" },
+      { "primitive": "area_burst", "target": "enemies", "damage": { "from": 25, "to": 60 }, "radius": 120, "count": 6, "delay": 2, "area": 300, "sound": "Halloween.spell_mirv_explode_secondary", "particle": "spell_pumpkin_mirv_goop_{team}" } ]
   },
   {
     "id": "blast_jump", "name": "Blast Jump", "maxRank": 5, "damageType": "blast",
+    "description": "Blasts you into the air, mends a little of the fall, and throws nearby robots up.",
     "manaCost": { "from": 10, "to": 6 }, "cooldown": { "from": 6, "to": 3 }, "smarts": { "perRank": 10 },
     "effect": [
-      { "primitive": "dash", "target": "self", "impulse": 800, "conditions": [ "blast_jumping" ] },
+      { "primitive": "dash", "target": "self", "impulse": 800, "conditions": [ "blast_jumping" ], "sound": "Halloween.spell_blastjump", "particle": "heavy_ring_of_fire" },
       { "primitive": "heal", "target": "self", "amount": 25 },
-      { "primitive": "area_burst", "target": "enemies", "damage": { "from": 20, "to": 50 }, "radius": 100, "conditions": [ "knock_up" ] } ]
+      { "primitive": "area_burst", "target": "enemies", "damage": { "from": 20, "to": 50 }, "radius": 100, "conditions": [ "knock_up" ], "particle": "bombinomicon_burningdebris" } ]
+  },
+  {
+    "id": "bats", "name": "Swarm of Bats", "maxRank": 5, "damageType": "blast",
+    "description": "Looses a swarm of bats that stuns, throws up and bleeds the robots around where it bursts.",
+    "manaCost": { "from": 10, "to": 18 }, "cooldown": 4, "smarts": { "perRank": 10 },
+    "effect": [
+      { "primitive": "projectile", "target": "enemies", "damage": { "from": 50, "to": 130 }, "radius": 250, "sound": "Halloween.spell_bat_cast", "particle": "spell_batball_throw_{team}" },
+      { "primitive": "debuff", "target": "enemies", "duration": 0.5, "conditions": [ "stun", "knock_up" ] },
+      { "primitive": "debuff", "target": "enemies", "duration": 3, "conditions": [ "bleed" ] } ]
+  },
+  {
+    "id": "overheal", "name": "Overheal", "maxRank": 5, "damageType": "blast",
+    "description": "Heals you and your party nearby, shields you all for a moment, and shoves robots away.",
+    "manaCost": { "from": 12, "to": 20 }, "cooldown": 10, "smarts": { "perRank": 10 },
+    "effect": [
+      { "primitive": "heal", "target": "party", "radius": 250, "amount": { "from": 50, "to": 100 }, "sound": "Halloween.spell_overheal", "particle": "spell_overheal_{team}" },
+      { "primitive": "heal", "target": "party", "radius": 250, "amount": { "from": 90, "to": 150 }, "duration": 3 },
+      { "primitive": "buff", "target": "party", "radius": 250, "duration": { "from": 1, "to": 2 }, "conditions": [ "invulnerable" ] },
+      { "primitive": "push", "target": "enemies", "radius": 250, "impulse": 300 } ]
+  },
+  {
+    "id": "stealth", "name": "Stealth", "maxRank": 5, "damageType": "blast",
+    "description": "Mends a little life and hides you from the robots' sight, unless you burn or bleed.",
+    "manaCost": { "from": 10, "to": 16 }, "cooldown": 15, "smarts": { "perRank": 10 },
+    "effect": [
+      { "primitive": "heal", "target": "self", "amount": { "from": 40, "to": 80 }, "sound": "Halloween.spell_stealth" },
+      { "primitive": "buff", "target": "self", "duration": { "from": 8, "to": 12 }, "conditions": [ "stealth" ] } ]
+  },
+  {
+    "id": "teleport", "name": "Shadow Leap", "maxRank": 5, "damageType": "blast",
+    "description": "Mends a little life and moves you to the spot you aim at.",
+    "manaCost": { "from": 12, "to": 8 }, "cooldown": { "from": 8, "to": 4 }, "smarts": { "perRank": 10 },
+    "effect": [
+      { "primitive": "heal", "target": "self", "amount": { "from": 30, "to": 60 } },
+      { "primitive": "teleport", "target": "point", "range": { "from": 1500, "to": 2500 }, "sound": "Halloween.spell_teleport", "particle": "eyeboss_tp_player" } ]
+  },
+  {
+    "id": "athletic", "name": "Minify", "maxRank": 5, "damageType": "blast",
+    "description": "Shrinks you, mends your life, and makes you run, shoot and reload faster and jump higher, again in the air.",
+    "manaCost": { "from": 16, "to": 24 }, "cooldown": 25, "smarts": { "perRank": 10 },
+    "effect": [
+      { "primitive": "heal", "target": "self", "amount": { "from": 100, "to": 200 }, "sound": "Halloween.spell_athletic" },
+      { "primitive": "buff", "target": "self", "duration": { "from": 20, "to": 30 }, "conditions": [ "tiny", "air_dash" ] } ]
+  },
+  {
+    "id": "meteor_shower", "name": "Meteor Shower", "maxRank": 5, "damageType": "fire",
+    "description": "Calls fireballs down on the spot you aim at, one after another for four seconds.",
+    "manaCost": { "from": 20, "to": 32 }, "cooldown": 12, "smarts": { "perRank": 10 },
+    "effect": [
+      { "primitive": "area_burst", "target": "point", "damage": { "from": 50, "to": 110 }, "radius": 200, "count": 30, "area": 400, "duration": 4, "delay": 0.6, "sound": "Halloween.spell_fireball_impact", "particle": "spell_fireball_tendril_parent_{team}" } ]
+  },
+  {
+    "id": "skeleton_horde", "name": "Skeleton Horde", "maxRank": 5, "damageType": "blast",
+    "description": "Raises three skeletons at the spot you aim at, to fight the robots beside you for thirty seconds.",
+    "manaCost": { "from": 20, "to": 32 }, "cooldown": 12, "smarts": { "perRank": 10 },
+    "effect": [
+      { "primitive": "summon", "target": "point", "template": "skeleton", "count": 3, "duration": 30, "range": 1000, "sound": "Halloween.spell_skeleton_horde_rise", "particle": "spell_pumpkin_mirv_goop_{team}" } ]
+  },
+  {
+    "id": "summon_monoculus", "name": "Summon Monoculus", "maxRank": 5, "damageType": "blast",
+    "description": "Calls the Monoculus to the spot you aim at, to rain rockets on the robots for eight seconds.",
+    "manaCost": { "from": 30, "to": 45 }, "cooldown": 20, "smarts": { "perRank": 10 },
+    "effect": [
+      { "primitive": "summon", "target": "point", "template": "monoculus", "count": 1, "duration": 8, "range": 1000, "sound": "Halloween.spell_spawn_boss", "particle": "eyeboss_death" } ]
   }
 ]

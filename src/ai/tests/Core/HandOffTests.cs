@@ -93,6 +93,118 @@ public sealed class HandOffTests
         Assert.Equal(94L, s.Counters.EventsProcessed);
     }
 
+    /// <summary>The tick the bot's latest intent is from, or -1 for none yet.</summary>
+    private static int LatestFrom(AiSession s) => s.TryLatestIntent(Bot.Slot, out IntentCommand intent) ? intent.FromTick.Value : -1;
+
+    /// <summary>
+    /// In lockstep (<c>ai_lockstep 1</c>) a pooled step lands at the first take-back after its tick, however slow its worker:
+    /// slot 2's decide at tick 4 sleeps 300 ms, and the publish of tick 5 comes back with its intent, waited for and counted.
+    /// </summary>
+    [Fact]
+    public void InLockstepASlowStepLandsTheTickAfterItsHandOver()
+    {
+        using var pool = new AiWorkerPool();
+        pool.Start(1);
+        AiSession s = Pooled(pool, _ => new Stall(at: 4, sleepMs: 300));
+        s.Lockstep = true;
+        s.AddBot(Bot, 1, Medium);
+        for (int t = 1; t <= 4; t++)
+            Publish(s, t, Bot);
+
+        Publish(s, 5, Bot);
+
+        Assert.Equal(4, LatestFrom(s));
+        Assert.Equal(1L, s.Counters.LockstepWaits);
+        Assert.Equal(0, s.Counters.InFlight);
+    }
+
+    /// <summary>Out of lockstep the same slow step has not landed at tick 5 (the control: lockstep is what waited for it).</summary>
+    [Fact]
+    public void OutOfLockstepASlowStepHasNotLandedTheTickAfter()
+    {
+        using var pool = new AiWorkerPool();
+        pool.Start(1);
+        AiSession s = Pooled(pool, _ => new Stall(at: 4, sleepMs: 300));
+        s.AddBot(Bot, 1, Medium);
+        for (int t = 1; t <= 5; t++)
+            Publish(s, t, Bot);
+
+        Assert.Equal(-1, LatestFrom(s));
+        Assert.Equal(1, s.Counters.InFlight);
+        s.Drain(wait: true);
+        Assert.Equal(4, LatestFrom(s));
+    }
+
+    /// <summary>
+    /// In lockstep a step never lands at its own tick, however soon its worker is done: the main thread's take-backs within
+    /// tick 4 (the binding's, before its drives) leave it, and tick 5's takes it. Out of lockstep the finished step lands at once.
+    /// </summary>
+    [Theory]
+    [InlineData(true, -1)]
+    [InlineData(false, 4)]
+    public void InLockstepAFinishedStepWaitsForTheNextTick(bool lockstep, int landedAtItsTick)
+    {
+        using var pool = new AiWorkerPool();
+        pool.Start(1);
+        AiSession s = Pooled(pool, _ => new Stall(at: -1, sleepMs: 0));
+        s.Lockstep = lockstep;
+        s.AddBot(Bot, 1, Medium);
+        for (int t = 1; t <= 4; t++)
+            Publish(s, t, Bot);
+        Assert.True(SpinWait.SpinUntil(() => pool.Ran >= 1, TimeSpan.FromSeconds(10)), "the control: the worker finished tick 4's step");
+
+        s.Drain();
+
+        Assert.Equal(landedAtItsTick, LatestFrom(s));
+        Publish(s, 5, Bot);
+        Assert.Equal(4, LatestFrom(s));
+    }
+
+    /// <summary>
+    /// In lockstep the game's own work is settled once a tick, after every earlier step is back and before the tick's are
+    /// handed over: at tick 5 the slow step of tick 4 has landed and nothing is in flight; out of lockstep it is never run.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void InLockstepTheGamesWorkIsSettledEachTickAfterTheEarlierSteps(bool lockstep)
+    {
+        using var pool = new AiWorkerPool();
+        pool.Start(1);
+        AiSession s = Pooled(pool, _ => new Stall(at: 4, sleepMs: 200));
+        var settled = new List<(int Landed, int InFlight)>();
+        s.Lockstep = lockstep;
+        s.LockstepSettle = () => settled.Add((LatestFrom(s), s.Counters.InFlight));
+        s.AddBot(Bot, 1, Medium);
+        for (int t = 1; t <= 5; t++)
+            Publish(s, t, Bot);
+        s.Drain(wait: true);
+
+        if (lockstep)
+            Assert.Equal([(-1, 0), (-1, 0), (-1, 0), (-1, 0), (4, 0)], settled);
+        else
+            Assert.Empty(settled);
+    }
+
+    /// <summary>Inline, lockstep changes nothing: the step is done when handed over and lands at its own tick.</summary>
+    [Fact]
+    public void InlineLockstepLandsAStepAtItsOwnTick()
+    {
+        var s = new AiSession(new InlineTransport(), new NoRecording(), 8, 4)
+        {
+            World = MemoryWorld.Empty(),
+            Curves = SourceSharp.Ai.Tests.Skills.Curves.Game(),
+            Deciders = _ => new Stall(at: -1, sleepMs: 0),
+            Lockstep = true,
+        };
+        s.AddBot(Bot, 1, Medium);
+        for (int t = 1; t <= 4; t++)
+            Publish(s, t, Bot);
+
+        Assert.Equal(4, LatestFrom(s));
+        Assert.Equal(0L, s.Counters.LockstepWaits);
+    }
+
     [Fact]
     public void ResultsComeBackInHandOverOrderWhateverFinishesFirst()
     {

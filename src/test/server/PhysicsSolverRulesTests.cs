@@ -12,7 +12,7 @@ namespace SourceSharp.Tests;
 /// </summary>
 public class PhysicsSolverRulesTests
 {
-    private readonly PhysicsSolverRules _rules = new();
+    private readonly PhysicsSolverRules _rules = new(CollisionGroups.Shared());
 
     // physics_shell_test's PlainSide: an owned, solid, moveable vphysics object
     // that every rule admits.

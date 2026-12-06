@@ -1,0 +1,97 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Mark Chandler <mark@lodle.net>
+Date: Thu, 26 Nov 2026 15:50:00 -0800
+Subject: [PATCH] stock-ab: the render tracer's engine interfaces, from stock's
+ globals
+
+The render tracer copied from source-sdk-sharp includes
+shell_client_engine_interfaces.h and takes its engine interfaces as a
+CClientEngineInterfaces handed to RenderTrace::Begin (since source-sdk-sharp
+71253b4608, sixteen engine globals gone from client.so). Stock has neither:
+the stock client stopped compiling ('shell_client_engine_interfaces.h: No
+such file'). A header carries the seven members the tracer reads, and the
+ab_render_trace hook fills them from stock's globals.
+---
+ src/game/client/ss_ab/shell_client_engine_interfaces.h | 33 +++++++++++++++++
+ src/game/client/ss_ab_client.cpp                      | 17 ++++++++++-
+ 2 files changed, 49 insertions(+), 1 deletion(-)
+
+diff --git a/src/game/client/ss_ab/shell_client_engine_interfaces.h b/src/game/client/ss_ab/shell_client_engine_interfaces.h
+new file mode 100644
+index 0000000..4923c77
+--- /dev/null
++++ b/src/game/client/ss_ab/shell_client_engine_interfaces.h
+@@ -0,0 +1,33 @@
++//========= SourceSharp stock A/B hooks (test build only) =====================//
++//
++// The render tracer (shell_render_trace_client.cpp, copied from
++// source-sdk-sharp) reads its engine interfaces from source-sdk-sharp's
++// CClientEngineInterfaces, handed to RenderTrace::Begin. Stock has no such
++// set: this carries the members the tracer reads, and ss_ab_client.cpp fills
++// them from stock's own globals (cdll_client_int.cpp).
++//
++//=============================================================================//
++#ifndef SS_AB_SHELL_CLIENT_ENGINE_INTERFACES_H
++#define SS_AB_SHELL_CLIENT_ENGINE_INTERFACES_H
++
++class IVEngineClient;
++class IVRenderView;
++class IVModelInfoClient;
++class IVModelRender;
++class IStaticPropMgrClient;
++class IShadowMgr;
++class IMaterialSystem;
++
++class CClientEngineInterfaces
++{
++public:
++	IVEngineClient *m_pEngine = nullptr;
++	IVRenderView *m_pRender = nullptr;
++	IVModelInfoClient *m_pModelInfo = nullptr;
++	IVModelRender *m_pModelRender = nullptr;
++	IStaticPropMgrClient *m_pStaticProps = nullptr;
++	IShadowMgr *m_pShadows = nullptr;
++	IMaterialSystem *m_pMaterials = nullptr;
++};
++
++#endif // SS_AB_SHELL_CLIENT_ENGINE_INTERFACES_H
+diff --git a/src/game/client/ss_ab_client.cpp b/src/game/client/ss_ab_client.cpp
+index 82aefcb..6dd7d42 100644
+--- a/src/game/client/ss_ab_client.cpp
++++ b/src/game/client/ss_ab_client.cpp
+@@ -24,6 +24,7 @@
+ #include "materialsystem/itexture.h"
+ #include "materialsystem/materialsystem_config.h"
+ #include "ss_ab/shell_render_trace_client.h"
++#include "ss_ab/shell_client_engine_interfaces.h"
+ #include <stdio.h>
+ #include <stdlib.h>
+ #include <unistd.h>
+@@ -179,9 +180,23 @@ static void ABNoteFrameEnvironment()
+ 	                   g_flCustomAutoExposureMax, g_flCustomBloomScale, g_flCustomBloomScaleMinimum );
+ }
+ 
++// The tracer's engine interfaces, from stock's globals (cdll_client_int.cpp).
++static const CClientEngineInterfaces &ABEngines()
++{
++	static CClientEngineInterfaces s_Engines;
++	s_Engines.m_pEngine = engine;
++	s_Engines.m_pRender = render;
++	s_Engines.m_pModelInfo = modelinfo;
++	s_Engines.m_pModelRender = modelrender;
++	s_Engines.m_pStaticProps = staticpropmgr;
++	s_Engines.m_pShadows = shadowmgr;
++	s_Engines.m_pMaterials = materials;
++	return s_Engines;
++}
++
+ void SSAB_View_Render( vrect_t *rect )
+ {
+-	const bool bTrace = s_bTraceArmed && RenderTrace::Begin();
++	const bool bTrace = s_bTraceArmed && RenderTrace::Begin( ABEngines() );
+ 	s_bTraceArmed = false;
+ 	if ( bTrace )
+ 	{
+-- 
+2.53.0
+

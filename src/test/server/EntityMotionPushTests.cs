@@ -410,7 +410,7 @@ public class EntityMotionPushTests
             engine.Returns(member, value);
 
         var motion = new EntityMotion(new RecordingLog(), engine, engine, DeclaredConVars.Holding<SvGravityConVar>("600"), DeclaredConVars.Fresh<MoversBlockedConVar>(), DeclaredConVars.Fresh<MoversPushedConVar>(), engine, directory,
-            new PhysicsPushedEntities(new EnginePushWorld(engine, engine, engine, directory), new RecordingLog()))
+            new PhysicsPushedEntities(new EnginePushWorld(engine, engine, engine, directory), new RecordingLog(), CollisionGroups.Shared()))
         {
             Parenting = new Hierarchy(world),
         };
@@ -541,7 +541,7 @@ public class EntityMotionPushTests
               .Returns("Entities.GetAngles", Vector.Zero);
 
         var motion = new EntityMotion(new RecordingLog(), engine, engine, DeclaredConVars.Holding<SvGravityConVar>("600"), DeclaredConVars.Fresh<MoversBlockedConVar>(), DeclaredConVars.Fresh<MoversPushedConVar>(), engine, directory,
-            new PhysicsPushedEntities(new EnginePushWorld(engine, engine, engine, directory), new RecordingLog()))
+            new PhysicsPushedEntities(new EnginePushWorld(engine, engine, engine, directory), new RecordingLog(), CollisionGroups.Shared()))
         {
             Parenting = new Hierarchy(new ARecordingWorld()),
         };
@@ -607,7 +607,7 @@ public class EntityMotionPushTests
               .Returns("WorldQuery.EntitiesInSphere", 0);
 
         var motion = new EntityMotion(new RecordingLog(), engine, engine, DeclaredConVars.Holding<SvGravityConVar>("600"), DeclaredConVars.Fresh<MoversBlockedConVar>(), DeclaredConVars.Fresh<MoversPushedConVar>(), engine, directory,
-            new PhysicsPushedEntities(new EnginePushWorld(engine, engine, engine, directory), new RecordingLog()))
+            new PhysicsPushedEntities(new EnginePushWorld(engine, engine, engine, directory), new RecordingLog(), CollisionGroups.Shared()))
         {
             Parenting = new Hierarchy(new ARecordingWorld()),
         };
@@ -653,7 +653,7 @@ public class EntityMotionPushTests
             engine.Returns(member, value);
 
         var motion = new EntityMotion(new RecordingLog(), engine, engine, DeclaredConVars.Holding<SvGravityConVar>("600"), DeclaredConVars.Fresh<MoversBlockedConVar>(), DeclaredConVars.Fresh<MoversPushedConVar>(), engine, directory,
-            new PhysicsPushedEntities(new EnginePushWorld(engine, engine, engine, directory), new RecordingLog()))
+            new PhysicsPushedEntities(new EnginePushWorld(engine, engine, engine, directory), new RecordingLog(), CollisionGroups.Shared()))
         {
             Parenting = new Hierarchy(world),
         };

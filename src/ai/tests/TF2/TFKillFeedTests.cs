@@ -18,6 +18,10 @@ public sealed class TFKillFeedTests
         public readonly List<(EntityHandle Victim, EntityHandle Killer, bool Silent)> Lines = new();
 
         public void Feed(EntityHandle victim, EntityHandle killer, bool silent) => Lines.Add((victim, killer, silent));
+
+        public readonly List<(int Building, EntityHandle Killer)> Buildings = new();
+
+        public void FeedBuilding(int building, EntityHandle killer) => Buildings.Add((building, killer));
     }
 
     private static readonly EntityHandle Spy = new(0x0001_0005u), Soldier = new(0x0001_0002u);
@@ -28,12 +32,29 @@ public sealed class TFKillFeedTests
     {
         var feed = new HeardFeed();
         // Only the silent rule is asked of the notice, and with no scorer it reads nothing (no record, no attribute).
-        var tap = new TFKillFeedTap(feed, new global::TF2.Server.Combat.TFDeathNotice(null!, null!, null!, null!, null!, null!, null!, null!, null!, null!, null!, null!, null!));
+        var tap = new TFKillFeedTap(feed, new global::TF2.Server.Combat.TFDeathNotice(null!, null!, null!, null!, null!, null!, null!, null!, null!, null!, null!, null!, null!, null!));
         tap.Fill(new DeathNoticeFacts(Spy, EntityHandle.None, EntityHandle.None, EntityHandle.None, "world"), null!);
         Assert.Equal((Spy, EntityHandle.None, false), Assert.Single(feed.Lines));
         Assert.Equal(1, tap.Told);
     }
 
+    /// <summary>
+    /// A building destroyed (TF2's object_destroyed, every client's feed) is a feed line for the bots, under the thing id the
+    /// view names buildings by (the handle's value) and its scorer.
+    /// </summary>
     [Fact]
-    public void TheTF2ViewOwnsItsFeed() => Assert.True(new TFBotGameView(null!, null!, null!, null!, null!, null!, null!, null!, null!, null!, null!, null!, null!).OwnKillFeed);
+    public void ADestroyedBuildingIsABuildingLineInTheFeed()
+    {
+        var feed = new HeardFeed();
+        var tap = new TFKillFeedTap(feed, null!);
+        var sentry = new EntityHandle(0x0002_0040u);
+        tap.ObjectDestroyed(new global::TF2.Server.Buildings.TFObjectKill(sentry, Soldier, global::TF2.Shared.TFObjectType.Sentrygun, 0, 2,
+                                                                         WasBuilding: false, Spy, Spy, EntityHandle.None));
+        Assert.Equal(((int)sentry.Value, Spy), Assert.Single(feed.Buildings));
+        Assert.Empty(feed.Lines);
+        Assert.Equal(1, tap.BuildingsTold);
+    }
+
+    [Fact]
+    public void TheTF2ViewOwnsItsFeed() => Assert.True(new TFBotGameView(null!, null!, null!, null!, null!, null!, null!, null!, null!, null!, null!, null!, null!, null!).OwnKillFeed);
 }

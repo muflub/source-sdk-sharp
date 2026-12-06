@@ -19,11 +19,15 @@ namespace SourceSharp.Ai.TF2;
 /// </summary>
 [SideService(Side.Server, As = [typeof(IBotGame)])]
 public sealed class TFBotGame(WeaponCatalog catalog, TFWeaponScripts scripts, TFClassTable classes, TFPlacedEntities placed, TFBotGameView view,
-                              TFFeelSwitchConVars feel, Jump.TFJumps? jumps = null, TFBotPins? pins = null, Nav.TFRouteDashes? dashes = null, Nav.TFWalkCosts? walks = null) : IBotGame
+                              TFFeelSwitchConVars feel, IEngineFiles files, Jump.TFJumps? jumps = null, TFBotPins? pins = null, Nav.TFRouteDashes? dashes = null,
+                              Nav.TFWalkCosts? walks = null, Trees.TFScoutCleaverAimConVar? cleaverAim = null,
+                              Trees.TFSoldierRocketSelfDamageMaxConVar? rocketSelfDamageMax = null) : IBotGame
 {
     private readonly AbilityTable _abilities = TFAbilities.Table();
 
     private System.Collections.Immutable.ImmutableArray<TFCourseEnd> _ends = [];
+
+    private TFHurtBrushes? _hurt;
 
     /// <summary>
     /// TF2's tree. A bot's decider has the feel layer's parts as the <c>ai_tf_feel_*</c> convars stand when it is added, for its
@@ -32,7 +36,8 @@ public sealed class TFBotGame(WeaponCatalog catalog, TFWeaponScripts scripts, TF
     /// <see cref="Nav.TFWalkCosts"/>.
     /// </summary>
     public IDecider Decider(BrainSetup setup)
-        => new Trees.TFDecider(setup, Classes()) { Feel = feel.Read(), Jumps = jumps?.Book, CourseEnds = _ends, Pin = pins?.Of(setup.Bot), RouteDashes = dashes, Walks = walks };
+        => new Trees.TFDecider(setup, Classes()) { Feel = feel.Read(), Jumps = jumps?.Book, CourseEnds = _ends, Pin = pins?.Of(setup.Bot), RouteDashes = dashes, Walks = walks,
+                                     ScoutCleaverAim = cleaverAim?.Value ?? 1, RocketSelfDamageMax = rocketSelfDamageMax?.Value ?? 0f, HurtBrushes = _hurt };
 
     public AbilityTable Abilities => _abilities;
 
@@ -49,7 +54,28 @@ public sealed class TFBotGame(WeaponCatalog catalog, TFWeaponScripts scripts, TF
     {
         MapEntities level = placed.Read();
         _ends = TFCourseEnds.Of(level);
+        _hurt = HurtBrushesOf(mapName);
         return TFMapKnowledge.Build(mapName, level, weapons, _abilities, TFKnowledge.Bodies(Classes()));
+    }
+
+    /// <summary>
+    /// The level's trigger_hurt brushes from its map file (<see cref="TFHurtBrushes"/>), for the Pyro's push: null when the file
+    /// cannot be read or is no map the read takes (not a bsp, a lump outside the file or one that does not unpack, a lump index or
+    /// count out of range), and its zones then answer by their boxes.
+    /// </summary>
+    internal TFHurtBrushes? HurtBrushesOf(string mapName)
+    {
+        if (files.ReadGameFileBytes($"maps/{mapName}.bsp") is not { } bsp)
+            return null;
+        try
+        {
+            return TFHurtBrushes.Read(bsp);
+        }
+        catch (Exception e) when (e is SourceSharp.MapFormats.InvalidBspException or InvalidDataException or IOException or ArgumentException
+                                       or OverflowException)
+        {
+            return null;
+        }
     }
 
     /// <summary>The classes as the class table has them now (the scripts load with the level).</summary>

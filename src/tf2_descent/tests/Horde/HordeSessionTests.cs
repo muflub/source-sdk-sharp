@@ -76,6 +76,11 @@ internal sealed class RigVisibility : TF2.Descent.Server.Lamp.IHeroVisibility
     public bool Beacons { get; set; }
 
     public bool Beacon(EntityHandle hero) => Beacons;
+
+    /// <summary>Whether every hero is stealthed past a robot's notice (no, unless a fact sets it).</summary>
+    public bool Stealthed { get; set; }
+
+    public bool Unseen(EntityHandle hero) => Stealthed;
 }
 
 internal sealed class NoLandings : IHeroLandings
@@ -128,7 +133,7 @@ public sealed class HordeSessionTests
         var (rig, session, workers, _) = Make(inline: false, threads: 2);
         Assert.NotNull(session.Brains);
         Assert.Equal(2, workers.Pool.Alive);
-        Assert.Contains(rig.Log.Lines, l => l.Text.Contains("AI session 1: 54 slots") && l.Text.Contains("pooled, 2 threads"));
+        Assert.Contains(rig.Log.Lines, l => l.Text.Contains("AI session 1: 69 slots") && l.Text.Contains("pooled, 2 threads"));
 
         rig.Controller.End();
         Assert.Null(session.Brains);

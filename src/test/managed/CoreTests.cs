@@ -728,6 +728,24 @@ public class CoreTests
     }
 
     /// <summary>
+    /// The client listens for a building's kill-feed line as stock's death notice does (hud_basedeathnotice.cpp:65): without a
+    /// listener the server's unforced create of <c>object_destroyed</c> answers none, and TF2's announcer printed nothing
+    /// (lane r4hit). The core assembly's registry discovers it.
+    /// </summary>
+    [Fact]
+    public void TheClientListensForTheBuildingsKillLine()
+    {
+        // The client module's registry takes every [GameEvent] class in its own assembly (ClientModule: AddEventsTo(Game)).
+        System.Reflection.Assembly clientGame = typeof(client::SourceSharp.Client.ClientModule).Assembly;
+        var names = clientGame.GetTypes()
+            .SelectMany(t => t.GetCustomAttributes(false))
+            .Where(a => a.GetType().Name == "GameEventAttribute")
+            .Select(a => (string?)a.GetType().GetProperty("Name")!.GetValue(a)).ToHashSet();
+        Assert.Contains("player_death", names);
+        Assert.Contains("object_destroyed", names);
+    }
+
+    /// <summary>
     /// A reader whose every field reads as its default: over a lenient engine,
     /// since a reader reads through its registry's event area (D8).
     /// </summary>

@@ -179,7 +179,11 @@ public sealed class HostedParties(IHostParties host, IHostedPartyNames names, TF
                 var info = Info(r.Value);
                 if (held is not null && held.Id != info.Id)
                     await RefreshParty(held.Id);
-                _book.Commit(info.Id, info);
+                // The members not on this server are named by their cards: ask them before the party is told,
+                // so its views and notices never name a member by his character id.
+                foreach (string other in info.Members.Concat(info.Invited).Where(m => HeroOf(m) is null))
+                    await AskCard(other);
+                _book.Commit(info.Id, info, seen: true);
             }
             else if (held is not null)
             {
@@ -199,7 +203,7 @@ public sealed class HostedParties(IHostParties host, IHostedPartyNames names, TF
     private async Task RefreshParty(string id)
     {
         var r = await host.PartyById(id);
-        _book.Commit(id, r.Ok && r.Value.Members.Count > 0 ? Info(r.Value) : null);
+        _book.Commit(id, r.Ok && r.Value.Members.Count > 0 ? Info(r.Value) : null, seen: true);
     }
 
     /// <summary>Asks the host for a member's card once (a frame of a member not on this server shows it).</summary>

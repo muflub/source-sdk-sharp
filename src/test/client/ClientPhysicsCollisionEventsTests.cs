@@ -226,7 +226,7 @@ public class PhysicsClientCommandTests
         system.LevelInitPostEntity();
         system.Simulate();
         log.Lines.Clear();
-        new PhysicsClientCommand(log, system, new ClientImpactSounds(new NoWorld(), new NoWorld()), new ClientCollisionSolver(new NoFacts()),
+        new PhysicsClientCommand(log, system, new ClientImpactSounds(new NoWorld(), new NoWorld()), new ClientCollisionSolver(new NoFacts(), CollisionGroups.Shared()),
                                  new ClientFluidEvents(new NoFluidWorld(), new SourceSharp.Abi.DefaultForwarders.LowestRandom(), () => 0f),
                                  new SourceSharp.Shared.FrictionSounds(new RecordingEngine(), new NoRamps(),
                                                                        new NoSurfaces(), new NoEffects())).Execute("");
@@ -237,7 +237,7 @@ public class PhysicsClientCommandTests
                        Assert.Single(log.Lines));
 
         log.Lines.Clear();
-        new PhysicsClientCommand(log, system, new ClientImpactSounds(new NoWorld(), new NoWorld()), new ClientCollisionSolver(new NoFacts()),
+        new PhysicsClientCommand(log, system, new ClientImpactSounds(new NoWorld(), new NoWorld()), new ClientCollisionSolver(new NoFacts(), CollisionGroups.Shared()),
                                  new ClientFluidEvents(new NoFluidWorld(), new SourceSharp.Abi.DefaultForwarders.LowestRandom(), () => 0f),
                                  new SourceSharp.Shared.FrictionSounds(new RecordingEngine(), new NoRamps(),
                                                                        new NoSurfaces(), new NoEffects())).Execute("reset");

@@ -25,6 +25,25 @@ public static class TFSniperBowRule
 
     /// <summary>Whether a drawn arrow goes now: a full draw (stock's 0.95), or half of one at a target near; never undrawn.</summary>
     public static bool Ready(float charge, float distance) => charge >= Release || (distance < NearUnits && charge >= NearRelease);
+
+    /// <summary>
+    /// The arrow is aimed at the head while the bot's own aim spread at the target's range (its error's size there) is within
+    /// this, else at the body's middle (the hull's centre, stock's WorldSpaceCenter): stock aims a bow at the head on hard and at the body's centre on normal
+    /// (CTFBotMainAction::SelectTargetPoint, bot/behavior/tf_bot_behavior.cpp:681-688); here the bot's own spread decides.
+    /// Ours: a headshot's three times against a body many times the head's size break even near a 10 u spread (a 1 deg
+    /// error at about 570 u).
+    /// </summary>
+    public const float HeadSpread = 10f;
+
+    /// <summary>The arrow goes with the view within its mark's angular radius of its point (the head's, or the body's), never tighter than this (ours).</summary>
+    public const float OnAimLeastDeg = 0.6f, HeadRadius = 6f, BodyRadius = 16f;
+
+    /// <summary>How near the view must be to the arrow's point, degrees, for the mark (<paramref name="head"/> or the body) at <paramref name="distance"/>.</summary>
+    public static float OnAimDeg(bool head, float distance)
+        => MathF.Max(OnAimLeastDeg, MathF.Atan2(head ? HeadRadius : BodyRadius, MathF.Max(1f, distance)) * (180f / MathF.PI));
+
+    /// <summary>Whether the arrow goes at the head at <paramref name="distance"/> with an aim error of <paramref name="errorDeg"/>: the spread there within <see cref="HeadSpread"/>.</summary>
+    public static bool AimsAtHead(float distance, float errorDeg) => distance * MathF.Tan(errorDeg * (MathF.PI / 180f)) <= HeadSpread;
 }
 
 public sealed partial class TFDecider
@@ -47,9 +66,6 @@ public sealed partial class TFDecider
         /// <summary>The draw starts with the view this near its point (ours), on a target held this long (a flick and a settle).</summary>
         public const float BowDrawStartDeg = 8f, BowDrawSettle = 0.25f;
 
-        /// <summary>The arrow goes with the view within the head's angular radius of its point, never tighter than this (ours).</summary>
-        public const float BowOnAimLeastDeg = 0.6f, BowHeadRadius = 6f;
-
         /// <summary>No draw held past this (the tired shot is 5 s, TFBowBehaviour.TiredAfter); a lost target's draw is held this long for its peek back.</summary>
         public const float BowTiredHold = 4.5f, BowLostHold = 1.5f;
 
@@ -70,9 +86,22 @@ public sealed partial class TFDecider
         private int _lowerRow = -2;
         private Tick _bowLowerAt = new(-100000);
         private float _drawnBefore;
+
+        // The mark a draw went for (the head or the body), held to the release: the rule's answer moves with the range and the
+        // error, and a flip mid-draw moved the point past either gate (review r3-snp point 7).
+        private bool _markHeld, _markHead;
         private bool _letGo;
-        private long _arrows, _bowReleases, _bowDraws, _bowLowered, _bowNear;
+        private long _arrows, _bowReleases, _bowDraws, _bowLowered, _bowNear, _bowBodyReleases, _bowLoweredTired;
         private int _bowAmmoSeen = -1;
+
+        // How each draw the HUD shows ends (the r3 brief's item 2: draws against arrows), and the arrows that hurt someone.
+        private bool _drawWas, _endPending, _arrowHit;
+        private Tick _arrowAt = new(-100000);
+        private float _arrowWindow;
+        private long _drawsSeen, _drawEndArrow, _drawEndLower, _drawEndSwitch, _drawEndDeath, _drawEndOther, _arrowHits;
+
+        /// <summary>An arrow's damage shows within its flight (the range over the slowest arrow's 1,800 u/s) and this; never later than <see cref="ArrowWindowMost"/>.</summary>
+        public const float ArrowWindowSlack = 0.3f, ArrowWindowMost = 2f;
 
         private int LowerRow => _lowerRow == -2 ? _lowerRow = D.AbilityRow(TFSniperClass.BowLower) : _lowerRow;
 
@@ -92,6 +121,7 @@ public sealed partial class TFDecider
             if (drawn > 0f && _drawnBefore <= 0f)
                 _bowDraws++;
             _drawnBefore = drawn;
+            _markHeld &= drawn > 0f;
             _letGo = false;
             if (!D._targetSighted || D._target is not { } target || D.Busy)
             {
@@ -108,14 +138,18 @@ public sealed partial class TFDecider
                 return;
             }
 
+            // Another target mid-draw (the hold dropped for a hit) takes its own mark, not the last one's latched mark.
             if (!ReferenceEquals(target, _held))
-                (_held, _heldSince) = (target, D._now);
+                (_held, _heldSince, _markHeld) = (target, D._now, false);
             int cls = target.ClassBelieved;
             bool seen = D._view.TryActor(target.Id, out ActorFacts f);
             if (seen)
                 cls = f.Class;
             bool crouched = seen && (f.Activity & ActorActivity.Crouched) != 0;
-            var head = new AiVector(D._targetPos.X, D._targetPos.Y, HeadZ(target.Id, cls, crouched));
+            bool atHead = drawn > 0f && _markHeld ? _markHead : TFSniperBowRule.AimsAtHead(D._targetDist, D.AimErrorNow);
+            (_markHeld, _markHead) = (drawn > 0f, atHead);
+            float markZ = atHead ? HeadZ(target.Id, cls, crouched) : D._targetPos.Z + TFKnowledge.AimHeight(AimPoint.Body, (TFClass)cls).At(crouched);
+            var head = new AiVector(D._targetPos.X, D._targetPos.Y, markZ);
             float charge = TFSniperBowRule.Charge(drawn);
             // The arrow leaves at the charge it will have when it goes: a full one unless it goes near at once.
             float at = D._targetDist < BowNearUnits ? Math.Max(charge, BowNearRelease) : Math.Max(charge, BowRelease);
@@ -125,7 +159,11 @@ public sealed partial class TFDecider
             if (AimLead.Lob(eye, aim, speed, gravity) is { } lobbed)
                 aim = lobbed;
             aim += D.AimError(aim, feet: false);
-            D._look = new LookIntent(LookKind.Actor, aim, target.Id, AimPoint.Head, (aim - head).Length, 0);
+            // The view trails its look by the tracking lag and a decide: the look leads the target's run by that much, by the bot's
+            // lead skill, so the lagging view stands on the arrow's point; the release waits for the view on that point (as the
+            // scoped rifle's look does, the review's M4: on a walking crosser the view sat degrees behind, and the draw tired).
+            AiVector viewLead = new AiVector(D._targetVel.X, D._targetVel.Y, 0f) * ((D._p.TrackingLagMs / 1000f + DecideSchedule.Period * D._tick) * D.LeadNow);
+            D._look = new LookIntent(LookKind.Actor, aim + viewLead, target.Id, atHead ? AimPoint.Head : AimPoint.Body, (aim - head).Length, 0);
 
             float off = OffAim(eye, aim);
             if (drawn <= 0f)
@@ -136,7 +174,7 @@ public sealed partial class TFDecider
                 return;
             }
 
-            float onAim = MathF.Max(BowOnAimLeastDeg, MathF.Atan2(BowHeadRadius, MathF.Max(1f, D._targetDist)) * (180f / MathF.PI));
+            float onAim = TFSniperBowRule.OnAimDeg(atHead, D._targetDist);
             // A teammate on the line: the draw is held, not loosed into him (stock keeps the button down while the line is not
             // clear, bot/behavior/tf_bot_behavior.cpp:1382-1386), and lowered at the tired limit as any other.
             if (TFSniperBowRule.Ready(charge, D._targetDist) && off <= onAim && !FriendOnLine(aim))
@@ -144,6 +182,8 @@ public sealed partial class TFDecider
                 // Let go: no fire this decide, and the arrow goes at the view the motion has.
                 _letGo = true;
                 _bowReleases++;
+                if (!atHead)
+                    _bowBodyReleases++;
                 D.Shots++;
                 if (D._targetDist < BowNearUnits && charge < BowRelease)
                     _bowNear++;
@@ -188,6 +228,8 @@ public sealed partial class TFDecider
             D._action = new ActionIntent(ActionKind.Ability, FireStyle.Tap, AbilityCall.Pack(LowerRow, 0), ++D._oneShot);
             _bowLowerAt = D._now;
             _bowLowered++;
+            if (drawn >= BowTiredHold)
+                _bowLoweredTired++;
             return true;
         }
 
@@ -227,20 +269,69 @@ public sealed partial class TFDecider
 
         /// <summary>
         /// Once a decide: an arrow went when the bow's own rounds (the clip's one and the quiver, as the HUD shows them) fell, whoever
-        /// let the trigger go (the review's L5: the decider's own releases are <c>sniper.bow_releases</c>).
+        /// let the trigger go (the review's L5: the decider's own releases are <c>sniper.bow_releases</c>). Each draw the HUD's bar
+        /// shows is counted and its end put to its cause: an arrow, the lowering, the bow put away, the bot's death, or none of
+        /// these. An arrow hit when an enemy's damage shows (<paramref name="hurtSomeone"/>) within its flight.
         /// </summary>
-        private void ReadBow()
+        private void ReadBow(bool hurtSomeone)
         {
+            if (hurtSomeone && !_arrowHit && Seconds(_arrowAt) <= _arrowWindow)
+                (_arrowHit, _arrowHits) = (true, _arrowHits + 1);
             if (!HoldingBow)
             {
-                _bowAmmoSeen = -1;
+                if (_endPending)
+                    _drawEndOther++;
+                if (_drawWas)
+                    _drawEndSwitch++;
+                (_bowAmmoSeen, _drawWas, _endPending) = (-1, false, false);
                 return;
             }
 
             int rounds = Math.Max(0, D._self.Clip) + Math.Max(0, D._self.Reserve);
-            if (_bowAmmoSeen >= 0 && rounds < _bowAmmoSeen)
+            bool fell = _bowAmmoSeen >= 0 && rounds < _bowAmmoSeen;
+            if (fell)
+            {
                 _arrows += _bowAmmoSeen - rounds;
+                float range = D._targetSighted ? D._targetDist : 1000f;
+                (_arrowAt, _arrowHit, _arrowWindow) = (D._now, false, MathF.Min(ArrowWindowMost, range / TFProjectileDefs.ArrowSpeed(0f) + ArrowWindowSlack));
+            }
+
             _bowAmmoSeen = rounds;
+            // A draw that ended without its arrow showing is put to a cause one decide later: the rounds may fall a decide behind.
+            if (_endPending)
+            {
+                _endPending = false;
+                if (fell)
+                    _drawEndArrow++;
+                else if (Seconds(_bowLowerAt) <= 1f)
+                    _drawEndLower++;
+                else
+                    _drawEndOther++;
+                fell = false;
+            }
+
+            bool drawn = DrawSeconds > 0f;
+            if (drawn && !_drawWas)
+                _drawsSeen++;
+            if (_drawWas && !drawn)
+            {
+                if (fell)
+                    _drawEndArrow++;
+                else
+                    _endPending = true;
+            }
+
+            _drawWas = drawn;
+        }
+
+        /// <summary>A death with the bow drawn ends the draw (<see cref="Died"/>).</summary>
+        private void BowDied()
+        {
+            if (_drawWas)
+                _drawEndDeath++;
+            else if (_endPending)
+                _drawEndOther++;
+            (_drawnBefore, _letGo, _bowAmmoSeen, _drawWas, _endPending) = (0f, false, -1, false, false);
         }
 
         private void BowCount(List<KeyValuePair<string, long>> into)
@@ -250,6 +341,15 @@ public sealed partial class TFDecider
             into.Add(new("sniper.bow_draws", _bowDraws));
             into.Add(new("sniper.bow_lowered", _bowLowered));
             into.Add(new("sniper.bow_near", _bowNear));
+            into.Add(new("sniper.bow_body_releases", _bowBodyReleases));
+            into.Add(new("sniper.bow_lowered_tired", _bowLoweredTired));
+            into.Add(new("sniper.draws_seen", _drawsSeen));
+            into.Add(new("sniper.draw_end_arrow", _drawEndArrow));
+            into.Add(new("sniper.draw_end_lowered", _drawEndLower));
+            into.Add(new("sniper.draw_end_switch", _drawEndSwitch));
+            into.Add(new("sniper.draw_end_death", _drawEndDeath));
+            into.Add(new("sniper.draw_end_other", _drawEndOther));
+            into.Add(new("sniper.arrow_hits", _arrowHits));
         }
     }
 }

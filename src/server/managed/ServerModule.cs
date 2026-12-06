@@ -234,6 +234,8 @@ public sealed class ServerModule : ISideModule, IServerModule, IConVarHost, IHie
         // the route that answers game code's calls on a player's movement
         // state from those records.
         _playerMoves.Seed = (player, move) => _entities?.Get(player) is SsPlayer p && PlayerMovePublisher.Seed(p.State, move);
+        // The tools' fast mode (ss_benchmark_mode), which the movement's clock reads.
+        _services.AddInstance(_services.Create<DedicatedBenchmarkMode>());
         _moveConstants = NewMoveConstants();
         _serverCommands = ServerPlayerCommands.For(_engine, _services.Require<IFwdEngineTrace>(), _surfaceProps,
                                                    _playerMoves, _moveData,
@@ -251,7 +253,12 @@ public sealed class ServerModule : ISideModule, IServerModule, IConVarHost, IHie
         var commandTouches = new PlayerCommandTouches(h => _entities?.Get(h), _playerMoves);
         _serverCommands.Impacts = commandTouches;
         _services.AddInstance(commandTouches);
-        ServerPlayerMovementRouting.Route(_services, ServerPlayerMovement.For(_engine, _playerMoves, _serverCommands));
+        // Every impulse a player takes goes through the mod's player impulse rules (stock's players override
+        // ApplyAbsVelocityImpulse: CTFPlayer's scales a tiny player's push, an aiming Sniper's).
+        _services.AddFactory<IHooks<IPlayerImpulseRule>>(locator => new Hooks<IPlayerImpulseRule>(locator, locator.Require<ILog>()));
+        var playerMovement = ServerPlayerMovement.For(_engine, _playerMoves, _serverCommands);
+        playerMovement.ImpulseRules = _services.Require<IHooks<IPlayerImpulseRule>>();
+        ServerPlayerMovementRouting.Route(_services, playerMovement);
 
         // And its player command queues and shadow run (statics to zero), for
         // the binding the root builds, the player's removal and the two
@@ -269,6 +276,10 @@ public sealed class ServerModule : ISideModule, IServerModule, IConVarHost, IHie
         _services.AddInstance<IPlayerCommandRunner>(
             PlayerCommandRunner.For(_playerCommands, _serverCommands, _services.Require<IEngineEnvironment>(), this, this,
                                     _engine, () => _playerShadow.Value));
+        // And stock's null command, for a human silent past sv_player_usercommand_timeout
+        // (PlayerUsercommandTimeout, run by the hierarchy after the frame's queued commands).
+        _services.AddInstance<INullPlayerCommands>(
+            NullPlayerCommands.For(_playerCommands, _serverCommands, _services.Require<IEngineEnvironment>(), this, this));
 
         // This side's declared networked states by name (statics to zero: it
         // was three static maps every side's Discover wrote), for native's
@@ -343,12 +354,13 @@ public sealed class ServerModule : ISideModule, IServerModule, IConVarHost, IHie
     /// <summary>
     /// The server's movement constants from this module's own declarations
     /// (plan_server_native_v2 T4g): its convars, its registered movement
-    /// params, the globals and engine-&gt;Time().
+    /// params, the globals and engine-&gt;Time() (the game's clock in the
+    /// benchmark mode: <see cref="MovementClock"/>).
     /// </summary>
     private ServerMoveConstants NewMoveConstants()
         => new(_services.Create<MoveConVars>(), () => _movementRules?.Constants ?? Movement.Current,
                _services.Require<IEngineEnvironment>(),
-               () => _engineServer.Time());
+               _services.Create<MovementClock>());
 
     private ServerMoveConstants _moveConstants = null!;
 
@@ -805,6 +817,11 @@ public sealed class ServerModule : ISideModule, IServerModule, IConVarHost, IHie
         // asked by the trace filter between the pass checks and the group
         // matrix; a mod registering none leaves the filter as stock answers it.
         _services.AddFactory<IHooks<IEntityCollideRule>>(locator => new Hooks<IEntityCollideRule>(locator, log));
+        // The side's one collision-group matrix: the mod's ICollisionGroupRules
+        // arms over the shared predicate, taken once the mods are in (read
+        // right after their scan below), and read by the trace filter, the
+        // solver and the pusher. A mod registering none has the shared matrix.
+        _services.AddInstance(CollisionGroups.After(_services));
         // The per-client transmit arm (tf2 F06): a mod's ITransmitRule chain,
         // asked by CheckTransmit for the entities its FULLCHECK flag opted in;
         // a mod registering none leaves every edict to the PVS check.
@@ -846,6 +863,8 @@ public sealed class ServerModule : ISideModule, IServerModule, IConVarHost, IHie
         _services.AddFactory<IHooks<IDamageModifier>>(locator => new Hooks<IDamageModifier>(locator, log));
         // The mods' player_death keys (tf2 stage 2.7), filled after the core's.
         _services.AddFactory<IHooks<IDeathNoticeHook>>(locator => new Hooks<IDeathNoticeHook>(locator, log));
+        // Whom a death is credited to (CTFPlayer::Event_Killed's re-pointed attacker), before the notice and the record.
+        _services.AddFactory<IHooks<IDeathCreditHook>>(locator => new Hooks<IDeathCreditHook>(locator, log));
         // The mods' spawn kit (tf2 stage 0.7 part C): a chain — the last
         // provider that names a column owns it, so a class mod and a fun-mod
         // override can coexist without editing each other (the directions
@@ -1281,7 +1300,7 @@ public sealed class ServerModule : ISideModule, IServerModule, IConVarHost, IHie
         _deaths = new PlayerDeaths(_log, _services.Require<IEngineEntities>(), _corpses, _players,
                                    _services.Require<IGameClock>(), _services.Require<IHooks<IPlayerDeathHook>>(),
                                    _services.Require<DeathNotice>(), _services.Require<IEnginePlayers>(),
-                                   _flashlight);
+                                   _flashlight, _services.Require<IHooks<IDeathCreditHook>>());
 
         // plan_gamedll_after.md Phase A3 -- the two "C" game systems that became
         // managed. Both are IGameLifecycle participants in the PRE-ENTITY half,
@@ -1358,11 +1377,11 @@ public sealed class ServerModule : ISideModule, IServerModule, IConVarHost, IHie
         _worldSkybox = _services.Create<WorldSkybox>();
         _services.AddInstance(_worldSkybox);
 
-        // EACH PLAYER'S CLIENT-DATA UPDATE: the frame's Damage message (stock's
-        // CHL2_Player::UpdateClientData). The fog's failure mode again: without
-        // this registration hits are summed and never sent. The live gate's
-        // damage-message step is what proves it registered: it reads the
-        // client's received Damage count after a hurt.
+        // EACH PLAYER'S PRETHINK, once a command (stock's RunPreThink): the
+        // client data's Damage message (CHL2_Player::UpdateClientData) among
+        // it. OnStandalonePlayerCommand calls it at phase 0, and its animation
+        // drive at the end of phase 1 (PlayerClientDataWiringTests holds both
+        // calls; cs_sv_playercmds prints thinks= and drives= beside ran=).
         _playerClientData = _services.Create<PlayerClientData>();
         _services.AddInstance(_playerClientData);
 
@@ -1445,6 +1464,7 @@ public sealed class ServerModule : ISideModule, IServerModule, IConVarHost, IHie
                 () => worldEntities.FindAllByClassname(EntityNames.Worldspawn).FirstOrDefault(EntityHandle.None),
                 worldEntities.IsValid));
         }
+        _services.AddInstance(_services.Create<PlayerUsercommandTimeout>());
         _standalone = _services.Create<StandaloneHierarchy>();
         _services.AddInstance(_standalone);
 
@@ -1807,7 +1827,7 @@ public sealed class ServerModule : ISideModule, IServerModule, IConVarHost, IHie
             _services.Require<IEngineEntityPhysics>()));
         var pairs = new EntityPairCollisions(solverWorld, solverObjects);
         _services.AddInstance(pairs);
-        _physicsSolver = new PhysicsSolver(solverWorld, solverObjects, new PhysicsSolverRules(), pairs,
+        _physicsSolver = new PhysicsSolver(solverWorld, solverObjects, new PhysicsSolverRules(_services.Require<CollisionGroups>()), pairs,
                                            new PhysicsPenetrationLedger(), _services.Require<IGameClock>(),
                                            ev => _physicsRouter?.Post(ev), impacts,
                                            () => _services.Require<IEngineFrame>().TickCount(), DeveloperMessage);
@@ -2156,6 +2176,10 @@ public sealed class ServerModule : ISideModule, IServerModule, IConVarHost, IHie
         _modServices = SideServices.Register(_services, Side.Server, LoadedAssemblies.Types(typeof(ServerModule).Assembly, Log));
         if (_modServices.Count > 0)
             Log.Msg($"[SourceSharp] registered {_modServices.Count} mod service contract(s)\n");
+
+        // THE COLLISION GROUPS, resolved once now the mods are in: two owners
+        // fail here, naming both, and the width is said out loud.
+        Log.Msg($"[SourceSharp] collision groups: {_services.Require<CollisionGroups>().Count}\n");
 
         // THE JOIN POLICY, resolved once now the mods are in (tf2 stage 0.5),
         // for the movement rules' reason: a single-owner hook asked before the
@@ -2614,6 +2638,11 @@ public sealed class ServerModule : ISideModule, IServerModule, IConVarHost, IHie
                 _arsenal.SwitchType(player, cmd.WeaponSelect - 1);
 
             _playerUse.BeforeMove(player, cmd.Buttons);
+
+            // RunPreThink's player->PreThink(), once a command on the
+            // command's clock (player_command.cpp:415): after ItemPreFrame's
+            // use above, the first line of CBasePlayer::PreThink.
+            _playerClientData.OnCommand(player, CommandClock(player));
             return;
         }
 
@@ -2639,6 +2668,10 @@ public sealed class ServerModule : ISideModule, IServerModule, IConVarHost, IHie
 
         // CHL2_Player::ItemPostFrame's tail, after its base's weapons and impulses.
         _playerUse.AfterMove(player);
+
+        // PostThink's m_PlayerAnimState->Update(), after the weapon frame
+        // (tf_player.cpp:2689, hl2mp_player.cpp:622).
+        _playerClientData.AfterCommand(player, CommandClock(player), TickInterval());
     }
 
     /// <summary>
@@ -2661,9 +2694,14 @@ public sealed class ServerModule : ISideModule, IServerModule, IConVarHost, IHie
         if (m.TickBase <= 0)
             return _clock.Now;
 
+        return m.TickBase * TickInterval();
+    }
+
+    /// <summary>The tick interval, stock's <c>gpGlobals-&gt;frametime</c> inside a command (player_command.cpp:337).</summary>
+    private float TickInterval()
+    {
         Globals g = _services.Require<IEngineEnvironment>().Globals;
-        float tick = g.IsAvailable ? g.IntervalPerTick : ServerGameDll.DefaultTickInterval;
-        return m.TickBase * tick;
+        return g.IsAvailable ? g.IntervalPerTick : ServerGameDll.DefaultTickInterval;
     }
 
     /// <summary>
@@ -3271,6 +3309,7 @@ public sealed class ServerModule : ISideModule, IServerModule, IConVarHost, IHie
         SwitchOutcome.NoHistory       => "nothing was held before this",
         SwitchOutcome.CannotHolster   => "the weapon in the hands will not be put away (it is holding something, or its missile is flying)",
         SwitchOutcome.CannotDeploy    => "the weapon will not come out yet (its behaviour refused the deploy)",
+        SwitchOutcome.NoAmmo          => "the weapon has no ammunition, in its clip or its pool",
         _                             => outcome.ToString(),
     };
 
@@ -3468,7 +3507,7 @@ public sealed class ServerModule : ISideModule, IServerModule, IConVarHost, IHie
         // The server's traces (plan_server_native_v2 T4f): IEngineTrace::
         // TraceRay through its forwarder, over the trace filter libss_fwd_server
         // builds in a managed block, which the managed trace rule answers.
-        _traceFilter = ServerTraceRouting.Build(_engine, _services, vtables, CollisionRules.BuildMatrix(), _services.Require<IFwdModelInfo>(),
+        _traceFilter = ServerTraceRouting.Build(_engine, _services, vtables, _services.Require<CollisionGroups>().Rows(), _services.Require<IFwdModelInfo>(),
                                                 _services.Require<IFwdEngineTrace>(), out string tracesWhy);
         if (_traceFilter is null)
             Log.Warning($"[SourceSharp/Server] no trace filter, so the server traces nothing: {tracesWhy}\n");

@@ -125,6 +125,47 @@ public sealed class BotDriveLaneTests
         Assert.Equal(1, probe.Reads);
     }
 
+    /// <summary>
+    /// In lockstep (<c>ai_lockstep 1</c>) a step still running when its bot's command is due is waited for, never late: the
+    /// take comes back fresh with that step's command once the worker lets it go, and the wait is counted.
+    /// </summary>
+    [Fact]
+    public void InLockstepATakeWaitsForTheStepStillRunningAndIsNeverLate()
+    {
+        using var pool = new AiWorkerPool();
+        BotDriveLanes lanes = Pooled(pool, 2);
+        lanes.Lockstep = true;
+        using var gate = new ManualResetEventSlim(false);
+        var probe = new PlayersProbe { Gate = gate };
+        Assert.True(lanes.Hand(Input(1, probe), Self));
+        SpinWait.SpinUntil(() => probe.Thread != 0, TimeSpan.FromSeconds(10));
+        Assert.True(lanes.Busy(Bot.Slot), "the control: the step is held on its worker when the take is due");
+
+        using var release = new Timer(_ => gate.Set(), null, 200, Timeout.Infinite);
+        DriveTaken taken = lanes.Take(Bot, out DriveOutput output, out _);
+
+        Assert.Equal(DriveTaken.Fresh, taken);
+        Assert.Equal(1, output.Command.FromTick.Value);
+        Assert.Equal((0L, 1L), (lanes.Late, lanes.LockstepWaits));
+    }
+
+    /// <summary>Out of lockstep the same held step is late (the control of the fact above: lockstep is what made it fresh).</summary>
+    [Fact]
+    public void OutOfLockstepTheSameHeldStepIsLate()
+    {
+        using var pool = new AiWorkerPool();
+        BotDriveLanes lanes = Pooled(pool, 2);
+        using var gate = new ManualResetEventSlim(false);
+        var probe = new PlayersProbe { Gate = gate };
+        Assert.True(lanes.Hand(Input(1, probe), Self));
+        SpinWait.SpinUntil(() => probe.Thread != 0, TimeSpan.FromSeconds(10));
+
+        Assert.Equal(DriveTaken.Late, lanes.Take(Bot, out _, out _));
+        Assert.Equal((1L, 0L), (lanes.Late, lanes.LockstepWaits));
+        gate.Set();
+        lanes.Settle();
+    }
+
     /// <summary>A tick's steps wake a worker once for each few lanes, not once for each lane: a wake is the main thread's cost.</summary>
     [Fact]
     public void ATicksStepsWakeAWorkerForEachFewLanes()

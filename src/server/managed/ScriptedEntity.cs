@@ -1550,6 +1550,15 @@ public abstract class ScriptedEntity
     public virtual bool RunsDamageRules => false;
 
     /// <summary>
+    /// Whether this entity's hits are told to the <see cref="SourceSharp.Server.IEntityHurtHook"/> chain though it does not
+    /// run the damage rules (<see cref="RunsDamageRules"/>): its own rule makes the number, unfolded, and what it took is
+    /// told afterwards (<see cref="SourceSharp.Server.ScriptedDamage.Told"/>). A TF2 building: stock's <c>CBaseObject</c>
+    /// makes its own number (tf_obj.cpp:1856-1990), and a client shows the attacker that number over it
+    /// (tf_hud_account.cpp), which the bots' hit sense reads from the chain (lane r4hit).
+    /// </summary>
+    public virtual bool TellsHurt => false;
+
+    /// <summary>
     /// Whether the lag compensation (<see cref="SourceSharp.Server.LagCompensation"/>)
     /// keeps a history of this entity's place and moves it back for a
     /// shooter's command as it moves another player: a character that is not
@@ -3900,7 +3909,10 @@ public sealed class ScriptedEntityRegistry : IEntityDirectory, IShellLessSide, I
         if (instance.RunsDamageRules && DamageRulesFor(instance) is { } rules)
             return rules.Damaged(instance, attacker, damage, kind, position, force, hitGroup);
 
-        return instance.OnDamagedAt(attacker, damage, kind, position, force, hitGroup);
+        int taken = instance.OnDamagedAt(attacker, damage, kind, position, force, hitGroup);
+        if (taken > 0 && instance.TellsHurt && DamageRulesFor(instance) is { } told)
+            told.Told(instance, attacker, taken, kind);
+        return taken;
     }
 
     // The damage path of the entities that run the damage rules: the
@@ -4155,7 +4167,7 @@ public sealed class ScriptedEntityRegistry : IEntityDirectory, IShellLessSide, I
     /// <para>
     /// ROUTED THROUGH THE DIRECTORY'S OWN WALK, not the dense list directly:
     /// the directory takes its handles first, so a walk that runs game code —
-    /// a <see cref="PlayerClientData"/> frame whose <c>PreThink</c> spawns or
+    /// a frame whose game code (a player's think) spawns or
     /// frees an entity — does not enumerate a list that the game code is
     /// editing. The direct dense-list walk threw
     /// <see cref="InvalidOperationException"/> on exactly that frame.

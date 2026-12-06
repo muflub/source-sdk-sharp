@@ -134,6 +134,31 @@ public sealed class RespawnRoomTests
         Assert.Equal((int)TFTeam.Blue, room.Team);
     }
 
+    private static int GroupOf(Rig rig, EntityHandle entity)
+    {
+        EngineCall? set = rig.Map.Engine.AllOf("EntityPhysics.SetCollisionGroup").LastOrDefault(c => c.ArgAs<EntityHandle>(0) == entity);
+        Assert.True(set is not null, "no collision group was set");
+        return (int)set!.Value.ArgAs<CollisionGroup>(1);
+    }
+
+    /// <summary>TFCOLLISION_GROUP_RESPAWNROOMS (func_respawnroom.cpp:91): the room meets players alone.</summary>
+    [Fact]
+    public void A_room_spawns_in_the_respawn_room_group()
+    {
+        var rig = new Rig();
+        var room = rig.Room(TFTeam.Red);
+        Assert.Equal(TF2.Shared.Rules.TFCollisionGroup.RespawnRooms, GroupOf(rig, room.Handle));
+    }
+
+    /// <summary>TFCOLLISION_GROUP_RESPAWNROOMS (func_respawnroom.cpp:399): a grenade's body and a rocket's sweep pass the wall.</summary>
+    [Fact]
+    public void A_visualizer_spawns_in_the_respawn_room_group()
+    {
+        var rig = new Rig();
+        var viz = rig.Map.Spawn<FuncRespawnRoomVisualizer>(FuncRespawnRoomVisualizer.MapClass, ("respawnroomname", "room"));
+        Assert.Equal(TF2.Shared.Rules.TFCollisionGroup.RespawnRooms, GroupOf(rig, viz.Handle));
+    }
+
     [Fact]
     public void A_visualizer_takes_its_rooms_team_and_follows_its_on_off_state()
     {

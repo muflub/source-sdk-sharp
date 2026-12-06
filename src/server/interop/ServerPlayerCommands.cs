@@ -182,6 +182,31 @@ public sealed class ServerPlayerCommands
     // Set while a fake client's stage runs.
     private bool _fakeClient;
 
+    /// <summary>
+    /// The same stages for stock's null command (<c>CBasePlayer::RunNullCommand</c>, player.cpp:3185): the
+    /// command's view angles are the player's eye angles, and the pending fixangle is dropped
+    /// (<c>pl.fixangle = FIXANGLE_NONE</c>) before it runs.
+    /// </summary>
+    public PlayerCommandStage NullCommandStage => _nullCommandStage ??= RunNullCommandStage;
+
+    private PlayerCommandStage? _nullCommandStage;
+
+    // Set while a null command's stage runs.
+    private bool _nullCommand;
+
+    /// <summary>
+    /// Stock's <c>SetTimeBase(gpGlobals->curtime)</c> before a null command: the player's tick base is the frame's
+    /// curtime in ticks (<c>TIME_TO_TICKS</c>).
+    /// </summary>
+    public void PlaceTimeBase(EntityHandle player)
+    {
+        Globals g = _environment.Globals;
+        if (!g.IsAvailable || g.IntervalPerTick <= 0f)
+            return;
+
+        _moves.For(player).TickBase = (int)(0.5f + g.CurTime / g.IntervalPerTick);
+    }
+
     /// <summary>How many commands the loop ran.</summary>
     public long Ran { get; private set; }
 
@@ -226,17 +251,32 @@ public sealed class ServerPlayerCommands
         }
     }
 
+    private int RunNullCommandStage(EntityHandle player, int index, int stage, in UserCmd cmd)
+    {
+        _nullCommand = true;
+        try
+        {
+            return RunStage(player, index, stage, in cmd);
+        }
+        finally
+        {
+            _nullCommand = false;
+        }
+    }
+
     private int RunStage(EntityHandle player, int index, int stage, in UserCmd cmd)
         => stage switch
         {
-            0 => Prepare(player, in cmd) ? 1 : 0,
-            1 => Move(player, in cmd) ? 1 : 0,
-            2 => Finish(player) ? 1 : 0,
+            PlayerCommandQueue.StagePrepare => Prepare(player, in cmd) ? 1 : 0,
+            PlayerCommandQueue.StageSetup => Setup(player, in cmd) ? 1 : 0,
+            PlayerCommandQueue.StageMove => Move(player, in cmd) ? 1 : 0,
+            PlayerCommandQueue.StageFinish => Finish(player) ? 1 : 0,
             _ => 0,
         };
 
     //-------------------------------------------------------------------------
-    // Stage 0: the prepare, before phase 0.
+    // Stage 0: the prepare, before phase 0: the clock, the command's angles
+    // and the moving ground's fold, which stock runs before RunPreThink.
     //-------------------------------------------------------------------------
     private bool Prepare(EntityHandle player, in UserCmd cmd)
     {
@@ -260,13 +300,10 @@ public sealed class ServerPlayerCommands
         if (!_api.PlayerCommandBegin(_movementArea, player, ref _facts))
             return false;
 
-        Vector viewAngles = ServerCommandRules.SaneViewAngles(new Vector(cmd.Pitch, cmd.Yaw, cmd.Roll));
-
-        // Stock's SetupMove charge clamp (server/tf/tf_playermove.cpp:83-106):
-        // while the shield charge holds, the command's yaw is pulled in to the
-        // charge cap of the previous charge yaw, and everything after reads the
-        // clamped angles — the command angles, the write-back, the move state.
-        viewAngles.Y = Rules.ChargeYawCap(_facts.EntIndex, viewAngles.Y, g.FrameTime, tick);
+        // A null command looks where the player already looks (stock: cmd.viewangles = EyeAngles()).
+        Vector viewAngles = _nullCommand
+            ? _facts.VAngle
+            : ServerCommandRules.SaneViewAngles(new Vector(cmd.Pitch, cmd.Yaw, cmd.Roll));
 
         Vector velocity = s.Velocity, baseVelocity = s.BaseVelocity;
         int flags = s.Flags;
@@ -278,7 +315,7 @@ public sealed class ServerPlayerCommands
         // The old angles are last command's authority, recorded before this
         // command's overwrite them.
         Vector oldAngles = _facts.VAngle;
-        int pendingFix = _fakeClient && _facts.FixAngle == ServerCommandRules.FixAngleAbsolute
+        int pendingFix = _nullCommand || (_fakeClient && _facts.FixAngle == ServerCommandRules.FixAngleAbsolute)
             ? ServerCommandRules.FixAngleNone
             : _facts.FixAngle;
         (Vector vAngle, int fixAngle) = ServerCommandRules.CommandAngles(
@@ -287,7 +324,54 @@ public sealed class ServerPlayerCommands
         if (pendingFix != ServerCommandRules.FixAngleAbsolute)
             _api.PlayerCommandView(_movementArea, player, vAngle, fixAngle);
 
-        ServerCommandRules.SetupMove(s, in cmd, viewAngles, vAngle, oldAngles, _facts.Origin,
+        // The command's angles, for its setup after phase 0.
+        _setupViewAngles = viewAngles;
+        _setupVAngle = vAngle;
+        _setupOldAngles = oldAngles;
+        return true;
+    }
+
+    // The prepare's angles, which the setup hands SetupMove.
+    private Vector _setupViewAngles, _setupVAngle, _setupOldAngles;
+
+    //-------------------------------------------------------------------------
+    // The setup, after phase 0: stock's SetupMove follows RunPreThink
+    // (player_command.cpp:415, :421), so the player is read again after the
+    // PreThink -- a death in it (a drowning hit) is not moved alive, and an
+    // origin it wrote is the move's start.
+    //-------------------------------------------------------------------------
+    private bool Setup(EntityHandle player, in UserCmd cmd)
+    {
+        if (!_environment.Globals.IsAvailable)
+            return false;
+
+        ServerPlayerMove m = _moves.For(player);
+        MoveState s = m.Move;
+
+        _facts = default;
+        _facts.Ground = m.Ground.Value;
+        if (!_api.PlayerCommandBegin(_movementArea, player, ref _facts))
+            return false;
+
+        // Stock's SetupMove charge clamp (server/tf/tf_playermove.cpp:83-106),
+        // in its place: inside SetupMove, after the PreThink, so a charge the
+        // PreThink began is clamped by this command. While the shield charge
+        // holds, the command's yaw is pulled in to the charge cap of the
+        // previous charge yaw; a clamped command snaps the eyes
+        // (SnapEyeAngles: v_angle the clamped angles, FIXANGLE_ABSOLUTE), and
+        // the move reads the clamped angles.
+        Globals g = _environment.Globals;
+        Vector viewAngles = _setupViewAngles;
+        Vector vAngle = _setupVAngle;
+        float yaw = Rules.ChargeYawCap(_facts.EntIndex, viewAngles.Y, g.FrameTime, g.IntervalPerTick);
+        if (yaw != viewAngles.Y)
+        {
+            viewAngles.Y = yaw;
+            vAngle = viewAngles;
+            _api.PlayerCommandView(_movementArea, player, vAngle, ServerCommandRules.FixAngleAbsolute);
+        }
+
+        ServerCommandRules.SetupMove(s, in cmd, viewAngles, vAngle, _setupOldAngles, _facts.Origin,
                                      m.PreviouslyPredictedOrigin, m.MaxSpeed, s.OldButtons, m.OldForwardMove);
         return true;
     }

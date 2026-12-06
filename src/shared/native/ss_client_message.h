@@ -26,6 +26,18 @@
 #define SOURCESHARP_CLIENT_MESSAGE_LENGTH_BITS 13
 #define SOURCESHARP_CLIENT_MESSAGE_MAX_BYTES 4096
 
+// The engine's reliable stream is never smaller than this (it clamps the stream to 4000-288000 bytes) and holds
+// what is written until the channel moves it into a free subchannel, which can take several frames on a real
+// network. A message into an empty stream is written as ever; one into a stream that already holds data is
+// refused when the two would pass this, so a sender of several large messages in a row (the portal view's
+// chunks) waits instead of overflowing the stream, which tier1 asserts on.
+#define SOURCESHARP_RELIABLE_STREAM_FLOOR_BYTES 4000
+
+inline bool SourceSharp_ReliableStreamTakes(int nPendingBits, int nMessageBits)
+{
+	return nPendingBits <= 0 || nPendingBits + nMessageBits <= SOURCESHARP_RELIABLE_STREAM_FLOOR_BYTES * 8;
+}
+
 class CSourceSharpClientMessage;
 
 // The server's: handed each message Process reads. Its answer is Process's, and
@@ -54,6 +66,13 @@ public:
 		, m_nData(0)
 	{
 		m_szKey[0] = 0;
+	}
+
+	// The bits the writer puts on the wire: type, key length, key, data length, data.
+	int WireBits() const
+	{
+		return SOURCESHARP_NETMSG_TYPE_BITS + SOURCESHARP_CLIENT_MESSAGE_KEY_BITS + m_nKey * 8 +
+			SOURCESHARP_CLIENT_MESSAGE_LENGTH_BITS + m_nData * 8;
 	}
 
 	// The client's: what to send. False, and nothing set, for a key that is

@@ -63,6 +63,15 @@ public sealed record ResolvedEffect(
     string? Capacity)
 {
     public double this[string param] => Params[param];
+
+    /// <summary>The effect's particle system (<see cref="EffectDef.Particle"/>), or null.</summary>
+    public string? Particle { get; init; }
+
+    /// <summary>The effect's sound (<see cref="EffectDef.Sound"/>), or null.</summary>
+    public string? Sound { get; init; }
+
+    /// <summary>The robot template a summon raises (<see cref="EffectDef.Template"/>), or null.</summary>
+    public string? Template { get; init; }
 }
 
 /// <summary>
@@ -114,10 +123,12 @@ public sealed class SkillRules
     /// The damage type <paramref name="skillId"/>'s hits are resisted as (damage_types.json):
     /// the type the skill declares (R25: every action declares exactly one), never the bits
     /// of whatever projectile carries it (EMP Charge flies as TF2's energy ball, whose hit
-    /// carries blast bits, and is shock). Null for a skill that declares none (an upgrade)
-    /// or an id that is no skill.
+    /// carries blast bits, and is shock). A spell's is the spell's (its hits are dealt under
+    /// its id as a skill's are). Null for a skill that declares none (an upgrade) or an id
+    /// that is no skill or spell.
     /// </summary>
-    public string? DamageTypeOf(string skillId) => Find(skillId)?.DamageType;
+    public string? DamageTypeOf(string skillId) =>
+        Find(skillId)?.DamageType ?? (_content.Spells.TryGet(skillId, out var spell) ? spell.DamageType : null);
 
     /// <summary>Whether a hero of <paramref name="classId"/> may hold <paramref name="skill"/>: its own class's, or the shared tab's.</summary>
     public bool OpenTo(string classId, SkillDef skill) => skill.Class == classId || skill.Class == S.SharedClass;
@@ -258,7 +269,12 @@ public sealed class SkillRules
             if (e.Primitive == Primitive.Charge) manaPerStage += ps["manaPerStage"];
             double scale = e.Primitive == Primitive.Passive ? 1 : 1 + potency / 100;
             var st = e.Stats.Select(s => new StatAmount(s.Stat, s.Amount.At(rank) * scale)).ToList();
-            resolved.Add(new ResolvedEffect(e.Primitive, e.Trigger, e.Target, e.Family, ps, st, e.Conditions, e.Capacity));
+            resolved.Add(new ResolvedEffect(e.Primitive, e.Trigger, e.Target, e.Family, ps, st, e.Conditions, e.Capacity)
+            {
+                Particle = e.Particle,
+                Sound = e.Sound,
+                Template = e.Template,
+            });
         }
         double cd = Math.Max(0, cooldown.At(rank) * (1 + cooldownPct / 100));
         return new ResolvedSkill(id, realRank, rank, mana.At(rank), manaPerStage, cd, resolved);

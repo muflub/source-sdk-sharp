@@ -28,6 +28,20 @@ public enum RobotState : byte
     Dead,
 }
 
+/// <summary>
+/// Whose side a robot fights on (plan_descent_logic 8.6, the coordinator's ruling of 2026-12-05): the horde's,
+/// as every rolled robot is, or the heroes' (a summoned ally, <see cref="RobotRoster.Summon"/>). A robot hurts and
+/// hunts only robots of the other side and, on the horde's side, the heroes; robots of one side do not hurt one
+/// another (L26).
+/// </summary>
+public enum RobotSide : byte
+{
+    /// <summary>The horde's: hunts the heroes and the heroes' allies.</summary>
+    Horde,
+    /// <summary>The heroes': a summoned ally, which hunts the horde's robots and never hurts a hero.</summary>
+    Heroes,
+}
+
 /// <summary>How alert a robot or its pack is.</summary>
 public enum AlertLevel : byte
 {

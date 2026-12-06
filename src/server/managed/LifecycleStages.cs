@@ -560,16 +560,6 @@ public enum FrameStage
     /// </para>
     /// </summary>
     WorldSkybox = 900,
-
-    /// <summary>
-    /// Each player's client-data update (<c>PlayerClientData</c>): the frame's
-    /// Damage message. Stock's <c>CHL2_Player::UpdateClientData</c>, which
-    /// sends what the frame's hits summed to. At OnPreClientUpdate, the point
-    /// stock's own client-data walk runs at, after every hit of the frame has
-    /// landed; after <see cref="WorldSkybox"/> only because a stage value has
-    /// to be unique.
-    /// </summary>
-    PlayerClientData = 1000,
 }
 
 /// <summary>

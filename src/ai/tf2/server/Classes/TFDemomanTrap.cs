@@ -17,7 +17,6 @@ public sealed partial class TFDecider
     /// </summary>
     private sealed partial class DemomanPlay
     {
-        private int _lastHealth = -1;
         private Tick _hurtAt = new(int.MinValue / 2), _trapLayingAt = new(-1);
         private AiVector _trapSpot, _trapCentre, _trapEnemySide;
         private long _trapLaid, _watchDecides, _inViewTurns;
@@ -33,13 +32,15 @@ public sealed partial class TFDecider
         /// <summary>The Trapper defends whatever the team dealt (the wiki: "useless in offense"); the rest play the role dealt.</summary>
         public override TFTeamRole Role(TFTeamRole dealt) => Trapper ? TFTeamRole.Defend : dealt;
 
-        /// <summary>Notes a hit since the last decide (health fell): a trap is not laid within a second of one (stock :86).</summary>
+        /// <summary>
+        /// Notes the last hit the bot felt (its damage event, stock's OnInjured, :86): a trap is not laid within a second of
+        /// one. A fall in health is not a hit by itself: an overheal running down takes health and is nobody's attack.
+        /// </summary>
         private void NoteHurt()
         {
-            // The first decide of a life only records (-1: none yet).
-            if (_lastHealth >= 0 && D._self.Health < _lastHealth)
-                _hurtAt = D._now;
-            _lastHealth = D._self.Health;
+            Tick hit = D._memory.Board.LastDamageTick;
+            if (hit.Value > 0 && hit > _hurtAt)
+                _hurtAt = hit;
         }
 
         /// <summary>
@@ -205,7 +206,7 @@ public sealed partial class TFDecider
             D._look = new LookIntent(LookKind.Point, point, ActorId.None, AimPoint.Feet, 0f, 0);
             if (D._self.Clip <= 0 || !LobSettled(point))
                 return;
-            Fire(aim, eye, own.ProjectileSpeed);
+            Fire();
             _trapLaid++;
         }
 

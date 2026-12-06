@@ -61,8 +61,8 @@ namespace SourceSharp.Ai.TF2.Jump;
 /// each beside the game's.
 /// </para>
 /// </summary>
-[SideService(Side.Server, As = [typeof(INavLinkReports)])]
-public sealed class TFJumps : IFrameLifecycle, IGameLifecycle, IDebugRouteProvider, IOrderedHook, IAbilityPrograms, INavLinkReports
+[SideService(Side.Server, As = [typeof(INavLinkReports), typeof(IAiLockstepWork)])]
+public sealed class TFJumps : IFrameLifecycle, IGameLifecycle, IDebugRouteProvider, IOrderedHook, IAbilityPrograms, INavLinkReports, IAiLockstepWork
 {
     /// <summary>Its place in the game's lifecycle: only its end matters (<see cref="OnShutdown"/>).</summary>
     public int LifecycleOrder => ModStages.First + 920;
@@ -124,7 +124,7 @@ public sealed class TFJumps : IFrameLifecycle, IGameLifecycle, IDebugRouteProvid
         _experience = experience;
         _skip = skip;
         _snapshots = snapshots ?? experience?.Slot;
-        _desk = new JumpDesk(new JumpBook(new JumpBookSettings()), new JumpTally(), ThreadCpuClock.Micros()) { Cue = Cue };
+        _desk = new JumpDesk(new JumpBook(new JumpBookSettings(), _published.Floors), new JumpTally(), ThreadCpuClock.Micros()) { Cue = Cue };
         _program = new RocketJumpProgram(_desk.Book, classes, Flew);
     }
 
@@ -199,6 +199,9 @@ public sealed class TFJumps : IFrameLifecycle, IGameLifecycle, IDebugRouteProvid
     /// <summary>There is work: one task does it. From any thread.</summary>
     private void Cue() => Task.Run(_desk.Work);
 
+    /// <summary>Under <c>ai_lockstep 1</c>: every stretch asked and every jump to fly again done before the tick's decides (<see cref="JumpDesk.Settle"/>).</summary>
+    public void Settle() => _desk.Settle();
+
     /// <summary>Follows the level's navigation: another one (or none) closes the desk, and its simulator opens it when its free space has been read.</summary>
     public void OnPreThink(float frameTime)
     {
@@ -214,11 +217,13 @@ public sealed class TFJumps : IFrameLifecycle, IGameLifecycle, IDebugRouteProvid
             _state = now is null ? "no navigation" : "reading the navigation's free space";
             // The reader is immutable; the columns are read off the game's thread and picked up below.
             _reading = now is null ? null : Task.Run(() => VoxelColumns.FromNav(now.File.Source));
+            _desk.Book.Columns = null;
         }
 
         if (_reading is { IsCompleted: true } read)
         {
             _reading = null;
+            _desk.Book.Columns = read.IsCompletedSuccessfully ? read.Result : null;
             Open(_level!, read);
         }
 

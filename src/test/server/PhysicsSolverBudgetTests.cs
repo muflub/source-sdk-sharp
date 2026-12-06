@@ -23,7 +23,7 @@ public class PhysicsSolverBudgetTests
     {
         var world = new OpenSolverWorld();
         var objects = new FakeSolverObjects();
-        _solver = new PhysicsSolver(world, objects, new PhysicsSolverRules(), new EntityPairCollisions(world, objects),
+        _solver = new PhysicsSolver(world, objects, new PhysicsSolverRules(CollisionGroups.Shared()), new EntityPairCollisions(world, objects),
                                     new PhysicsPenetrationLedger(), new SolverClock(), _ => { }, new RecordingCrushes(),
                                     () => _tick, _printed.Add);
     }

@@ -126,13 +126,16 @@ public abstract class ItemLedgerBase : IItemLedger
 
     public abstract Task<DropResult> BossDrop(BossDrop boss);
 
-    public abstract Task<DropResult> PotionDrop(string hero, string potionBase, uint killSeq, int depth, Vector position);
+    public abstract Task<DropResult> PotionDrop(PotionDrop drop);
 
     public abstract Task<DropResult> ContainerDrop(ContainerDrop drop);
 
     public abstract Task<bool> RecordDeath(string hero, Vector position);
 
     public abstract Task<LootAnswer> LootCorpse(string hero);
+
+    /// <summary>Nothing to recover: only the host's floor outlives the process (<see cref="HostedItemLedger"/>).</summary>
+    public virtual Task<IReadOnlyList<FloorItem>> RecoverFloor(string hero, Vector position) => Task.FromResult<IReadOnlyList<FloorItem>>([]);
 
     /// <summary>What the hero's corpse holds; null when the ledger cannot say (the hosted ledger: the SDK lists no corpse).</summary>
     public virtual LedgerCorpse? Corpse(string hero) => null;

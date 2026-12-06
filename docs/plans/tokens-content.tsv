@@ -43,6 +43,30 @@ Descent_SkillName_scavenger	Scavenger
 Descent_SkillName_haggler	Haggler
 Descent_SkillName_field_rations	Field Rations
 Descent_SkillName_lamplighter	Lamplighter
+Descent_SpellName_fireball	Fireball
+Descent_SpellDesc_fireball	Hurls a ball of fire that sets the robots it strikes alight.
+Descent_SpellName_lightning_ball	Lightning Ball
+Descent_SpellDesc_lightning_ball	Sends a slow ball of lightning drifting ahead, shocking robots near its path.
+Descent_SpellName_pumpkin_mirv	Pumpkin MIRV
+Descent_SpellDesc_pumpkin_mirv	Throws a pumpkin bomb that bursts and scatters a ring of smaller bombs.
+Descent_SpellName_blast_jump	Blast Jump
+Descent_SpellDesc_blast_jump	Blasts you into the air, mends a little of the fall, and throws nearby robots up.
+Descent_SpellName_bats	Swarm of Bats
+Descent_SpellDesc_bats	Looses a swarm of bats that stuns, throws up and bleeds the robots around where it bursts.
+Descent_SpellName_overheal	Overheal
+Descent_SpellDesc_overheal	Heals you and your party nearby, shields you all for a moment, and shoves robots away.
+Descent_SpellName_stealth	Stealth
+Descent_SpellDesc_stealth	Mends a little life and hides you from the robots' sight, unless you burn or bleed.
+Descent_SpellName_teleport	Shadow Leap
+Descent_SpellDesc_teleport	Mends a little life and moves you to the spot you aim at.
+Descent_SpellName_athletic	Minify
+Descent_SpellDesc_athletic	Shrinks you, mends your life, and makes you run, shoot and reload faster and jump higher, again in the air.
+Descent_SpellName_meteor_shower	Meteor Shower
+Descent_SpellDesc_meteor_shower	Calls fireballs down on the spot you aim at, one after another for four seconds.
+Descent_SpellName_skeleton_horde	Skeleton Horde
+Descent_SpellDesc_skeleton_horde	Raises three skeletons at the spot you aim at, to fight the robots beside you for thirty seconds.
+Descent_SpellName_summon_monoculus	Summon Monoculus
+Descent_SpellDesc_summon_monoculus	Calls the Monoculus to the spot you aim at, to rain rockets on the robots for eight seconds.
 Descent_Req_aim_25	Requires Aim 25
 Descent_Req_aim_30	Requires Aim 30
 Descent_Req_aim_35	Requires Aim 35

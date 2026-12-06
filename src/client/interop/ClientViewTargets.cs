@@ -22,4 +22,10 @@ internal sealed unsafe class ClientViewTargets(IViewClientArea viewClient) : IVi
         info = new ViewTargetInfo(out4[0], out4[1], out4[2], out4[3]);
         return true;
     }
+
+    public bool Read(int target, int width, int height, Span<byte> rgb)
+    {
+        fixed (byte* p = rgb)
+            return viewClient.ReadViewTarget(target, width, height, p, rgb.Length) != 0;
+    }
 }

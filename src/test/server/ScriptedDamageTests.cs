@@ -26,6 +26,11 @@ public sealed class DamageRulesProbeEntity : ScriptedEntity
 
     public override bool RunsDamageRules => Runs;
 
+    /// <summary>The tell-only opt-in (a TF2 building's), off by default.</summary>
+    public bool Tells { get; set; }
+
+    public override bool TellsHurt => Tells;
+
     public override int OnDamagedAt(EntityHandle attacker, float damage, DamageType damageType,
                                     Vector position, Vector force, HitGroup hitGroup = HitGroup.Generic)
     {
@@ -180,6 +185,25 @@ public class ScriptedDamageTests
         Assert.Equal([30f, 10f], rig.Probe.Handed);
         Assert.True(rig.Modifier.Seen.Count == 1,
             $"the modifiers are asked of the hit that runs the rules and not of the other (asked {rig.Modifier.Seen.Count})");
+    }
+
+    /// <summary>
+    /// An entity that makes its own number and tells it (<see cref="ScriptedEntity.TellsHurt"/>, a TF2 building's; lane
+    /// r4hit) is handed the hit as dealt, unfolded, and what it took is told to the hurt hooks; without the opt-in it is not.
+    /// </summary>
+    [Fact]
+    public void An_entity_that_tells_its_hurt_is_handed_the_hit_as_dealt_and_told()
+    {
+        var rig = new Rig(factor: 3f);
+        rig.Probe.Runs = false;
+        rig.Hit(10f);
+        Assert.Empty(rig.Hurt.Heard);
+        rig.Probe.Tells = true;
+        int taken = rig.Hit(10f);
+
+        Assert.Equal((10, 0), (taken, rig.Modifier.Seen.Count));
+        EntityHurt hurt = Assert.Single(rig.Hurt.Heard);
+        Assert.Equal((Victim, Attacker, 10), (hurt.Victim, hurt.Attacker, hurt.Taken));
     }
 
     [Fact]

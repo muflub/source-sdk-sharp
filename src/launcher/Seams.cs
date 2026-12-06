@@ -27,8 +27,14 @@ internal readonly record struct GameExit(int Code, int Pid);
 
 internal interface IProcessRunner
 {
-    /// <summary>Runs to completion with the launcher's stdio; returns how it ended.</summary>
-    GameExit Run(string exe, IReadOnlyList<string> args, IReadOnlyDictionary<string, string> env, string workingDir);
+    /// <summary>
+    /// Runs to completion with the launcher's stdio; returns how it ended.
+    /// <paramref name="owner"/>: the pid the game belongs to (-owner); the game
+    /// goes when that process dies and when the launcher itself is killed.
+    /// Null: nothing stops the game but itself.
+    /// </summary>
+    GameExit Run(string exe, IReadOnlyList<string> args, IReadOnlyDictionary<string, string> env, string workingDir,
+                 int? owner);
 }
 
 internal interface IRlimit

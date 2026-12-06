@@ -1,3 +1,4 @@
+using TF2.Server.Medigun;
 using System.Reflection;
 using SourceSharp.Abi;
 using SourceSharp.Ai.Server;
@@ -156,6 +157,8 @@ public sealed class TFViewConditionsTests
 
         public bool Solid(EntityHandle viewer, EntityHandle them) => false;
 
+        public bool Disguising(EntityHandle viewer, EntityHandle them) => false;
+
         public void Things(List<ThingRead> into) => into.Clear();
 
         public bool RenderThing(EntityHandle viewer, ref ThingFacts facts) => true;
@@ -165,6 +168,8 @@ public sealed class TFViewConditionsTests
         public bool OwnKillFeed => false;
 
         public bool Frozen(EntityHandle bot) => false;
+
+        public HitFeedback HitShown(EntityHandle attacker, EntityHandle victim, bool critical) => tf.HitShown(attacker, victim, critical);
     }
 
     private sealed class Game(IBotGameView view) : IBotGame
@@ -196,18 +201,21 @@ public sealed class TFViewConditionsTests
     private readonly PlayersOnly _view;
     private readonly SnapshotRing _ring = new(4, VisionPass.Slots, 8);
     private int _tick;
+    private readonly ITFPlayerHealing _healing = TFViewWiringTests.Healers.None();
+    private SenseWorld.Player _them = null!;
 
     public TFViewConditionsTests()
     {
         SenseWorld.Player bot = _w.Add(1, new AiVector(0, 0, 0));
-        SenseWorld.Player them = _w.Add(2, new AiVector(500, 0, 0));
+        SenseWorld.Player them = _them = _w.Add(2, new AiVector(500, 0, 0));
         // By the handle's entry, as the view asks the mod (the sense world's handles carry a serial above the slot).
         _facts.By[bot.Handle.EntryIndex] = Soldier() with { Team = TFTeam.Red };
         _facts.By[them.Handle.EntryIndex] = Soldier(jarated: true, marked: true);
         var tf = new TFBotGameView(_facts, new NoPlayers(), _w.Entities(), DispatchProxy.Create<IEntityDirectory, TFViewWiringTests.Unasked>(),
                                    new TFDisguiseWeapons(null!, null!, null!, null!, null!, null!), WeaponCatalog.Stock(), null!, new Rounds(),
                                    DeclaredConVars.Fresh<TFPlayerMovementRestartFreezeConVar>(), null!, new TFPlayerLives(),
-                                   DeclaredConVars.Fresh<TFAvoidTeammatesConVar>(), new TFViewWiringTests.Bodies());
+                                   DeclaredConVars.Fresh<TFAvoidTeammatesConVar>(), new TFViewWiringTests.Bodies(),
+                                   _healing);
         _view = new PlayersOnly(tf);
         _pass = new VisionPass(_w.Engine(), _w.Entities(), _w.Traces());
         _bot = new SensedBot(new ActorId(1, 1), bot.Handle, Eyes);
@@ -226,6 +234,15 @@ public sealed class TFViewConditionsTests
         AiSnapshot snap = _ring.BeginWrite(new Tick(tick));
         _builder.Build(snap, [_bot], _pass, _ => ActorActivity.None);
         return snap.ViewFor(1)!;
+    }
+
+    /// <summary>A heal beam on an enemy in sight (a healer on him, which every client draws) reads Healed; with none, not (lane r3hit).</summary>
+    [Fact]
+    public void AnEnemyUnderAHealBeamReadsHealed()
+    {
+        Assert.Equal(ActorConditions.None, Assert.Single(Build().Sighted.ToArray()).Conditions & ActorConditions.Healed);
+        ((TFViewWiringTests.Healers)(object)_healing).By[_them.Handle.EntryIndex] = 1;
+        Assert.Equal(ActorConditions.Healed, Assert.Single(Build().Sighted.ToArray()).Conditions & ActorConditions.Healed);
     }
 
     /// <summary>The senses' gate: a Jarated, marked enemy in plain sight reads both; behind a wall he is not in the view, and the game is not asked to draw him.</summary>

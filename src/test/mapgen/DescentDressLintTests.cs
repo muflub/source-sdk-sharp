@@ -68,6 +68,26 @@ public sealed class DescentDressLintTests
         Assert.Contains(DressLint.MarkerClear, Rules(built, With(built, CrateAt(M, M + 256))));
     }
 
+    /// <summary>A crate centred over the chamber's pack spawn, its underside <paramref name="above"/> over the marker.</summary>
+    private static RoomEntity CrateOverMarker(float above) => Prop(Crate, new(M, M + 256, Floor + above - Crate.Mins.Z));
+
+    [Fact]
+    public void Marker_clear_refuses_a_solid_prop_in_the_room_compiles_agent_box_above_the_hull()
+    {
+        Room built = Chamber();
+
+        // 86 over the marker: above the 82 hull, inside the tools' box (the voxel and 72 over it, 88): d04's gooseneck.
+        Assert.Contains(DressLint.MarkerClear, Rules(built, With(built, CrateOverMarker(86))));
+    }
+
+    [Fact]
+    public void Marker_clear_passes_a_solid_prop_above_the_room_compiles_agent_box()
+    {
+        Room built = Chamber();
+
+        Assert.DoesNotContain(DressLint.MarkerClear, Rules(built, With(built, CrateOverMarker(90))));
+    }
+
     [Fact]
     public void Giant_route_refuses_lockers_across_a_drift()
     {

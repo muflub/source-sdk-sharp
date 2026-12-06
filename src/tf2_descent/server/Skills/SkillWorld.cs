@@ -18,10 +18,11 @@ public readonly record struct SkillAim(Vector Eyes, Vector Forward, Vector Right
 /// One projectile a skill fires: its TF class, the hero it is fired by, where
 /// and how fast, what its hit is worth, the team it flies for, and the weapon
 /// name its damage is dealt as (the skill's own, <see cref="SkillHits.WeaponNameOf"/>,
-/// so no carried item's attributes are read for it: R17).
+/// so no carried item's attributes are read for it: R17), and the radius its
+/// blast spreads over (the effect's <c>radius</c>; null is the TF projectile's own).
 /// </summary>
 public readonly record struct SkillShot(string ClassName, EntityHandle Owner, Vector Origin, Vector Velocity,
-                                        float Damage, int Team, string WeaponName);
+                                        float Damage, int Team, string WeaponName, float? Radius = null);
 
 /// <summary>
 /// The engine work a skill's binders do (plan_descent_logic HE6), behind one
@@ -87,6 +88,18 @@ public interface ISkillWorld
 
     /// <summary>Life back, up to the maximum; what was healed.</summary>
     int Heal(EntityHandle player, float amount);
+
+    /// <summary>Whether a standing player's hull fits at <paramref name="feet"/> (nothing solid in it), passing <paramref name="pass"/>.</summary>
+    bool HullFits(Vector feet, EntityHandle pass);
+
+    /// <summary>Moves the player's feet to <paramref name="feet"/>, its facing and velocity kept.</summary>
+    void Teleport(EntityHandle player, Vector feet);
+
+    /// <summary>
+    /// A TF2 particle system and a script sound (either may be null): riding
+    /// <paramref name="follow"/> when it is an entity, else at <paramref name="at"/>.
+    /// </summary>
+    void Show(string? particle, string? sound, Vector at, EntityHandle follow);
 }
 
 /// <summary>The engine's <see cref="ISkillWorld"/>: TF2's spawner, blast applier, conditions and resupply.</summary>
@@ -95,9 +108,17 @@ public sealed class EngineSkillWorld(IEngineEnvironment environment, IEngineEnti
                                      IEngineWorldQuery world, IEngineDamage damage, IEntityDirectory directory,
                                      ITFProjectileSpawner spawner, TFBlastApplier blasts, TF2.Server.Combat.TFDamageScopes scopes,
                                      ITFPlayerConditions conditions, ITFPlayerResupply resupply, ITFWeaponOwners owners,
-                                     TFPlayerCarriers carriers)
+                                     TFPlayerCarriers carriers, IEnginePrecache precache, IEngineSound sound, ITempEnts temps)
     : ISkillWorld
 {
+    /// <summary>A standing player's hull, stock's <c>VEC_HULL_MIN</c> / <c>VEC_HULL_MAX</c> (tf_shareddefs.h).</summary>
+    public static Vector HullMin => new(-24f, -24f, 0f);
+
+    public static Vector HullMax => new(24f, 24f, 82f);
+
+    /// <summary><c>PARTICLE_DISPATCH_FROM_ENTITY</c>, and <c>PATTACH_ABSORIGIN_FOLLOW</c>.</summary>
+    private const int FromEntity = 1 << 0, AttachFollow = 1;
+
     private readonly EntityHandle[] _near = new EntityHandle[256];
 
     public int Tick => environment.Globals is { IsAvailable: true } g ? g.TickCount : 0;
@@ -141,6 +162,7 @@ public sealed class EngineSkillWorld(IEngineEnvironment environment, IEngineEnti
         {
             Team = shot.Team,
             WeaponName = shot.WeaponName,
+            Radius = shot.Radius,
         };
         return spawner.Spawn(in spawn)?.Handle ?? EntityHandle.None;
     }
@@ -183,4 +205,29 @@ public sealed class EngineSkillWorld(IEngineEnvironment environment, IEngineEnti
         carriers.Part<TFBlastJumpState>(entities.GetIndex(player))?.Set(TFBlastJump.RocketJumped);
 
     public int Heal(EntityHandle player, float amount) => resupply.TakeHealth(player, amount);
+
+    public bool HullFits(Vector feet, EntityHandle pass) =>
+        world.TraceHull(feet, feet, HullMin, HullMax, TraceMask.Shot, pass) is { Blocked: false, StartSolid: false };
+
+    public void Teleport(EntityHandle player, Vector feet) => entities.Teleport(player, feet, null, zeroVelocity: false);
+
+    public void Show(string? particle, string? soundName, Vector at, EntityHandle follow)
+    {
+        bool riding = follow != EntityHandle.None && entities.IsValid(follow);
+        if (particle is { Length: > 0 })
+        {
+            TeEffectData record = riding
+                ? new() { Scale = 1f, HitBox = precache.ParticleSystemIndex(particle), Flags = FromEntity, EntIndex = entities.GetIndex(follow), DamageType = AttachFollow, Origin = at }
+                : new() { Scale = 1f, HitBox = precache.ParticleSystemIndex(particle), Origin = at, Start = at };
+            temps.DispatchEffect(TeFilters.Pvs(at), 0f, "ParticleEffect", in record);
+        }
+
+        if (soundName is { Length: > 0 })
+        {
+            if (riding)
+                sound.EntityEmitSound(follow, soundName);
+            else
+                sound.EmitSoundAtPosition(soundName, at);
+        }
+    }
 }

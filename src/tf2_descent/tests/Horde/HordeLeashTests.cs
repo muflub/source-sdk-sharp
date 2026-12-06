@@ -60,6 +60,46 @@ public sealed class HordeLeashTests
         Assert.False(Three.Past(Eight, 0, Centre(1), Centre(2)));
     }
 
+    //-------------------------------------------------------------------------
+    // A live boss's arena (the coordinator's ruling of 2026-12-05, R3): room 2, one door from home 1
+    //-------------------------------------------------------------------------
+
+    private static readonly HordeLeash Sealed = Three.Sealing(2);
+
+    [Fact]
+    public void A_quarry_in_a_live_bosss_arena_one_door_from_home_is_past_the_leash()
+    {
+        Assert.False(Three.Past(Eight, 1, 2, 2), "the control: one door is within three");
+        Assert.True(Sealed.Past(Eight, 1, 2, 2));
+    }
+
+    [Fact]
+    public void A_next_room_that_is_a_live_bosss_arena_is_past_the_leash_with_the_quarry_beyond_it_within()
+    {
+        Assert.False(Three.Past(Eight, 1, 2, 3), "the control: the quarry two doors out is within three");
+        Assert.True(Sealed.Past(Eight, 1, 2, 3));
+    }
+
+    [Fact]
+    public void A_robot_whose_home_is_the_arena_walks_through_it_to_a_quarry_beyond()
+    {
+        // Home the arena, standing in room 3, the quarry in room 1: the walk enters the arena next.
+        Assert.True(Sealed.Past(Eight, 1, 2, 3), "the control: that walk is barred to a robot from room 1");
+        Assert.False(Sealed.Past(Eight, 2, 2, 1));
+    }
+
+    [Fact]
+    public void An_arena_whose_boss_is_dead_is_an_ordinary_room()
+    {
+        Assert.False(Sealed.Sealing(-1).Past(Eight, 1, 2, 2));
+    }
+
+    [Fact]
+    public void No_leash_holds_no_one_out_of_a_live_bosss_arena()
+    {
+        Assert.False(default(HordeLeash).Sealing(2).Past(Eight, 1, 2, 2));
+    }
+
     [Fact]
     public void A_hero_within_engage_range_past_the_leash_is_not_let_go()
     {

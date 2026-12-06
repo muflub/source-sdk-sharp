@@ -232,6 +232,66 @@ public sealed class TFSniperSpotTests
         });
     }
 
+    /// <summary>
+    /// Where the level has vantages in stock's band (1,000 u or more from the objective, 750 u or more nearer the attacker's
+    /// spawn), they come first: the best spot is in it, and no spot outside it ranks before one inside, though a raised one
+    /// nearer the objective (the island's ledge, 256 u up, about 850 u off) scores higher.
+    /// </summary>
+    [Fact]
+    public void StocksBandComesFirstWhereTheLevelHasIt()
+    {
+        var spots = TFSniperSpots.Find(FloorWithIsland(), null, null, Middle, TFField.RedSpawn, attack: true);
+        Assert.Contains(spots, s => s.At.Z > 200f);
+        float objective = Flat(Middle, TFField.RedSpawn);
+        bool InStock(TFSniperSpot s) => s.At.DistanceTo(Middle) >= TFSniperSpots.StockRangeUnits
+                                        && Flat(s.At, TFField.RedSpawn) <= objective - TFSniperSpots.StockAttackBackUnits;
+        Assert.NotEmpty(spots);
+        Assert.True(InStock(spots[0]), $"best spot {spots[0].At} {spots[0].At.DistanceTo(Middle):F0} u off");
+        int lastIn = -1, firstOut = spots.Length;
+        for (int i = 0; i < spots.Length; i++)
+        {
+            if (InStock(spots[i]))
+                lastIn = i;
+            else
+                firstOut = Math.Min(firstOut, i);
+        }
+
+        Assert.True(lastIn < firstOut, $"a spot outside stock's band at {firstOut} ranks before one inside at {lastIn}");
+    }
+
+    /// <summary>
+    /// A Sniper's first spot onto the middle between the flags (1,792 u from each, so stock's band has vantages) is one in stock's
+    /// band, whatever its slot: the first draw is among those (it was among all six, so a lone Sniper took the third or fourth best).
+    /// </summary>
+    [Fact]
+    public void TheFirstSpotIsInStocksBand()
+    {
+        foreach (int slot in new[] { 2, 3, 5 })
+        {
+            TFField f = new(slot: slot, seed: TFSniperPlayTests.SeedOf(TFSniperClass.Marksman), weapons: TFSniperPlayTests.Weapons);
+            AiVector? goal = null;
+            for (int n = 0; n < 6 && goal is null; n++)
+            {
+                f.Hud = TFSniperPlayTests.Kit();
+                f.StepDrawn(TFSniperPlayTests.Me(TFField.RedSpawn), TFField.Ctf());
+                if (f.Decider.Doing.HasGoal && f.Decider.Doing.Verdict == "to a sniper spot")
+                    goal = f.Decider.Doing.Goal;
+            }
+
+            Assert.True(goal is { } g && g.DistanceTo(Middle) >= TFSniperSpots.StockRangeUnits, $"slot {slot}: goal {goal}");
+        }
+    }
+
+    /// <summary>An objective 836 u from the attacker's spawn leaves no vantage in stock's band: the wider band's are kept, not none.</summary>
+    [Fact]
+    public void WithNoneInStocksBandTheWiderBandsAreKept()
+    {
+        var watch = new AiVector(900f, 256f, 0f);
+        var spots = TFSniperSpots.Find(Floor, null, null, watch, TFField.RedSpawn, attack: true);
+        Assert.NotEmpty(spots);
+        Assert.All(spots, s => Assert.InRange(s.At.DistanceTo(watch), TFSniperSpots.NearestUnits, TFSniperSpots.StockRangeUnits));
+    }
+
     /// <summary>A defender's may stand past its flag, but no more than 750 u further from its spawn than the flag.</summary>
     [Fact]
     public void ADefendersSpotsReachNoMoreThanSevenFiftyPast()

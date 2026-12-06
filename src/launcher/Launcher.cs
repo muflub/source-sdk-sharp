@@ -57,6 +57,24 @@ internal sealed class Launcher(
     /// </summary>
     public const string BackgroundFlag = "-background";
 
+    /// <summary>The install the executable comes from, in place of asking Steam for exe_appid's.</summary>
+    public const string ExeDirFlag = "-exedir";
+
+    /// <summary>-exedir through the environment, as SOURCESHARP_ENGINE_DIR is -engine's.</summary>
+    public const string ExeDirVariable = "SOURCESHARP_EXE_DIR";
+
+    /// <summary>
+    /// -owner &lt;pid&gt; (or <see cref="OwnerVariable"/>): the process this game
+    /// belongs to. On Linux the game stops when that process dies, however it
+    /// dies, and when the launcher itself is killed. A tool names its own pid
+    /// for a game it means to kill at its end; one it leaves up (--keep) names
+    /// none, and a game with no owner is never stopped by the launcher.
+    /// </summary>
+    public const string OwnerFlag = "-owner";
+
+    /// <summary>The environment's spelling of <see cref="OwnerFlag"/>, which reaches the launcher through make.</summary>
+    public const string OwnerVariable = "SOURCESHARP_OWNER";
+
     /// <summary>The environment variable SDL2's X11 backend takes the window class from.</summary>
     public const string WindowClassVariable = "SDL_VIDEO_X11_WMCLASS";
 
@@ -188,6 +206,25 @@ internal sealed class Launcher(
             return Error(argError!);
         if (engineDir is null && environment.TryGetValue("SOURCESHARP_ENGINE_DIR", out string? fromEnv) && fromEnv.Length > 0)
             engineDir = fromEnv;
+        // -exedir <dir> (or SOURCESHARP_EXE_DIR) names the install the executable
+        // comes from when the engine directory lacks it (exe_appid: the dedicated
+        // server's srcds_linux64), so with -engine as well Steam is never asked.
+        if (!TakeValue(userArgs, ExeDirFlag, out string? exeDir, out argError))
+            return Error(argError!);
+        if (exeDir is null && environment.TryGetValue(ExeDirVariable, out string? exeFromEnv) && exeFromEnv.Length > 0)
+            exeDir = exeFromEnv;
+        if (!TakeValue(userArgs, OwnerFlag, out string? ownerText, out argError))
+            return Error(argError!);
+        if (ownerText is null && environment.TryGetValue(OwnerVariable, out string? ownerFromEnv) && ownerFromEnv.Length > 0)
+            ownerText = ownerFromEnv;
+        int? owner = null;
+        if (ownerText is not null)
+        {
+            if (!int.TryParse(ownerText, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture,
+                              out int ownerPid) || ownerPid <= 1)
+                return Error($"{OwnerFlag} needs the process id of the game's owner, not '{ownerText}'.");
+            owner = ownerPid;
+        }
 
         ModsConfig config;
         Mod mod;
@@ -251,7 +288,15 @@ internal sealed class Launcher(
         // The executable is in the engine directory, or in the install of the
         // app that ships it (exe_appid): the dedicated server's srcds_linux64.
         string exeInstall = install;
-        if (!File.Exists(Path.Combine(install, role.Exe)) && role.ExeAppId != role.AppId)
+        // -exedir counts only for a role whose executable comes from another app
+        // and is missing here: an inherited SOURCESHARP_EXE_DIR never moves a
+        // listen game's executable, nor overrides the engine directory's own.
+        bool exeElsewhere = !File.Exists(Path.Combine(install, role.Exe)) && role.ExeAppId != role.AppId;
+        if (exeElsewhere && exeDir is not null)
+        {
+            exeInstall = Path.GetFullPath(exeDir);
+        }
+        else if (exeElsewhere)
         {
             SteamAnswer exeAnswer = steam.FindInstallDir(steamLibrary, mod.SteamAppId, role.ExeAppId);
             if (exeAnswer.InstallDir is null)
@@ -354,12 +399,20 @@ internal sealed class Launcher(
 
         (string runExe, List<string> runArgs) = WithDebugger(environment, exe, args);
 
+        // An owned game goes with its owner: a lane or gate that dies unclean
+        // (SIGKILL, a timeout) skips the finally that kills its games, and three
+        // such games ran on for 1h20m holding 2.6 GB of GPU (2026-11-01). The
+        // owner is named, never inferred: a tool's --keep game outlives the tool
+        // on purpose, and make runs source# under a recipe shell that outlives
+        // a killed make.
+        env.Remove(OwnerVariable);
+
         GameExit exit;
         try
         {
             do
             {
-                exit = runner.Run(runExe, runArgs, env, install);
+                exit = runner.Run(runExe, runArgs, env, install, owner);
             }
             while (exit.Code == role.RestartExitCode);
         }
@@ -1176,14 +1229,17 @@ internal sealed class Launcher(
 
     private int Help(string launcherDir)
     {
-        stdout.WriteLine("source# [-mod <id>] [-dedicated] [-engine <dir>] [-resolve] [-background] [-instance] [engine arguments...]");
+        stdout.WriteLine("source# [-mod <id>] [-dedicated] [-engine <dir>] [-exedir <dir>] [-resolve] [-background] [-instance] [-owner <pid>] [engine arguments...]");
         stdout.WriteLine();
         stdout.WriteLine("Starts Source SDK Base 2013 Multiplayer on a mod listed in mods.yaml,");
         stdout.WriteLine("beside this launcher. With no -mod, the file's default. With no -game,");
         stdout.WriteLine("the mod's game_dir. -nomessagebox reports errors on stderr only.");
         stdout.WriteLine("-dedicated runs the mod's dedicated server; -engine <dir> (or");
         stdout.WriteLine("SOURCESHARP_ENGINE_DIR) names the engine directory instead of asking");
-        stdout.WriteLine("Steam; -resolve prints the role's resolved settings and exits.");
+        stdout.WriteLine("Steam; -exedir <dir> (or SOURCESHARP_EXE_DIR) names the install of an");
+        stdout.WriteLine("executable the engine directory lacks (the dedicated server's), so the");
+        stdout.WriteLine("two together never ask Steam; -resolve prints the role's resolved");
+        stdout.WriteLine("settings and exits.");
         stdout.WriteLine("-background starts a game that does not take the desktop focus");
         stdout.WriteLine("(window class sourcesharp-bg, for tools/kwin-bg-rule's KWin rule).");
         stdout.WriteLine("-instance runs on a game directory of its own under /tmp/ssi-<user>, so");
@@ -1194,6 +1250,8 @@ internal sealed class Launcher(
         stdout.WriteLine("-toolgame says a tool started the game, not a player (-background and");
         stdout.WriteLine("-instance imply it): the bots' experience store (ai_experience_db) stays");
         stdout.WriteLine("off unless the launch names a path for it.");
+        stdout.WriteLine("-owner <pid> (or SOURCESHARP_OWNER) names the process the game belongs to:");
+        stdout.WriteLine("on Linux the game stops when it dies, or when source# itself is killed.");
         stdout.WriteLine("SourceSharp's own flags (-debugapi, -assertlog, -debuguiport <n>, ...)");
         stdout.WriteLine("reach the game through SOURCESHARP_ARGS, not the engine's command line,");
         stdout.WriteLine("which the engine refuses past 512 bytes.");

@@ -101,4 +101,62 @@ public class NavDoubleJumpPressTests
         Assert.Equal(0, presses[0]);
         Assert.True(presses[1] >= top, $"the second press at tick {presses[1]}, the top at {top}: [{string.Join(", ", presses)}]");
     }
+    /// <summary>
+    /// A floor and, beside it, a ledge <paramref name="rise"/> u over it that is the route's objective (the P7 Scout review's C6): the
+    /// follower's moves over a jump straight up from <paramref name="at"/>'s column, the body rising 289 u/s under 800 u/s² and
+    /// taken to dash on the press after its take-off. Answers each move's kind and crouch, and the tick the first rise tops out.
+    /// </summary>
+    private static List<(MoveKind Kind, bool Crouch, float Z)> OntoTheObjective(float rise, out int topTick)
+    {
+        const ClearanceClasses Both = ClearanceClasses.Stand | ClearanceClasses.Crouch;
+        var b = new NavGraphBuilder();
+        CellId floor = b.AddCell(new NavCell(0f, 0f, 16f, 16f, 0f, Both, NavCellFlags.None, 1f));
+        CellId ledge = b.AddCell(new NavCell(0f, 16f, 16f, 32f, rise, Both, NavCellFlags.None, 1f));
+        b.AddEdge(floor, ledge, NavEdgeType.DoubleJump);
+        b.AddEdge(ledge, floor, NavEdgeType.Drop);
+        NavGraph g = b.Build();
+        var follower = new NavFollower(g, ledge, g.Cell(ledge).Centre, ClearanceClass.Crouch, new NavObstacleState(0) { Reach = JumpReach.Double });
+        const float Dt = 0.015f, JumpSpeed = 289f, Gravity = 800f;
+        var moves = new List<(MoveKind, bool, float)>();
+        float z = 0f, vz = 0f;
+        bool jumped = false;
+        topTick = -1;
+        for (int t = 0; t < 40; t++)
+        {
+            MoveIntent move = follower.Next(new AiVector(8f, 4f, z), out _);
+            moves.Add((move.Kind, move.CrouchOn, z));
+            if (move.Kind is MoveKind.CrouchJump or MoveKind.Jump && !jumped)
+                (jumped, vz) = (true, JumpSpeed);
+            if (!jumped)
+                continue;
+            z += vz * Dt;
+            if (vz > 0f && vz - Gravity * Dt <= 0f && topTick < 0)
+                topTick = t + 1;
+            vz -= Gravity * Dt;
+        }
+
+        return moves;
+    }
+
+    /// <summary>
+    /// Rising onto the objective's own ledge (66 u: the bot is put in the ledge's cell from 47 u up, before the first rise tops
+    /// out at 52), the second press still comes at the top: the objective's last steps went straight to the target and
+    /// pressed it only once the bot fell back out of the ledge's reach, some 8 ticks late.
+    /// </summary>
+    [Fact]
+    public void OntoTheObjectivesLedgeTheSecondPressComesAtTheTop()
+    {
+        List<(MoveKind Kind, bool Crouch, float Z)> moves = OntoTheObjective(66f, out int top);
+        int second = moves.FindIndex(1, m => m.Kind == MoveKind.CrouchJump);
+        Assert.True(second >= top && second <= top + 1, $"the second press at move {second}, the top at {top}: [{string.Join(", ", moves.Select(m => $"{m.Kind}@{m.Z:F0}"))}]");
+    }
+
+    /// <summary>Rising onto the objective's own ledge, the duck of the take-off is held through the flight, as on any other ledge.</summary>
+    [Fact]
+    public void OntoTheObjectivesLedgeTheTuckIsHeldInTheAir()
+    {
+        List<(MoveKind Kind, bool Crouch, float Z)> moves = OntoTheObjective(66f, out int top);
+        var air = moves.Skip(1).Take(top + 4).ToList();
+        Assert.True(air.All(m => m.Crouch || m.Kind == MoveKind.CrouchJump), $"[{string.Join(", ", air.Select(m => $"{m.Kind}{(m.Crouch ? "+duck" : "")}@{m.Z:F0}"))}]");
+    }
 }

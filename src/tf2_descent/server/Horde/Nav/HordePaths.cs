@@ -290,7 +290,7 @@ public sealed class HordePaths : IHordePaths, IDisposable
             }
 
             Interlocked.Add(ref _pathCells, s.Cells.Count);
-            PathSmoother.Funnel(graph, s.Cells, from, end, s.Corners);
+            PathSmoother.Funnel(graph, s.Cells, from, end, s.Corners, cls);
             PathSmoother.Shortcut(graph, cls, obstacles, s.Corners);
             SquareDoors(data, level, cls, s.Corners, s.Squared);
 

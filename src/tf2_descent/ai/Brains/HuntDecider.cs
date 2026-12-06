@@ -1,5 +1,6 @@
 using System.Collections.Immutable;
 using SourceSharp.Ai;
+using TF2.Descent.Ai.Level;
 
 namespace TF2.Descent.Ai.Brains;
 
@@ -24,7 +25,9 @@ namespace TF2.Descent.Ai.Brains;
 /// was): it walks there and searches as long.</item>
 /// <item><b>Home.</b> Nothing to hunt: it walks back to its post (<see cref="BrainSetup.Home"/>:
 /// its roster marker; the place it stood at its first decide for a robot with none, one
-/// spawned by hand), and holds there.</item>
+/// spawned by hand), and holds there. A summoned ally's post is its summoner's place, as its
+/// view's HUD names it (<see cref="HordeHud.Follow"/>, 8.6): it runs to him and holds within
+/// <see cref="FollowUnits"/>.</item>
 /// </list>
 ///
 /// <b>The leash</b> (plan L25, <see cref="HordeRoute.Leash"/>): a hero in sight out of its engage
@@ -42,6 +45,9 @@ public sealed class HuntDecider : IDecider, IHordeRouted
 {
     /// <summary>How near a goal the robot is there.</summary>
     public const float ArriveUnits = 40f;
+
+    /// <summary>How near its summoner a summoned ally holds (8.6): a few steps off, out of his way.</summary>
+    public const float FollowUnits = 160f;
 
     public enum Node : short
     {
@@ -133,7 +139,20 @@ public sealed class HuntDecider : IDecider, IHordeRouted
             _homeRoom = _route.Level.RoomAt(_post);
         }
 
+        // A summoned ally's home is where its summoner stands, as its view's HUD names it (8.6): its leash runs
+        // from his room, and with nothing to fight it runs back to him.
+        bool following = false;
+        if (HordeHud.FollowOf(view) is { } summoner)
+        {
+            following = true;
+            _post = summoner;
+            if (_route.Level.RoomAt(summoner) is var room and >= 0)
+                _homeRoom = room;
+        }
+
         DecisionParams p = _setup.Params;
+        // The leash, sealing a live boss's arena when the view's HUD names one (L25 as ruled 2026-12-05).
+        HordeLeash leash = _route.Leash.Sealing(HordeHud.SealedArenaOf(view));
         float engage = HordeWeapons.EngageRange(view.Self.ActiveWeapon) * p.PreferredRangeScale;
 
         // 1. A hero in sight: the nearest, unless he is out of its engage range and past its leash.
@@ -146,7 +165,7 @@ public sealed class HuntDecider : IDecider, IHordeRouted
             _searchedSound = tick;
             _searchedHit = tick;
             _searchedAlly = tick;
-            letGo = _route.Leash.LetsGo(_route.Level, _homeRoom, self, seen.Origin, engage);
+            letGo = leash.LetsGo(_route.Level, _homeRoom, self, seen.Origin, engage);
             if (!letGo)
             {
                 var look = new LookIntent(LookKind.Actor, seen.Origin, seen.Id, AimPoint.Body, 0f, 0);
@@ -169,7 +188,7 @@ public sealed class HuntDecider : IDecider, IHordeRouted
         else
             _goal = GoalKind.None;
 
-        if (_goal != GoalKind.None && !_searching && _route.Leash.Past(_route.Level, _homeRoom, self, _goalAt))
+        if (_goal != GoalKind.None && !_searching && leash.Past(_route.Level, _homeRoom, self, _goalAt))
             Searched();
 
         if (_goal != GoalKind.None)
@@ -204,9 +223,10 @@ public sealed class HuntDecider : IDecider, IHordeRouted
             Searched();
         }
 
-        // 4.-5. Home, then hold there.
-        if (self.DistanceTo(_post) > ArriveUnits)
-            return End(tick, seq, Node.Home, _route.Follow(tick, view.Self, self, _post, MoveSpeed.Walk), LookIntent.AlongPath, _post, ActorId.None);
+        // 4.-5. Home, then hold there (a summoned ally runs to its summoner and holds a few steps off him).
+        if (self.DistanceTo(_post) > (following ? FollowUnits : ArriveUnits))
+            return End(tick, seq, Node.Home, _route.Follow(tick, view.Self, self, _post, following ? MoveSpeed.Run : MoveSpeed.Walk), LookIntent.AlongPath, _post,
+                       ActorId.None);
         return End(tick, seq, Node.Hold, MoveIntent.Hold, LookIntent.AlongPath, _post, ActorId.None);
     }
 
@@ -274,16 +294,23 @@ public sealed class HuntDecider : IDecider, IHordeRouted
         return best;
     }
 
-    /// <summary>The newest hero lost from sight and not yet searched for.</summary>
+    /// <summary>
+    /// The newest foe lost from sight and not yet searched for: a hero, or a robot of the other side (8.6: a robot of
+    /// the horde's lost ally, an ally's lost robot of the horde), which its view drew on the foes' team
+    /// (<see cref="HordeView.IsHero"/>, the board's <see cref="KnownActor.Team"/>). A pack-mate gone out of view is no
+    /// contact.
+    /// </summary>
     private bool LostContact(Blackboard board, out AiVector at, out Tick stamp, out ActorId who)
     {
         at = default;
         stamp = _searchedContact;
         who = ActorId.None;
-        for (int s = HordeSlots.FirstHero; s < HordeSlots.FirstHero + HordeSlots.Heroes && s < board.Slots; s++)
+        for (int s = 1; s < board.Slots; s++)
         {
             KnownActor a = board.Actor(s);
             if (!a.Known || !a.EverSeen || a.InSight || a.LastSeenTick <= stamp)
+                continue;
+            if (!HordeSlots.IsHero(s) && a.Team != HordeBrains.HeroTeam)
                 continue;
             at = a.LastSeenPos;
             stamp = a.LastSeenTick;

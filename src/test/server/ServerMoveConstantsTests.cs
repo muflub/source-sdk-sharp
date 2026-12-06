@@ -32,6 +32,17 @@ public sealed unsafe class ServerMoveConstantsTests : IDisposable
         public string? ValueOf(string name) => null;
     }
 
+    private sealed class Wall(Func<float> time) : SourceSharp.Server.Interop.IWallClock
+    {
+        public float Time() => time();
+    }
+
+    private sealed class NoBenchmark : SourceSharp.Server.Interop.IDedicatedBenchmark
+    {
+        public void SetBenchmarkMode(bool on) { }
+        public bool IsDedicatedServer() => true;
+    }
+
     private sealed class Environment : IEngineEnvironment
     {
         public CGlobalVarsRaw* Raw;
@@ -67,7 +78,9 @@ public sealed unsafe class ServerMoveConstantsTests : IDisposable
     {
         var services = new ServiceContainer();
         _convars.PublishTo(services);
-        return new(services.Create<MoveConVars>(), () => _params, _environment, () => _clock);
+        var wall = new Wall(() => _clock);
+        var mode = new DedicatedBenchmarkMode(new NoBenchmark(), DeclaredConVars.Holding<SvStressBotsConVar>("0"));
+        return new(services.Create<MoveConVars>(), () => _params, _environment, new MovementClock(wall, _environment, mode));
     }
 
     private void Set(Type convar, string value)

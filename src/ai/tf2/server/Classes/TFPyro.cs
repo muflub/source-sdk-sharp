@@ -47,13 +47,18 @@ public static class TFPyroClass
     /// <summary>The archetypes' names (research pyro.md §2): stock's "W+M1" ambusher (A1), the guard by a teammate (A2), the Degreaser/Flare/Axtinguisher combo (A3), the Backburner (A4), the Phlogistinator (A5).</summary>
     public const string Stock = "Stock", Guard = "Guard", Combo = "Combo", Backburner = "Backburner", Phlog = "Phlog";
 
+    /// <summary>Round 2's archetypes (the subclass guide): the Pybro by a teammate Engineer's nest, the Pyroshark in the water.</summary>
+    public const string Pybro = "Pybro", Pyroshark = "Pyroshark";
+
     /// <summary>
     /// The Pyro's archetypes (C.3.1), drawn by the bot's seed and weight (research §4.2's starting weights): Stock 0.40
     /// (Flame Thrower 21, the Pyro's Shotgun 12, Fire Axe 2), Guard 0.25 (Flame Thrower, Shotgun, Homewrecker 153, Maul 466
     /// or Neon Annihilator 813/834), Combo 0.20 (Degreaser 215, Flare
     /// Gun 39/1081 or Scorch Shot 740, Axtinguisher 38/457/1000), Backburner 0.10 (40/1146, Shotgun 12, Axtinguisher),
-    /// Phlog 0.05 (Phlogistinator 594, Shotgun 12 or Reserve Shooter 415, Powerjack 214 or Fire Axe 2). Each preferred item
-    /// stands for its plain reskins.
+    /// Phlog 0.05 (Phlogistinator 594, Shotgun 12 or Reserve Shooter 415, Powerjack 214 or Fire Axe 2). Round 2's, at low
+    /// weights until their A/B against the Stock archetype raises them: Pybro 0.05 (Flame Thrower 21 or Degreaser 215, Scorch
+    /// Shot 740 or Shotgun 12, Homewrecker 153), Pyroshark 0, pin-only (the coordinator, 2026-11-27: its wait has no end, so a drawn shark leaves the
+    /// objective; Flame Thrower 21, Shotgun 12, Neon Annihilator 813/834). Each preferred item stands for its plain reskins.
     /// </summary>
     public static TFArchetypeTable Archetypes() => new(TFClass.Pyro,
     [
@@ -62,6 +67,8 @@ public static class TFPyroClass
         new TFArchetype(Combo, 0.20f, [new(TFLoadoutSlot.Primary, [215]), new(TFLoadoutSlot.Secondary, [39, 1081, 740]), new(TFLoadoutSlot.Melee, [38, 457, 1000])]),
         new TFArchetype(Backburner, 0.10f, [new(TFLoadoutSlot.Primary, [40, 1146]), new(TFLoadoutSlot.Secondary, [12]), new(TFLoadoutSlot.Melee, [38, 457, 1000])]),
         new TFArchetype(Phlog, 0.05f, [new(TFLoadoutSlot.Primary, [594]), new(TFLoadoutSlot.Secondary, [12, 415]), new(TFLoadoutSlot.Melee, [214, 2])]),
+        new TFArchetype(Pybro, 0.05f, [new(TFLoadoutSlot.Primary, [21, 215]), new(TFLoadoutSlot.Secondary, [740, 12]), new(TFLoadoutSlot.Melee, [153])]),
+        new TFArchetype(Pyroshark, 0f, [new(TFLoadoutSlot.Primary, [21]), new(TFLoadoutSlot.Secondary, [12]), new(TFLoadoutSlot.Melee, [813, 834])]),
     ]);
 
     /// <summary>What the foundation composes: the class, its ready flag, its rows, its archetypes.</summary>
@@ -154,6 +161,8 @@ public sealed partial class TFDecider
             if (!HoldingFlamethrower)
             {
                 D.GeneralEngage();
+                if (IsShark && D.HoldingMelee && D._action.Kind == ActionKind.Fire && TargetWet)
+                    _wetStrikes++;
                 return;
             }
 
@@ -182,8 +191,13 @@ public sealed partial class TFDecider
         private bool WeaponFor(out int want)
         {
             want = -1;
-            if (!Flamethrower(out Senses.TFKitItem flame) || (D.HoldingMelee && !IsCombo))
+            if (!Flamethrower(out Senses.TFKitItem flame) || (D.HoldingMelee && !IsCombo && !IsShark))
                 return false;
+            if (SharkWeapon() is >= 0 and var sign)
+            {
+                want = sign;
+                return true;
+            }
             int secondary = D.SecondaryKind;
             TFClass them = TargetClass;
             if (flame.WeaponKind == D._self.ActiveWeapon)
@@ -206,6 +220,8 @@ public sealed partial class TFDecider
         /// <summary>In a lull, the general hands (the primary back, a reload); with a target in sight the weapon is <see cref="Engage"/>'s.</summary>
         public override void Hands()
         {
+            if (PybroHands())
+                return;
             if (!D._targetSighted)
                 D.GeneralHands();
         }
@@ -286,6 +302,8 @@ public sealed partial class TFDecider
             CountAirblasts(into);
             CountArchetypes(into);
             CountGuard(into);
+            CountPybro(into);
+            CountShark(into);
             into.Add(new("pyro.taunts", _taunts));
         }
 
@@ -296,6 +314,8 @@ public sealed partial class TFDecider
             _flameAmmo = int.MaxValue;
             AirblastDied();
             GuardDied();
+            PybroDied();
+            SharkDied();
         }
     }
 }

@@ -77,7 +77,7 @@ public class ApplierAllowListTests
         "IEngineEntities::GetVelocity", "IEnginePlayers::BoxInPvs",
         // SnapshotBuilder: the weapon model a client sees in another's hands (§4.3); EngineBotHud: the bot's own HUD.
         "IEnginePlayers::GetActiveWeapon", "IEngineEntities::GetHealth", "IEngineEntities::GetArmor",
-        "Arsenal::PoolOf", "WeaponCatalog::get_All", "WeaponCatalog::For", "WeaponType::get_AmmoName", "IPlayerStances::Ducked", "IPlayerStances::OnGround", "WeaponType::get_SecondaryAmmoName",
+        "Arsenal::PoolOf", "WeaponCatalog::get_All", "WeaponCatalog::For", "WeaponType::get_AmmoName", "IPlayerStances::Ducked", "IPlayerStances::OnGround", "IPlayerStances::InWater", "WeaponType::get_SecondaryAmmoName",
         // WeaponKnowledgeBuilder.AltOf (§5.4): what a second trigger is, from its row and the classes it launches.
         "SecondaryFire::get_AmmoCost", "SecondaryFire::get_FromClip", "SecondaryFire::get_LaunchSpeed", "SecondaryFire::get_Pellets", "SecondaryFire::get_Projectile",
         "GrenadeAr2Vars::.ctor", "GrenadeAr2Vars::get_Magnitude", "GrenadeAr2Vars::get_Radius", "EnergyBallVars::.ctor", "EnergyBallVars::get_Damage",
@@ -90,7 +90,11 @@ public class ApplierAllowListTests
         "WeaponCatalog::ByIndex", "WeaponCatalog::get_Count", "WeaponType::get_EmptySound", "WeaponType::get_FireSound",
         "WeaponType::get_ReloadSound", "WeaponType::get_Secondary", "SecondaryFire::get_Sound",
         // CombatTap (Phase 4 step 4): a hit and a death as the hooks tell them; the scoreboard's kills and deaths (the player resource's).
-        "PlayerHurt::get_Attacker", "PlayerHurt::get_HealthLeft", "PlayerHurt::get_Player", "PlayerHurt::get_Taken",
+        "PlayerHurt::get_Attacker", "PlayerHurt::get_Player", "PlayerHurt::get_Taken",
+        // HitSense (lane r3hit): a building's hit as the hook tells it, and what the hit is (its crit bit, its blast's place);
+        // the health a hit left is no longer read: no client shows it.
+        "EntityHurt::get_Attacker", "EntityHurt::get_Critical", "EntityHurt::get_Kind", "EntityHurt::get_Taken", "EntityHurt::get_Victim",
+        "DamageHitGroups::get_Critical", "DamageInflictors::TryCurrent",
         "PlayerDeath::get_Attacker", "PlayerDeath::get_Player", "IPlayerDirectory::get_All", "PlayerRecord::get_Deaths", "PlayerRecord::get_Kills",
         // ServerAiSession (§5.0): the respawn convars, the reload animation on the view model, the weapon table's projectile and behaviour; an opponent's user id.
         "ConVar`1::get_Value", "ModelDescriptors::ForModel", "ModelDescriptor::LookupSequenceByActivity",

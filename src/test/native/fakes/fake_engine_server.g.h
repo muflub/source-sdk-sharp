@@ -251,7 +251,7 @@ public:
 
 	void unused_IsClientFullyAuthenticated() override {}
 
-	void unused_SetDedicatedServerBenchmarkMode() override {}
+	void SetDedicatedServerBenchmarkMode(bool bBenchmarkMode) override {}
 
 	void unused_SetGamestatsData() override {}
 

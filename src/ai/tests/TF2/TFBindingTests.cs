@@ -197,7 +197,7 @@ public sealed class TFBindingTests
     public void TheTF2GameDecidesWithItsTree()
     {
         var classes = new global::TF2.Shared.TFClassTable(new NoLog(), DispatchProxy.Create<IEngineFiles, ServerNav.AiNavBuildTests.Files>());
-        var game = new TFBotGame(WeaponCatalog.Stock(), null!, classes, null!, null!, TFFeelSwitchTests.Switches());
+        var game = new TFBotGame(WeaponCatalog.Stock(), null!, classes, null!, null!, TFFeelSwitchTests.Switches(), new NoGameFiles());
         var duel = new Trees.Duel(Trees.Duel.Preset("normal"));
         var bot = new ActorId(1, 1);
         IDecider decider = game.Decider(new BrainSetup(bot, 7UL, duel.Memory, duel.Params, 0.015f));
@@ -216,8 +216,9 @@ public sealed class TFBindingTests
         var feel = new TFFeelSwitchConVars(DeclaredConVars.Fresh<TFFeelCarrierConVar>(), DeclaredConVars.Fresh<TFFeelSearchConVar>(), DeclaredConVars.Fresh<TFFeelAimConVar>(),
                                            DeclaredConVars.Fresh<TFFeelRetreatConVar>(), DeclaredConVars.Fresh<TFFeelFriendGateConVar>(), glance,
                                            DeclaredConVars.Fresh<TFFeelPrefireConVar>(), DeclaredConVars.Fresh<TFFeelJumpHealthConVar>(),
-                                           DeclaredConVars.Fresh<TFFeelFightConVar>(), DeclaredConVars.Fresh<TFFeelRoutesConVar>());
-        var game = new TFBotGame(WeaponCatalog.Stock(), null!, classes, null!, null!, feel);
+                                           DeclaredConVars.Fresh<TFFeelFightConVar>(), DeclaredConVars.Fresh<TFFeelRoutesConVar>(),
+                                           DeclaredConVars.Fresh<TFFeelSpyTouchConVar>());
+        var game = new TFBotGame(WeaponCatalog.Stock(), null!, classes, null!, null!, feel, new NoGameFiles());
         var duel = new Trees.Duel(Trees.Duel.Preset("normal"));
         var setup = new BrainSetup(new ActorId(1, 1), 7UL, duel.Memory, duel.Params, 0.015f);
         var before = (SourceSharp.Ai.TF2.Trees.TFDecider)game.Decider(setup);

@@ -53,6 +53,9 @@ public class ArsenalRpgTests
 
         Assert.True(arsenal.GiveWeapon(Player, EntityNames.WeaponPistol), "the fixture's player has a pistol");
         Assert.True(arsenal.GiveWeapon(Player, EntityNames.WeaponRpg), "and an RPG");
+        // Rounds in the pistol's pool: the switch to it is the RPG's facts' way out, and an empty weapon is no switch
+        // (Weapon_CanSwitchTo, basecombatcharacter_shared.cpp:83-84).
+        arsenal.CarryFor(Player).Ammo["Pistol"] = 18;
         Assert.Equal(SwitchOutcome.Switched, arsenal.Switch(Player, EntityNames.WeaponRpg));
 
         engine.Returns("Entities.IsValid", true);

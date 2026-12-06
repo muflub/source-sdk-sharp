@@ -46,6 +46,64 @@ public sealed class BotMemoryTests
         return m;
     }
 
+    private static readonly ActorId Mate = new(4, 1), NextInSlot = new(4, 2);
+
+    /// <summary>
+    /// A slot's new player is no Sniper because the last one in the slot was: his row starts with the board's team and class
+    /// cleared, so his class reads 0 until his own row is told (review r5-snp3 T1).
+    /// </summary>
+    [Fact]
+    public void ASlotsNewPlayerHasNoClassBeforeHisRowIsTold()
+    {
+        BotMemory m = Memory();
+        m.Apply(AiEvent.ScoreboardRow(Bot, new Tick(1), Mate, 0, 0, 0, team: 2, playerClass: 2));
+        int before = m.Board.Of(Mate, make: false)!.ClassBelieved;
+        m.Apply(AiEvent.ActorTeam(Bot, new Tick(2), NextInSlot, 2, 0));
+        Assert.Equal((2, 0), (before, m.Board.Of(NextInSlot, make: false)!.ClassBelieved));
+    }
+
+    /// <summary>The teammate, drawn as a Sniper at tick 1 and out of sight since; whether he is in sight at tick 3.</summary>
+    private static BotMemory MateDrawnAsSniper(bool inSightAgain)
+    {
+        BotMemory m = Memory();
+        var drawn = new ActorFacts(Mate, new AiVector(300, 0, 0), default, 3, ActorActivity.None, 1f, Team: 2, Class: 2);
+        var v1 = new PerceivedView(4);
+        v1.Reset(Bot, new Tick(1), new SelfState(default, default, default, 100, 0, 3, 45, 90, SelfFlags.Alive));
+        v1.AddSighted(drawn);
+        m.Step(new Tick(1), v1, [AiEvent.SightGained(Bot, new Tick(1), Mate, drawn.Origin, default, 1f)]);
+        m.Apply(AiEvent.ScoreboardRow(Bot, new Tick(1), Mate, 0, 0, 0, team: 2, playerClass: 2));
+        var v2 = new PerceivedView(4);
+        v2.Reset(Bot, new Tick(2), new SelfState(default, default, default, 100, 0, 3, 45, 90, SelfFlags.Alive));
+        if (inSightAgain)
+        {
+            v2.AddSighted(drawn);
+            m.Step(new Tick(2), v2, []);
+        }
+        else
+        {
+            m.Step(new Tick(2), v2, [AiEvent.SightLost(Bot, new Tick(2), Mate, drawn.Origin, default)]);
+        }
+
+        return m;
+    }
+
+    /// <summary>
+    /// A teammate drawn as a Sniper who changes to a Soldier out of sight is read as a Soldier once the board shows it; in
+    /// sight, what the bot sees stays (review r5-snp3 T2: the drawn class hid every later change the board told).
+    /// </summary>
+    [Fact]
+    public void ABoardClassChangeOutOfSightIsRead()
+    {
+        int Believed(bool inSight)
+        {
+            BotMemory m = MateDrawnAsSniper(inSight);
+            m.Apply(AiEvent.ScoreboardRow(Bot, new Tick(3), Mate, 0, 0, 0, team: 2, playerClass: 3));
+            return m.Board.Of(Mate, make: false)!.ClassBelieved;
+        }
+
+        Assert.Equal((3, 2), (Believed(false), Believed(true)));
+    }
+
     [Fact]
     public void AShotTheBotNeitherHeardNorSawChangesNoEstimate()
     {
@@ -130,10 +188,50 @@ public sealed class BotMemoryTests
     {
         BotMemory m = Memory();
         m.Step(new Tick(1), View(1, true), [AiEvent.SightGained(Bot, new Tick(1), Them, new AiVector(500, 0, 0), default, 1f)]);
-        m.Apply(AiEvent.DealtDamage(Bot, new Tick(5), Them, 20, 80));
+        m.Apply(AiEvent.HitSeen(Bot, new Tick(5), Them, new AiVector(500, 0, 0), 20f, HitCues.Number | HitCues.Placed));
         m.Apply(AiEvent.SightLost(Bot, new Tick(20), Them, new AiVector(500, 0, 0), default));
         Assert.Equal(1f, m.HabitsOf(Them).RetreatTendency);
-        Assert.Equal(80, m.Board.Actor(2).HealthEstimate);
+    }
+
+    /// <summary>The numbers its hits showed come off the health the bot believes an enemy has: the only way it learns it (lane r3hit).</summary>
+    [Fact]
+    public void AHitsNumbersComeOffTheBelievedHealth()
+    {
+        BotMemory m = Memory();
+        m.Step(new Tick(1), View(1, true), [AiEvent.SightGained(Bot, new Tick(1), Them, new AiVector(500, 0, 0), default, 1f)]);
+        m.Apply(AiEvent.HitSeen(Bot, new Tick(5), Them, new AiVector(500, 0, 0), 20f, HitCues.Number | HitCues.Placed));
+        m.Apply(AiEvent.HitSeen(Bot, new Tick(6), Them, new AiVector(500, 0, 0), 30f, HitCues.Number | HitCues.Placed));
+        Assert.Equal(50, m.Board.Actor(2).HealthEstimate);
+    }
+
+    /// <summary>A hit that drew no number (blood only) leaves the believed health, but is still an engagement.</summary>
+    [Fact]
+    public void AHitWithNoNumberLeavesTheBelievedHealth()
+    {
+        BotMemory m = Memory();
+        m.Step(new Tick(1), View(1, true), [AiEvent.SightGained(Bot, new Tick(1), Them, new AiVector(500, 0, 0), default, 1f)]);
+        m.Apply(AiEvent.HitSeen(Bot, new Tick(5), Them, new AiVector(500, 0, 0), 0f, HitCues.Bled | HitCues.Placed));
+        Assert.Equal((100, 1), (m.Board.Actor(2).HealthEstimate, m.Board.Actor(2).TimesEngaged));
+    }
+
+    /// <summary>A format-12 recording's hit replays as it was made: the health it left (the control for the format's reader).</summary>
+    [Fact]
+    public void AFormatTwelveHitSetsTheHealthItLeft()
+    {
+        BotMemory m = Memory();
+        m.Step(new Tick(1), View(1, true), [AiEvent.SightGained(Bot, new Tick(1), Them, new AiVector(500, 0, 0), default, 1f)]);
+        m.Apply(AiEvent.DealtDamage(Bot, new Tick(5), Them, 20, 37));
+        Assert.Equal((37, 1), (m.Board.Actor(2).HealthEstimate, m.Board.Actor(2).TimesEngaged));
+    }
+
+    /// <summary>A hit sound names nobody: no one the bot knows learns anything of it.</summary>
+    [Fact]
+    public void AHitSoundNamesNobody()
+    {
+        BotMemory m = Memory();
+        m.Step(new Tick(1), View(1, true), [AiEvent.SightGained(Bot, new Tick(1), Them, new AiVector(500, 0, 0), default, 1f)]);
+        m.Apply(AiEvent.HitSeen(Bot, new Tick(5), ActorId.None, default, 0f, HitCues.Ding));
+        Assert.Equal((100, 0), (m.Board.Actor(2).HealthEstimate, m.Board.Actor(2).TimesEngaged));
     }
 
     [Fact]

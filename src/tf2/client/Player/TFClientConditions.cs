@@ -108,6 +108,9 @@ public static class TFClientConditionOrders
 
     /// <summary>The Spy's disguise puff and sound (the disguise arm).</summary>
     public const int DisguiseEffects = Band + 9;
+
+    /// <summary>The halloween tiny's model scale on the client's copy of the player (the tiny arm).</summary>
+    public const int HalloweenTiny = Band + 10;
 }
 
 /// <summary>The TF2 client's condition seam: the driver's chain, which only a registrar can name.</summary>

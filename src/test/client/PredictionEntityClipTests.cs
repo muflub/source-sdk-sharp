@@ -65,8 +65,8 @@ public class PredictionEntityClipTests
         public Rig(PredictionPlayerClipTests.Rules rules, params ClientSolidEntity[] solids)
         {
             Engine.Returns("WorldQuery.ClientSolidEntities", solids);
-            Entities = new PredictionEntityClip(Engine, rules, () => 2);
-            Clip = new PredictionPlayerClip(new PredictionPlayerClipTests.Players(), Engine, rules, () => 2, Entities);
+            Entities = new PredictionEntityClip(Engine, rules, () => 2, CollisionGroups.Shared());
+            Clip = new PredictionPlayerClip(new PredictionPlayerClipTests.Players(), Engine, rules, () => 2, CollisionGroups.Shared(), Entities);
             Clip.BeginCommand(new MoveConstants { HullMin = HullMin, HullMax = HullMax, DuckHullMin = HullMin,
                                                   DuckHullMax = new Vector(24f, 24f, 62f) });
         }
@@ -253,10 +253,28 @@ public class PredictionEntityClipTests
         Assert.Equal([PropIndex], rig.Asked());
     }
 
+    private sealed class GrenadeGroup : SourceSharp.Shared.ICollisionGroupRules
+    {
+        public int GroupCount => 21;
+        public bool? ShouldCollide(int group0, int group1) => group1 == 20 ? false : null;
+    }
+
+    /// <summary>The clip answers from the side's matrix it is handed (a mod's group past the shared ones).</summary>
+    [Fact]
+    public void TheClipReadsTheSidesMatrix()
+    {
+        var engine = Fake();
+        var clip = new PredictionEntityClip(engine, new PredictionPlayerClipTests.Rules(), () => 2,
+                                            CollisionGroups.Of(new GrenadeGroup()));
+        Assert.False(clip.GroupsCollide(PlayerMovement, 20));
+        Assert.True(new PredictionEntityClip(engine, new PredictionPlayerClipTests.Rules(), () => 2, CollisionGroups.Shared()).GroupsCollide(PlayerMovement, 20));
+    }
+
     [Fact]
     public void AGroupOutsideTheSharedTableCollides()
     {
-        Assert.True(PredictionEntityClip.GroupsCollide(PlayerMovement, CollisionRules.GroupCount + 2));
+        var rig = new Rig();
+        Assert.True(rig.Entities.GroupsCollide(PlayerMovement, CollisionRules.GroupCount + 2));
     }
 
     private sealed class Refuse(EntityHandle refused) : IEntityCollideRule

@@ -117,18 +117,18 @@ public sealed class TFMedicTests
         Assert.Equal(Demo, i.Look.Actor);
     }
 
-    /// <summary>Of two of the same rank the one it has is kept unless the other is 300 u nearer.</summary>
+    /// <summary>Of two of the same rank the one it has is kept: 200 u nearer (stock's 300 u tolerance) and, the pocket (TFMedicPocket.cs), 350 u nearer too.</summary>
     [Fact]
-    public void TheSameRankKeepsTheCurrentPatientUnlessMuchNearer()
+    public void TheSameRankKeepsTheCurrentPatient()
     {
         TFField f = Field(Hud());
         f.StepDrawn(Me(Mid), TFField.Ctf(), Mate(Soldier, East(400f), TFClass.Soldier));
         // The Heavy 200 u nearer than the Soldier: the Soldier is kept.
         IntentCommand kept = f.StepDrawn(Me(Mid), TFField.Ctf(), Mate(Soldier, East(400f), TFClass.Soldier), Mate(Heavy, East(-200f), TFClass.HeavyWeapons));
         Assert.Equal(Soldier, kept.Look.Actor);
-        // The Heavy 350 u nearer: he is taken.
-        IntentCommand taken = f.StepDrawn(Me(Mid), TFField.Ctf(), Mate(Soldier, East(450f), TFClass.Soldier), Mate(Heavy, East(-100f), TFClass.HeavyWeapons));
-        Assert.Equal(Heavy, taken.Look.Actor);
+        // The Heavy 350 u nearer: stock's pick alone would take him; the pocket is kept.
+        IntentCommand pocket = f.StepDrawn(Me(Mid), TFField.Ctf(), Mate(Soldier, East(450f), TFClass.Soldier), Mate(Heavy, East(-100f), TFClass.HeavyWeapons));
+        Assert.Equal(Soldier, pocket.Look.Actor);
     }
 
     /// <summary>A Sniper is never the primary patient while a Soldier is known; the flag carrier always is, whatever his class.</summary>

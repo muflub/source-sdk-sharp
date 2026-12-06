@@ -56,7 +56,7 @@ public:
 	virtual void unused_SetMaxBufferSize() = 0;
 
 	virtual void unused_IsNull() = 0;
-	virtual void unused_GetNumBitsWritten() = 0;
+	virtual int GetNumBitsWritten(bool bReliable) = 0;
 	virtual void unused_SetInterpolationAmount() = 0;
 	virtual void unused_SetRemoteFramerate() = 0;
 

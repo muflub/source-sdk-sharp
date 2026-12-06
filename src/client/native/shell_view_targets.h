@@ -46,6 +46,7 @@ public:
 	// IShimViewClient.
 	int32_t RenderViewToTarget(int32_t nTarget, const SourceSharpViewTargetSetup* pSetup);
 	int32_t ViewTargetInfo(int32_t nTarget, int32_t* pOut4);
+	int32_t ReadViewTarget(int32_t nTarget, int32_t nWidth, int32_t nHeight, uint8_t* pOut, int32_t nOutBytes);
 
 	// Draws every view queued by RenderViewToTarget this frame.
 	void RenderQueued(CSourceSharpClientMode& clientMode);
@@ -57,7 +58,7 @@ public:
 private:
 	enum
 	{
-		kViewTargets = 1
+		kViewTargets = 2
 	};
 
 	struct ViewTarget

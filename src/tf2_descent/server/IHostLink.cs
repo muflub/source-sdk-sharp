@@ -21,7 +21,7 @@ public interface IHostLink : IDisposable
     void Players(int count);
 
     /// <summary>Spec §5's join. The outcome's SteamId, not <paramref name="engineSteamId"/>, names the player from then on.</summary>
-    Task<JoinOutcome> Join(string peer, string engineSteamId, BootInfo boot, string className);
+    Task<JoinOutcome> Join(string peer, string engineSteamId, BootInfo boot, string className, string playerName);
 
     /// <summary>
     /// Spec §5's checkpoint. <paramref name="sheet"/> is the hero's sheet as

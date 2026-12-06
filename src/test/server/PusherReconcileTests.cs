@@ -106,7 +106,7 @@ public class PusherReconcileTests
               .Returns("EntityPhysics.PhysicsObject", Shadow);
 
         var motion = new EntityMotion(new RecordingLog(), engine, engine, DeclaredConVars.Holding<SvGravityConVar>("600"), DeclaredConVars.Fresh<MoversBlockedConVar>(), DeclaredConVars.Fresh<MoversPushedConVar>(), engine, directory,
-            new PhysicsPushedEntities(new EnginePushWorld(engine, engine, engine, directory), new RecordingLog()))
+            new PhysicsPushedEntities(new EnginePushWorld(engine, engine, engine, directory), new RecordingLog(), CollisionGroups.Shared()))
         {
             Parenting = new Hierarchy(world),
         };
@@ -236,7 +236,7 @@ public class PusherReconcileTests
               .Returns("Entities.GetParent", EntityHandle.None)
               .Returns("EntityPhysics.PhysicsObject", Shadow);
         var motion = new EntityMotion(new RecordingLog(), engine, engine, DeclaredConVars.Holding<SvGravityConVar>("600"), DeclaredConVars.Fresh<MoversBlockedConVar>(), DeclaredConVars.Fresh<MoversPushedConVar>(), engine, directory,
-                                      new PhysicsPushedEntities(world, new RecordingLog()))
+                                      new PhysicsPushedEntities(world, new RecordingLog(), CollisionGroups.Shared()))
         {
             Parenting = new Hierarchy(world),
         };
@@ -281,7 +281,7 @@ public class PusherReconcileTests
               .Returns("Entities.GetParent", EntityHandle.None)
               .Returns("EntityPhysics.PhysicsObject", Shadow);
         var motion = new EntityMotion(new RecordingLog(), engine, engine, DeclaredConVars.Holding<SvGravityConVar>("600"), DeclaredConVars.Fresh<MoversBlockedConVar>(), DeclaredConVars.Fresh<MoversPushedConVar>(), engine, directory,
-                                      new PhysicsPushedEntities(world, new RecordingLog()))
+                                      new PhysicsPushedEntities(world, new RecordingLog(), CollisionGroups.Shared()))
         {
             Parenting = new Hierarchy(world),
         };

@@ -58,7 +58,7 @@ public sealed class TFWeaponTypesTests
                 .Append("tf_weapon_sniperrifle_decap").Append("tf_weapon_sniperrifle_classic")
                 .Append("tf_weapon_jar").Append("tf_weapon_jar_gas").Append("tf_weapon_jar_milk")
                 .Append("tf_weapon_rocketlauncher_fireball")
-                .Append("tf_weapon_bat_giftwrap")
+                .Append("tf_weapon_bat_giftwrap").Append("tf_weapon_bat_wood")
                 .Append("tf_weapon_sentry_revenge")
                 .Append("tf_weapon_raygun").Append("tf_weapon_particle_cannon")
                 .Append("tf_weapon_drg_pomson")

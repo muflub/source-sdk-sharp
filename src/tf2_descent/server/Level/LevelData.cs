@@ -157,6 +157,9 @@ public sealed record LevelData(
     /// <summary>Where <paramref name="piece"/> came from; absent when the reader said nothing of it.</summary>
     public PieceSource Source(LevelPiece piece) => Sources.TryGetValue(piece, out var s) ? s : PieceSource.Absent;
 
+    /// <summary>Whether the level measures its rooms' light: a room has a light or is dark by design (its <c>.map2d</c>'s <c>LITE</c>).</summary>
+    public bool MeasuresLight => Rooms.Any(r => r.Light is not null || r.DarkByDesign);
+
     /// <summary>The first room whose bounds hold <paramref name="p"/>, or -1.</summary>
     public int RoomAt(Vector p)
     {

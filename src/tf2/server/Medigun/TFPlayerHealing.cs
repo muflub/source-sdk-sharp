@@ -246,9 +246,10 @@ public sealed class TFPlayerHealing : ITFPlayerHealing, ITFConditionHook, IGameL
     {
         var state = State(patient.EntryIndex);
         // Stock replaces the same healer's entry, carrying its flHealAccum across (the old entry
-        // leaves through StopHealing, which returns it).
-        float carried = state.Healers.TryGetValue(healer.EntryIndex, out var old) ? old.HealAccum : 0f;
-        state.Healers[healer.EntryIndex] = new HealerEntry
+        // leaves through StopHealing, which returns it), and appends the new one at the tail
+        // (m_aHealers.AddToTail, :8804): the list keeps stock's order, so its head is GetFirstHealer.
+        float carried = state.Healers.Remove(healer.EntryIndex, out var old) ? old.HealAccum : 0f;
+        state.Healers.Add(healer.EntryIndex, new HealerEntry
         {
             HealerIndex = healer.EntryIndex,
             Amount = healRate,
@@ -257,7 +258,7 @@ public sealed class TFPlayerHealing : ITFPlayerHealing, ITFConditionHook, IGameL
             HealAccum = carried,
             DispenserHeal = dispenserHeal,
             ScorerIndex = scorer,
-        };
+        });
         conditions.Add(patient, TFCond.HealthBuff, provider: healer);
         RecalculateChargeEffects(patient, now);          // tf_player_shared.cpp:8808
     }
@@ -277,7 +278,7 @@ public sealed class TFPlayerHealing : ITFPlayerHealing, ITFConditionHook, IGameL
 
     public int NumHealers(int patientIndex) => patients.TryGetValue(patientIndex, out var state) ? state.Healers.Count : 0;
 
-    /// <summary>The healers' indexes as kept (<see cref="Heal"/>'s keys, the walk's own order).</summary>
+    /// <summary>The healers' indexes in stock's order (<see cref="Heal"/> appends at the tail): the first is stock's GetFirstHealer.</summary>
     public IEnumerable<int> HealerIndexes(int patientIndex)
         => patients.TryGetValue(patientIndex, out var state) ? state.Healers.Keys : [];
 
@@ -1006,7 +1007,9 @@ public sealed class TFPlayerHealing : ITFPlayerHealing, ITFConditionHook, IGameL
 
     private sealed class PatientHealing
     {
-        public readonly Dictionary<int, HealerEntry> Healers = new();
+        // Stock's m_aHealers order (AddToTail, Remove): the head is GetFirstHealer (review r5-spy-2 F5:
+        // a Dictionary reused a freed slot, so a later healer could come first).
+        public readonly OrderedDictionary<int, HealerEntry> Healers = new();
         public float HealFraction;
         public float DisguiseFraction;    // m_flDisguiseHealFraction (:2543), the fake health's own carry
         public float BestDecayMult = -1f;

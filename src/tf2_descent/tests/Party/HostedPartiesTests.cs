@@ -182,7 +182,37 @@ public sealed class HostedPartiesTests
         Assert.True(_parties.Refresh("steamA").IsCompleted);
 
         Assert.Equal("h9", _parties.Of("steamA")!.Id);
-        Assert.Equal("Get char charA", _host.Calls[^1]);
+        Assert.Contains("Get char charA", _host.Calls);
+    }
+
+    [Fact]
+    public void A_party_first_seen_by_a_refresh_is_formed_not_joined()
+    {
+        _host.Seed(new HostParty("h9", "charZ", ["charZ", "charA"], [], "inst-3"));
+
+        Assert.True(_parties.Refresh("steamA").IsCompleted);
+
+        Assert.Equal([(PartyChangeKind.Formed, "charZ")], _told.Kinds("h9"));
+    }
+
+    [Fact]
+    public void A_refresh_asks_the_cards_of_members_not_here_before_the_party_is_told()
+    {
+        _host.Seed(new HostParty("h9", "charZ", ["charZ", "charA"], [], "inst-3"));
+        HostedParties? parties = null;
+        var named = new List<string?>();
+        parties = new HostedParties(_host, _names, new TF2DescentRules(), new Told(_ => named.Add(parties!.Card("charZ")?.Name)), new RecordingLog());
+
+        Assert.True(parties.Refresh("steamA").IsCompleted);
+
+        Assert.Equal(["Name of charZ"], named);
+    }
+
+    private sealed class Told(Action<PartyChange> heard) : IHooks<IPartyHook>, IPartyHook
+    {
+        public IReadOnlyList<IPartyHook> All => [this];
+        public void Each(string what, Action<IPartyHook> call) => call(this);
+        public void OnPartyChanged(in PartyChange change) => heard(change);
     }
 
     [Fact]

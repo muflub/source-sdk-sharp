@@ -54,7 +54,7 @@ public class PhysicsPushedEntitiesTests
         world.Install(engine);
 
         var motion = new EntityMotion(new RecordingLog(), engine, engine, DeclaredConVars.Holding<SvGravityConVar>("600"), DeclaredConVars.Fresh<MoversBlockedConVar>(), DeclaredConVars.Fresh<MoversPushedConVar>(), engine, directory,
-                                      new PhysicsPushedEntities(world, new RecordingLog()))
+                                      new PhysicsPushedEntities(world, new RecordingLog(), CollisionGroups.Shared()))
         {
             Parenting = new Hierarchy(world),
         };
@@ -260,11 +260,41 @@ public class PhysicsPushedEntitiesTests
                                           new Vector(8f, 8f, 16f));
         prop.MoveType = MoveType.VPhysics;
         var log = new RecordingLog();
-        var pushed = new PhysicsPushedEntities(world, log) { Trace = true };
+        var pushed = new PhysicsPushedEntities(world, log, CollisionGroups.Shared()) { Trace = true };
 
         pushed.BeginLinear(Mover, null, Vector.Zero, new Vector(1.5f, 0f, 0f), QAngle.Zero, false);
 
         Assert.Contains($"#{Prop.Value} not pushed: movetype VPhysics", log.Text);
+    }
+
+    /// <summary>A mod whose arm keeps the default group off a player's body.</summary>
+    private sealed class NoPushOfPlayers : SourceSharp.Shared.ICollisionGroupRules
+    {
+        public int GroupCount => CollisionRules.GroupCount;
+        public bool? ShouldCollide(int group0, int group1)
+            => group0 == (int)EngineCollisionGroup.None && group1 == (int)EngineCollisionGroup.Player ? false : null;
+    }
+
+    /// <summary>
+    /// The pusher asks the side's matrix it is handed (stock's g_pGameRules->ShouldCollide, physics_main.cpp:641):
+    /// a matrix whose arm keeps the mover's group off the player's leaves him out of the push, where the shared one
+    /// pushes him.
+    /// </summary>
+    [Fact]
+    public void ThePusherAsksTheSidesMatrixWhetherTheGroupsCollide()
+    {
+        PushBoxWorld world = ADoorAndAPlayerInFrontOfIt(5f);
+        var log = new RecordingLog();
+        var refused = new PhysicsPushedEntities(world, log, CollisionGroups.Of(new NoPushOfPlayers())) { Trace = true };
+
+        refused.BeginLinear(Mover, null, Vector.Zero, new Vector(1.5f, 0f, 0f), QAngle.Zero, false);
+
+        Assert.Contains($"#{Player.Value} not pushed: group {(int)EngineCollisionGroup.Player} does not collide with 0", log.Text);
+
+        var sharedLog = new RecordingLog();
+        var shared = new PhysicsPushedEntities(ADoorAndAPlayerInFrontOfIt(5f), sharedLog, CollisionGroups.Shared()) { Trace = true };
+        shared.BeginLinear(Mover, null, Vector.Zero, new Vector(1.5f, 0f, 0f), QAngle.Zero, false);
+        Assert.DoesNotContain("does not collide", sharedLog.Text);
     }
 
     //=========================================================================

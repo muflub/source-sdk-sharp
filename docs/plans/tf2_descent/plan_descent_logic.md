@@ -51,7 +51,7 @@ their row, so the two plans do not both assign them.
 | L22 | **(2026-11-15)** Crates and barrels break with a seeded roll (nothing, Australium, potion, item; or a blast, a cloud, an ambush), all of a level's owned by ONE manager entity (health, collision, breaking, sync; client-only props, one edict). | Lanes `descent-breakables` (1a7820b93) and the mine-levels session's markers (e6ba31b21). |
 | L23 | **(2026-11-15, played)** What the user asked while playing, each landed with the coordinator's default named for overruling: E is use; Tab shows the map over the view; TF2's strings load under make run; the town locker resupplies; a Descent admin menu; respawn with the class's stock weapons; robots BLU, ragdolls, ammo drops; robots notice within a room's reach, one pack at a time; the MOTD is Descent's and shows on the first level only, with no map info; TF2's logo with DESCENT over a town still, TF2's dead buttons hidden; a pickaxe window icon; rooms beyond an explored room's doors drawn faint. | Landed 6b09663d7, 4e72e55c9, 1a7820b93, 6c1e2ac40. |
 | L24 | **(2026-11-16, relayed by the host session)** Australium from a kill is one pile, party-shared on pickup (AustraliumShares), in SDK 2.8.0; until then the host credits every nearby member the whole roll. | Host SDK 2.8.0 / Contracts 1.2.0 (approved by the user in the host session 2026-11-20); lane `descent-sdk28`, landed d09d5b121..46ea39600 (2026-11-21). The pile's members are the killer's party on the level; unhosted keeps the same rule (one pile, shared on pickup). Also in 2.8: repair by the sheet (`town_free` repairs at Cost 0), hosted crates and barrels broken once per hero in the room (R4), equip Swap and belt Merge. |
-| L25 | **(2026-11-22)** A hunting robot gives up once it's a few doors from its own room (the user's option 1 of 2, chosen over a cap on how many hunt at once): its pack's home is the room it was placed in; a hunt stops when the next room or the quarry's room is more than `leashDoors` (horde.json, 3, checked 1 to 32) doors from home, and the robot walks home; a robot fighting a hero within its engage range finishes the fight; the boss and a pack whose home is the quarry's room are exempt. | Lane `descent-leash` (HordeLeash, asked by FarSimulation and the brains' HordeRoute). Live, `tf2_descent-5-s1` straight walk before/after: most hunting at once 58-60 to 47-51, in the hero's room 17-19 to 9-10, room + door neighbours 27 to 16-17, farthest hunter from home 15-16 doors to 4; the hero survived the arena in 2 of 3 after runs (died 4 s in before). Depth 1 unchanged (the leash does not bind: 2 doors at most). Still open: the whole pool of bodies is lent in the arena (packs within 3 doors of it converge, as ruled). |
+| L25 | **(2026-11-22)** A hunting robot gives up once it's a few doors from its own room (the user's option 1 of 2, chosen over a cap on how many hunt at once): its pack's home is the room it was placed in; a hunt stops when the next room or the quarry's room is more than `leashDoors` (horde.json, 3, checked 1 to 32) doors from home, and the robot walks home; a robot fighting a hero within its engage range finishes the fight; the boss and a pack whose home is the quarry's room are exempt. | Lane `descent-leash` (HordeLeash, asked by FarSimulation and the brains' HordeRoute). Live, `tf2_descent-5-s1` straight walk before/after: most hunting at once 58-60 to 47-51, in the hero's room 17-19 to 9-10, room + door neighbours 27 to 16-17, farthest hunter from home 15-16 doors to 4; the hero survived the arena in 2 of 3 after runs (died 4 s in before). Depth 1 unchanged (the leash does not bind: 2 doors at most). Then open: the whole pool of bodies lent in the arena (packs within 3 doors of it converge, as ruled). **(2026-12-05, the coordinator's ruling R3)** While the boss lives its arena is past the leash of every robot whose home is another room (`HordeLeash.Arena`, from `RobotRoster.SealedArena`; the brains read it off their view's HUD, `HordeHud`), and a robot whose home is the arena (its adds, its own packs) ranks first for bodies (`EmbodimentRules.Rank`'s rung 0); once the boss is dead the arena is an ordinary room. Lane `d12-arena` (8a06ab2c14, f9d8416e2e). Live, `tf2_descent-5-s1` release, the hero walked from the arrival into the arena and held there 45 s, two map loads a process: before (base 16c5e752fb) bodies in the arena at most 14 and 14, hunters in the hero's room at most 14 and 14; after 7, 7, 8, 7 and 7, 7, 8, 7; the whole pool was lent during the walk in both (48 or 49 of 49: packs round the arena take bodies at home); most hunting at once 51-53 before, 45-51 after; with the boss killed by hand (run 4) the hero's room rose from 7 to 9 hunters in 4 s. Zero `EXCEPTION IN`. |
 | L26 | **(2026-11-22, the user's answers to §8.8)** Giants for Engineer, Sniper and Spy wear the ordinary model scaled up. Australium never goes to the corpse: it stays with the player (split on pickup, L24, unchanged). A respawning hero always gets the class's starting kit, and a hero with no weapon respawns with the default weapons; kit items sell for 0. Robots do not hurt robots (kept). Life per level scales with the class's base life (default: the nine classes' average stays 18). Depth 10's boss fight is shortened (default band 90-360 s). Lamplighter becomes a toggled passive that robots notice when on. The Teleporter Blueprint stays the Medic's (the magic store: L18). Nothing restores an item's maximum durability. Plain TF2 sends the attribute walk always (asked of the tf2 port session). Descent's keys are chosen after the user plays (C voice menu 3, I map info, K decline notice, M loadout, L drop item, P party chat, E MEDIC!, Tab scores, 4-9 weapon slots incl. the Engineer's PDAs and the Spy's disguise kit). Left: the 60 s respawn-blind ceiling and gates 3a/3c (explained, unruled), §8.7 (the coordinator's suggestion asked). | Lanes `descent-r26` (death, kit, life, depth 10), `descent-giants`, `descent-lamplighter`. The host (host-22, host 3c56a06) will make RecordDeath keep Australium and mint the kit, hardcore none; packages to follow. |
 
 ### 0.2 What the tree has that `plan_tf2_rpg.md` did not know
@@ -102,6 +102,12 @@ Source in brackets. Lanes re-measure at their own base before relying on one.
 | E7 | Bestiary thresholds | 1 kill shows the count, 15 the life numbers, 30 resistances and immunities, 60 the temperament style. Kept per character in the sheet |
 | E8 | Play without the host | an in-memory item ledger behind the same seam as the hosted one, so every live proof below runs `-unhosted` (HE0) |
 | E9 | Robot status effects | Descent's own, in the rules (burn, stun, slow, marked, bleed). TF conditions stay on heroes |
+| E10 | Robots' sight in the dark (R1, 2026-12-05, on the user's "finish ... game play gaps") | on a level whose `.map2d` measures its rooms' light (LITE), the rooms' light rules robots' sight and the depth's darkness is 0; lamp.json's `sight.darkness` stays for a level with no LITE; `tf2_descent_dark` still overrides (`HeroVisibility.Darkness`, 3d669e2f35) |
+| E11 | Unusual effects (R2, 2026-12-05) | an equipped Unusual wearable shows stock's attached particle on its wearer, in TF2 and in Descent (lane d12-unusual; a hero carries at most four, each effect once) |
+| E12 | The boss arena (R3, 2026-12-05) | while the boss lives his arena is beyond the leash of every robot whose home is elsewhere, and the arena's own robots rank first for bodies (lane d12-arena; L25's open item) |
+| E13 | The pool (R4, 2026-12-05) | 64 bodies when measured within the 1.5 ms horde tick (release) and 2 ms of client dormant cost: shipped as `poolBodies` 63 and the boss's body (lane d12-arena; numbers in 8.3) |
+| E14 | Halloween spells (R5, 2026-12-05) | the stock spellbook's spells as Descent tomes on the skill primitives, stock's numbers, particles and sounds (lanes d12-spells, d12-spells2; what is left out in 8.6) |
+| E15 | Hosted live runs (2026-12-05) | `tools/local-hosted` stands in for k3s for the death plan's P5 |
 
 ---
 
@@ -481,9 +487,11 @@ What they found that later packages must hold to:
 - **`HudNotices` asks the container for the localiser each time it draws**,
   because the UI registers it after the mod is composed and replaces it on a
   reload. It is the one place in the mod that looks a service up.
-- **Worn items' static attributes still do not reach a client while a
-  player has nothing rolled** (CR9 keeps the lists empty in plain TF2).
-  Sending the walk always would close it; not ruled.
+- ~~**Worn items' static attributes still do not reach a client while a
+  player has nothing rolled**~~ Closed at cab7d02898 (the tf2 port session,
+  2026-11-26): the walk is written whenever a worn item's definition has a
+  static value, and the client reads the statics from its own schema
+  (`TFAttributeWireFacts.AWornItemsStaticReachesTheClientWithNoValueOfItsOwn`).
 
 - **A hull wider than the game's own cannot climb stairs** (CR3's lane,
   `src/ai/tests/ServerNav/NavExtraHullStairTests.cs`). The derivation raises
@@ -707,7 +715,9 @@ Seams by name, for the packages that build on them; then what did not hold.
 - Found: Australium is split into per-hero shares at the drop, where the
   design asked for one pickup split on collection, which would show every
   client the others' seats. Hosted, the ledger refuses floor Australium and
-  potion drops: the host has no credit on pickup and no potion mint.
+  potion drops: the host has no credit on pickup and no potion mint. (Since
+  2026-12-06, lane d12-hosted2: the host mints a kill's potion, SDK 2.10.1 /
+  Contracts 1.4.1 `KillPotion`, below X8.)
 
 **UI.**
 - UI1: `TF2.Descent.Client.Interface` holds every `IDescent*` contract;
@@ -743,8 +753,8 @@ Seams by name, for the packages that build on them; then what did not hold.
   `robot_conditions.json`, `StatusBook`. Found: `on_direct_hit` and
   `on_knock_airborne` are never raised by the skills runtime; a taunt is told
   to a brain as a hit of 0. Not done from the plan's HO8 row: the push clamp
-  for bullets and melee, the impact sound, the hit-group ruling, stock's
-  on-hit walk for a boss victim.
+  for bullets and melee, the impact sound, the hit-group ruling (stock's
+  on-hit walk for a boss victim landed 2026-12-05, d12-onhit).
 - HO7 and HO6: `RobotAttacks` (the action sink: melee, hitscan, projectiles,
   flame, the medic's heal; interval, windup, clip), the content table
   `robot_attacks.json`, the deciders in `src/tf2_descent/ai/Families` (the
@@ -1111,19 +1121,20 @@ Nothing here is done by a lane of this plan.
 
 | # | Of | Question or request |
 |---|---|---|
-| X1 | host | `KillRoll(instanceSeed, killSeq, robotTemplate, depth, partySize)` has no player and no magic-find input. R4 rolls items once per eligible player, and *Scavenger* raises drop chance. Until answered, RU4 rolls once per (kill, player) by advancing `killSeq` per roll, and *Scavenger* affects Australium found only through the split. **2026-11-22:** host-22 proposes a Contracts 1.3 `KillRoll` overload taking the player's sheet; we answered eligibility (`HeroLootParty.Near`: the killer's party within experience.json's party range, at most `LootRules.Seats`). |
-| X2 | host | `RoomInfo` carries no door sockets (already noted in the mine plan). |
+| X1 | host | `KillRoll(instanceSeed, killSeq, robotTemplate, depth, partySize)` has no player and no magic-find input. R4 rolls items once per eligible player, and *Scavenger* raises drop chance. Until answered, RU4 rolls once per (kill, player) by advancing `killSeq` per roll, and *Scavenger* affects Australium found only through the split. **2026-11-22:** host-22 proposes a Contracts 1.3 `KillRoll` overload taking the player's sheet; we answered eligibility (`HeroLootParty.Near`: the killer's party within experience.json's party range, at most `LootRules.Seats`). **Closed 2026-12-05 (lane d12-host):** Contracts 1.4.0 (host `sdk-2.10` e5568e8) adds `KillRoll(..., CharacterSheet roller)`, default the 1.0 roll; the host's reveal, fallback mint and pile replay it with the sheet it holds. The game rolls every seat with `TF2DescentRules.SeatRoll` (`LootRules.RollWithFind` with the sheet's Scavenger `item_drop_pct`, 2c994327ac), hosted with the sheet the host holds (`HeroSheets.RollSheet`: the join's, then each checkpoint's), unhosted with the live one (419e5df886). |
+| X2 | host | `RoomInfo` carries no door sockets (already noted in the mine plan). **Closed 2026-12-05 (lane d12-host):** Contracts 1.4.0 `RoomInfo.CellsX/CellsY/Sockets` (`DoorSocket(RoomSide, Offset)`, host 8ed01b2), filled by MapForge from library.json's `sockets` or a one-cell room's `doors` (c2dc0db: a larger room's bare doors give none); mapgen lists a larger room's sockets (55e9a05d5f); `LevelLayout.TryShape` takes the doors, footprint and mask from the sockets when given, the name's otherwise, and the d01 library lays out the same both ways (cef62a1dd0). |
 | X3 | host | Field repair. **Closed 2026-11-22:** shipped in SDK 2.7.0 / Contracts 1.1: `RepairKind {Town, Field}`, `IGameRules.Repair(item, kind, kit, seed)` in place with the kit as a terminated input (`Items.Repair(lease, itemId, HostRepairKind.Field, kitId)`; 1.2 adds the sheet). Town repair stays (L26 only rules out restoring maximum durability). |
 | X4 | host | RU13 made an empty `CheckpointEvidence` earn nothing, so the host's admin edit of a character (which passes none) can no longer raise XP or level. Either the admin path passes evidence, or the contract tells a checkpoint from an edit. The evidence is at most 16 KiB. **2026-11-22:** host-22 proposes Contracts 1.3 `ValidateEdit(before, after)`, which the admin path calls; agreed. |
 | X5 | host | **Closed 2026-11-22:** the content tables are embedded resources (`TF2.Descent.Rules.csproj`), so the module's assembly sha256, which the host checks at Booting and keeps on the instance row, covers them. |
 | Y1 | map session | What a linked level ships that the server can read at load: rooms and their bounds, door links, marker positions. Whether the server should rebuild the layout from Rules (`GenerateLayout` needs the library's room list) or read a sidecar. WO1 waits on this. |
-| Y2 | map session | Door portals as data (position, normal, width) for the far simulation's queue points and the door shove. |
+| Y2 | map session | Door portals as data (position, normal, width) for the far simulation's queue points and the door shove. **Done (re-checked 2026-12-05):** `LevelDoor(Id, RoomA, RoomB, Position, Normal, Width, Height, Socket)` (LevelData.cs) from the `.map2d` or the `.nav3d` (20eca43899); the far simulation's queue spots and the door shove read it. |
 | Y3 | AI coordinator | CR3 and CR4: agree the shape before a lane touches `src/ai/core`. Done. The six later asks (the service-free nav library, the drain, the pool, the team-layer flag, four event kinds, a brain's home) landed 2026-11-11 (`70a734e52` to `a108dbc72`). |
-| X6 | host | **Closed 2026-11-22 (host-22):** equip and belt `Items.Move(lease, item, ItemContainer.{Backpack, Equipped, Belt}, slot)` + `IGameRules.PlaceRefusal` (2.7), Swap and Merge (2.8); drink and tome `Items.Consume(lease, itemId, count)` (2.7); Australium on pickup `ClaimAustralium` (2.8); potion mint = StartingKit at creation (2.7) and on respawn (L26, to ship); floor items `Items.ListWorldItems()`; a late KillDrop keeps its starting instance since 2.7 (lands on the old level or is refused). Our game does not call all of these yet. |
-| Y4 | map session | A level's `.map2d` checksum is stale after `tools/descent-face-sides`; props are not in the nav; a pack's members share one marker. |
+| X6 | host | **Closed 2026-11-22 (host-22):** equip and belt `Items.Move(lease, item, ItemContainer.{Backpack, Equipped, Belt}, slot)` + `IGameRules.PlaceRefusal` (2.7), Swap and Merge (2.8); drink and tome `Items.Consume(lease, itemId, count)` (2.7); Australium on pickup `ClaimAustralium` (2.8); potion mint = StartingKit at creation (2.7) and on respawn (L26, to ship); floor items `Items.ListWorldItems()`; a late KillDrop keeps its starting instance since 2.7 (lands on the old level or is refused). Our game does not call all of these yet. **2026-12-05 (lane d12-host):** the game calls `Items.ListWorldItems` (`IHostItems`, `HostLink.Items.cs`): a hero's join recovers the floor items the host still holds for him or for nobody that the floor lacks (a restart on the same instance), laid one drop each from the first arrival point, since the host keeps no place; piles stay with the host (e28afb51ef). Live 2026-12-05 on host sdk-2.10 (local-hosted, hub only): a shovel dropped in town, a `changelevel` emptied the floor, the rejoin logged "recovered 1 of the host's floor items" and the floor showed the drop; 0 `EXCEPTION IN`. A hosted descent was not run: the host's bake refuses the current d01 library with either map tools it builds against (host-maptools 83bbf57: the door-sill rule; mt-lock-dc1e00a: rule 4, SocketsFromFixedKit). |
+| Y4 | map session | A level's `.map2d` checksum is stale after `tools/descent-face-sides`; props are not in the nav; a pack's members share one marker. **Props in the nav, 2026-12-05 (lane d12-navprops):** map-tools `nav-static-props` (MapTools 1.0.7, lock `64266a27`) builds each room's nav with its solid static props, in the states their `room_needs` and `room_socket` keep them (a cap's `!joined_` panel only in that cap, a joined doorway's dressing only while open, socket furniture gone at its cap; a neighbour-cell condition keeps the prop). Depth 1 seed 1 (debug, `16c5e752fb` + the lock): of 189 solid props, the nav was walkable 16 above the origin of 101 before and 24 after (every crate, drum, spool, locker, computer and sack stack now solid; the 24 are wall lights and signs whose origin+16 is beside them); the horde's graph went from 26,661 cells and 200,643 edges to 26,172 and 195,940, and its game-thread prop probe (`HordeNav`, which blocks cells the file left open inside props) from 528 of 10,075 cells blocked (19,999 probes, 100 ms) to 8 of 9,447 (16,867 probes, 90 ms). The motion audit (`tf2_descent_horde_motion_audit`, 42 bodies lent and walked to the spawn for 60 s on a dedicated server) read 0 of 169,806 ticks inside solid before and after: HO0's 3 to 8 % (row 8 of 3.11) predates that probe, which already kept robots out of props. Door plugs were already in the nav (each socket's cap change). **The other two (re-checked 2026-12-05):** the checksum: done, tools/descent-face-sides writes it back (db2264cdfc) and `make descent-level` runs `--check`; one marker a pack: worked round, `SpawnDirector.Posts` rings each member on its own post within the marker's clearance (3e2f0e0e42). |
 | X7 | host | **Closed 2026-11-22:** done in SDK 2.8.1 (`HostError.NotBooting`; sdk-integration.md §6 says only a same-process hop calls Booting again). |
-| Y5 | map session | A light level per room in the level data the server reads (`ILevelData`'s rooms carry bounds, doors and markers, no light): the preview's lightmap mean over the room's luxels would do, on the mine plan's scale (level 1's mean is 100). Until then the horde's sight reads the depth's darkness from lamp.json's `sight.darkness` (lit to depth 10, black at 15) in place of the room's (2026-11-12, the sight lane). |
-| Y6 | map session | Level 5's maze (2026-11-21, lane `descent-d5-maze` at e3eea4a81, `tf2_descent-5-s1`): the boss spot is the arena's and the maze's centre (5632, 2560), but yaw 180 faces the arena's doorless west wall and its pillar 182 u ahead; the route from the arrival enters by the north door (bearing 116.6°, 63° off), so a hero sees him side-on. Face the entry door, or a diagonal between pillars. Harmless: the exit cell (6648, 2696, 16) is joined by components but no search reaches it (a one-way edge, the lane's reading); for x1.50 and up it is off the main floor. |
+| Y5 | map session | A light level per room in the level data the server reads (`ILevelData`'s rooms carry bounds, doors and markers, no light): the preview's lightmap mean over the room's luxels would do, on the mine plan's scale (level 1's mean is 100). Until then the horde's sight reads the depth's darkness from lamp.json's `sight.darkness` (lit to depth 10, black at 15) in place of the room's (2026-11-12, the sight lane). **Done (re-checked 2026-12-05):** tools/descent-room-light writes LITE at `make descent-level`; LevelReader reads it into `LevelRoom.Light`/`DarkByDesign` (b0fe5fc317) and the horde's sight scales by it (`SightSenses.LightScale`). E10: on a level with LITE the depth's darkness no longer applies as well. |
+| X8 | host | **Closed 2026-12-06 (lane d12-hosted2, host sdk-2.10-bake):** a hosted kill's potion: Contracts 1.4.1 `IGameRules.KillPotion` (the seat's roll by the killer's sheet; the potion rolled as an item from the instance seed and the seat's kill) and SDK 2.10.1 `MintDrops` at `KillTiers.Potion` (-2), once per kill under its own marker (a champion's potion and boss table share a kill number). Live on local-hosted depth 5: two kills rolled mana_small, the host minted both (`kill_potion`), the hero took them and drank one from the belt refill (+7.63 mana, host `consume`). Also hosted depth 5: `GenerateLayout` lays the maze (`MazeLayout`, moved from MapGen, which now lays depth 5 through it); live the pool made depth-5 levels with the new module and the boss held arena room 47 once the reader took hosted room names through their library qualifier. |
+| Y6 | map session | **Closed 2026-12-05 (lane d12-maps):** the Magazine's boss faces its north door in the library, and descent-level turns him in the level's `.arena` to the door the maze's way in reaches in fewer doors (MazeLevel.ArrivalDoor; `tf2_descent-5-s1` ARNA yaw 117, the north door). Level 5's maze (2026-11-21, lane `descent-d5-maze` at e3eea4a81, `tf2_descent-5-s1`): the boss spot is the arena's and the maze's centre (5632, 2560), but yaw 180 faces the arena's doorless west wall and its pillar 182 u ahead; the route from the arrival enters by the north door (bearing 116.6°, 63° off), so a hero sees him side-on. Face the entry door, or a diagonal between pillars. Harmless: the exit cell (6648, 2696, 16) is joined by components but no search reaches it (a one-way edge, the lane's reading); for x1.50 and up it is off the main floor. |
 
 ---
 
@@ -1138,21 +1149,174 @@ Nothing here is done by a lane of this plan.
    the roster row's life, or the hurt hook misreports health left; refuse
    hits on a dead body, or the death hook fires again; rule on the hit group
    itself, since a non-player victim gets no headshot arm. Stock's on-hit
-   walk for a boss victim (heal on hit, ammo refund, rage and meters) is not
-   run for a non-player victim yet: it is a row in
-   `docs/plans/tf2/deferred.tsv`, and HO8 ports it before a Black Box can
-   heal off a robot.
-3. **The pool at 48** may make large rooms feel thin in a party of four
-   (D11 adds 25 % pack size a member). HO0's numbers decide whether 64 fits
-   the tick budget; the edict budget already allows it.
+   walk for a boss victim (heal on hit, ammo refund, rage and meters) runs
+   for a robot body and the dummy (d12-onhit, 2026-12-05: `ITFBossVictim`;
+   the Tank's body is stock's tank and pays the ammo refund alone). The
+   Black Box still heals off no robot: its heal is the blast's
+   `add_health_on_radius_damage`, which stock pays over enemy players alone
+   (`tf_gamerules.cpp:5652-5655`); a robot counting there would be a ruling
+   beyond stock.
+3. **The pool at 64 bodies** (the coordinator's ruling R4, 2026-12-05; lane
+   `d12-arena`): horde.json's `poolBodies` 63 and the boss's body, 64 in all,
+   the most horde.json's edict check (`poolBodies+bossBodies`, 1 to 64) and
+   the code's per-body tables (`MotionAudit.MaxBodies`, the attacks' and the
+   boss abilities' 64) hold; a pool of 64 and a boss would be 65 and is
+   refused. The AI session grew with it: `HordeSlots` bodies 1 to 64, heroes
+   65 to 68, 69 slots (at 49 a pool past 48 threw when the brains were made).
+   Measured in release on `tf2_descent-5-s1`, one hero (god mode) on a listen
+   server, robots spawned round him in the arrival room until the pool lent the
+   count, each figure the quietest of three 20 s windows with its load
+   average (`.scratch/arena-perf.py` in the lane's tree; build f9d8416e2e plus
+   the pool change):
+   - **Server**, `tf2_descent_horde_time` (the controller's tick, thread CPU)
+     plus `tf2_descent_horde_attacks_time`: 41 to 43 lent, 813 us mean (p95
+     1,190) plus attacks 143 us (p95 302), load 6.0 to 6.6; 61 lent, 956 us
+     mean (p95 1,458) plus attacks 180 us (p95 338), load 27 to 21.5. The
+     1.5 ms target holds on the mean (about 1.14 ms with the attacks at 61);
+     the controller's own p95 is at it. The other windows: 789 to 813 at 37
+     to 43 lent, 956 to 1,071 at 56 to 63 lent.
+   - **Client**, the main thread and its material queue thread (CPU a frame
+     from `/proc`, frames from `stats`' FPS, 60 fps held), the hero in a far
+     room: no body ever seen 4.58 ms (load 7.0 to 6.4), after 48 bodies seen
+     and parked 5.72 (load 25.7 to 22.9): +1.1 ms; a fresh map load, no body
+     seen 5.68 (load 24 to 29), after 63 seen 5.79 (load 13 to 11): +0.1 ms.
+     Windows of one phase spread by up to 0.8 ms, so the dormant cost is
+     inside R4's 2 ms a frame at both sizes and not separable from the noise
+     at 63.
+   Not measured: four clients (one hero lent 61 to 63 bodies by the dev
+   commands instead), and the boss's 64th body lent at once. A loaded box
+   (heavy.sh's queue shared with other lanes) throughout.
 4. **Player bots as party members** (the TF2 AI's fake-client bots filling a
    party) is not planned here and was not asked for.
 5. **Unusual effect particles on wearables** do not exist in the TF2 port;
    an Unusual item's visual waits on that.
-6. **Halloween spells** are not ported; RU6's tomes are built from HE6's
-   primitives, with the stock spellbook
-   (`src/game/shared/tf/halloween/tf_weapon_spellbook.cpp` in the Valve
-   clone) as the reference for what each does.
+6. **Halloween spells** (2026-12-05, coordinator ruling R5): the stock
+   spellbook's spells are Descent tomes, built from HE6's primitives, with
+   `src/game/shared/tf/halloween/tf_weapon_spellbook.cpp` in the Valve clone
+   as the reference (lane d12-spells).
+   - **Landed.** A read spell takes a skill-bar slot and its key casts it
+     through `SpellRules.Cast` (before this, tomes taught spells nothing
+     could cast). spells.json holds ten: the first four (fireball,
+     lightning_ball, pumpkin_mirv, blast_jump) and bats (Swarm of Bats),
+     overheal, stealth, teleport (Shadow Leap), athletic (Minify) and
+     meteor_shower, each with a tome (item_bases.json, consumables.json),
+     a description, and its name and description as tokens
+     (`#Descent_SpellName_<id>`, `#Descent_SpellDesc_<id>`, written by
+     tools/descent-content-tokens). New generic primitives: `teleport`
+     (the aim's mark, pulled out of the surface by 50, else back along the
+     aim where a hull fits), `push` (enemies shoved away, robots through the
+     sink's new `Shove`), and `area_burst`'s `duration` (a shower over the
+     area's disc). New words: `stealth`, `speed_boost`, `air_dash`, `bleed`.
+     Robots do not see a stealthed hero unless he burns, bleeds or is
+     jarated (tf_bot_vision.cpp's rule). Effects carry stock's particles and
+     sounds (`particle`, `sound`; `{team}` reads red or blue), precached from
+     the tables at level load; a projectile's particle rides it.
+   - **Left out, with the reason** (the summons since landed: lane d12-summons below). *Skeleton Horde* and *Summon Monoculus*
+     summon allies: the horde has no robot on the heroes' side (every robot
+     is team 3, `HordeBrains.RobotTeam`) and `summon` has no binder, so they
+     wait on allied robots. The *kart* spells (`g_KartSpellList`) are
+     bumper-car mode's. *Minify*'s TF_COND_HALLOWEEN_TINY (model scale 0.5,
+     tf_player_shared.cpp:5289) and the speed boost's fire-rate, reload and
+     jump-height attributes (:5208-5216) are not carried: the TF port has no
+     arm for the first, and no Descent stat reaches TF for the others, so
+     Minify is the heal, TF_COND_SPEED_BOOST and the air jump.
+   - **Divergences where the port lacks the means.** A spell's `projectile`
+     flies as the damage type's TF projectile (Swarm of Bats a rocket, so it
+     bursts over the robots around its impact). Stock throws Shadow Leap
+     and Meteor Shower as jars; here they act at the aim's mark. Swarm of
+     Bats' throw-up is the robot condition `knock_up`, not stock's 200 out
+     and 800 up. A spell that deals no damage (Overheal, Stealth, Shadow
+     Leap, Minify) still declares `blast` (R17's one damage type).
+   - **Lane d12-spells2 (2026-12-05).** *Radius:* a projectile effect's
+     `radius` is the blast's (`TFProjectileSpawn.Radius`, null = the class's
+     own): the rocket's and energy ball's base, the pipe's, and a spawned
+     flare given one bursts over it at its touch (the stock spell fireball's
+     shape), so fireball 200, lightning_ball 200, pumpkin_mirv 150 and bats
+     250 explode as spells.json says; the skills' projectiles with a radius
+     (patriot_missile, salvo, emp_charge 110, rain_of_freedom 80) now do too.
+     *Minify* is stock's CastSelfSpeedBoost: the heal, TF_COND_HALLOWEEN_TINY
+     and TF_COND_HALLOWEEN_SPEED_BOOST (word `tiny` beside `air_dash`). The
+     TF port gained both conditions' arms (TFHalloweenConditionArms): tiny's
+     half model scale (the movement's hulls and eyes follow it), the voice
+     pitch and head scale attributes (no reader in this build), and at the
+     end the full size back with stock's unstick or death; the client sets
+     its copy of the scale from the condition (TFClientHalloweenTiny) and
+     the local tiny player's camera goes third person (HandleTaunting's
+     list); a tiny killer's kill is `spellbook_athletic`. The halloween speed
+     boost adds TF_COND_SPEED_BOOST and its three attributes, whose readers
+     now all exist (`hwn_mult_postfiredelay` in the gun's clock, and the
+     ground jump's `flJumpMod`, `mod_jump_height`, beside the air dash's).
+     *Remaining:* tiny's knockback x2 (CTFPlayer::ApplyAbsVelocityImpulse,
+     tf_player.cpp:3349) waits on a TF player-impulse rule the port lacks
+     (the sniper's brace there is carried only in the scattergun shove;
+     landed since, lane d12-summons below);
+     the head-scale and voice-pitch readers. *Summons:* spiked, not
+     contained — robots are one team by design (no team on a roster row,
+     brains pick heroes only, robot-robot sight and damage closed, no
+     lifetime), ~15 files; Skeleton Horde and Summon Monoculus stay out.
+     *Live* (unhosted, depth 1 seed 1, at ddc558af62): the blast lines read
+     bats over 250, fireball's flare burst over 200, lightning_ball 200,
+     pumpkin_mirv 150, the robots' own rockets still 146; Minify put the
+     hero in third person at half size (eye 34 above the feet, not 68),
+     and 20 s later full size and first person again; after a second load
+     of the level the bar held and Minify cast and shrank him again; zero
+     `EXCEPTION IN`; TF2 booted on ctf_2fort with zero `EXCEPTION IN`.
+   - **Lane d12-summons (2026-12-05): robots on the heroes' side.** The coordinator's rulings of 2026-12-05: a
+     summoned robot is on the heroes' side, hunts the horde's robots and the boss, is hunted by them as a hero is, hurts
+     and is hurt by the horde's robots only and never a hero; robots of one side still do not hurt one another (L26).
+     *The roster:* a row has a side (`RobotSide`; every rolled robot the horde's), and a summoned ally its summoner's
+     seat and its lifetime's end (`RobotRoster.Summon`); its home is its summoner's place, moved at each decision
+     (`Follow`), so its leash runs from his room and a bodiless ally walks after him (the far simulation, which it
+     hears nothing in); at its lifetime's end it dies (`Expire`) and its body goes back. *Bodies:* it ranks for a body
+     just after a live arena's own robots (rung 1), takes it in a hero's view (seen arriving) and is never demoted.
+     *Brains:* sight between the two sides (`HordeSideSight`: range, cone, recognition, eye-to-eye lines, 16 a tick);
+     each view's teams are its robot's own (its side RobotTeam, its foes HeroTeam), so every family fights a foe robot
+     as it fights a hero, unchanged; an ally sees no hero and hears none of the horde's sounds; a robot of the horde
+     that sees an ally calls its pack as to a contact that names no hero; a hit by a robot of the other side names it
+     (Damaged towards it). An ally's HUD names its summoner's place (`HordeHud.Follow`, twelve more recorded bytes,
+     written when he moves 32 units), its home: with nothing to fight it runs back and holds within 160 of him.
+     *The server:* a body keeps its robot's side (`RobotBody.Side`); `RobotBodies.Hit` lets a hit through between the
+     sides only (an ally takes nothing from a hero, a trap or a hero's skill); `SummonedAllyFire` refuses an ally's hit
+     on a player; robot traces pass robots of their own side only (§8.9); an ally's rocket flies for RED; an ally's
+     flame and blast burn no hero; a hero's skill does not land on an ally (the status sink's NotARobot); an ally's
+     death is no kill (`RobotKills`: no XP, no loot, no bestiary). *The primitive:* `summon` (spells.json: `template`,
+     `count`, `duration` the lifetime, `scale`, `range`) rises at the aim's mark (the teleport's landing, stepped back or aside until no robot, hero or breakable
+     stands within 120: a summons never rises inside a hull) through
+     `HordeSummons`, one cast one pack, a ring 48 apart, lent bodies at once under the teleporter sparkle, leaving
+     with it at the end. *The spells:* **Skeleton Horde** (tome_skeleton_horde): three (tf_weapon_spellbook.cpp:2149)
+     `skeleton`s for 30 s (:2061): stock's skeleton (zombie.cpp: life 50 :160, damage 30 and reach 50 :62-63, speed 300
+     :619) on the Sniper robot's body, bare-handed, its claws every second (stock 0.8-1.2, zombie_attack.cpp:236).
+     **Summon Monoculus** (tome_summon_monoculus): one `monoculus` for 8 s (eyeball_boss.cpp:34): a spell's Monoculus is
+     always enraged (eyeball_boss.h:302), volleys of three rockets (eyeball_boss_launch_rockets.cpp:28) 0.3 s apart
+     (:105), 50 each (:109), at 1100 (:112), not crits (:168), from 1500 (750 twice over), on a giant Soldier robot's
+     body. Both numbers scale with the depth's monster level as every robot's do.
+     *Divergences:* the creatures are robot bodies (stock's skeleton is a `tf_zombie` NextBot, its Monoculus a flying
+     eye); they rise at the aim's mark, not where a thrown jar bursts; an ally's lifetime follows the hero's duration
+     stats as a spell's other durations do. A lost contact is chased by side: a robot of the horde goes to look for an
+     ally it lost, an ally for a robot of the horde (the board's foes, drawn on the foes' team). *Minify's knockback:* the core gained a player impulse rule (`IPlayerImpulseRule`, folded where
+     every player impulse lands, `ServerPlayerMovement.ApplyVelocityImpulse`), and TF2 answers it with stock's
+     `CTFPlayer::ApplyAbsVelocityImpulse` (tf_player.cpp:3339-3363, `TFPlayerImpulse`): the aiming Sniper's brace
+     (moved off the scattergun's shove, where alone it was carried), the tiny player's x2 (not in a kart), the open
+     parachute's horizontal x1.5 (its MvM-bot arm deferred with the mode).
+     *Live* (unhosted, depth 1 seed 1, at e225cc1053, a listen game): both tomes read and slotted; Skeleton Horde
+     raised three RED skeletons among three spawned robots (summoned 3 of 3, 3 lent bodies), they clawed (skeleton_claw
+     fired 5) and died to the robots, no kill told for them; Summon Monoculus raised a RED giant Soldier whose rockets
+     killed four robots (a heavy 278 -> 150 -> 0, a demoman 217 -> 193 -> 47, the pyro, the soldier: kills by no
+     player) and left at tick 12681, 8 s after its summons (12147); three more skeletons left at 30 s (tick 16314,
+     bodies 5-7 back); a summons in room 13 followed its summoner into room 14 within 10 s; every hit on the hero
+     (`tf2_descent_debug_damage`) came from the horde's bodies or the world, none from an ally; Minify, then robot
+     rockets: a lane-only impulse log (not landed: TF2 declares only stock convars) read (-118.6 524.9 45) x2 -> (-237.3 1049.8 90) and three more doubled. A
+     second load (the town, then depth 1 again): a Monoculus killed a 379-life heavy in 8 s; zero `EXCEPTION IN` and
+     zero `cannot be`. (A summons cast onto a robot's own spot stood inside its hull and did not fight: fixed after,
+     the landing's clearance.) TF2 (a dedicated server) loaded ctf_2fort twice with zero `EXCEPTION IN`;
+     its one `cannot be` line is the AI experience store's (its database file in the user's data dir), no registration.
+   - **Live** (unhosted, depth 1 seed 1, at f87ae27d3f): each of the six new
+     tomes read, slotted and cast; Swarm of Bats hit a robot and stunned,
+     threw up and bled it, Overheal showed `spell_overheal_red` and shoved a
+     robot, Stealth put TF_COND_STEALTHED_USER_BUFF on, Shadow Leap moved the
+     hero, Minify put TF_COND_SPEED_BOOST and TF_COND_HALLOWEEN_SPEED_BOOST
+     on, Meteor Shower dropped 30 fireballs and killed two robots; a second
+     load of the level kept the bar and cast again; zero `EXCEPTION IN`.
 7. Appendix D's undecided rows: quests and story (2), elixirs (7), named
    uniques (10).
 8. **Waiting on the user** (2026-11-14). Ruled 2026-11-13 and gone from
@@ -1181,5 +1345,9 @@ Nothing here is done by a lane of this plan.
 9. **Robot traces pass robots** (the team rule above) for every trace a body
    makes, attacks included: a robot's rocket or bullet will not stop on
    another robot, as a teammate's does not in TF2. L12 (a robot is hurt by
-   its own blast) still holds through the blast path.
+   its own blast) still holds through the blast path. Since lane d12-summons
+   (2026-12-05) the rule is by side: a trace passes the robots of its own
+   side only, so a summoned ally's swing and shot meet the horde's robots and
+   theirs meet it, and bodies of the two sides block each other as enemies
+   do in TF2 (`RobotsPassRobots`, the motion's `SameSide`).
 

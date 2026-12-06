@@ -218,21 +218,22 @@ ledges at 96 and 224 (`DescentBossArenaTests`). Its warm fill hangs
 `MagazineFillUnderRoof` under the roof; the pilasters and the work light's
 cord follow the roof by themselves.
 
-## Level 5's maze (`MazeLevel.cs`, `Shapes/MazeShape.cs`, brief p18, M35, M36)
+## Level 5's maze (`MazeLevel.cs` over the rules module's `MazeLayout.cs`, `Shapes/MazeShape.cs`, brief p18, M35, M36)
 
 Level 5 is the one level on another kit: `RoomKit.MazeCell`, a 512 cell with the
 normal door (208 by 192, framed). Its other rooms keep their size as rooms of 2
 by 2 cells (`Parts.Seat`, `Parts.SpanCells`: the way in, the quiet lobby, the
 antechambers and the way down, each socket on its wall's first cell edge; a
 larger room may take an outline, `WithOutline`, like a room of one cell). The
-level is laid by the map generator, not the rules module's boss row
-(`DescentLevel.Lay` sends depth 5 to `MazeLevel.Plan`): the row's three rooms
+level is laid by the rules module's maze plan, not its boss row (`DescentLevel.Lay`
+sends depth 5 to `MazeLayout.Plan`, src/tf2_descent/rules/Layout, the plan the host
+replays; `MazeLevel` adds only the level file's comments and the boss's facing): the row's three rooms
 west of a 10 by 10 block whose centre 2 by 2 is the arena, one room of the
 family `arena` (doors north and south into the maze, east into the way down);
 the way down 2 by 2 east of it, its one door into the arena; every other cell
 of the block a maze room of its own, so the automap shows the maze cell by cell.
 The maze is a seeded spanning tree over the cells (randomised Kruskal) with
-`MazeLevel.Loops` loop doors between cells at least `LoopSpan` apart along the
+`MazeLayout.Loops` loop doors between cells at least `LoopSpan` apart along the
 tree; the antechamber enters it on a seeded row of its west side; leaves are its
 dead ends (M35 lifts M18 here). A maze cell is one corridor junction,
 `MazeShape.Width` (256) wide from its middle to each door, rock in its corners,

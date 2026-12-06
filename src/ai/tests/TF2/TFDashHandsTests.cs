@@ -221,4 +221,18 @@ public sealed class TFDashHandsTests
     private static TFDecider.ClassPlay? GeneralSoldier(TFDecider d, TFClass c) => c == TFClass.Soldier ? new GeneralSoldierPlay(d) : null;
 
     private sealed class GeneralSoldierPlay(TFDecider d) : TFDecider.ClassPlay(d, TFClass.Soldier);
+
+    /// <summary>
+    /// A Bonk Boy whose Scattergun was seen empty (no clip, no reserve) and has the Pistol out, a triple jump ahead: the
+    /// Atomizer still comes out (the empty primary's guard is on the primary's select alone; review r3-sct-2 finding 1).
+    /// </summary>
+    [Fact]
+    public void AnEmptyPrimaryStillLetsTheAtomizerOutForATripleJump()
+    {
+        var (f, dashes) = Scout(BonkBoy());
+        f.StepDrawn(TFField.Self(Mid, health: 125, clip: 0, reserve: 0, weapon: Scattergun, playerClass: TFClass.Scout), TFField.Ctf());
+        dashes.Dashes(f.Bot, new Tick(0), 2);
+        IntentCommand[] decides = [.. Enumerable.Range(0, 8).Select(_ => f.StepDrawn(TFField.Self(Mid, health: 125, clip: 12, reserve: 32, weapon: Pistol, playerClass: TFClass.Scout), TFField.Ctf()))];
+        Assert.Contains(decides, c => Selects(c, Atomizer));
+    }
 }

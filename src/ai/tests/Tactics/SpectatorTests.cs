@@ -194,10 +194,26 @@ public sealed class SpectatorTests
         top.Team = Observers.TeamSpectator;
         var rows = new List<ScoreRow>();
         (EntityHandle, PlayerRecord)[] all = [(top.Handle, new PlayerRecord { Kills = 30 }), (next.Handle, new PlayerRecord { Kills = 3 })];
-        CombatTap.RowsInTheGame(all, h => (int)h.Value & 0x1FFF, _ => ActorId.None, w.Engine(), rows);
+        CombatTap.RowsInTheGame(all, h => (int)h.Value & 0x1FFF, _ => ActorId.None, w.Engine(), rows, _ => 0, _ => 0);
         ScoreRow only = Assert.Single(rows);
         Assert.Equal(3, only.Frags);
         Assert.Equal(new[] { 1 }, CombatTap.Ranks(rows));
+    }
+
+    /// <summary>
+    /// Each row carries its player's team and class columns as the two readers answer them, each from its own reader (review
+    /// r5-snp3 R1: a dropped or swapped fill compiled and left every class 0).
+    /// </summary>
+    [Fact]
+    public void EachRowCarriesItsTeamAndClass()
+    {
+        var w = new SenseWorld();
+        SenseWorld.Player a = w.Add(2, default), b = w.Add(3, default);
+        var rows = new List<ScoreRow>();
+        (EntityHandle, PlayerRecord)[] all = [(a.Handle, new PlayerRecord()), (b.Handle, new PlayerRecord())];
+        CombatTap.RowsInTheGame(all, h => (int)h.Value & 0x1FFF, _ => ActorId.None, w.Engine(), rows,
+                                h => h == a.Handle ? 3 : 2, h => h == a.Handle ? 7 : 5);
+        Assert.Equal(new[] { (3, 7), (2, 5) }, rows.Select(r => (r.Team, r.Class)).ToArray());
     }
 
     /// <summary>Going and coming back each say so once; nothing is said for one who stays.</summary>

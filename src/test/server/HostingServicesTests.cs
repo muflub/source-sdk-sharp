@@ -209,7 +209,7 @@ public sealed class HostingServicesTests
         driver.PutInServer(1);
         driver.Active(1);
 
-        // The engine's changelevel, in its order (host.cpp Host_Changelevel):
+        // The engine's changelevel, in its order (Host_Changelevel):
         // InactivateClients takes each client out of the game, ClientDisconnect
         // removing its player entity, and only then does the level shut down.
         // The client comes back on the next level with the same connection.

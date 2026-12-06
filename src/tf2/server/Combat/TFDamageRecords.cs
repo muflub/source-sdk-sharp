@@ -137,17 +137,28 @@ public sealed class TFDamageRecords
     public void Note(int victim, in TFHitRecord hit, bool damager)
     {
         _last[victim] = hit;
-        if (!damager || hit.Attacker == EntityHandle.None)
+        if (damager)
+            NoteDamager(victim, hit.Attacker, hit.Time);
+    }
+
+    /// <summary>
+    /// <c>AddDamagerToHistory</c> with no hit: <paramref name="attacker"/> goes to the front of
+    /// <paramref name="victim"/>'s history at <paramref name="time"/>. The airblast's push records its Pyro this way, so a
+    /// push to the victim's death is credited to him (<c>CTFFlameThrower::DeflectPlayer</c>,
+    /// tf_weapon_flamethrower.cpp:1833-1834: "make sure we get credit for the airblast if the target falls to its death").
+    /// </summary>
+    public void NoteDamager(int victim, EntityHandle attacker, float time)
+    {
+        if (attacker == EntityHandle.None)
             return;
 
         if (!_damagers.TryGetValue(victim, out var list))
             _damagers[victim] = list = new List<(EntityHandle, float)>(HistorySlots + 1);
 
-        EntityHandle attacker = hit.Attacker;
         int at = list.FindIndex(d => d.Attacker == attacker);
         if (at >= 0)
             list.RemoveAt(at);
-        list.Insert(0, (attacker, hit.Time));
+        list.Insert(0, (attacker, time));
         if (list.Count > HistorySlots)
             list.RemoveAt(list.Count - 1);
     }

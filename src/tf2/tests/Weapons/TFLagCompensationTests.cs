@@ -327,7 +327,7 @@ public sealed class TFFlameTickLagTests
                                          Flame.Convars.Declared<TFPushbackScaleConVar>(),
                                          Flame.Convars.Declared<TFPushbackScaleVerticalConVar>(), Flame.Carriers,
                                          new TF2.Shared.Econ.AttributeHooks(), new ProjectileRig.Resupply(),
-                                         Flame.Engine, Lag, Flame.Afterburns);
+                                         Flame.Engine, Lag, Flame.Afterburns, Flame.Records, Flame.Engine, Flame.Stats);
             Swinger.Latency = 5 * LagWorld.Tick;
             Flame.Directory.Instance = Flame.Manager;
 

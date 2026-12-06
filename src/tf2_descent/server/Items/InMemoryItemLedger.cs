@@ -122,16 +122,16 @@ public sealed class InMemoryItemLedger(IGameRules rules, IHooks<IItemLedgerHook>
     public ulong PotionSeed(uint killSeq, string hero) => TF2DescentRules.Hash("ledger_potion", SessionSeed, killSeq, hero);
 
     /// <summary>A potion of the base at the depth's item level, rolled as the starting kit's are, on the floor for the hero.</summary>
-    public override async Task<DropResult> PotionDrop(string hero, string potionBase, uint killSeq, int depth, Vector position)
+    public override async Task<DropResult> PotionDrop(PotionDrop drop)
     {
-        if (!Rules.Content.ItemBases.Contains(potionBase))
+        if (!Rules.Content.ItemBases.Contains(drop.Base))
             return DropResult.Refused(LedgerRefusals.UnknownBase);
-        if (await Ensure(hero) is not { } h)
+        if (await Ensure(drop.Hero) is not { } h)
             return DropResult.Refused(LedgerRefusals.NoHero);
-        var ctx = new ItemRollContext(h.Sheet.ClassId, h.Sheet.Level, depth, Rules.LevelTable(depth).ItemLevel, 0,
-            Rules.Content.ItemSettings.ForcedBasePrefix + potionBase, "potion");
-        var item = Rules.ItemRules.Roller.Roll(ctx, PotionSeed(killSeq, hero));
-        return new DropResult(true, null, [Place(new FloorItem(NextId(), item, hero, position))]);
+        var ctx = new ItemRollContext(h.Sheet.ClassId, h.Sheet.Level, drop.Depth, Rules.LevelTable(drop.Depth).ItemLevel, 0,
+            Rules.Content.ItemSettings.ForcedBasePrefix + drop.Base, "potion");
+        var item = Rules.ItemRules.Roller.Roll(ctx, PotionSeed(drop.KillSeq, drop.Hero));
+        return new DropResult(true, null, [Place(new FloorItem(NextId(), item, drop.Hero, drop.Position))]);
     }
 
     /// <summary>

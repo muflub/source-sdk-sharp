@@ -1,6 +1,7 @@
 using SourceSharp.MapGen;
 using SourceSharp.MapGen.Descent;
 using Xunit;
+using RoomSeed = TF2.Descent.Rules.Layout.RoomSeed;
 
 namespace SourceSharp.Tests;
 

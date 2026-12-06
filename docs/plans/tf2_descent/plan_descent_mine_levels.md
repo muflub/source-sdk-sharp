@@ -1288,7 +1288,8 @@ cell (the walk is held by the doorways). Facts that pinned level 5's old row now
 that is both the arena and the way down is read as the exit: the way down stays its own room until it reads the
 family `arena` first and the exit from the `exit_down` marker. The rules module's boss row (`LevelLayout.BossRow`,
 `LargerArenaRow`) lays level 5 as one row: the host laying a level from this library would need the block
-(`MazeLevel`) in the rules module.
+(`MazeLevel`) in the rules module. (Done 2026-12-06, lane d12-hosted2: the plan is the rules module's `MazeLayout`,
+which `GenerateLayout` lays at depth 5 and MapGen's `DescentLevel.Lay` calls.)
 
 **What still reads wrong:** the maze reads half the arena's light in game, not dark (the gate's 52 holds it); the
 arena's four pillars stand close round the boss; a small grey box stands on the arena's floor at its first pack spawn

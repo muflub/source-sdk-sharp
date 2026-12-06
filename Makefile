@@ -241,8 +241,8 @@ HOST_ROOT ?= $(abspath ../source-sdk-sharp-host)
 SLN := SourceSharp.slnx
 export SS_SLN := $(SLN)
 # What `make setup` must find in $(HOST_ROOT)/bin/nupkg, else it runs host-pack.
-HOST_PACKAGES := $(HOST_ROOT)/bin/nupkg/SourceSharp.Host.Contracts.1.3.0.nupkg \
-                 $(HOST_ROOT)/bin/nupkg/SourceSharp.Host.Sdk.2.9.0.nupkg
+HOST_PACKAGES := $(HOST_ROOT)/bin/nupkg/SourceSharp.Host.Contracts.1.4.1.nupkg \
+                 $(HOST_ROOT)/bin/nupkg/SourceSharp.Host.Sdk.2.10.1.nupkg
 
 PHONY_LOADPROF := loadprof loadprof-probe
 PHONY_TESTS := managed-test managed-legs descent-test tf2-test ai-test ai-jank
@@ -262,6 +262,7 @@ help:
 	@echo "  make ai-jank [MINUTES=5]            the jank score's standard run: dm_lockdown, four bots, a scripted client, recorded and scored"
 	@echo "  make mapformats-pack                pack SourceSharp.MapFormats + MapTools (the AI's .nav3d reader and builder) in MAPTOOLS_DIR at maptools.lock"
 	@echo "  make dedicated [DEDICATED_MOD=tf2_descent] [HOSTED=1]   a dedicated server (unhosted unless HOSTED=1)"
+	@echo "  make headless|dedicated NOBUILD=1   launch the tree as built, no build first (the tools, after one build)"
 	@echo "  make join ADDR=host:port [JOIN_MOD=tf2_descent]         a client joining a server"
 	@echo "  make town                            generate and compile tf2_descent_town into the tf2_descent mod"
 	@echo "  make descent-rooms [DEPTH=n]         write and pack depth n's Descent room library (MAPTOOLS_DIR=...)"
@@ -502,12 +503,20 @@ run-debug: $(CONFIG)
 	@echo "==> it will wait for a debugger; attach with F5 in VS Code (\"Debug the game (C#)\")"
 	@cd $(GAME) && . $(GPU_OFFLOAD) && SOURCESHARP_DEBUG=1 $(LAUNCH) $(LAUNCH_MOD) $(RUN_ARGS) +map $(MAP)
 
+# NOBUILD=1 (and only 1) launches the tree as it is built, with no build first: for the
+# tools (tools/ai-scenario), which build once before a batch, so games started
+# together do not race one dotnet build (one of 16 concurrent dedicated games
+# died in GenerateRuntimeConfigurationFiles, lane r4fast) and a commit made
+# during a batch does not rebuild the next game's tree (the build stamp).
+LAUNCH_BUILD = $(if $(filter 1,$(NOBUILD)),,$(CONFIG))
+
 # Unattended: no dialogs, assertions logged rather than fatal, and in the
 # background (BACKGROUND=0 to have it take the focus).
 headless: BACKGROUND ?= 1
 headless: INSTANCE ?= 1
-headless: $(CONFIG)
+headless: $(LAUNCH_BUILD)
 	$(call require-setup,$(CONFIG))
+	$(if $(filter 1,$(NOBUILD)),@echo "==> NOBUILD=1: no build first; launching the $(CONFIG) build as it stands")
 	@mkdir -p $(RUN_TMP)
 	@echo "==> running $(MAP) from $(GAME) headless (temp dir $(RUN_TMP))"
 	@cd $(GAME) && . $(GPU_OFFLOAD) && TMPDIR=$(RUN_TMP) $(LAUNCH) $(LAUNCH_MOD) $(HEADLESS_ARGS) -toolgame +map $(MAP); \
@@ -524,11 +533,15 @@ DEDICATED_PORT  ?= 27015
 DEDICATED_ARGS  ?= -debugapi -debugapisocket -condebug -nomessagebox -nocrashdialog -assertlog +maxplayers 8 $(DEDICATED_TIMED_LOG_ARGS)
 HOST_LOCAL_FILE ?= $(HOST_ROOT)/bin/local/local-host.json
 
-dedicated: $(CONFIG)
+# tools/steam_installs.py names the role's two installs to source#
+# (SOURCESHARP_ENGINE_DIR, SOURCESHARP_EXE_DIR) from the Steam libraries on
+# disk, so the launch never asks the Steam client and boots with it stopped.
+dedicated: $(LAUNCH_BUILD)
 	$(call require-setup,$(CONFIG))
+	$(if $(filter 1,$(NOBUILD)),@echo "==> NOBUILD=1: no build first; launching the $(CONFIG) build as it stands")
 	@mkdir -p $(RUN_TMP)
 	@echo "==> dedicated $(DEDICATED_MOD) on $(DEDICATED_MAP), port $(DEDICATED_PORT)$(if $(HOSTED), hosted by $(HOST_LOCAL_FILE), unhosted)"
-	@cd $(GAME) && TMPDIR=$(RUN_TMP) $(LAUNCH) -mod $(DEDICATED_MOD) -dedicated $(DEDICATED_ARGS) -port $(DEDICATED_PORT) \
+	@cd $(GAME) && eval "$$(python3 $(CURDIR)/tools/steam_installs.py --shell --mod $(DEDICATED_MOD))" && TMPDIR=$(RUN_TMP) $(LAUNCH) -mod $(DEDICATED_MOD) -dedicated $(DEDICATED_ARGS) -port $(DEDICATED_PORT) \
 	  $(if $(HOSTED),-hostlocal $(HOST_LOCAL_FILE),-unhosted) +map $(DEDICATED_MAP); \
 	  status=$$?; rm -rf $(RUN_TMP); exit $$status
 
@@ -697,7 +710,9 @@ ai-nav:
 # (claude/nav-tf-maps): until maptools.lock carries them, MAPTOOLS_DIR=/path/to/that tree.
 # HULL=1 builds the map's hull navigation, maps/MAP.navhull, instead (plan_bots_teams_tf2_part_g
 # G.7): the one a map too tall for a .nav3d has (a jump map, found in content/tf/download/maps
-# too), and the one the loader prefers when a map has both.
+# too), and the one the loader prefers when a map has both. cp_foundry is not in the default list: its 5.99M leaves are
+# over the in-game build's ai_nav_build_max_leaves (4M), but `make ai-nav-tf MAP=cp_foundry` builds a file that loads
+# (15 s, 1.07 GB peak, tools/ai-replay navsize). Its four trigger_hurt hang over the floor: they are no death pits.
 TF_NAV_MAPS := ctf_2fort cp_granary
 
 ai-nav-tf:

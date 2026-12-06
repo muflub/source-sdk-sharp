@@ -488,7 +488,8 @@ public sealed class NavFollower
                 last = MoveKind.CrouchJump;
             }
 
-            return new MoveIntent(last, MoveSpeed.Walk, 1, Target, default, default, default, default, _graph.Cell(At).CrouchOnly, 0);
+            bool tucked = OntoTheObjective(ref last, origin);
+            return new MoveIntent(last, MoveSpeed.Walk, 1, Target, default, default, default, default, tucked, 0);
         }
 
         ReplanIfTheWayIsTaken();
@@ -539,7 +540,7 @@ public sealed class NavFollower
             _linkPhase = LinkPhase.None;
         AiVector end = link >= 0 ? LinkStart(link)
                      : _corridor[^1] == Objective ? Target with { Z = _graph.Cell(Objective).FloorZ } : _graph.Cell(_corridor[^1]).Centre;
-        PathSmoother.Funnel(_graph, _corridor, origin, end, _corners);
+        PathSmoother.Funnel(_graph, _corridor, origin, end, _corners, Class);
         // Routing round a stuck spot, the corners keep to the corridor: a
         // shortcut's straight line knows nothing of the avoided cells.
         if (_avoided.Count == 0)
@@ -1063,6 +1064,31 @@ public sealed class NavFollower
 
     /// <summary>The second presses in the air the follower has made (a double jump's one, a triple jump's two), for the facts and the counters.</summary>
     public long DashPresses { get; private set; }
+
+    /// <summary>
+    /// The last steps of a bot that can jump in the air, rising onto the objective's ledge: <see cref="Locate"/> puts it in the
+    /// ledge's cell once it is within <see cref="OnFloorReach"/> under its floor, and the objective's steps went straight
+    /// there. A double jump in flight keeps its second press (<paramref name="move"/>) and its tuck until it lands: without
+    /// them the dash went late, falling, and the feet dropped the duck's 20 u under the lip (the P7 Scout review's C6). A body
+    /// with no jump in the air (HL2MP, every class but the Scout) walks the last steps as before. Answers the crouch.
+    /// </summary>
+    private bool OntoTheObjective(ref MoveKind move, AiVector origin)
+    {
+        bool crouch = _graph.Cell(At).CrouchOnly;
+        if ((_obstacles.Reach & (JumpReach.Double | JumpReach.Triple)) == 0)
+            return crouch;
+        if (_dash != DashPhase.None)
+            move = DoubleJump(NavEdgeType.Walk, move, origin);
+        if (_tuckLeft <= 0)
+            return crouch;
+        _tuckLeft--;
+        // Under the ledge's floor is not on it: only standing on it ends the tuck.
+        if (MathF.Abs(origin.Z - _graph.Cell(At).FloorZ) < 1f && _tuckLeft < TuckMoves - TuckRise)
+            _tuckLeft = 0;
+        else
+            crouch = true;
+        return crouch;
+    }
 
     /// <summary>
     /// A <see cref="NavEdgeType.DoubleJump"/> (plan_bots_teams_tf2 C.7): the take-off is a

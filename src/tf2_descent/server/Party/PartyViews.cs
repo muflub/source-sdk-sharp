@@ -14,7 +14,7 @@ namespace TF2.Descent.Server.Party;
 /// </summary>
 [SideService(Side.Server)]
 public sealed class PartySync(IParties parties, IPartyPlayers players, IUserMessageSender sender)
-    : IPartyHook, IPlayerSpawnHook, IOrderedHook
+    : IPartyHook, IPlayerSpawnHook, IHeroJoinHook, IOrderedHook
 {
     /// <summary>In TF2 Descent's party block, after the parties' own frame.</summary>
     public const int Order = Parties.Order + 1;
@@ -41,9 +41,16 @@ public sealed class PartySync(IParties parties, IPartyPlayers players, IUserMess
     /// arrives after the others (each client comes back on its own after a level change) is
     /// on this server from now, where the others were told he was not.
     /// </summary>
-    public void OnSpawned(EntityHandle player, float now)
+    public void OnSpawned(EntityHandle player, float now) => Arrived((int)(player.EntryIndex & 0xFFFF));
+
+    /// <summary>
+    /// Hosted, a hero is no hero here until the host's join answers, which may come after his spawn: his join sends
+    /// him his party and every mate here the party again, which now names him from his slot, not his card or id.
+    /// </summary>
+    public void OnHeroJoined(int entIndex, string steamId) => Arrived(entIndex);
+
+    private void Arrived(int slot)
     {
-        int slot = (int)(player.EntryIndex & 0xFFFF);
         if (players.HeroOf(slot) is not { } hero)
             return;
         Send(slot);
@@ -140,8 +147,8 @@ public sealed class PartySync(IParties parties, IPartyPlayers players, IUserMess
 /// left or was put out (and to him, that he is out), a new leader, an invitation (to the invited
 /// hero, how to answer it, and to the leader, that it went), one declined, the party ended.
 /// </summary>
-[SideService(Side.Server)]
-public sealed class PartyNotices(IParties parties, IPartyPlayers players, ClientMessages messages) : IPartyHook, IOrderedHook
+[SideService(Side.Server, As = [typeof(IPartyDeathLine)])]
+public sealed class PartyNotices(IParties parties, IPartyPlayers players, ClientMessages messages) : IPartyHook, IOrderedHook, IPartyDeathLine
 {
     public const int Order = Parties.Order + 2;
 
@@ -155,10 +162,25 @@ public sealed class PartyNotices(IParties parties, IPartyPlayers players, Client
     public const string InviteSentToken = "#Descent_Party_InviteSent";
     public const string DeclinedToken = "#Descent_Party_Declined";
     public const string DisbandedToken = "#Descent_Party_Disbanded";
+    public const string DiedToken = "#Descent_Party_Died";
 
     /// <summary>Every token this class sends, for the language file's fact.</summary>
     public static IReadOnlyList<string> Tokens() =>
-        [JoinedToken, LeftToken, YouLeftToken, KickedToken, YouWereKickedToken, NewLeaderToken, InvitedToken, InviteSentToken, DeclinedToken, DisbandedToken];
+        [JoinedToken, LeftToken, YouLeftToken, KickedToken, YouWereKickedToken, NewLeaderToken, InvitedToken, InviteSentToken, DeclinedToken, DisbandedToken, DiedToken];
+
+    /// <summary>
+    /// The hero in <paramref name="slot"/> died (plan_descent_death §5): his party's other members on this server are
+    /// told, naming him as every party notice does (his player name here); nobody else, and not himself.
+    /// </summary>
+    public void Died(int slot, string hero)
+    {
+        if (parties.Of(hero) is not { } party)
+            return;
+        string name = players.NameOf(slot);
+        foreach (string member in party.Members)
+            if (parties.HeroOf(member) is { } mate && mate != hero && players.SlotOf(mate) is > 0 and var other)
+                messages.Notice(other, DiedToken, name);
+    }
 
     public int HookOrder => Order;
 
@@ -210,4 +232,11 @@ public sealed class PartyNotices(IParties parties, IPartyPlayers players, Client
     private string NameOf(string member) =>
         parties.HeroOf(member) is { } hero && players.SlotOf(hero) is > 0 and var slot ? players.NameOf(slot)
         : parties.Card(member)?.Name ?? member;
+}
+
+/// <summary>A hero's death told to his party (plan_descent_death §5): the hosted death screen asks it.</summary>
+public interface IPartyDeathLine
+{
+    /// <summary>The hero <paramref name="hero"/> in <paramref name="slot"/> died.</summary>
+    void Died(int slot, string hero);
 }

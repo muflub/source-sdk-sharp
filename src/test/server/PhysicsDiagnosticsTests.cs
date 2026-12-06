@@ -87,7 +87,7 @@ public class PhysWorldReportTests
 
     public PhysWorldReportTests()
     {
-        _solver = new PhysicsSolver(_world, _objects, new PhysicsSolverRules(),
+        _solver = new PhysicsSolver(_world, _objects, new PhysicsSolverRules(CollisionGroups.Shared()),
                                     new EntityPairCollisions(_world, _objects), new PhysicsPenetrationLedger(),
                                     new SolverClock(), _ => { }, new RecordingCrushes(), () => 0, _ => { });
         _objects.At(OpenSolverWorld.World).Static = true;
@@ -366,7 +366,7 @@ public class PhysicsForceToSleepTests
     {
         var world = new OpenSolverWorld();
         var objects = new FakeSolverObjects();
-        var solver = new PhysicsSolver(world, objects, new PhysicsSolverRules(),
+        var solver = new PhysicsSolver(world, objects, new PhysicsSolverRules(CollisionGroups.Shared()),
                                        new EntityPairCollisions(world, objects), new PhysicsPenetrationLedger(),
                                        new SolverClock(), _ => { }, new RecordingCrushes(), () => 0, _ => { });
         objects.At(0x30).Moveable = false;

@@ -18,6 +18,12 @@ public interface IPlayerStances
     /// the ground).
     /// </summary>
     bool OnGround(EntityHandle player);
+
+    /// <summary>
+    /// Whether the player is in water (<c>FL_INWATER</c>: a water level above none, baseplayer_shared.cpp:2014-2035): what
+    /// its own client predicts of itself (from wading at its feet up; the view's tint is level 3 only).
+    /// </summary>
+    bool InWater(EntityHandle player);
 }
 
 /// <summary><see cref="IPlayerStances"/> over a player's net state.</summary>
@@ -29,4 +35,6 @@ public sealed class PlayerStances(IEntityDirectory directory) : IPlayerStances
     public const uint FlOnGround = 1u << 0;
 
     public bool OnGround(EntityHandle player) => ((directory.Get(player) as SsPlayer)?.State.Flags & FlOnGround) is > 0;
+
+    public bool InWater(EntityHandle player) => (directory.Get(player) as SsPlayer)?.State.WaterLevel is > 0;
 }

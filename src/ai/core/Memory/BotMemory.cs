@@ -51,16 +51,34 @@ public sealed class BotMemory
         _params = p;
         World = world;
         _habits = habits;
-        Board = new Blackboard(slots);
+        Board = new Blackboard(slots) { OwnSlot = bot.Slot };
         Board.KnowItems(world.Map);
         _track = new Track[slots];
         _drawnTrack = new Track[slots];
+        _drawnTrackOf = new ActorId[slots];
     }
 
-    // An alias's tracking (ActorId.Alias), apart from the real player's in the same slot, as its row is (Blackboard.Drawn).
+    // An alias's tracking (ActorId.Alias), apart from the real player's in the same slot, as its row is: by the row's place
+    // in the board's pool of drawn rows, started again when that place holds another alias.
     private readonly Track[] _drawnTrack;
+    private readonly ActorId[] _drawnTrackOf;
+    private Track _spareTrack;
 
-    private ref Track TrackOf(ActorId id) => ref (id.IsAlias ? _drawnTrack : _track)[id.Slot];
+    private ref Track TrackOf(ActorId id)
+    {
+        if (!id.IsAlias)
+            return ref _track[id.Slot];
+        int i = Board.DrawnIndexOf(id);
+        if (i < 0)
+        {
+            _spareTrack = default;
+            return ref _spareTrack;
+        }
+
+        if (_drawnTrackOf[i] != id)
+            (_drawnTrack[i], _drawnTrackOf[i]) = (default, id);
+        return ref _drawnTrack[i];
+    }
 
     // The one working block this memory's predictors share (they step one after another on the
     // bot's own thread), made with the first of them.
@@ -144,6 +162,52 @@ public sealed class BotMemory
     public HeardCallout LastHelpCall { get; private set; }
 
     public HeardCallout LastHazardCall { get; private set; }
+
+    /// <summary>
+    /// A building the bot's own hit showed (<see cref="HitCues.Building"/>: its number over it, lane r3hit): the binding's id
+    /// for it, its type, team and level as drawn, where, and when.
+    /// </summary>
+    public readonly record struct ThingHit(int Id, int Type, int Team, int Level, AiVector At, Tick Tick);
+
+    private readonly List<ThingHit> _thingHits = new();
+
+    /// <summary>The buildings this step's hits showed (<see cref="ThingHit"/>), cleared as each step begins.</summary>
+    public IReadOnlyList<ThingHit> ThingHits => _thingHits;
+
+    /// <summary>
+    /// The last hit the bot's client showed on nobody it could see (the hit sound, a crit's sound: lane r3hit) where its own
+    /// shot landed; tick 0 for none. Who took it the bot cannot say; that someone did, there, it knows.
+    /// </summary>
+    public (AiVector At, Tick Tick) LastBlindHit { get; private set; }
+
+    /// <summary>
+    /// The hits placed (lane r4hit's counters): enemies out of sight placed by a hit on their body
+    /// (<see cref="PlacedByHit"/>), and hits nobody was seen to take placed at the bot's own blast (<see cref="LastBlindHit"/>).
+    /// </summary>
+    public int BodiesPlacedByHit { get; private set; }
+
+    public int BlindHitsPlaced { get; private set; }
+
+    // The last blind hits placed, as many as the board holds investigations: which of its investigations a hit made.
+    private readonly (AiVector At, Tick Tick)[] _blindHits = new (AiVector, Tick)[Blackboard.InvestigationCapacity];
+    private int _blindHitNext;
+
+    /// <summary>Whether <paramref name="sound"/> is the place to look into that a hit nobody was seen to take made (not a sound heard).</summary>
+    public bool FromBlindHit(in Investigation sound)
+    {
+        if (sound.Source.IsValid || sound.Kind != SoundKind.Pain)
+            return false;
+        foreach ((AiVector at, Tick tick) in _blindHits)
+        {
+            if (tick.Value > 0 && tick == sound.Tick && at == sound.Position)
+                return true;
+        }
+
+        return false;
+    }
+
+    /// <summary>How wide a hit's place narrows an unseen enemy's belief: the number floats over his body (tf_hud_account.cpp:630-639).</summary>
+    public const float HitPlaceWidth = 64f;
 
     /// <summary>A teammate the bot saw die to an enemy it also saw (B.5's Trade): the killer and when; none before one.</summary>
     public (ActorId Killer, Tick When) TradeChance { get; private set; }
@@ -249,6 +313,7 @@ public sealed class BotMemory
                 Reclassified(seen, f.Team, tick);
         }
 
+        _thingHits.Clear();
         foreach (AiEvent e in events)
             Apply(e);
         Cost?.Mark(StepPart.Events, events.Length);
@@ -260,7 +325,8 @@ public sealed class BotMemory
     public void Apply(in AiEvent e)
     {
         // The bot is not one of the actors it remembers (its own scoreboard
-        // row and kill-feed line are its HUD's, not an opponent's).
+        // row and kill-feed line are its HUD's, not an opponent's). A building
+        // line it scored is still a building the feed shows it destroyed.
         if (e.Kind == AiEventKind.ActorTeam && e.Other == Bot)
         {
             if (e.Code != Team)
@@ -268,7 +334,7 @@ public sealed class BotMemory
             return;
         }
 
-        if (e.Other == Bot && e.Kind is not (AiEventKind.Killed or AiEventKind.Damaged))
+        if (e.Other == Bot && e.Kind is not (AiEventKind.Killed or AiEventKind.Damaged or AiEventKind.BuildingDestroyed))
             return;
 
         if (e.Kind == AiEventKind.ActorSpectating)
@@ -338,6 +404,7 @@ public sealed class BotMemory
 
                 break;
             case AiEventKind.DealtDamage:
+                // A format-12 recording's hit, replayed as it was made: the health it left, which no client shows.
                 if (Board.Of(e.Other, make: true) is { } victim)
                 {
                     victim.HealthEstimate = e.Code;
@@ -348,17 +415,25 @@ public sealed class BotMemory
                             victim.UnmaskedAt = e.Tick;
                         break;
                     }
-                    victim.TimesEngaged++;
-                    TrackOf(victim.Id).HurtTick = e.Tick;
-                    TrackOf(victim.Id).Hurt = true;
-                    if (victim.EverSeen)
-                        HabitsOf(victim.Id).Engaged(Self.DistanceTo(victim.LastSeenPos));
+                    Engaged(victim, e.Tick);
                 }
 
+                break;
+            case AiEventKind.HitSeen:
+                HitSeen(in e);
                 break;
             case AiEventKind.KillFeed:
                 if (e.Killer == Bot)
                     OwnKills = (e.Tick, OwnKills.Last);
+                // A disguise the bot watched fall (ShownActors tells it under the alias): the body was a Spy's, so the name
+                // it wore is no one's death; its drawn row goes, and the name is the real player's row again (review
+                // r3-spy-3 finding 5: a dead "Bob" said the opposite of what the player saw).
+                if (e.Other.IsAlias)
+                {
+                    Board.ForgetDrawn(e.Other);
+                    break;
+                }
+
                 if (Board.Of(e.Other, make: true) is { } dead)
                 {
                     TeamKillFeed(dead, e.Killer, e.Tick);
@@ -375,6 +450,7 @@ public sealed class BotMemory
                     dead.Downed = false;
                     dead.InSight = false;
                     dead.HealthEstimate = 100;
+                    dead.HurtByBotTick = default;
                     dead.Ammo.Reset();
                     dead.Where?.Clear();
                     dead.Confidence = 0f;
@@ -383,6 +459,8 @@ public sealed class BotMemory
                         dead.Avenged(e.Tick, World.TickSeconds);
                         LastRevenge = (dead.Id, e.Tick);
                     }
+
+                    NameDied(dead);
                 }
 
                 break;
@@ -405,7 +483,13 @@ public sealed class BotMemory
                     row.Deaths = e.Code2;
                     row.Rank = (int)e.Amount;
                     row.BoardTeam = (int)e.Position.X;
-                    row.BoardClass = (int)e.Position.Y;
+                    // A class the board shows changed for a player out of sight: he changed class, so the body drawn earlier
+                    // no longer says what he is (an alias keeps what was drawn of it: the disguise is what the bot sees).
+                    int boardClass = (int)e.Position.Y;
+                    if (boardClass != 0 && boardClass != row.BoardClass && !row.Id.IsAlias && !row.InSight)
+                        row.ClassSeen = 0;
+                    row.BoardClass = boardClass;
+                    Board.ScoredName(row.Id.Slot);
                 }
 
                 break;
@@ -414,7 +498,17 @@ public sealed class BotMemory
                 break;
             case AiEventKind.ActorTeam:
                 if (Board.Of(e.Other, make: true) is { } swapped)
+                {
                     Reclassified(swapped, e.Code, e.Tick);
+                    // The name changed sides: the bodies remembered under it out of sight are on its new side (review r3-spy
+                    // finding 5); one in sight is what the bot sees.
+                    if (!swapped.Id.IsAlias)
+                    {
+                        (int team, Tick at) = (e.Code, e.Tick);
+                        Board.EachDrawnOutOfSight(swapped.Id.Slot, a => Reclassified(a, team, at));
+                    }
+                }
+
                 break;
             case AiEventKind.MatchState:
                 Board.SetTeamScore(e.Code, e.Code2);
@@ -424,7 +518,11 @@ public sealed class BotMemory
                 break;
             case AiEventKind.Nemesis:
                 if (Board.Of(e.Other, make: true) is { } marked)
+                {
                     marked.Nemesis = e.Code != 0;
+                    Board.ScoredName(marked.Id.Slot);
+                }
+
                 break;
             case AiEventKind.Callout:
                 Callout(e);
@@ -442,6 +540,7 @@ public sealed class BotMemory
                 {
                     fallen.Dead = true;
                     fallen.InSight = false;
+                    NameDied(fallen);
                 }
 
                 break;
@@ -451,6 +550,19 @@ public sealed class BotMemory
                 // if he were ever balanced onto the bot's team (review 2, G5).
                 if (Board.Of(e.Other, make: true) is { } bumped && !Foe(bumped))
                     bumped.UnmaskedAt = e.Tick;
+                break;
+            case AiEventKind.BuildingDestroyed:
+                _buildingsFed[_buildingsFedNext++ % _buildingsFed.Length] = (e.Code, e.Tick);
+                BuildingsFedCount++;
+                break;
+            case AiEventKind.SeenDisguising:
+                SeenDisguisings++;
+                // A body drawn as a teammate that the bot watched put the disguise on (stock's RealizeSpy on TF_COND_DISGUISING
+                // in sight, tf_bot_vision.cpp:419-423): a re-dress in plain sight keeps the mark it had, and an undressed Spy
+                // seen dressing is one. Not in the second after the bot's own team change, when every drawing changes at once.
+                if (Board.Of(e.Other, make: true) is { } dressing && !Foe(dressing)
+                    && !(OwnSwap.Value > 0 && Math.Abs(e.Tick - OwnSwap) * Dt < SwapSettleSeconds))
+                    dressing.UnmaskedAt = e.Tick;
                 break;
             case AiEventKind.HeroDowned:
                 if (Board.Of(e.Other, make: true) is { } hero)
@@ -479,8 +591,41 @@ public sealed class BotMemory
     /// <summary>How many teammates the bot has known to die this level (a morale's count, <see cref="AiEventKind.AllyDied"/>).</summary>
     public int AlliesLost { get; private set; }
 
+    /// <summary>
+    /// A real player's death reaches the bodies the bot remembers under his name out of sight (review r3-spy finding 5): the
+    /// board answers his slot with the body last perceived under the name, which would otherwise live on where it was seen.
+    /// One in sight is what the bot sees alive.
+    /// </summary>
+    private void NameDied(KnownActor dead)
+    {
+        if (dead.Id.IsAlias)
+            return;
+        Board.EachDrawnOutOfSight(dead.Id.Slot, a =>
+        {
+            a.Dead = true;
+            a.Where?.Clear();
+            a.Confidence = 0f;
+        });
+    }
+
+    // The buildings the bot's feed named destroyed, the latest eight: a thing id and the tick.
+    private readonly (int Thing, Tick When)[] _buildingsFed = new (int, Tick)[8];
+    private int _buildingsFedNext;
+
+    /// <summary>The buildings' lines the bot's kill feed showed, all told: a live counter.</summary>
+    public int BuildingsFedCount { get; private set; }
+
+    /// <summary>The buildings the bot's kill feed named destroyed (<see cref="AiEventKind.BuildingDestroyed"/>), the latest eight, by thing id and tick.</summary>
+    public ReadOnlySpan<(int Thing, Tick When)> BuildingsFed => _buildingsFed;
+
+    /// <summary>The disguises the bot was told it watched go on (<see cref="AiEventKind.SeenDisguising"/>): a live counter.</summary>
+    public int SeenDisguisings { get; private set; }
+
     /// <summary>When the bot's own team last changed (B.9): its role and goal end there.</summary>
     public Tick OwnSwap { get; private set; }
+
+    /// <summary>How long after the bot's own team change a drawing that changes in sight is the change of team, not a disguise put on.</summary>
+    public const float SwapSettleSeconds = 1f;
 
     /// <summary>
     /// The bot itself was moved (B.9: roster balancing, a vote's scramble): its beliefs
@@ -496,7 +641,7 @@ public sealed class BotMemory
         OwnSwap = tick;
         Board.ForgetLife();
         for (int s = 0; s < Board.Slots; s++)
-            Board.Actor(s).Where?.Clear();
+            Board.Real(s).Where?.Clear();
     }
 
     /// <summary>
@@ -537,7 +682,7 @@ public sealed class BotMemory
         }
 
         int subject = e.Code2 - 1;
-        KnownActor? about = (uint)subject < (uint)Board.Slots && Board.Actor(subject).Known ? Board.Actor(subject) : null;
+        KnownActor? about = (uint)subject < (uint)Board.Slots && Board.Real(subject).Known ? Board.Real(subject) : null;
         if (about is not null && IsFriend(about))
         {
             CalloutsDropped++;
@@ -725,6 +870,156 @@ public sealed class BotMemory
         t.AtItem = 0;
     }
 
+    /// <summary>A healed enemy's believed health rises at a heal beam's base rate (CWeaponMedigun's 24 a second, tf_weapon_medigun.cpp).</summary>
+    public const float HealBeamPerSecond = 24f;
+
+    /// <summary>An enemy unhurt by the bot and unseen this long is believed full again: he has had the time to find health.</summary>
+    public const float HealthRecoverSeconds = 10f;
+
+    /// <summary>An enemy seen this near a health pack's or a charger's spawn may have taken it.</summary>
+    public const float PackReach = 64f;
+
+    private int MaxHealthOf(KnownActor a) => World.Map.Bodies.Of(a.ClassBelieved).MaxHealth;
+
+    /// <summary>
+    /// The bot's hit showed <paramref name="amount"/> off <paramref name="a"/>: from his class's spawn health when the bot
+    /// believed him full. A number that would take him to nothing while he lives says he was healed meanwhile: his full health
+    /// less it.
+    /// </summary>
+    private void Lowered(KnownActor a, int amount, Tick tick)
+    {
+        int max = MaxHealthOf(a);
+        int from = a.HurtByBotTick.Value > 0 ? a.HealthEstimate : max;
+        int left = from - amount;
+        a.HealthEstimate = left > 0 ? left : Math.Max(1, max - amount);
+        a.HurtByBotTick = tick;
+    }
+
+    /// <summary>
+    /// What raises the health the bot believes of an enemy it hurt, each step (<paramref name="seconds"/> long): his class's
+    /// regeneration (a Medic's, doubled from 5 to 10 s after the bot's last hit, tf_player.cpp:1800-1812), a heal beam seen on
+    /// him (<see cref="HealBeamPerSecond"/>), and a while unhurt and unseen (<see cref="HealthRecoverSeconds"/>): full again.
+    /// </summary>
+    private void Recover(KnownActor a, Tick now, float seconds)
+    {
+        if (a.HurtByBotTick.Value == 0 || a.Dead)
+            return;
+        int max = MaxHealthOf(a);
+        float sinceHurt = (now - a.HurtByBotTick) * Dt;
+        float unseen = a.InSight ? 0f : (now - a.LastSeenTick) * Dt;
+        if (sinceHurt >= HealthRecoverSeconds && unseen >= HealthRecoverSeconds)
+        {
+            (a.HealthEstimate, a.HurtByBotTick, a.HealthCarry) = (max, default, 0f);
+            return;
+        }
+
+        float gain = World.Map.Bodies.Of(a.ClassBelieved).RegenPerSecond * Math.Clamp(1f + (sinceHurt - 5f) / 5f, 1f, 2f) * seconds;
+        if (a.HealedSeenTick == now)
+            gain += HealBeamPerSecond * seconds;
+        float total = a.HealthCarry + gain;
+        int whole = (int)total;
+        a.HealthCarry = total - whole;
+        a.HealthEstimate = Math.Min(max, a.HealthEstimate + whole);
+    }
+
+    /// <summary>An enemy in sight at a health pack's or a charger's spawn may have taken it: a large pack or a charger fills him, a small one a fifth, a medium half (TF2's 20.5 %, 50 %, 100 %; HL2MP's kit 25).</summary>
+    private void SeenAtHealth(KnownActor a, AiVector at)
+    {
+        if (a.HurtByBotTick.Value == 0)
+            return;
+        int max = MaxHealthOf(a);
+        foreach (ItemSpawn i in World.Map.Items)
+        {
+            if (i.Position.DistanceTo(at) > PackReach)
+                continue;
+            int gain = i.Kind switch
+            {
+                ItemKind.HealthLarge or ItemKind.Charger => max,
+                ItemKind.HealthMedium => max / 2,
+                ItemKind.HealthSmall => (int)(max * 0.205f),
+                ItemKind.Health => 25,
+                _ => 0,
+            };
+            a.HealthEstimate = Math.Min(max, a.HealthEstimate + gain);
+        }
+    }
+
+    /// <summary>The bot's own hit landed on <paramref name="victim"/>, an enemy: one more engagement, and its track hurt.</summary>
+    private void Engaged(KnownActor victim, Tick tick)
+    {
+        victim.TimesEngaged++;
+        TrackOf(victim.Id).HurtTick = tick;
+        TrackOf(victim.Id).Hurt = true;
+        if (victim.EverSeen)
+            HabitsOf(victim.Id).Engaged(Self.DistanceTo(victim.LastSeenPos));
+    }
+
+    /// <summary>
+    /// What the bot's client showed of its own hit (<see cref="AiEventKind.HitSeen"/>, lane r3hit). On a body it was shown:
+    /// a teammate's set alight with friendly fire off is a Spy's (no teammate's body burns; no blood shows on a disguise, stock); an
+    /// enemy's is an engagement, and its number comes off the health the bot believes he has, the only way it learns that
+    /// health (a client shows an enemy's only to his healer and under the crosshair). An enemy out of sight is placed where
+    /// it showed, sure (<see cref="PlacedByHit"/>). A hit on nobody seen is somewhere to look and to fire again
+    /// (<see cref="LastBlindHit"/>); a building's is kept for the step (<see cref="ThingHits"/>).
+    /// </summary>
+    private void HitSeen(in AiEvent e)
+    {
+        HitCues cues = e.Cues;
+        bool placed = (cues & HitCues.Placed) != 0;
+        if ((cues & HitCues.Building) != 0)
+        {
+            if (placed)
+                _thingHits.Add(new ThingHit(e.Code2, (int)e.Velocity.X, (int)e.Velocity.Y, (int)e.Velocity.Z, e.Position, e.Tick));
+            return;
+        }
+
+        if (!e.Other.IsValid)
+        {
+            if (placed)
+            {
+                LastBlindHit = (e.Position, e.Tick);
+                BlindHitsPlaced++;
+                _blindHits[_blindHitNext] = LastBlindHit;
+                _blindHitNext = (_blindHitNext + 1) % _blindHits.Length;
+                // Someone took it there: a place to look into, as a cry of pain heard there is.
+                Board.Investigate(new Investigation(e.Position, 1f, e.Tick, SoundKind.Pain, ActorId.None), e.Tick, Dt);
+            }
+
+            return;
+        }
+
+        if (Board.Of(e.Other, make: true) is not { } victim)
+            return;
+        if (!Foe(victim))
+        {
+            if ((cues & HitCues.Burned) != 0 && !FriendlyFireOn)
+                victim.UnmaskedAt = e.Tick;
+            return;
+        }
+
+        // The number, or HL2MP's known damage on a body the bot saw it mark.
+        if ((cues & HitCues.Number) != 0 || ((cues & HitCues.Bled) != 0 && e.Amount > 0f))
+            Lowered(victim, (int)e.Amount, e.Tick);
+        Engaged(victim, e.Tick);
+        if (placed && !victim.InSight)
+            PlacedByHit(victim, e.Position, e.Tick);
+    }
+
+    /// <summary>
+    /// An enemy out of sight placed by the bot's own hit: there now, his belief narrowed round it. The step's decay makes him
+    /// sure again: his last perception is the hit (<see cref="KnownActor.LastPerceivedTick"/>).
+    /// </summary>
+    private void PlacedByHit(KnownActor a, AiVector at, Tick tick)
+    {
+        // The hit hurt him, so he lives: whatever the bot last knew (a kill feed's line follows a killing hit and says so again).
+        a.Dead = false;
+        BodiesPlacedByHit++;
+        a.LastHitPos = at;
+        a.LastHitTick = tick;
+        a.LastKnownCell = CellAt(at);
+        Belief(a, a.LastKnownCell)?.Heard(a.LastKnownCell, HitPlaceWidth);
+    }
+
     private void Heard(in AiEvent e)
     {
         var kind = (SoundKind)e.Code;
@@ -857,6 +1152,10 @@ public sealed class BotMemory
             a.InSight = true;
             a.Dead = false;
             a.ClassSeen = f.Class;
+            // A body drawn as a teammate under the bot's own name is a Spy, certain (the Spy research's first cue; plan
+            // :636-656): a player who sees his own name over another's head knows.
+            if (a.Id.IsAlias && a.Id.Slot == Bot.Slot && a.UnmaskedAt.Value == 0 && !Foe(a))
+                a.UnmaskedAt = view.Tick;
             Seen(a, f.Origin, f.Velocity, view.Tick);
             if (f.WeaponSeen != a.WeaponSeen && f.WeaponSeen >= 0)
             {
@@ -867,6 +1166,9 @@ public sealed class BotMemory
 
             if (!Foe(a))
                 continue;
+            if ((f.Conditions & ActorConditions.Healed) != 0)
+                a.HealedSeenTick = view.Tick;
+            SeenAtHealth(a, f.Origin);
             ref Track t = ref TrackOf(a.Id);
             if (!t.ContactJudged && (view.Tick - t.ContactTick) * Dt >= ContactSeconds)
             {
@@ -881,7 +1183,7 @@ public sealed class BotMemory
     {
         for (int s = 0; s < Board.Slots; s++)
         {
-            KnownActor a = Board.Actor(s);
+            KnownActor a = Board.Real(s);
             if (a.Known && a.Ammo.Known && Facts(a.Ammo.Weapon, out WeaponFacts f) && !a.InSight)
                 a.Ammo.Advance(f, now, Dt, InHearing(a, now));
             else if (a.Known && a.Ammo.Known && Facts(a.Ammo.Weapon, out WeaponFacts g) && a.Ammo.ReloadInProgress)
@@ -895,7 +1197,7 @@ public sealed class BotMemory
             int hops = 0;
             for (int s = 0; s < Board.Slots; s++)
             {
-                KnownActor a = Board.Actor(s);
+                KnownActor a = Board.Real(s);
                 if (a.Known && !a.InSight && !a.Dead && a.Where is { Active: true } where)
                     hops += where.Step(step, OpponentSpeed(a), TryHabits(a.Id, out OpponentHabits? h) ? h!.Route : []);
             }
@@ -909,9 +1211,11 @@ public sealed class BotMemory
             float seconds = (now - _lastAdvance) * Dt;
             for (int s = 0; s < Board.Slots; s++)
             {
-                KnownActor a = Board.Actor(s);
+                KnownActor a = Board.Real(s);
                 if (a.Known && TryHabits(a.Id, out OpponentHabits? h))
                     h!.Decay(seconds, _params.HabitHalfLifeSeconds);
+                if (a.Known)
+                    Recover(a, now, seconds);
             }
         }
 

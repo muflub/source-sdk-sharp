@@ -127,13 +127,15 @@ public sealed class TFActorFactsTests
     [InlineData(TFCond.Blastjumping, "BlastJumping")]
     [InlineData(TFCond.Rocketpack, "Rocketpack")]
     [InlineData(TFCond.Zoomed, "Zoomed")]
+    [InlineData(TFCond.Aiming, "Aiming")]
+    [InlineData(TFCond.ShieldCharge, "ShieldCharging")]
     public void AConditionAHitReadsRidesTheFacts(TFCond cond, string field)
     {
-        string[] fields = ["Milked", "Gassed", "MarkedForDeath", "BlastJumping", "Rocketpack", "Zoomed"];
+        string[] fields = ["Milked", "Gassed", "MarkedForDeath", "BlastJumping", "Rocketpack", "Zoomed", "Aiming", "ShieldCharging"];
         bool[] Read(SpyRig r)
         {
             Assert.True(SpyService(r).TryRead(SpyRig.Spy.EntryIndex, out TFActorFacts f));
-            return [f.Milked, f.Gassed, f.MarkedForDeath, f.BlastJumping, f.Rocketpack, f.Zoomed];
+            return [f.Milked, f.Gassed, f.MarkedForDeath, f.BlastJumping, f.Rocketpack, f.Zoomed, f.Aiming, f.ShieldCharging];
         }
 
         var rig = new SpyRig();

@@ -17,8 +17,14 @@ public static class HordeWeapons
     /// <summary>HO13: each boss fights with an attack row of its own (Sir Nukesalot's cannon, Major Crits' rockets, Captain Punch's fists), and the Tank rides its track.</summary>
     public const int NukeCannon = 12, CritRockets = 13, BossFists = 14, TankTrack = 15;
 
+    /// <summary>
+    /// 8.6: the heroes' summoned allies fight with rows of their own, stock's numbers on the families' deciders: the
+    /// skeleton's claws (the melee family's rusher) and the Monoculus' rocket volleys (the rocket family's soldier).
+    /// </summary>
+    public const int SkeletonClaw = 16, MonoculusRockets = 17;
+
     /// <summary>Family numbers in use, and one for none: 0 to <see cref="Count"/> - 1.</summary>
-    public const int Count = 16;
+    public const int Count = 18;
 
     /// <summary>The family number of robot_attacks.json's row <paramref name="family"/> (a template's <c>Attack</c>); <see cref="None"/> for one the table does not know.</summary>
     public static int Of(string? family) => family switch
@@ -38,6 +44,8 @@ public static class HordeWeapons
         "crit_rockets" => CritRockets,
         "boss_fists" => BossFists,
         "tank_track" => TankTrack,
+        "skeleton_claw" => SkeletonClaw,
+        "monoculus_rockets" => MonoculusRockets,
         _ => None,
     };
 
@@ -59,6 +67,8 @@ public static class HordeWeapons
         CritRockets => 640f,
         BossFists => 64f,
         TankTrack => 0f,
+        SkeletonClaw => 64f,
+        MonoculusRockets => 1500f,   // stock's enraged Monoculus fires from tf_eyeball_boss_attack_range 750 twice over (eyeball_boss_approach_target.cpp)
         _ => 256f,
     };
 
@@ -80,6 +90,8 @@ public static class HordeWeapons
         CritRockets => "crit_rockets",
         BossFists => "boss_fists",
         TankTrack => "tank_track",
+        SkeletonClaw => "skeleton_claw",
+        MonoculusRockets => "monoculus_rockets",
         _ => "no family",
     };
 }

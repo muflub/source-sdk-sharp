@@ -44,7 +44,7 @@ namespace SourceSharp.Ai.TF2.Nav;
 /// (<see cref="TFNavProfile.HazardFor(EntityHandle, int, NavGraph, NavObstacleState)"/>).
 /// </summary>
 [SideService(Side.Server)]
-public sealed class TFRouteVariation(TFObjectiveFeed objectives)
+public sealed class TFRouteVariation(TFObjectiveFeed objectives, SourceSharp.Ai.Server.Senses.AiLockstepConVar? lockstep = null)
 {
     /// <summary>The most a step costs over its own under a field: the ruling's 1.15 times (raised from 1.1, 2026-11-20).</summary>
     public const float MaxExtra = 0.15f;
@@ -95,6 +95,9 @@ public sealed class TFRouteVariation(TFObjectiveFeed objectives)
 
         public int Choice { get; set; } = -1;
 
+        /// <summary>Whether <see cref="Choice"/> was drawn as a flanker's.</summary>
+        public bool DrewFlank { get; set; }
+
         public NavCellHazard? Composed { get; set; }
 
         public NavCellHazard? Team { get; set; }
@@ -119,6 +122,9 @@ public sealed class TFRouteVariation(TFObjectiveFeed objectives)
     /// <summary>How many fields have been composed: one a bot a life and goal (and one when the team's hazard is republished).</summary>
     public int Composes { get; private set; }
 
+    /// <summary>Asks that waited for their goal's corridors under <c>ai_lockstep 1</c>.</summary>
+    public int LockstepWaits { get; private set; }
+
     /// <summary>
     /// Seats <paramref name="all"/>, the bots now: a bot already in its slot keeps whether it has a field (the switch,
     /// <paramref name="on"/>, is read for bots added afterwards); a new one starts its lives again.
@@ -141,6 +147,8 @@ public sealed class TFRouteVariation(TFObjectiveFeed objectives)
                 {
                     _numbers[slot] = 0;
                     _lives[slot] = null;
+                    // A new bot in the slot answers for itself: the last one's flank answer is not its.
+                    (_flanks[slot], _flankLife[slot]) = (false, 0);
                     _alive[slot] = false;
                 }
             }
@@ -168,6 +176,39 @@ public sealed class TFRouteVariation(TFObjectiveFeed objectives)
 
         _alive[slot] = alive;
     }
+
+    private readonly bool[] _flanks = new bool[VisionPass.Slots];
+    private readonly int[] _flankLife = new int[VisionPass.Slots];
+    private volatile bool _flankReads;
+
+    /// <summary>
+    /// Tells the variation <paramref name="slot"/>'s bot's class play has said, in the life it is in now, whether it flanks
+    /// (its <c>Flanks</c>: the Demoman's knights): a flanker's life takes a way other than the shortest, the one fewest
+    /// teammates are on (<see cref="Choose"/>). The answer is the life's own: a later life draws on its own answer, and a
+    /// life that drew before an answer that differs (a kit changed mid-life, or no reads) draws again at its next ask.
+    /// </summary>
+    public void Flanks(int slot, bool flanks)
+    {
+        if ((uint)slot >= (uint)_flanks.Length)
+            return;
+        lock (_gate)
+        {
+            (_flanks[slot], _flankLife[slot]) = (flanks, _numbers[slot]);
+            if (_lives[slot] is { Choice: >= 0 } life && life.DrewFlank != flanks)
+            {
+                // Drawn again at the next ask; its old taking is no teammate's to count.
+                life.Set?.Taken.RemoveAll(t => t.Slot == slot && t.Life == life.Number);
+                (life.Choice, life.Composed) = (-1, null);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Says the bots' class plays are read for <see cref="Flanks"/> (TFRouteLives does, each frame): from then on a life's corridor
+    /// is drawn only once its own answer has come, so a class change between lives (a knight who comes back as a Soldier)
+    /// never draws the new life on the old life's answer. With no reads (the variation alone), every life draws at once.
+    /// </summary>
+    public void ReadFlanks() => _flankReads = true;
 
     /// <summary>The life <paramref name="slot"/>'s bot is in: 0 before its first, then one more each time it comes back.</summary>
     public int LifeOf(int slot) => (uint)slot < (uint)_numbers.Length ? Volatile.Read(ref _numbers[slot]) : 0;
@@ -206,12 +247,26 @@ public sealed class TFRouteVariation(TFObjectiveFeed objectives)
             if (life.GoalId != goalId || (life.Set is { } old && old.GraphHash != graph.Hash))
                 (life.GoalId, life.Set, life.Choice, life.Composed) = (goalId, null, -1, null);
             life.Set ??= SetFor(team, goalId, goalAt, start, graph, obstacles);
+            // In lockstep (ai_lockstep 1) the corridors being found are waited for: whether a life takes its corridor from its
+            // first ask is then not the wall clock's (a timescaled server's ticks outrun the search).
+            if (lockstep is { Value: true } && !life.Set.Ready)
+            {
+                LockstepWaits++;
+                ((IAsyncResult)life.Set.Work).AsyncWaitHandle.WaitOne();
+            }
+
             if (!life.Set.Ready || life.Set.Corridors is not { Count: >= 2 } corridors)
                 return minded;
             if (life.Choice < 0)
             {
-                int[] taken = TakenBy(life.Set, slot, corridors);
-                life.Choice = Choose(corridors, AiRandom.SeedFor(SeedOf(table[slot].SeedIndex, life.Number), goalId), table[slot].Teamwork, taken);
+                bool answered = _flankLife[slot] == life.Number;
+                if (_flankReads && !answered)
+                    return minded;   // drawn at a later ask, once this life's class play has said whether it flanks
+                bool flank = answered && _flanks[slot];
+                int[] taken = flank ? OnBy(life.Set, slot, corridors) : TakenBy(life.Set, slot, corridors);
+                life.Choice = Choose(corridors, AiRandom.SeedFor(SeedOf(table[slot].SeedIndex, life.Number), goalId), flank ? 0f : table[slot].Teamwork, taken,
+                                     flank);
+                life.DrewFlank = flank;
                 life.Set.Taken.Add((slot, life.Number, life.Choice, _now + corridors[life.Choice].Seconds));
                 if (_draws.Count >= DrawsKept)
                     _draws.RemoveAt(0);
@@ -252,6 +307,20 @@ public sealed class TFRouteVariation(TFObjectiveFeed objectives)
         }
 
         return taken;
+    }
+
+    /// <summary>How many teammates' lives are on each corridor now, whenever they took it (a flanker keeps off every one).</summary>
+    private int[] OnBy(CorridorSet set, int slot, IReadOnlyList<RouteCorridor> corridors)
+    {
+        set.Taken.RemoveAll(t => t.Arrival < _now - TogetherSeconds || _lives[t.Slot]?.Number != t.Life);
+        var on = new int[corridors.Count];
+        foreach ((int other, int _, int corridor, double _) in set.Taken)
+        {
+            if (other != slot && corridor < on.Length)
+                on[corridor]++;
+        }
+
+        return on;
     }
 
     /// <summary>The corridors of <paramref name="team"/> to its goal from near <paramref name="start"/>: found already, or set to be found now on a worker.</summary>
@@ -333,9 +402,9 @@ public sealed class TFRouteVariation(TFObjectiveFeed objectives)
     /// <paramref name="teamwork"/> (0 to 1), with <paramref name="taken"/> teammates arriving with it on each (none: alone):
     /// it takes one of the least taken (with any free, a free one), each one's chance e^(-k · (its cost over the shortest's
     /// − 1)), k being <see cref="Steep"/> times (1 + <see cref="TeamworkSteep"/> · teamwork). Alone, the draw is the lone
-    /// bot's whatever the counts' absence.
+    /// bot's whatever the counts' absence. A <paramref name="flank"/>er never takes the shortest when there is another.
     /// </summary>
-    public static int Choose(IReadOnlyList<RouteCorridor> corridors, ulong seed, float teamwork, IReadOnlyList<int>? taken = null)
+    public static int Choose(IReadOnlyList<RouteCorridor> corridors, ulong seed, float teamwork, IReadOnlyList<int>? taken = null, bool flank = false)
     {
         ArgumentNullException.ThrowIfNull(corridors);
         if (corridors.Count == 0)
@@ -344,7 +413,11 @@ public sealed class TFRouteVariation(TFObjectiveFeed objectives)
             throw new ArgumentException($"{taken.Count} counts for {corridors.Count} corridors", nameof(taken));
         float k = Steep * (1f + (TeamworkSteep * Math.Clamp(teamwork, 0f, 1f)));
         int least = taken is null ? 0 : taken.Min();
-        float[] weights = [.. corridors.Select((c, i) => taken is not null && taken[i] > least ? 0f : MathF.Exp(-k * (c.Ratio - 1f)))];
+        float shortest = corridors.Min(c => c.Ratio);
+        bool skip = flank && corridors.Count >= 2;
+        if (skip && taken is not null)
+            least = taken.Where((_, i) => corridors[i].Ratio > shortest).DefaultIfEmpty(least).Min();
+        float[] weights = [.. corridors.Select((c, i) => (taken is not null && taken[i] > least) || (skip && c.Ratio <= shortest) ? 0f : MathF.Exp(-k * (c.Ratio - 1f)))];
         float draw = new AiRandom(seed).NextFloat() * weights.Sum();
         for (int i = 0; i < weights.Length; i++)
         {
@@ -405,7 +478,8 @@ public sealed class TFRouteVariation(TFObjectiveFeed objectives)
 /// navigation.
 /// </summary>
 [SideService(Side.Server)]
-public sealed class TFRouteLives(AiBots bots, IEnginePlayers players, TFRouteVariation variation, TFFeelSwitchConVars feel, IEngineEnvironment environment)
+public sealed class TFRouteLives(AiBots bots, IEnginePlayers players, TFRouteVariation variation, TFFeelSwitchConVars feel, IEngineEnvironment environment,
+                                 ServerAiSession ai)
     : IFrameLifecycle
 {
     private int _botsVersion = -1;
@@ -423,10 +497,16 @@ public sealed class TFRouteLives(AiBots bots, IEnginePlayers players, TFRouteVar
             variation.Seat(bots.Bots, feel.Read().Routes);
         }
 
+        variation.ReadFlanks();
         foreach (AiBot b in bots.Bots)
         {
             EntityHandle p = bots.Applier.PlayerOf(b.Id);
             variation.Note(b.Id.Slot, p != EntityHandle.None && players.IsAlive(p));
+            // Whether its class play flanks (the Demoman's knights), read from its brain as the routes' other readers do, and
+            // only once the brain has decided alive in this life (its class play is this life's): -1 until then.
+            if (ai.Session.TryReadBrain(b.Id.Slot, br => br.Decider is Trees.TFDecider { AliveDecided: true } d ? (d.Flanks ? 1 : 0) : -1, out int flanks)
+                && flanks >= 0)
+                variation.Flanks(b.Id.Slot, flanks == 1);
         }
     }
 }

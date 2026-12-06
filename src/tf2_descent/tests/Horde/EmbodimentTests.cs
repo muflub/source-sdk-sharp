@@ -375,6 +375,63 @@ public sealed class EmbodimentTests
     }
 
     //-------------------------------------------------------------------------
+    // A live boss's arena ranks first (the coordinator's ruling of 2026-12-05, R3)
+    //-------------------------------------------------------------------------
+
+    /// <summary>
+    /// A hero in the boss's arena (room 2) with a pool of <paramref name="poolBodies"/>: Y, a robot from
+    /// outside (the lowest row whose home is not the arena), standing in the arena with the hero, and two
+    /// adds the boss called, at home in the arena (later rows than Y). Everyone else but the boss is dead.
+    /// </summary>
+    private static (HordeRig Rig, int Y, int A1, int A2) AddsAndAnOutsider(int poolBodies)
+    {
+        var rig = BossLevel(poolBodies);
+        var r = rig.Roster;
+        int y = Enumerable.Range(0, r.Count).First(i => !r.IsBoss(i) && r.HomeRoom(i) != 2);
+        rig.Place(y, 2);
+        int a1 = r.Add(r.Template(y), null, 2, new PackMarker(At(1100, 100), 0), 11).Index;
+        int a2 = r.Add(r.Template(y), null, 2, new PackMarker(At(1200, 100), 0), 12, joinLastPack: true).Index;
+        rig.KillAllBut(0, y, a1, a2);
+        rig.HeroIn(2);
+        Assert.True(y < a1 && y < a2, "the outsider is the lower row, so the row alone would put it first");
+        return (rig, y, a1, a2);
+    }
+
+    [Fact]
+    public void A_live_bosss_adds_take_a_short_pool_before_an_outsider_in_the_heros_room()
+    {
+        var (rig, _, a1, a2) = AddsAndAnOutsider(2);
+
+        rig.Decide();
+
+        Assert.Equal([a1, a2], rig.Promoted().Where(i => i != 0).ToArray());
+    }
+
+    [Fact]
+    public void Once_the_boss_is_dead_an_outsider_in_the_heros_room_ranks_with_its_adds_by_row()
+    {
+        var (rig, y, a1, _) = AddsAndAnOutsider(2);
+        rig.Roster.Hurt(0, 1e12);
+
+        rig.Decide();
+
+        Assert.Equal([y, a1], rig.Promoted());
+    }
+
+    [Fact]
+    public void A_live_bosss_add_takes_an_unseen_outsiders_body_under_pressure()
+    {
+        var (rig, y, a1, a2) = AddsAndAnOutsider(1);
+        rig.Roster.Hurt(a2, 1e12);
+        rig.Embody(y, 1);
+
+        rig.Decide();
+
+        Assert.Equal([y], rig.Demoted());
+        Assert.Contains(a1, rig.Promoted());
+    }
+
+    //-------------------------------------------------------------------------
     // Death and sleep
     //-------------------------------------------------------------------------
 

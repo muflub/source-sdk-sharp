@@ -37,7 +37,7 @@ public sealed class RobotAttackRulesTests
     {
         var attacks = Rules.Content.Robots.Rows.Select(r => r.Attack).Distinct().ToList();
 
-        Assert.Equal(14, attacks.Count);   // HO13: the three bosses' rows and the Tank's; no robot holds the bare melee row now
+        Assert.Equal(16, attacks.Count);   // HO13: the three bosses' rows and the Tank's; 8.6: the skeleton's claws and the Monoculus' rockets; no robot holds the bare melee row now
         Assert.All(Rules.Content.Robots.Rows, t => Assert.Equal(t.Attack, Rules.Attacks.Of(t).Id));
     }
 

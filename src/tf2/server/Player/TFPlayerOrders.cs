@@ -71,6 +71,9 @@ public static class TFPlayerOrders
     /// <summary>The condition effect arms: the add and removal arms of stock's <c>OnConditionAdded</c>/<c>OnConditionRemoved</c> (<see cref="TFPlayerConditionEffectArms"/>). It runs in its own chain, so nothing orders it against the death walk; it took <c>+98</c>, the first free value, after <c>DeathRespawnOverride</c> landed on <c>+97</c>.</summary>
     public const int ConditionEffectArms = Band + 98;
 
+    /// <summary>The spellbook's two self conditions' server arms (<see cref="TFHalloweenConditionArms"/>), in the condition chain beside <see cref="ConditionEffectArms"/>, on the free +86.</summary>
+    public const int HalloweenConditionArms = Band + 86;
+
     /// <summary>
     /// The steak's taunt-end switch to the melee (<see cref="TFSteakMeleeSwitch"/>): a
     /// condition hook in its own chain beside <see cref="ConditionEffectArms"/>, on
@@ -201,4 +204,7 @@ public static class TFPlayerOrders
 
     /// <summary>The eye angles each frame sends (<see cref="TFEyeAngles"/>): its frame slot.</summary>
     public const int EyeAngles = Band + 150;
+
+    /// <summary>The player impulse rule (<see cref="TFPlayerImpulse"/>): its place in the core's fold.</summary>
+    public const int Impulse = Band + 151;
 }

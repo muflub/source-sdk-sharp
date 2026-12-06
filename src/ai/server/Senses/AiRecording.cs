@@ -180,22 +180,26 @@ public sealed class AiRecordCommand(ServerAiSession ai, VisionPass vision, IEngi
         log.Warning("[SourceSharp/Ai] usage: ai_record human | start [path] [tag] | stop\n");
     }
 
-    /// <summary>A recording's anonymiser: every person (a human's actor, <see cref="ActorDirectory.HumanSerialBit"/>) by a random serial.</summary>
+    /// <summary>
+    /// A recording's anonymiser: every person (a human's actor, <see cref="ActorDirectory.HumanSerialBit"/>) by a random
+    /// serial. Not an alias in a person's name (it carries his mark, ShownActors.ShownAs): its serial is a disguise's count,
+    /// nothing of the person's, and the anonymiser's draw would drop its alias mark, so a replay would take it for him.
+    /// </summary>
     public static ActorAnonymiser Anonymiser(ulong seed)
-        => new(id => (id.Serial & ActorDirectory.HumanSerialBit) != 0, ActorDirectory.HumanSerialBit, seed);
+        => new(id => id.Serial > 0 && (id.Serial & ActorDirectory.HumanSerialBit) != 0, ActorDirectory.HumanSerialBit, seed);
 }
 
 /// <summary>
-/// <c>ai_bot_act &lt;name&gt; fire &lt;seconds&gt; | reload | select &lt;slot&gt;</c>:
+/// <c>ai_bot_act &lt;name&gt; fire &lt;seconds&gt; | hold &lt;seconds&gt; | reload | select &lt;slot&gt; [x y z]</c>:
 /// a scripted action through the bot's command path (the scenario harness's
-/// "human", §6.6), holding where it stands and looks.
+/// "human", §6.6), holding where it stands and looks, or looking at x y z.
 /// </summary>
-[ConCommand("ai_bot_act", Help = "ai_bot_act <name> fire <seconds> | hold <seconds> | reload | select <slot>: a scripted action", Flags = ConVarFlags.Cheat)]
+[ConCommand("ai_bot_act", Help = "ai_bot_act <name> fire <seconds> | hold <seconds> | reload | select <slot> [x y z]: a scripted action, looking where the bot looks or at x y z", Flags = ConVarFlags.Cheat)]
 public sealed class AiBotActCommand(AiBots bots, ILog log)
 {
     private IEnumerable<string> BotNames() => bots.Bots.Select(b => b.Name);
 
-    public void Execute([Complete(From = nameof(BotNames))] string name, Act act, float? amount = null)
+    public void Execute([Complete(From = nameof(BotNames))] string name, Act act, float? amount = null, float? x = null, float? y = null, float? z = null)
     {
         float seconds = amount ?? 0f;
         int slot = (int)seconds;
@@ -209,11 +213,12 @@ public sealed class AiBotActCommand(AiBots bots, ILog log)
         };
         if (kind is not { } k)
         {
-            log.Warning("[SourceSharp/Ai] usage: ai_bot_act <name> fire <seconds> | hold <seconds> | reload | select <slot>\n");
+            log.Warning("[SourceSharp/Ai] usage: ai_bot_act <name> fire <seconds> | hold <seconds> | reload | select <slot> [x y z]\n");
             return;
         }
 
-        if (bots.Act(name, k, seconds, slot) is { } refusal)
+        AiVector? at = x is { } ax && y is { } ay && z is { } az ? new AiVector(ax, ay, az) : null;
+        if (bots.Act(name, k, seconds, slot, at) is { } refusal)
             log.Warning($"[SourceSharp/Ai] ai_bot_act refused: {refusal}\n");
     }
 

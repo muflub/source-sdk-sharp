@@ -341,7 +341,7 @@ public sealed class ItemSchemaTests
         Assert.NotNull(schema.Item(13));
         Assert.Single(files.Reads);
         Assert.Equal(41, schema.Stats!.Items);
-        Assert.Contains(log.Lines, l => !l.Warning && l.Text.Contains("41 items, 30 attributes, 29 prefabs, 36 base items"));
+        Assert.Contains(log.Lines, l => !l.Warning && l.Text.Contains("41 items, 35 attributes, 29 prefabs, 36 base items"));
     }
 
     [Fact]

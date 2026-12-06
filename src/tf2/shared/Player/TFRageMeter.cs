@@ -44,6 +44,11 @@ public static class TFRageMeter
     /// with that mode).</summary>
     public const float BurnDamageDivisor = 3f;
 
+    /// <summary>The burn arm's divisor when the victim is not a player:
+    /// <c>CTFBaseBoss::OnTakeDamage</c> passes <c>30.f</c>
+    /// (player_vs_environment/tf_base_boss.cpp:458).</summary>
+    public const float BossBurnDamageDivisor = 30f;
+
     /// <summary>The pyro rage's slot in <c>g_RageBuffTypes</c>
     /// (tf_shareddefs.h:2767, the Phlogistinator's <c>set_buff_type</c>): the
     /// only flag <c>kRageBuffFlag_OnBurnDamageDealt</c> names, the crit-boost
@@ -140,9 +145,12 @@ public static class TFRageMeter
     /// <see cref="GainOnDamageDealt"/>, the burn arm's divisor over the
     /// <see cref="BurnBuffScale"/> (tf_player.cpp:9730-9735 — the caller's
     /// <c>DMG_BURN | DMG_PLASMA</c> test is the damage layer's). The drain
-    /// refuses and the cap holds as the dealt arm's do.
+    /// refuses and the cap holds as the dealt arm's do. The divisor is the
+    /// caller's: a player victim's 3, a boss victim's
+    /// <see cref="BossBurnDamageDivisor"/>.
     /// </summary>
-    public static void GainOnBurnDamage(TFPlayerNetState player, float damage, float givingScale, int buffType)
+    public static void GainOnBurnDamage(TFPlayerNetState player, float damage, float givingScale, int buffType,
+                                        float divisor = BurnDamageDivisor)
     {
         float scale = BurnBuffScale(buffType);
         if (scale <= 0f)
@@ -151,6 +159,6 @@ public static class TFRageMeter
         if (player.RageDraining)
             return;
 
-        player.RageMeter = Math.Min(FullMeter, player.RageMeter + scale * ((damage * givingScale) / BurnDamageDivisor));
+        player.RageMeter = Math.Min(FullMeter, player.RageMeter + scale * ((damage * givingScale) / divisor));
     }
 }

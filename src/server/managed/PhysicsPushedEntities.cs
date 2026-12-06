@@ -80,11 +80,14 @@ public sealed class PhysicsPushedEntities
 
     private readonly IPushWorld _world;
     private readonly ILog _log;
+    private readonly CollisionGroups _groups;
 
-    public PhysicsPushedEntities(IPushWorld world, ILog log)
+    /// <param name="groups">The side's collision-group matrix (the game rules' ShouldCollide).</param>
+    public PhysicsPushedEntities(IPushWorld world, ILog log, CollisionGroups groups)
     {
         _world = world;
         _log = log;
+        _groups = groups;
     }
 
     /// <summary><c>PhysicsPushedInfo_t</c>, plus whether the begin half moved it.</summary>
@@ -330,7 +333,7 @@ public sealed class PhysicsPushedEntities
             return Refuse(check, $"movetype {moveType}");
 
         int checkGroup = _world.CollisionGroup(check);
-        if (!CollisionRules.ShouldCollide((EngineCollisionGroup)checkGroup, pusherGroup))
+        if (!_groups.Collide(checkGroup, (int)pusherGroup))
             return Refuse(check, $"group {checkGroup} does not collide with {(int)pusherGroup}");
 
         // We're not pushing stuff we're hierarchically attached to.

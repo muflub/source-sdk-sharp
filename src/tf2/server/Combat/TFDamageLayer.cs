@@ -29,7 +29,8 @@ namespace TF2.Server.Combat;
 /// rules' ignition. One pass, in stock's order, over a hit on a TF player
 /// (one with a carrier). A victim that is not a player and runs the damage
 /// rules (<see cref="ScriptedEntity.RunsDamageRules"/>) takes the modify rules
-/// alone, as stock's <c>CTFBaseBoss</c> does (<see cref="ModifyForOther"/>);
+/// and the attacker's on-hit arms, as stock's <c>CTFBaseBoss</c> does
+/// (<see cref="ModifyForOther"/>);
 /// any other victim's hit passes untouched:
 ///
 /// <para>
@@ -510,26 +511,12 @@ public sealed class TFDamageLayer(ITFPlayerData players, IEnginePlayers enginePl
         // the pool the next refusal reads. A disguised spy that is not
         // stealthed pays nothing: stock's IsSpy check, so a refund's tick
         // cannot betray one (:5068-5076).
-        if (enemy && weaponItem is { } refundItem)
+        if (enemy)
         {
-            int refundPct = attributes.Int(0, "add_onhit_addammo", refundItem);
-            if (refundPct > 0)
-            {
-                float refundShare = refundPct / 100f;   // :5066
-                if (victim.Class() == TFClass.Spy && victimConds.Has(TFCond.Disguised)
-                    && victim.DisguiseTeam != enginePlayers.GetTeam(hit.Victim)
-                    && !victimConds.Has(TFCond.Stealthed) && !victimConds.Has(TFCond.StealthedBlink))
-                {
-                    refundShare = 0f;   // :5075
-                }
-
-                int refund = (int)(refundShare * result.Damage);   // :5078's truncation
-                string refundPool = attributes.Int(0, "mod_use_metal_ammo_type", refundItem) != 0
-                    ? TFAmmoNames.Name(TFAmmo.Metal)
-                    : scripts.Get(weaponName)?.Base.Ammo1 ?? "";
-                if (refund > 0 && refundPool.Length > 0)
-                    enginePlayers.GiveAmmo(hit.Attacker, refund, refundPool);
-            }
+            bool hiddenSpy = victim.Class() == TFClass.Spy && victimConds.Has(TFCond.Disguised)
+                && victim.DisguiseTeam != enginePlayers.GetTeam(hit.Victim)
+                && !victimConds.Has(TFCond.Stealthed) && !victimConds.Has(TFCond.StealthedBlink);
+            AmmoRefund(hit.Attacker, weaponItem, weaponName, result.Damage, hiddenSpy);
         }
         // THE FISH KILL'S CUSTOM (CTFPlayer::OnTakeDamage's fish block,
         // tf_player.cpp:9743-9746): the bat's blow that leaves the victim dead
@@ -562,12 +549,8 @@ public sealed class TFDamageLayer(ITFPlayerData players, IEnginePlayers enginePl
         // the hitting item's DAMAGE or COMBO meter fills by the hit's share of
         // its item_meter_damage_for_full_charge — the Gas Passer's burning
         // ticks, credited to the thrower, ride this arm.
-        if (enemy && attackerValid
-            && directory.Get(enginePlayers.GetActiveWeaponEntity(hit.Attacker)) is SsWeapon { State: { } hitMeter })
-        {
-            TFItemMeter.DamageCharge(hitMeter, result.Damage, attributes, owners,
-                                     hit.Attacker.EntryIndex, weaponName);
-        }
+        if (enemy && attackerValid)
+            ItemMeterOnDealt(hit.Attacker, weaponName, result.Damage);
 
         // The sentry-damager history (tf_player.cpp:9050-9055): an enemy
         // player's hit whose inflictor is the sentry records the pair, for
@@ -694,15 +677,8 @@ public sealed class TFDamageLayer(ITFPlayerData players, IEnginePlayers enginePl
         // 0..100 (tf_player_shared.cpp:9731, :9753-9755); the watch's own gate
         // (:9727-9729) is the spy's class, as the heal and ammo-pack lanes
         // ask it. The weapon gate (:6804) is the held weapon's name.
-        if (attackerIsPlayer && attackerPlayer is { } spy && spy.Class() == TFClass.Spy
-            && weaponName.Length > 0)
-        {
-            int cloakOnHit = attributes.Int(0, "add_cloak_on_hit", weaponItem); // :6807
-            if (cloakOnHit > 0)                                                  // :6808
-            {
-                spy.CloakMeter = Math.Clamp(spy.CloakMeter + cloakOnHit, 0f, 100f); // :9755
-            }
-        }
+        if (attackerPlayer is { } spy)
+            CloakOnHit(spy, weaponName, weaponItem);
 
         // THE ENEMY SLOW (CTFWeaponBase::ApplyOnHitAttributes's slow arms,
         // tf_weaponbase.cpp:5443-5467): the held item's
@@ -834,21 +810,16 @@ public sealed class TFDamageLayer(ITFPlayerData players, IEnginePlayers enginePl
         // THE RAGE GAIN (CTFPlayer::HandleRageGain, tf_player.cpp:8718-8741,
         // run for the attacker at the tail of OnTakeDamage, :9717-9722): a hit
         // that bit fills the soldier's buff meter from the damage dealt — the
-        // buff's scale over the damage and the divisor 6, the item's
-        // rage_giving_scale riding on it (:9714-9715). Stock's owning test is
+        // buff's scale over the damage and the divisor 6, the VICTIM's
+        // rage_giving_scale riding on it (:9714-9715: CALL_ATTRIB_HOOK_FLOAT
+        // in the victim's OnTakeDamage, so his own items). Stock's owning test is
         // Weapon_OwnsThisID(TF_WEAPON_BUFF_ITEM) (:8725), here the loadout
         // row's item behind the buff weapon. The meter caps at full and
         // refuses gains while the deploy drains (SetRageMeter,
         // tf_player_shared.cpp:13870-13898).
-        if (attackerIsPlayer && !self && result.Damage > 0f && attackerPlayer is { } attackerState
-            && attackerState.Class() == TFClass.Soldier)
-        {
-            var buffItem = owners.ItemOf(hit.Attacker.EntryIndex,
-                                         TFWeaponNames.Name(TFWeaponId.BuffItem).ToLowerInvariant());
-            TFRageMeter.GainOnDamageDealt(attackerState, result.Damage,
-                                          attributes.Float(1f, TFRageMeter.GivingScaleAttribute, weaponItem),
-                                          attributes.Int(0, TFRageMeter.BuffTypeAttribute, buffItem));
-        }
+        if (!self && result.Damage > 0f && attackerPlayer is { } attackerState)
+            RageOnDamageDealt(hit.Attacker, attackerState, result.Damage,
+                              attributes.Float(1f, TFRageMeter.GivingScaleAttribute, owners.ManagerOf(victimIndex)));
 
         // THE PYRO'S RAGE, the burn arm of the same block (tf_player.cpp:9730
         // -9735): a hit whose type carries DMG_BURN or DMG_PLASMA — the
@@ -859,16 +830,10 @@ public sealed class TFDamageLayer(ITFPlayerData players, IEnginePlayers enginePl
         // tf_shareddefs.h:2767), read off the flamethrower the attacker owns —
         // stock's Weapon_OwnsThisID(TF_WEAPON_FLAMETHROWER), :8745 — not the
         // scoped hit's weapon, which an afterburn tick does not name.
-        if (attackerIsPlayer && !self && result.Damage > 0f && attackerPlayer is { } burner
-            && burner.Class() == TFClass.Pyro
-            && ((DamageType)hit.DamageType & (DamageType.Burn | DamageType.Plasma)) != 0)
-        {
-            var flameItem = owners.ItemOf(hit.Attacker.EntryIndex,
-                                          TFWeaponNames.Name(TFWeaponId.Flamethrower).ToLowerInvariant());
-            TFRageMeter.GainOnBurnDamage(burner, result.Damage,
-                                         attributes.Float(1f, TFRageMeter.GivingScaleAttribute, flameItem),
-                                         attributes.Int(0, TFRageMeter.BuffTypeAttribute, flameItem));
-        }
+        if (!self && result.Damage > 0f && attackerPlayer is { } burner)
+            PyroRageOnBurn(hit.Attacker, burner, result.Damage, (DamageType)hit.DamageType,
+                           attributes.Float(1f, TFRageMeter.GivingScaleAttribute, owners.ManagerOf(victimIndex)),
+                           TFRageMeter.BurnDamageDivisor);
 
         // THE SCOUT'S HYPE (CTFGameRules::ApplyOnDamageAliveModifyRules,
         // tf_gamerules.cpp:7526-7532, inside the attacker-but-not-self block
@@ -905,38 +870,14 @@ public sealed class TFDamageLayer(ITFPlayerData players, IEnginePlayers enginePl
         // provider walk — the assist stat, the player_healed event and the provider's own
         // meter trickle (:5179-5209) — waits on that lane's carrier
         // (docs/plans/tf2/deferred.tsv). Stock's heal stat (:5236) is likewise not booked yet.
-        int healOnHit = attributes.Int(0, "add_onhit_addhealth", weaponItem);             // :5144
-        if (healOnHit != 0)
-        {
-            // :5148's Clamp(damage dealt over damage as dealt, 0, 1); the floor of three is stock's (:5149).
-            float scale = Math.Clamp(hit.Damage > 0f ? result.Damage / hit.Damage : 1f, 0f, 1f);
-            healOnHit = Math.Max(3, (int)(healOnHit * scale));
-        }
+        int healOnHit = HealOnHitBase(weaponItem, hit.Damage, result.Damage);             // :5144-5149
 
         if (attackerIsPlayer && victimConds.Has(TFCond.MadMilk) && result.Damage > 0f)
             healOnHit += (int)(result.Damage * MilkHealFraction);                          // :5176's truncation
-        if (attackerIsPlayer && !self && result.Damage > 0f
-            && attackerConds.Has(TFCond.Regenondamagebuff) && attackerPlayer is { })
-            healOnHit += (int)(result.Damage * TFRageMeter.HealOnHitScale);                // :5215's truncation
+        if (!self && attackerPlayer is { })
+            healOnHit += RegenOnHit(attackerConds, result.Damage);                         // :5213-5215
 
-        if (healOnHit != 0)                                                                // :5227: heal-or-nothing
-        {
-            if (healOnHit > 0)
-                resupply.TakeHealth(hit.Attacker, healOnHit);                              // :5231's TakeHealth(DMG_GENERIC)
-            else
-                hurt.TakeDamage(hit.Attacker, hit.Attacker, -healOnHit, DamageType.Generic); // :5241 hurts the carrier itself
-
-            IntPtr ev = events.EventCreate("player_healonhit");                            // :5244
-            if (ev != IntPtr.Zero)                                                         // :5245
-            {
-                events.EventSetInt(ev, "amount", healOnHit);                               // :5247
-                events.EventSetInt(ev, "entindex", entities.GetIndex(hit.Attacker));      // :5248
-                events.EventSetInt(ev, "weapon_def_index",                                 // :5249-5254
-                                   weaponItem is AttributeContainer { Item: { } def }
-                                       ? def.Defindex : NoItemDefIndex);
-                events.EventFire(ev);                                                      // :5255
-            }
-        }
+        ApplyOnHitHealth(hit.Attacker, healOnHit, weaponItem);                             // :5227-5256
 
         // THE PERSUADER'S METER (stock tf_weaponbase.cpp:5152-5162, in
         // ApplyOnHitAttributes between the heal and the speed): the held item's
@@ -944,23 +885,15 @@ public sealed class TFDamageLayer(ITFPlayerData players, IEnginePlayers enginePl
         // weapon's own walk — the item, its providers and the wearer's manager.
         // The rune arm's 0.2 (:5157-5160) waits for the powerup mode, as the
         // regen's does; the meter's ceiling is the field's 0..100.
-        if (attackerIsPlayer && attackerPlayer is { } charger)
-        {
-            float chargeRefill = attributes.Float(0f, "charge_meter_on_hit", weaponItem);   // :5154
-            if (chargeRefill > 0f)
-                charger.ChargeMeter = Math.Clamp(charger.ChargeMeter + chargeRefill * 100f, 0f, 100f);   // :5161
-        }
+        if (attackerPlayer is { } charger)
+            ChargeOnHit(charger, weaponItem);
 
         // SPEED ON HIT (tf_weaponbase.cpp:5164-5170): the held item's
         // speed_boost_on_hit is the seconds the attacker rides the carried
         // speed boost — stock's AddCond takes the attribute whole as the
         // duration, no provider. The walk's arm (TFMaxSpeed) spends it.
         if (attackerIsPlayer)
-        {
-            int boostSeconds = attributes.Int(0, "speed_boost_on_hit", weaponItem);   // :5165-5166
-            if (boostSeconds != 0)                                                     // :5167
-                conditions.Add(hit.Attacker, TFCond.SpeedBoost, boostSeconds);         // :5169
-        }
+            SpeedOnHit(hit.Attacker, weaponItem);
 
         // THE HOT HAND'S GRIP (CTFWeaponBaseMelee::ItemPostFrame, tf_weaponbase_melee.cpp:675-683):
         // a melee hit that lands on an enemy player — the else of stock's same-team check, the
@@ -980,13 +913,8 @@ public sealed class TFDamageLayer(ITFPlayerData players, IEnginePlayers enginePl
         // the owner's buff is cold (:184), hits charge the SMG's own boost meter — the hit's surviving
         // damage times the held item's minicrit_boost_charge_rate (:186-189), capped at the meter's
         // 100 (:190-193). The charge is the weapon entity's, the gate the hit weapon's class.
-        if (attackerIsPlayer && weapon == TFWeaponId.ChargedSmg && !attackerConds.Has(TFCond.EnergyBuff)
-            && directory.Get(enginePlayers.GetActiveWeaponEntity(hit.Attacker)) is SsWeapon { State: { } boost })
-        {
-            boost.BehaviourMeter = Math.Min(TFWeaponBehaviour.ChargedSmgMeterCap,
-                                            boost.BehaviourMeter
-                                            + result.Damage * attributes.Float(0f, "minicrit_boost_charge_rate", weaponItem));
-        }
+        if (attackerIsPlayer)
+            CarbineOnHit(hit.Attacker, weapon, attackerConds, weaponItem, result.Damage);
 
         // THE UBERSAW'S CHARGE (stock tf_weaponbase.cpp:5259-5281): a medic's hit fills the
         // medic's own ÜberCharge meter from the held item's add_onhit_ubercharge, a float the
@@ -998,12 +926,8 @@ public sealed class TFDamageLayer(ITFPlayerData players, IEnginePlayers enginePl
         // and SetChargeLevel keeps the floor). Only a medic carries the arm (:5260); the
         // medic's medigun is asked through the medigun service, stock's Weapon_OwnsThisID
         // (TF_WEAPON_MEDIGUN). With no item attribute the meter stands.
-        if (attackerIsPlayer && attackerPlayer is { } medic && medic.Class() == TFClass.Medic)
-        {
-            float bonus = attributes.Float(0f, "add_onhit_ubercharge", weaponItem);
-            if (bonus != 0f)
-                mediguns.SetChargeLevel(hit.Attacker.EntryIndex, mediguns.ChargeLevel(hit.Attacker.EntryIndex) + bonus);
-        }
+        if (attackerPlayer is { } medic)
+            UbersawOnHit(hit.Attacker, medic, weaponItem);
 
         // THE VITA-SAW'S ORGANS (CTFBonesaw::DoMeleeDamage, tf_weapon_bonesaw.cpp:81-118):
         // a melee hit on an enemy player counts the bearer one more organ and tells the
@@ -1029,9 +953,8 @@ public sealed class TFDamageLayer(ITFPlayerData players, IEnginePlayers enginePl
         // boost_on_damage arms pays the attacker's hype — the damage floored
         // at tf_scout_hype_pep_min_damage 5 over tf_scout_hype_pep_mod 1,
         // held at the pep max 99 — through the setter under TFHype.
-        if (attackerIsPlayer && attackerPlayer is { } brawler
-            && attributes.Int(0, TFHype.BoostAttribute, weaponItem) != 0)
-            TFHype.GainBoostOnDamage(brawler, result.Damage);
+        if (attackerPlayer is { } brawler)
+            BoostOnHit(brawler, weaponItem, result.Damage);
 
         // THE KILL HEAL (stock tf_player.cpp:11545-11564, inside OnKilledOther_Effects, which
         // Event_KilledOther reaches once the victim is dead): the held item's heal_on_kill heals
@@ -1134,9 +1057,16 @@ public sealed class TFDamageLayer(ITFPlayerData players, IEnginePlayers enginePl
     /// marked for death, the defense buffs, burning), no hit locations and no
     /// headshot (<c>CTFPlayer::TraceAttack</c>'s), no fall formula, no
     /// resists (the alive rules' block is <c>pVictim</c>'s, :7115), no record,
-    /// no ignition, and none of the hit's effects on a player victim. The
-    /// attacker's on-hit walk and rage (<c>tf_base_boss.cpp:445-470</c>) are
-    /// not here either: <c>docs/plans/tf2/deferred.tsv</c>.
+    /// no ignition, and none of the hit's effects on a player victim.
+    /// </para>
+    ///
+    /// <para>
+    /// After the rules, the attacker's half of the boss's own handlers: the
+    /// spy's cloak on hit (the rules' victimless arm); the soldier's and the
+    /// pyro's rage and the hitting weapon's on-hit walk
+    /// (<c>tf_base_boss.cpp:445-470</c>, <see cref="OnHitWalkForOther"/>);
+    /// then the <c>npc_hurt</c> event, the item meter
+    /// (<c>OnDealtDamage</c>) and the boss damage stat (:492-579).
     /// </para>
     /// </summary>
     private float ModifyForOther(in DamageContext hit, float damage)
@@ -1193,7 +1123,290 @@ public sealed class TFDamageLayer(ITFPlayerData players, IEnginePlayers enginePl
                   + $"crit {result.Crit}, custom {result.Custom}, bits 0x{(int)result.Bits:X}"
                   + (distance is { } d ? $", dist {d:F1}" : "") + "\n");
 
+        // THE SPY'S CLOAK, the modify rules' attacker arm that asks no victim
+        // (tf_gamerules.cpp:6802-6813, outside every pVictim block).
+        if (attackerPlayer is { } spy)
+            CloakOnHit(spy, weaponName, weaponItem);
+
+        float dealt = result.Damage;
+
+        // CTFBaseBoss::OnTakeDamage's tail (tf_base_boss.cpp:445-470): a hit
+        // that bit, from another than the victim, gives a TF attacker the rage
+        // and the hitting weapon's on-hit walk. HandleRageGain and the walk
+        // both refuse an attacker that is not a TF player (tf_player.cpp:8720,
+        // tf_weaponbase.cpp:5054).
+        if (dealt != 0f && !self && attackerPlayer is { } state)
+        {
+            // Buff 1 (:453): the damage unscaled over 6 (a boss has no
+            // rage_giving_scale); buff 5 (:456-459): a burn or plasma hit over
+            // 30, not a player victim's 3.
+            RageOnDamageDealt(hit.Attacker, state, dealt, givingScale: 1f);
+            PyroRageOnBurn(hit.Attacker, state, dealt, result.Bits, givingScale: 1f, TFRageMeter.BossBurnDamageDivisor);
+
+            if (weaponName.Length > 0)                                        // :461's info.GetWeapon()
+                OnHitWalkForOther(in hit, state, attackerConds, result.Bits, dealt, weapon, weaponName, weaponItem);
+        }
+
+        // CTFBaseBoss::OnTakeDamage_Alive (tf_base_boss.cpp:473-579): an
+        // attacker other than the victim hears its hit. Stock's same-team
+        // refusal (:475) has no carrier: a scripted entity has no team here.
+        if (attackerValid && !self)
+        {
+            NpcHurt(in hit, dealt, (result.Bits & TFDamageBits.Critical) != 0, attackerIsPlayer);   // :492-524
+
+            if (attackerIsPlayer)                                             // :572's ToTFPlayer
+            {
+                ItemMeterOnDealt(hit.Attacker, weaponName, dealt);             // :574's OnDealtDamage
+                int bossDamage = (int)dealt;                                   // :576, Event_BossDamage's int
+                if (bossDamage is >= 0 and <= InsaneBossDamage)               // tf_gamestats.cpp:1264-1268
+                    stats.Increment(hit.Attacker, TFStat.DamageBoss, bossDamage);
+            }
+        }
+
         return result.Damage;
+    }
+
+    /// <summary><c>INSANE_DAMAGE</c> (<c>tf_gamestats.cpp:1264</c>): the most a hit
+    /// on a boss may have dealt and still be booked to <c>TFSTAT_DAMAGE_BOSS</c>.</summary>
+    public const int InsaneBossDamage = 5000;
+
+    /// <summary>
+    /// <c>CTFWeaponBase::ApplyOnHitAttributes</c> (tf_weaponbase.cpp:5052-5420)
+    /// over a victim that is not a player: what stock's walk does when
+    /// <c>pVictim</c> is NULL. The ammo refund asks no victim (its disguised-spy
+    /// test is a player's); then the walk stops unless the victim is a boss
+    /// (<see cref="ITFBossVictim"/>, stock's <c>CHalloweenBaseBoss</c> test,
+    /// :5090-5095) and the hit is not a burn (:5137-5139). Past both: the
+    /// on-hit health (the item's heal and the Concheror's share; the milk is
+    /// the victim's), the Persuader, speed on hit, the Ubersaw and the Baby
+    /// Face's boost. The spy reveals, the milk, the procs, the slows and the
+    /// mark are all <c>if ( pVictim )</c> and stay off. The Carbine's own walk
+    /// (tf_weapon_smg.cpp:178-196) runs after the base's return, so it charges
+    /// on any victim. <c>extra_damage_on_hit</c> (:5081-5088) has no arm for a
+    /// player victim either, and the kill heal is <c>Event_KilledOther</c>'s
+    /// player victim's alone (tf_player.cpp:11030, :11395).
+    /// </summary>
+    private void OnHitWalkForOther(in DamageContext hit, TFPlayerNetState attacker, TFCondMask attackerConds,
+                                   DamageType bits, float dealt, TFWeaponId weapon, string weaponName,
+                                   IAttributeProvider? weaponItem)
+    {
+        AmmoRefund(hit.Attacker, weaponItem, weaponName, dealt, hiddenSpy: false);    // :5059-5079
+
+        if (directory.Get(hit.Victim) is ITFBossVictim { IsBoss: true } && (bits & DamageType.Burn) == 0)
+        {
+            int healOnHit = HealOnHitBase(weaponItem, hit.Damage, dealt);              // :5142-5150
+            ChargeOnHit(attacker, weaponItem);                                         // :5152-5162
+            SpeedOnHit(hit.Attacker, weaponItem);                                      // :5164-5170
+            healOnHit += RegenOnHit(attackerConds, dealt);                             // :5213-5223
+            ApplyOnHitHealth(hit.Attacker, healOnHit, weaponItem);                     // :5225-5257
+            UbersawOnHit(hit.Attacker, attacker, weaponItem);                          // :5259-5281
+            BoostOnHit(attacker, weaponItem, dealt);                                   // :5299-5308
+        }
+
+        CarbineOnHit(hit.Attacker, weapon, attackerConds, weaponItem, dealt);
+    }
+
+    /// <summary>
+    /// The <c>npc_hurt</c> game event (tf_base_boss.cpp:492-524): the victim's
+    /// edict, its health before the hit, the damage, the crit, and the TF
+    /// attacker's user id and held weapon's id (0 and 0 for any other attacker).
+    /// </summary>
+    private void NpcHurt(in DamageContext hit, float dealt, bool crit, bool attackerIsPlayer)
+    {
+        IntPtr ev = events.EventCreate("npc_hurt");
+        if (ev == IntPtr.Zero)
+            return;
+
+        events.EventSetInt(ev, "entindex", entities.GetIndex(hit.Victim));
+        events.EventSetInt(ev, "health", Math.Max(0, entities.GetHealth(hit.Victim)));
+        events.EventSetInt(ev, "damageamount", (int)dealt);
+        events.EventSetBool(ev, "crit", crit);
+        if (attackerIsPlayer)
+        {
+            string held = enginePlayers.GetActiveWeapon(hit.Attacker);
+            events.EventSetInt(ev, "attacker_player", enginePlayers.GetUserId(hit.Attacker));
+            events.EventSetInt(ev, "weaponid", held.Length > 0 && scripts.Get(held) is { } heldScript ? (int)heldScript.Id : 0);
+        }
+        else
+        {
+            events.EventSetInt(ev, "attacker_player", 0);
+            events.EventSetInt(ev, "weaponid", 0);
+        }
+
+        events.EventFire(ev);
+    }
+
+    //-------------------------------------------------------------------------
+    // The attacker's arms: each reads the attacker's carrier, the hitting
+    // item and the damage, never the victim, so a player victim's hit
+    // (Modify) and a non-player victim's (ModifyForOther) run the same arm.
+    // The comments at Modify's calls cite stock.
+    //-------------------------------------------------------------------------
+
+    /// <summary>THE SPY'S CLOAK (tf_gamerules.cpp:6802-6813): a spy's held weapon's
+    /// <c>add_cloak_on_hit</c> onto the cloak meter, forced, clamped 0..100.</summary>
+    private void CloakOnHit(TFPlayerNetState attacker, string weaponName, IAttributeProvider? weaponItem)
+    {
+        if (attacker.Class() != TFClass.Spy || weaponName.Length == 0)
+            return;
+
+        int cloakOnHit = attributes.Int(0, "add_cloak_on_hit", weaponItem); // :6807
+        if (cloakOnHit > 0)                                                  // :6808
+            attacker.CloakMeter = Math.Clamp(attacker.CloakMeter + cloakOnHit, 0f, 100f); // :9755
+    }
+
+    /// <summary>THE AMMO REFUND (tf_weaponbase.cpp:5059-5079): the item's
+    /// <c>add_onhit_addammo</c> percentage of the damage into the weapon's pool,
+    /// the metal for a metal-ammo item; a hidden spy victim pays nothing (:5068-5076).</summary>
+    private void AmmoRefund(EntityHandle attacker, IAttributeProvider? weaponItem, string weaponName, float damage,
+                            bool hiddenSpy)
+    {
+        if (weaponItem is null)
+            return;
+
+        int refundPct = attributes.Int(0, "add_onhit_addammo", weaponItem);
+        if (refundPct <= 0)
+            return;
+
+        float refundShare = hiddenSpy ? 0f : refundPct / 100f;   // :5066, :5075
+        int refund = (int)(refundShare * damage);                // :5078's truncation
+        string refundPool = attributes.Int(0, "mod_use_metal_ammo_type", weaponItem) != 0
+            ? TFAmmoNames.Name(TFAmmo.Metal)
+            : scripts.Get(weaponName)?.Base.Ammo1 ?? "";
+        if (refund > 0 && refundPool.Length > 0)
+            enginePlayers.GiveAmmo(attacker, refund, refundPool);
+    }
+
+    /// <summary>OnDealtDamage's meter walk (tf_player.cpp:9968-10038): the held
+    /// weapon's DAMAGE or COMBO meter fills by the hit's share.</summary>
+    private void ItemMeterOnDealt(EntityHandle attacker, string weaponName, float damage)
+    {
+        if (directory.Get(enginePlayers.GetActiveWeaponEntity(attacker)) is SsWeapon { State: { } hitMeter })
+            TFItemMeter.DamageCharge(hitMeter, damage, attributes, owners, attacker.EntryIndex, weaponName);
+    }
+
+    /// <summary>HandleRageGain's dealt arm (tf_player.cpp:8718-8741): a soldier's
+    /// buff item's meter from the damage over 6, the caller's scale on the damage.</summary>
+    private void RageOnDamageDealt(EntityHandle attacker, TFPlayerNetState state, float damage, float givingScale)
+    {
+        if (state.Class() != TFClass.Soldier)
+            return;
+
+        var buffItem = owners.ItemOf(attacker.EntryIndex, TFWeaponNames.Name(TFWeaponId.BuffItem).ToLowerInvariant());
+        TFRageMeter.GainOnDamageDealt(state, damage, givingScale,
+                                      attributes.Int(0, TFRageMeter.BuffTypeAttribute, buffItem));
+    }
+
+    /// <summary>HandleRageGain's burn arm (tf_player.cpp:8743-8760): a pyro's
+    /// flamethrower meter from a DMG_BURN or DMG_PLASMA hit over the caller's
+    /// divisor, times <paramref name="givingScale"/> (a player victim's own
+    /// <c>rage_giving_scale</c>, :9714-9735; one for a boss victim).</summary>
+    private void PyroRageOnBurn(EntityHandle attacker, TFPlayerNetState state, float damage, DamageType bits,
+                                float givingScale, float divisor)
+    {
+        if (state.Class() != TFClass.Pyro || (bits & (DamageType.Burn | DamageType.Plasma)) == 0)
+            return;
+
+        var flameItem = owners.ItemOf(attacker.EntryIndex, TFWeaponNames.Name(TFWeaponId.Flamethrower).ToLowerInvariant());
+        TFRageMeter.GainOnBurnDamage(state, damage,
+                                     givingScale,
+                                     attributes.Int(0, TFRageMeter.BuffTypeAttribute, flameItem), divisor);
+    }
+
+    /// <summary>The on-hit health's opening (tf_weaponbase.cpp:5144-5149): the item's
+    /// <c>add_onhit_addhealth</c> scaled by the share of the damage as dealt that
+    /// survived the rules, floored at three when set.</summary>
+    private int HealOnHitBase(IAttributeProvider? weaponItem, float asDealt, float dealt)
+    {
+        int healOnHit = attributes.Int(0, "add_onhit_addhealth", weaponItem);   // :5144
+        if (healOnHit == 0)
+            return 0;
+
+        float scale = Math.Clamp(asDealt > 0f ? dealt / asDealt : 1f, 0f, 1f);  // :5148
+        return Math.Max(3, (int)(healOnHit * scale));                           // :5149
+    }
+
+    /// <summary>The Concheror's share (tf_weaponbase.cpp:5213-5215): a carrier in
+    /// <c>TF_COND_REGENONDAMAGEBUFF</c> heals 0.35 of the hit, truncated.</summary>
+    private static int RegenOnHit(TFCondMask attackerConds, float damage)
+        => damage > 0f && attackerConds.Has(TFCond.Regenondamagebuff)
+            ? (int)(damage * TFRageMeter.HealOnHitScale)
+            : 0;
+
+    /// <summary>The on-hit health's payout (tf_weaponbase.cpp:5227-5256): heal or
+    /// hurt the carrier by the total, and the <c>player_healonhit</c> event.</summary>
+    private void ApplyOnHitHealth(EntityHandle attacker, int healOnHit, IAttributeProvider? weaponItem)
+    {
+        if (healOnHit == 0)                                                            // :5227: heal-or-nothing
+            return;
+
+        if (healOnHit > 0)
+            resupply.TakeHealth(attacker, healOnHit);                                  // :5231's TakeHealth(DMG_GENERIC)
+        else
+            hurt.TakeDamage(attacker, attacker, -healOnHit, DamageType.Generic);       // :5241 hurts the carrier itself
+
+        IntPtr ev = events.EventCreate("player_healonhit");                            // :5244
+        if (ev != IntPtr.Zero)                                                         // :5245
+        {
+            events.EventSetInt(ev, "amount", healOnHit);                               // :5247
+            events.EventSetInt(ev, "entindex", entities.GetIndex(attacker));          // :5248
+            events.EventSetInt(ev, "weapon_def_index",                                 // :5249-5254
+                               weaponItem is AttributeContainer { Item: { } def } ? def.Defindex : NoItemDefIndex);
+            events.EventFire(ev);                                                      // :5255
+        }
+    }
+
+    /// <summary>THE PERSUADER'S METER (tf_weaponbase.cpp:5152-5162): the item's
+    /// <c>charge_meter_on_hit</c> fraction onto the demoman's charge, 0..100.</summary>
+    private void ChargeOnHit(TFPlayerNetState attacker, IAttributeProvider? weaponItem)
+    {
+        float chargeRefill = attributes.Float(0f, "charge_meter_on_hit", weaponItem);   // :5154
+        if (chargeRefill > 0f)
+            attacker.ChargeMeter = Math.Clamp(attacker.ChargeMeter + chargeRefill * 100f, 0f, 100f);   // :5161
+    }
+
+    /// <summary>SPEED ON HIT (tf_weaponbase.cpp:5164-5170): the item's
+    /// <c>speed_boost_on_hit</c> seconds of the carried speed boost.</summary>
+    private void SpeedOnHit(EntityHandle attacker, IAttributeProvider? weaponItem)
+    {
+        int boostSeconds = attributes.Int(0, "speed_boost_on_hit", weaponItem);   // :5165-5166
+        if (boostSeconds != 0)                                                     // :5167
+            conditions.Add(attacker, TFCond.SpeedBoost, boostSeconds);             // :5169
+    }
+
+    /// <summary>THE UBERSAW'S CHARGE (tf_weaponbase.cpp:5259-5281): a medic's item's
+    /// <c>add_onhit_ubercharge</c> onto the medigun's meter.</summary>
+    private void UbersawOnHit(EntityHandle attacker, TFPlayerNetState state, IAttributeProvider? weaponItem)
+    {
+        if (state.Class() != TFClass.Medic)
+            return;
+
+        float bonus = attributes.Float(0f, "add_onhit_ubercharge", weaponItem);
+        if (bonus != 0f)
+            mediguns.SetChargeLevel(attacker.EntryIndex, mediguns.ChargeLevel(attacker.EntryIndex) + bonus);
+    }
+
+    /// <summary>THE BFB'S BOOST (tf_weaponbase.cpp:5299-5308): <c>boost_on_damage</c>
+    /// pays the attacker's hype from the damage.</summary>
+    private void BoostOnHit(TFPlayerNetState attacker, IAttributeProvider? weaponItem, float damage)
+    {
+        if (attributes.Int(0, TFHype.BoostAttribute, weaponItem) != 0)
+            TFHype.GainBoostOnDamage(attacker, damage);
+    }
+
+    /// <summary>THE CARBINE'S BOOST (CTFChargedSMG::ApplyOnHitAttributes,
+    /// tf_weapon_smg.cpp:178-196): while the energy buff is cold, the SMG's meter
+    /// gains the damage times <c>minicrit_boost_charge_rate</c>, capped.</summary>
+    private void CarbineOnHit(EntityHandle attacker, TFWeaponId weapon, TFCondMask attackerConds,
+                              IAttributeProvider? weaponItem, float damage)
+    {
+        if (weapon != TFWeaponId.ChargedSmg || attackerConds.Has(TFCond.EnergyBuff)
+            || directory.Get(enginePlayers.GetActiveWeaponEntity(attacker)) is not SsWeapon { State: { } boost })
+            return;
+
+        boost.BehaviourMeter = Math.Min(TFWeaponBehaviour.ChargedSmgMeterCap,
+                                        boost.BehaviourMeter
+                                        + damage * attributes.Float(0f, "minicrit_boost_charge_rate", weaponItem));
     }
 
     /// <summary>
@@ -1511,18 +1724,10 @@ public sealed class TFDamageLayer(ITFPlayerData players, IEnginePlayers enginePl
 
         conditions.Add(victim, TFCond.KnockedIntoAir);
 
-        // The aim's brace on the shove (<c>CTFPlayer::ApplyAbsVelocityImpulse</c>,
-        // tf_player.cpp:3339-3363): a sniper holding their aim takes every
-        // impulse through its <c>mult_aiming_knockback_resistance</c>
-        // (:3344-3346), the whole shove landing scaled (:3363). Stock's hook
-        // walks the aiming player, so the brace reads the player's own manager:
-        // the Cozy Camper is worn, never the held rifle.
-        float brace = 1f;
-        if (players.Predicted(victimIndex) is { } steady && steady.Class() == TFClass.Sniper
-            && conditions.InCond(victim, TFCond.Aiming))
-            brace = attributes.Float(brace, "mult_aiming_knockback_resistance", owners.ManagerOf(victimIndex));
-
-        entities.ApplyVelocityImpulse(victim, shove * brace, clearGround: true);
+        // The shove lands as stock's ApplyAbsVelocityImpulse (tf_player.cpp:3339-3363):
+        // the aiming Sniper's brace, a tiny player's double push and the rest are the
+        // player impulse rule's (TFPlayerImpulse), which every impulse on a player passes.
+        entities.ApplyVelocityImpulse(victim, shove, clearGround: true);
         carriers.Part<TFStunStack>(victimIndex)?.Stun(victim, TFScattergunBehaviour.StunTime, 1f,
             TFStunFlags.Movement | TFStunFlags.MovementForwardOnly, attacker);
     }

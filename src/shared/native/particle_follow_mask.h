@@ -30,3 +30,12 @@ inline bool SourceSharpParticleFollow_Wants(int nMask, int nPoint)
 
 	return (nMask & (1 << nPoint)) != 0;
 }
+
+// A followed point names either an attachment (ONE-based; 0 is the entity's origin) or,
+// written as a negative number, a bone: -1 is bone 0, -2 bone 1. A bone point takes the
+// bone's position and orientation, as stock's PATTACH_ROOTBONE_FOLLOW takes the root
+// bone's. The bone index, or -1 for an attachment.
+inline int SourceSharpParticleFollow_BoneOf(int nAttachment)
+{
+	return nAttachment < 0 ? -1 - nAttachment : -1;
+}

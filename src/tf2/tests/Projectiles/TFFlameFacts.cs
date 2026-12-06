@@ -96,6 +96,12 @@ internal sealed class FlameRig
     /// <summary>The resupply the extinguish heal lands through.</summary>
     public ProjectileRig.Resupply Health { get; } = new();
 
+    /// <summary>The damager history the airblast's push writes (the environmental death's credit).</summary>
+    public TFDamageRecords Records { get; } = new();
+
+    /// <summary>The scoreboard the push of an Über pays bonus points into.</summary>
+    public TF2.Server.Player.TFPlayerStats Stats { get; } = new();
+
     /// <summary>The real hook walk the extinguish arms read through.</summary>
     public TF2.Shared.Econ.AttributeHooks Hooks { get; } = new();
 
@@ -136,12 +142,12 @@ internal sealed class FlameRig
                                      Convars.Declared<TFPushbackScaleConVar>(),
                                      Convars.Declared<TFPushbackScaleVerticalConVar>(), Carriers,
                                      Hooks, Health, Engine, new TF2.Tests.Player.ComposedComponents.IdleLag(),
-                                     afterburns: Afterburns);
+                                     afterburns: Afterburns, records: Records, clock: Engine, stats: Stats);
 
         var motionLog = new RecordingLog();
         var motionDirectory = new EntityDirectory(motionLog);
         Motion = new EntityMotion(motionLog, Engine, Engine, DeclaredConVars.Holding<SvGravityConVar>("600"), DeclaredConVars.Fresh<MoversBlockedConVar>(), DeclaredConVars.Fresh<MoversPushedConVar>(), Engine, motionDirectory,
-            new PhysicsPushedEntities(new EnginePushWorld(Engine, Engine, Engine, motionDirectory), motionLog));
+            new PhysicsPushedEntities(new EnginePushWorld(Engine, Engine, Engine, motionDirectory), motionLog, CollisionGroups.Shared()));
         var blast = new TFBlastApplier(Engine, Engine, Engine, Scopes, HitGroups, new DamageInflictors(),
                                        new ProjectileRig.FixedClasses(), Log,
                                        Engine, Owners, new TF2.Shared.Econ.AttributeHooks(),

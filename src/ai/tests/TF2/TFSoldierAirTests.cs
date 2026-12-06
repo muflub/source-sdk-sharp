@@ -78,7 +78,9 @@ public sealed class TFSoldierAirTests
     /// </summary>
     private static bool Holds(TFJumpAdvice book, AiVector at, AiVector enemy)
     {
-        AiAngles view = book.Hands.LastOrDefault(a => a is not null)?.Look ?? new AiAngles(0f, 0f, 0f);
+        AiAngles view = book.Hands.LastOrDefault(a => a is not null) is { LookAt: { } point }
+            ? SourceSharp.Ai.Server.BotCommandApplier.AnglesTo(EyeAt(at), point)
+            : new AiAngles(0f, 0f, 0f);
         return VisionMath.InCone(EyeAt(at), VisionMath.Forward(view), enemy + new AiVector(0f, 0f, 41f), VisionParams.MaxFovDeg);
     }
 
@@ -97,38 +99,106 @@ public sealed class TFSoldierAirTests
 
     private static float Gap(AiAngles a, AiAngles b) => MathF.Sqrt((a.Pitch - b.Pitch) * (a.Pitch - b.Pitch) + (a.Yaw - b.Yaw) * (a.Yaw - b.Yaw));
 
+    /// <summary>The point past the default plan's landing a Gardener's planned look holds: 128 u on along the flight (east), at a body's height.</summary>
+    private static readonly AiVector PastTouch = Touch + new AiVector(TFDecider.GardenLookPast, 0f, TFDecider.GardenBodyHeight);
+
     [Fact]
-    public void PastTheApexAMarketGardenerLooksAtItsLanding()
+    public void PastTheApexAMarketGardenerLooksPastItsLandingAPlannedLook()
     {
         (TFField f, TFJumpAdvice book) = Soldier(Launcher, Shotgun, Gardener);
         Begin(f);
         var at = new AiVector(1640f, 256f, 500f);
         InTheAir(f, at, new AiVector(0f, 0f, -100f));
-        AiAngles look = Assert.IsType<AirAsk>(book.Hands[^1]).Look!.Value;
-        AiAngles toTouch = SourceSharp.Ai.Server.BotCommandApplier.AnglesTo(f.Decider.OwnEye, Touch);
-        Assert.True(Gap(look, toTouch) < 0.5f && look.Pitch > 60f, $"it looks {look}, the landing is at {toTouch}");
+        AirAsk ask = Assert.IsType<AirAsk>(book.Hands[^1]);
+        Assert.True(ask.LookAt is { } p && p.DistanceTo(PastTouch) < 1f && ask.Planned, $"{ask.LookAt} {ask.Planned}");
         // The control: the program's own look, level along the way, does not hold an enemy at the landing.
         Assert.False(VisionMath.InCone(EyeAt(at), VisionMath.Forward(default), AtTheLanding + new AiVector(0f, 0f, 41f), VisionParams.MaxFovDeg));
     }
 
+    /// <summary>Rising, a Market Gardener looks past its landing too (a ledge's short fall from the apex leaves no air to see and switch past it).</summary>
     [Fact]
-    public void RisingAMarketGardenerKeepsTheProgramsLook()
+    public void RisingAMarketGardenerLooksPastItsLandingToo()
     {
         (TFField f, TFJumpAdvice book) = Soldier(Launcher, Shotgun, Gardener);
+        Begin(f);
+        InTheAir(f, new AiVector(900f, 256f, 300f), Up);
+        Assert.True(book.Hands[^1] is { LookAt: { } p, Planned: true } && p.DistanceTo(PastTouch) < 1f, $"{book.Hands[^1]}");
+    }
+
+    /// <summary>A stock shovel's bot rising keeps the program's look (the control: only a Gardener asks it).</summary>
+    [Fact]
+    public void RisingAStockShovelKeepsTheProgramsLook()
+    {
+        (TFField f, TFJumpAdvice book) = Soldier(Launcher, Shotgun, Shovel);
         Begin(f);
         InTheAir(f, new AiVector(900f, 256f, 300f), Up);
         Assert.All(book.Hands, a => Assert.Null(a));
     }
 
+    /// <summary>
+    /// The melee comes out on the plan, at the first lend with air for the switch, nobody by the landing (the coordinator's ruling of
+    /// 2026-11-27), and once a flight: the next decide asks no weapon.
+    /// </summary>
     [Fact]
-    public void AnEnemyAtTheLandingIsSeenThroughTheLookAndTheMeleeComesOut()
+    public void TheMeleeComesOutOnThePlanOnceAFlight()
     {
         (TFField f, TFJumpAdvice book) = Soldier(Launcher, Shotgun, Gardener);
         Begin(f);
-        // At 500 u falling at 100 u/s: a second of the fall left, over the switch (0.5 s).
+        InTheAir(f, new AiVector(900f, 256f, 300f), Up);
+        Assert.Equal(SourceSharp.Ai.Server.EngineBotSelf.ByKind + TFField.Shovel, Assert.IsType<AirAsk>(book.Hands[^1]).Weapon);
+        InTheAir(f, new AiVector(950f, 256f, 320f), Up);
+        Assert.Equal(-1, Assert.IsType<AirAsk>(book.Hands[^1]).Weapon);
+    }
+
+    /// <summary>An enemy at the landing in sight through the planned look: the eyes on him, a look at what was seen (not planned).</summary>
+    [Fact]
+    public void AnEnemyAtTheLandingIsSeenThroughTheLookAndHeldInIt()
+    {
+        (TFField f, TFJumpAdvice book) = Soldier(Launcher, Shotgun, Gardener);
+        Begin(f);
         LooksThenSees(f, book, new AiVector(1640f, 256f, 500f), new AiVector(0f, 0f, -100f), AtTheLanding);
         AirAsk ask = Assert.IsType<AirAsk>(book.Hands[^1]);
-        Assert.Equal((SourceSharp.Ai.Server.EngineBotSelf.ByKind + TFField.Shovel, 0), (ask.Weapon, ask.Hold));
+        Assert.True(ask.LookAt is { } p && new AiVector(p.X, p.Y, 0f).DistanceTo(AtTheLanding) < 1f && !ask.Planned, $"{ask.LookAt} {ask.Planned}");
+    }
+
+    /// <summary>The default plan with its landing on a ledge 250 u over its takeoff.</summary>
+    private static (TFField Field, TFJumpAdvice Book) Uphill(params TFKitItem[] kit)
+    {
+        JumpPlan up = TFJumpAdvice.Plan() with { Touch = new Vector(1690f, 256f, 250f) };
+        var book = new TFJumpAdvice(up with { Recipe = up.Recipe with { Landing = new Vector(1700f, 256f, 250f) } });
+        return (new TFField(tune: p => p with { GlanceRate = 0f }, jumps: book) { Hud = new TFHud([.. kit], [], []) }, book);
+    }
+
+    /// <summary>
+    /// Rising under a ledge's landing (150 u, the landing 250) at 500 u/s, an enemy at the landing in sight: a second of air is
+    /// left (the rise over the lip and the fall to it), so the melee comes out; rising at 100 u/s it never gets up there, and
+    /// stays away (lane r3sol: the air was taken as none under the landing's height).
+    /// </summary>
+    [Fact]
+    public void RisingUnderALedgesLandingTheMeleeComesOutWithTheAirOverTheLip()
+    {
+        int WeaponAsked(float vz)
+        {
+            (TFField f, TFJumpAdvice book) = Uphill(Launcher, Shotgun, Gardener);
+            Begin(f);
+            InTheAir(f, new AiVector(1600f, 256f, 150f), new AiVector(100f, 0f, vz), enemy: new AiVector(1720f, 256f, 250f));
+            return book.Hands.LastOrDefault(a => a is not null)?.Weapon ?? -1;
+        }
+
+        Assert.Equal((SourceSharp.Ai.Server.EngineBotSelf.ByKind + TFField.Shovel, -1), (WeaponAsked(500f), WeaponAsked(100f)));
+    }
+
+    /// <summary>An enemy seen by the landing and then out of sight (the look moved off him): the eyes go back to where he was, not past the landing.</summary>
+    [Fact]
+    public void AnEnemyGlimpsedByTheLandingKeepsTheEyes()
+    {
+        (TFField f, TFJumpAdvice book) = Soldier(Launcher, Shotgun, Gardener);
+        Begin(f);
+        var at = new AiVector(1640f, 256f, 500f);
+        InTheAir(f, at, new AiVector(0f, 0f, -100f), enemy: AtTheLanding);
+        InTheAir(f, at + new AiVector(0f, 0f, -10f), new AiVector(0f, 0f, -100f));
+        AirAsk ask = Assert.IsType<AirAsk>(book.Hands[^1]);
+        Assert.True(ask.LookAt is { } p && p.DistanceTo(AtTheLanding + new AiVector(0f, 0f, TFDecider.GardenBodyHeight)) < 1f && !ask.Planned, $"{ask.LookAt}");
     }
 
     [Fact]
@@ -137,21 +207,10 @@ public sealed class TFSoldierAirTests
         (TFField f, TFJumpAdvice book) = Soldier(Launcher, Shotgun, Gardener);
         Begin(f);
         // At 200 u falling at 300 u/s: 0.43 s of the fall left, under the switch.
-        LooksThenSees(f, book, new AiVector(1660f, 256f, 200f), Falling, AtTheLanding);
+        InTheAir(f, new AiVector(1660f, 256f, 200f), Falling);
         AirAsk ask = Assert.IsType<AirAsk>(book.Hands[^1]);
         Assert.Equal(-1, ask.Weapon);
-        Assert.NotNull(ask.Look);
-    }
-
-    [Fact]
-    public void TheMeleeStaysAwayForAnEnemyNoSwingFromTheLandingReaches()
-    {
-        (TFField f, TFJumpAdvice book) = Soldier(Launcher, Shotgun, Gardener);
-        Begin(f);
-        // 250 u short of the landing, under a bot high over it: the old rule took it out (within 256 u of the landing); no swing reaches it.
-        LooksThenSees(f, book, new AiVector(1640f, 256f, 500f), new AiVector(0f, 0f, -100f), new AiVector(1440f, 256f, 0f));
-        AirAsk ask = Assert.IsType<AirAsk>(book.Hands[^1]);
-        Assert.Equal(-1, ask.Weapon);
+        Assert.NotNull(ask.LookAt);
     }
 
     [Fact]
@@ -185,7 +244,7 @@ public sealed class TFSoldierAirTests
         InTheAir(f, new AiVector(1700f, 256f, 5f), new AiVector(0f, 0f, 300f), weapon: TFField.Shovel, enemy: AtTheLanding);
         AirAsk ask = Assert.IsType<AirAsk>(book.Hands[^1]);
         Assert.Equal(0, ask.Hold & Attack);
-        Assert.NotNull(ask.Look);
+        Assert.NotNull(ask.LookAt);
     }
 
     [Fact]

@@ -6,17 +6,17 @@ namespace TF2.Descent.Ai.Brains;
 /// The horde session's slots (plan_descent_logic 3.6, the conventions the core
 /// imposes): slot 0 means nobody in the core's facts, so a session has
 /// <see cref="Slots"/>; bodies are brains at their pool index, 1 to
-/// <see cref="LastBody"/> (48 bodies and the boss's); heroes are actors at
+/// <see cref="LastBody"/> (horde.json's pool and the boss's, at most 64: its edict check); heroes are actors at
 /// <see cref="FirstHero"/> to <see cref="FirstHero"/> + <see cref="Heroes"/> - 1.
 /// </summary>
 public static class HordeSlots
 {
-    public const int Slots = 54;
+    public const int Slots = 69;
 
     /// <summary>The highest body slot.</summary>
-    public const int LastBody = 49;
+    public const int LastBody = 64;
 
-    public const int FirstHero = 50;
+    public const int FirstHero = 65;
 
     /// <summary>Hero actors a session holds at once.</summary>
     public const int Heroes = 4;

@@ -100,6 +100,11 @@ public class WeaponSelectionTests
         foreach (var name in Loadout)
             arsenal.GiveWeapon(Player, name);
 
+        // Rounds in every gun's pool: an empty weapon is no switch (Weapon_CanSwitchTo, basecombatcharacter_shared.cpp:83-84),
+        // and these facts are about where the switches land.
+        foreach (var pool in new[] { "Pistol", "SMG1", "Buckshot" })
+            arsenal.CarryFor(Player).Ammo[pool] = 30;
+
         return arsenal;
     }
 

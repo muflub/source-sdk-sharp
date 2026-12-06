@@ -2,7 +2,8 @@
 # tools/local-hosted -- the tf2_descent mod against the real hosting service, run
 # locally (plan_host_sdk §2.7(10); the host's D-H13 local mode).
 #
-#   tools/local-hosted [--config debug|release] [--host-root DIR] [--port N] [--process] [--pack DIR]
+#   tools/local-hosted [--config debug|release] [--host-root DIR] [--port N] [--process]
+#                      [--pack DIR]... [--depths A-B]
 #
 # --port N is the hub's game port, given to the service too (its
 # Instances.GamePort), so a run can stay clear of another game or the local
@@ -11,10 +12,19 @@
 # --pack DIR bakes the room library in DIR (the host's tested steps,
 # 2026-10-02): the service runs with its internal endpoint on 127.0.0.1:5005
 # and MapPool.AutoActivateBakes, then `make bake` posts the pack, which
-# activates for its depths so a descent finds a level. DIR is the library
-# itself (rooms.vmf, gameinfo.txt, materials/, library.json); it is also the
-# bake's content, because the TF2 install's packed materials fail the room
-# rules.
+# activates for the depths its rooms serve so a descent finds a level. DIR
+# holds the library's VMF (rooms.vmf, or `make descent-rooms`' descent_dNN.vmf,
+# staged as rooms.vmf) and library.json; repeat --pack for several libraries.
+# --depths A-B packs bin/<config>/descent-rooms/dAA..dBB (one library per
+# depth: `make descent-rooms DEPTH=n` for each first). The bake's content is
+# the mod's own view, bin/<config>/descent-game/tf2_descent (`make
+# descent-view`), as `make descent-rooms` compiles. With packs the service lays
+# levels out with the game's rules module (MapPoolLayout:ToolLayout=false), as
+# the game's libraries need: the tools' generator leaves larger rooms out, so
+# depth 5's 2x2 arrival, exit and arena would never link. A library folder as
+# the content would mount none of TF2's or HL2's packs: every wall material
+# compiles missing, as texinfo 0 (the door plug's trigger), and every room
+# fails rule 4 (SocketsFromFixedKit).
 #
 # SAME PROCESS BY DEFAULT, the host's default local travel
 # (Instances.LocalTravel=SameProcess): only the hub runs, and a hop changes
@@ -43,10 +53,12 @@ host_root=$(cd "$ROOT/../source-sdk-sharp-host" 2>/dev/null && pwd || true)
 # 27015 and refuses another as port_mismatch, P5's first hosted run).
 port=27015
 travel=SameProcess
-pack=
+packs=()
+depths=
 while [ $# -gt 0 ]; do
   case $1 in
-    --pack) pack=$(cd "$2" && pwd); shift 2 ;;
+    --pack) packs+=("$(cd "$2" && pwd)"); shift 2 ;;
+    --depths) depths=$2; shift 2 ;;
     --process) travel=Process; shift ;;
     --config) config=$2; shift 2 ;;
     --host-root) host_root=$2; shift 2 ;;
@@ -58,6 +70,19 @@ done
 local_dir="$host_root/bin/local"
 hub_file="$local_dir/local-host.json"
 game="$ROOT/bin/$config"
+if [ -n "$depths" ]; then
+  [[ $depths =~ ^([0-9]+)-([0-9]+)$ ]] || { echo "local-hosted: --depths takes A-B, not $depths" >&2; exit 2; }
+  for ((d = BASH_REMATCH[1]; d <= BASH_REMATCH[2]; d++)); do
+    dir=$(printf '%s/descent-rooms/d%02d' "$game" "$d")
+    [ -f "$dir/library.json" ] || { echo "local-hosted: no $dir/library.json: make descent-rooms DEPTH=$d CONFIG=$config" >&2; exit 1; }
+    packs+=("$dir")
+  done
+fi
+pack=${packs[0]:-}
+content="$game/descent-game/tf2_descent"
+if [ -n "$pack" ] && [ ! -f "$content/gameinfo.txt" ]; then
+  echo "local-hosted: no $content/gameinfo.txt (the bake's content): make descent-view CONFIG=$config" >&2; exit 1
+fi
 pool="$game/mods/tf2_descent/pool/maps"
 logs="$ROOT/tools/.local-hosted"
 mkdir -p "$logs" "$pool"
@@ -85,7 +110,8 @@ if ! answers; then
   echo "local-hosted: local travel is $travel, game port $port"
   service_env=(SOURCESHARP_SERVICE_Instances__LocalTravel="$travel" SOURCESHARP_SERVICE_Instances__GamePort="$port")
   [ -n "$pack" ] && service_env+=(SOURCESHARP_SERVICE_Listen__Internal=127.0.0.1:5005
-                                  SOURCESHARP_SERVICE_MapPool__AutoActivateBakes=true)
+                                  SOURCESHARP_SERVICE_MapPool__AutoActivateBakes=true
+                                  SOURCESHARP_SERVICE_MapPoolLayout__ToolLayout=false)
   env "${service_env[@]}" \
     setsid bash -c 'cd "$1" && exec make local' _ "$host_root" > "$logs/service.log" 2>&1 &
   started+=($!)
@@ -97,13 +123,24 @@ if ! answers; then
   answers && [ -s "$hub_file" ] || { echo "local-hosted: the service did not come up (see $logs/service.log)" >&2; exit 1; }
 fi
 
-# --- 1b. the room pack (--pack) --------------------------------------------
-if [ -n "$pack" ]; then
-  echo "local-hosted: baking $pack (log $logs/bake.log)"
-  make -C "$host_root" bake ARGS="--library $(basename "$pack") --source $pack --content $pack --out $logs/bake --service http://127.0.0.1:5005" \
-    > "$logs/bake.log" 2>&1 || { echo "local-hosted: the bake failed (see $logs/bake.log)" >&2; exit 1; }
-  grep -q "accepted" "$logs/bake.log" || { echo "local-hosted: the service did not accept the pack (see $logs/bake.log)" >&2; exit 1; }
-fi
+# --- 1b. the room packs (--pack, --depths) ---------------------------------
+# Each library is staged as the host reads one (rooms.vmf, library.json) under
+# its library.json's own key, then baked against the mod's view and posted.
+for dir in "${packs[@]}"; do
+  library=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["library"])' "$dir/library.json") \
+    || { echo "local-hosted: $dir/library.json names no library" >&2; exit 1; }
+  vmf="$dir/rooms.vmf"; [ -f "$vmf" ] || vmf="$dir/$library.vmf"
+  [ -f "$vmf" ] || { echo "local-hosted: $dir has neither rooms.vmf nor $library.vmf" >&2; exit 1; }
+  stage="$logs/library/$library"
+  mkdir -p "$stage"
+  ln -sfn "$vmf" "$stage/rooms.vmf"
+  ln -sfn "$dir/library.json" "$stage/library.json"
+  log="$logs/bake-$library.log"
+  echo "local-hosted: baking $library from $dir (log $log)"
+  make -C "$host_root" bake ARGS="--library $library --source $stage --content $content --cache $logs/bake-cache --out $logs/bake --service http://127.0.0.1:5005" \
+    > "$log" 2>&1 || { echo "local-hosted: the bake of $library failed (see $log)" >&2; exit 1; }
+  grep -q '"accepted":true' "$log" || { echo "local-hosted: the service did not accept $library (see $log)" >&2; exit 1; }
+done
 
 # --- 2. the hub ------------------------------------------------------------
 start_game() { # name file map port

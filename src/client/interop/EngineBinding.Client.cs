@@ -958,6 +958,28 @@ internal sealed unsafe partial class EngineEntities
     }
 
     /// <summary>
+    /// The client's composed whole: the three held objects and the skeleton
+    /// route its bone reads (<see cref="IEngineEntities.LookupBone"/>, the bone
+    /// positions, the attachments by name) ask through once the client's
+    /// skeletons fill it. EngineServices.Build picks this constructor when the
+    /// container holds all four; without the route those reads answered stock's
+    /// missing-bone -1 on the client for every model.
+    /// </summary>
+    public EngineEntities(EngineSide side, EntityIoRoutes entityIo, EntityRemovalRoutes removal,
+                          IInterpolationBlocks interpolationBlocks,
+                          IRenderPolicyBlocks renderPolicyBlocks,
+                          IClientReplayEngine clientReplay,
+                          StandaloneSkeletonRoute skeletons,
+                          IEntitiesArea entitiesArea,
+                          IModelsArea modelsArea,
+                          IViewClientArea viewClientArea)
+        : this(side, entityIo, removal, interpolationBlocks, renderPolicyBlocks, clientReplay,
+               entitiesArea, modelsArea, viewClientArea)
+    {
+        _skeletons = skeletons ?? throw new ArgumentNullException(nameof(skeletons));
+    }
+
+    /// <summary>
     /// The client's: the three held objects read the client's own slots, and
     /// the client composition builds them and hands them in (P1 run 3: they
     /// are client code, so the shared binding names only their interfaces).
@@ -2262,6 +2284,7 @@ internal sealed unsafe partial class EngineWorldQuery
     public HullResult TraceHull(Vector start, Vector end, Vector mins, Vector maxs, TraceMask mask, EntityHandle ignore = default) => new HullResult(false, false, EntityHandle.None);
     public SurfaceTraceResult TraceBox(Vector start, Vector end, Vector mins, Vector maxs, TraceMask mask, EntityHandle ignore = default) => new SurfaceTraceResult(false, 1f, end, Vector.Zero, EntityHandle.None, -1, 0);
     public SurfaceTraceResult TraceBoxInGroup(Vector start, Vector end, Vector mins, Vector maxs, uint contentsMask, EntityHandle ignore, int collisionGroup) => new SurfaceTraceResult(false, 1f, end, Vector.Zero, EntityHandle.None, -1, 0);
+    public TraceResult TraceEntityInGroup(Vector start, Vector end, Vector hull, TraceMask mask, EntityHandle ignore, int collisionGroup) => new TraceResult(false, 1f, end, Vector.Zero, EntityHandle.None);
     public EntityHullTrace EntityTraceHull(EntityHandle entity, Vector start, Vector end, Vector mins, Vector maxs, uint mask, int collisionGroup) => new EntityHullTrace(start, true, true);
     public TraceResult TraceLine(Vector start, Vector end, TraceMask mask, EntityHandle ignore = default) => new TraceResult(false, 1f, end, Vector.Zero, EntityHandle.None);
     public SurfaceTraceResult TraceLineSurface(Vector start, Vector end, TraceMask mask, EntityHandle ignore = default) => new SurfaceTraceResult(false, 1f, end, Vector.Zero, EntityHandle.None, -1, 0);

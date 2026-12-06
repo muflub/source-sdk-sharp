@@ -53,6 +53,28 @@ public sealed class TFPlayerHealingTests
         Assert.Contains("remove 3 HealthBuff", rig.Conditions.Calls);
     }
 
+    /// <summary>
+    /// The healers are kept in stock's order (<c>m_aHealers</c>, AddToTail and Remove, tf_player_shared.cpp:8804, :8836): Medic
+    /// A then a dispenser heal the patient, A stops, Medic B attaches; the head is the dispenser, then B (review r5-spy-2 F5:
+    /// a Dictionary put B in A's freed slot, so B came first, and the building kill and death notice named B as the
+    /// scorer's Medic). A re-heal by the same healer moves it to the tail, as stock's StopHealing then AddToTail.
+    /// </summary>
+    [Fact]
+    public void The_healers_are_walked_in_stocks_order()
+    {
+        var rig = new MedigunRig();
+        rig.Give(3, 100, 125);
+        const int MedicA = 1, Dispenser = 40, MedicB = 2;
+        rig.Healing.Heal(H(3), H(MedicA), 24f, 10f);
+        rig.Healing.Heal(H(3), H(Dispenser), 10f, 10f, dispenserHeal: true);
+        rig.Healing.StopHealing(H(3), H(MedicA), 10.5f);
+        rig.Healing.Heal(H(3), H(MedicB), 24f, 11f);
+        Assert.Equal([Dispenser, MedicB], rig.Healing.HealerIndexes(3).ToArray());
+
+        rig.Healing.Heal(H(3), H(Dispenser), 10f, 12f, dispenserHeal: true);
+        Assert.Equal([MedicB, Dispenser], rig.Healing.HealerIndexes(3).ToArray());
+    }
+
     [Fact]
     public void StopHealing_answers_the_heal_the_healer_had_accumulated()
     {

@@ -16,7 +16,8 @@ namespace SourceSharp.Abi;
 /// through its vtable.
 /// </summary>
 public sealed unsafe class EngineServer : IFwdEngineServer, ISaveMemory, SourceSharp.Server.Interop.IAreaPortalEngine,
-                                          SourceSharp.Server.Interop.IEdictSlots, SourceSharp.Server.Interop.IFakeClients
+                                          SourceSharp.Server.Interop.IEdictSlots, SourceSharp.Server.Interop.IFakeClients,
+                                          SourceSharp.Server.Interop.IDedicatedBenchmark, SourceSharp.Server.Interop.IWallClock
 {
     /// <summary><see cref="IFwdEngineServer.InterfaceVersion"/>.</summary>
     public const string InterfaceVersion = IFwdEngineServer.InterfaceVersion;
@@ -100,6 +101,16 @@ public sealed unsafe class EngineServer : IFwdEngineServer, ISaveMemory, SourceS
             _fwd->SetFakeClientConVarValue(_self, edict, n, v);
         return true;
     }
+
+    /// <summary>IVEngineServer::SetDedicatedServerBenchmarkMode (lane r5fast).</summary>
+    void SourceSharp.Server.Interop.IDedicatedBenchmark.SetBenchmarkMode(bool on)
+        => _fwd->SetDedicatedServerBenchmarkMode(_self, on ? (byte)1 : (byte)0);
+
+    /// <summary>IVEngineServer::IsDedicatedServer, for the benchmark mode's refusal.</summary>
+    bool SourceSharp.Server.Interop.IDedicatedBenchmark.IsDedicatedServer() => IsDedicatedServer();
+
+    /// <summary>IVEngineServer::Time, the movement clock's wall half.</summary>
+    float SourceSharp.Server.Interop.IWallClock.Time() => Time();
 
     /// <inheritdoc/>
     public int PlayerUserId(int entIndex)

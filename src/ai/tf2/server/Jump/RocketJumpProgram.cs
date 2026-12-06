@@ -177,6 +177,9 @@ public sealed class RocketJumpProgram(JumpBook book, TFClassTable classes, Actio
     /// </summary>
     public const int ShotLook = 1, WayLook = 2, SecondLook = 3, LentLook = 4;
 
+    /// <summary>The eye a lent world point is looked at from: a rocket jump flies ducked (<see cref="TFViewVectors"/>' duck view).</summary>
+    private static AiVector LentEye => new(0f, 0f, TFViewVectors.Params.DuckView.Z);
+
     /// <summary>Jumps begun, and one-shots that named no plan the book holds; of the jumps begun, those of a link's plan.</summary>
     public long Begun => Interlocked.Read(ref _begun);
 
@@ -368,7 +371,7 @@ public sealed class RocketJumpProgram(JumpBook book, TFClassTable classes, Actio
             // In the air once the blast is felt, or once the pilot steers without it (JumpPilot.Step: past BlastWaitCommands after the
             // trigger a blast that is coming has come), and with the view let go to the way it goes.
             bool blasted = step.Next.Felt || step.Next.Count - 1 > Math.Max(0, _recipe.ShotDelay) + JumpPilot.BlastWaitCommands;
-            return Lend(own, blasted && step.Next.Airborne && !b.OnGround && look == WayLook);
+            return Lend(own, blasted && step.Next.Airborne && !b.OnGround && look == WayLook, b);
         }
 
         /// <summary>
@@ -377,7 +380,7 @@ public sealed class RocketJumpProgram(JumpBook book, TFClassTable classes, Actio
         /// the ask is seen, its look and its weapon, none of the program's own keys (this command's or the last's) among them; outside it
         /// the program's command alone. A parachute it lent open it closes with its own press for the landing it needs.
         /// </summary>
-        private AbilityCommand Lend(AbilityCommand own, bool air)
+        private AbilityCommand Lend(AbilityCommand own, bool air, in JumpBody body)
         {
             AirAsk? ask = Owner is { } owner && Bot.IsValid ? owner.Book.HandsAsked(Bot) : null;
             if (ReferenceEquals(ask, _ask))
@@ -404,15 +407,17 @@ public sealed class RocketJumpProgram(JumpBook book, TFClassTable classes, Actio
                 _pressing &= ~lent;
                 _weaponing = -1;
                 sent = sent with { Buttons = buttons | lent, Weapon = weapon >= 0 ? weapon : null };
-                if (ask.Look is { } at)
-                    sent = sent with { View = at, Look = LentLook };
-                if (lent != 0 || weapon >= 0 || ask.Look is not null)
+                if (ask.LookAt is { } point)
+                    sent = sent with { View = SourceSharp.Ai.Server.BotCommandApplier.AnglesTo(new AiVector(body.Origin.X, body.Origin.Y, body.Origin.Z) + LentEye, point), Look = LentLook, Planned = ask.Planned };
+                else if (ask.Look is { } at)
+                    sent = sent with { View = at, Look = LentLook, Planned = ask.Planned };
+                if (lent != 0 || weapon >= 0 || ask.Look is not null || ask.LookAt is not null)
                 {
                     _lent++;
                     Interlocked.Increment(ref Owner!._lentCommands);
                     if ((lent & (GameMovement.InAttack | GameMovement.InAttack2)) != 0)
                         Interlocked.Increment(ref Owner!._lentAttacks);
-                    if (ask.Look is not null)
+                    if (ask.Look is not null || ask.LookAt is not null)
                         Interlocked.Increment(ref Owner!._lentLooks);
                     if (weapon >= 0)
                         Interlocked.Increment(ref Owner!._lentWeapons);

@@ -79,6 +79,8 @@ public sealed class SenseWorld
         public bool Ducked(EntityHandle player) => world.By(player).Ducked;
 
         public bool OnGround(EntityHandle player) => true;
+
+        public bool InWater(EntityHandle player) => false;
     }
 
     public IPlayerStances Stance() => new Stances(this);
@@ -88,6 +90,8 @@ public sealed class SenseWorld
     public IEngineEntities Entities() => FakeEngine.Of<IEngineEntities>((m, a) => m.Name switch
     {
         "GetOrigin" => Items.Any(i => i.Handle == (EntityHandle)a[0]!) ? V(Items.First(i => i.Handle == (EntityHandle)a[0]!).At) : V(By((EntityHandle)a[0]!).Origin),
+        "GetWorldSpaceCenter" => Items.Any(i => i.Handle == (EntityHandle)a[0]!) ? V(Items.First(i => i.Handle == (EntityHandle)a[0]!).At + new AiVector(0, 0, 24))
+                                                                                 : V(By((EntityHandle)a[0]!).Origin + new AiVector(0, 0, 36)),
         "GetEyePosition" => V(By((EntityHandle)a[0]!).Origin + new AiVector(0, 0, By((EntityHandle)a[0]!).EyeHeight)),
         "GetVelocity" => V(By((EntityHandle)a[0]!).Velocity),
         "GetEyeAngles" => V(By((EntityHandle)a[0]!).Angles),

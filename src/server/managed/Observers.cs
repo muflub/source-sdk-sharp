@@ -544,7 +544,7 @@ public sealed class Observers(ILog log, IEntityDirectory directory, IEngineEntit
             // In-eye takes the target's view offset (stock also copies its
             // ground and duck flags and fog controller: not ported).
             if (TargetOf(player) is { } t && ModeOf(player) == ObserverMode.InEye)
-                player.State.ViewOffset = t.State.ViewOffset;
+                player.SetViewOffset(t.State.ViewOffset);
         }
         else if (ModeOf(player) == ObserverMode.Roaming)
         {
@@ -552,8 +552,9 @@ public sealed class Observers(ILog log, IEntityDirectory directory, IEngineEntit
             // "just copy current position without view offset", so the eye is
             // where the free flight is (and where SetObserverTarget's jump put
             // it), not a standing player's height above it. Networked each
-            // frame as in-eye's offset is.
-            player.State.ViewOffset = Vector.Zero;
+            // command as in-eye's offset is, into the movement record too, which
+            // the command's move publishes after this PreThink.
+            player.SetViewOffset(Vector.Zero);
         }
     }
 

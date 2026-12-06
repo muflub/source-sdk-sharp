@@ -15,11 +15,16 @@ namespace SourceSharp.Ai.TF2.Trees;
 /// overrides), its ability rows, its archetypes and whether the composition may field it. The Heavy lane's file:
 /// another class's lane never edits it, and it never edits another's.
 /// </summary>
-public static class TFHeavyClass
+public static partial class TFHeavyClass
 {
     /// <summary>
-    /// Whether the composition fields the Heavy (C.4): yes. On cp_granary (3 runs of 300 s, 8 bots, 4 pinned) Standard Heavies
-    /// stood on the objective first at a mean 77.0 s against the all-Soldier control's 85.0 s, with more kills and damage.
+    /// Whether the composition fields the Heavy (C.4): yes. Re-measured in round 2's third wave (c892348ea3, 6 runs of 300 s
+    /// per arm, 8 bots all pinned: two Standard Heavies and two stock Soldiers a team, against eight stock Soldiers on the same
+    /// names). cp_granary: the Heavies' slots first on the objective at a median 40.5 s against the same slots' Soldiers'
+    /// 40.5 s (the whole team, the harness's first arrival: 38.0 s against 39.5 s). ctf_2fort: by slot 72.5 s against 75.0 s,
+    /// but by the harness's first arrival 72.5 s against 61.5 s, and the first flag pickup 102.5 s against 91.5 s; the gap
+    /// between the two measures is one control run (63 s by the team, 111 s by the slots), the control spanning 48-111 s. Not
+    /// told apart at six runs: Ready stands on cp_granary's level and 2fort's spread.
     /// </summary>
     public const bool Ready = true;
 
@@ -48,7 +53,13 @@ public static class TFHeavyClass
         new TFArchetype(Ambusher, 3f, [new(TFLoadoutSlot.Primary, [424]), new(TFLoadoutSlot.Secondary, [42]), new(TFLoadoutSlot.Melee, [43])]),
         new TFArchetype(Anchor, 2f, [new(TFLoadoutSlot.Primary, [41]), new(TFLoadoutSlot.Secondary, [11]), new(TFLoadoutSlot.Melee, [5])]),
         new TFArchetype(Siege, 1f, [new(TFLoadoutSlot.Primary, [312]), new(TFLoadoutSlot.Secondary, [11]), new(TFLoadoutSlot.Melee, [5])]),
+        // Round 2's playstyles (round2.md §5), Gimmick-tier: low weights until a measured A/B against Standard raises them.
+        new TFArchetype(FatScout, FatScoutWeight, [new(TFLoadoutSlot.Primary, [Tomislav]), new(TFLoadoutSlot.Secondary, [HeavyShotgun]), new(TFLoadoutSlot.Melee, [Gru])]),
+        new TFArchetype(Boxer, BoxerWeight, [new(TFLoadoutSlot.Primary, [15]), new(TFLoadoutSlot.Secondary, [Steak]), new(TFLoadoutSlot.Melee, [Kgb])]),
     ]);
+
+    /// <summary>The Fat Scout's and the Boxer's draw weights beside Standard's 4: low, the guide's Gimmick tier (round2.md §5).</summary>
+    public const float FatScoutWeight = 0.5f, BoxerWeight = 0.25f;
 
     /// <summary>
     /// How an archetype plays the minigun (research §4.4), each a change on Standard's numbers: the reach of fire at will, the
@@ -171,13 +182,12 @@ public sealed partial class TFDecider
     /// never backing off a player; the secondary or the fists when the gun is dry; ammo fetched in a lull; the Sandvich eaten
     /// in a quiet moment, never at full health.
     /// <para>The spin goes to the applier as <see cref="FireStyle.Hold"/>, which it keeps down while the Fire waits for the eye.
-    /// What still drops it: a switch from one Fire to the next target's. While the gun fires Attack alone is down; the next
-    /// target's Fire waits for the reaction and the flick with neither trigger down, and the minigun winds down 0.2 s after its
-    /// last shot (TFMinigunBehaviour). No generic applier rule can hold Attack2 there, since after an HL2MP Fire it would fire
-    /// an SMG grenade or both barrels; only the decider could, by sending the spin between targets. Live after the applier's
-    /// hold the gun was still idle at 6-8 % of the decides the Heavy wanted it spun (heavy.wanted_idle).</para>
+    /// A switch from one Fire to the next target's would drop it (Attack alone is down while the gun fires, the next target's
+    /// Fire waits for the reaction and the flick with neither trigger down, and the minigun winds down 0.2 s after its last
+    /// shot, TFMinigunBehaviour); no generic applier rule can hold Attack2 there (after an HL2MP Fire it would fire an SMG
+    /// grenade or both barrels), so the play sends the spin for the switch's first decide (<see cref="SwitchHold"/>).</para>
     /// </summary>
-    private sealed class HeavyPlay(TFDecider d) : ClassPlay(d, TFClass.HeavyWeapons)
+    private sealed partial class HeavyPlay(TFDecider d) : ClassPlay(d, TFClass.HeavyWeapons)
     {
         /// <summary>The doing record says "Heavy", the class menu's word, not the enum's.</summary>
         public override string Name => "Heavy";
@@ -187,9 +197,11 @@ public sealed partial class TFDecider
         private int _heavyMinigunAmmo = -1;
         private Tick _heavyLunchboxEmptyUntil, _heavyPressedAt = new(-1), _heavySelectedAt;
         private KnownActor? _heavySightedBefore;
+        private ActorId _heavyFiredAt;
 
         private long _spunDecides, _fireDecides, _burstDecides, _heldFire, _sightings, _sightingsSpun, _drySwaps, _eats, _eatMisses;
         private long _chaseDecides, _fireRange, _eatCalledOff, _aimingDecides, _sightingsAiming, _wantedSpun, _wantedIdle, _travelHeld, _hurtAnswers;
+        private long _switchHolds, _friendGateDecides, _friendHolds;
         private double _moved;
         private AiVector _heavyLastAt;
         private bool _heavyHasLast;
@@ -297,6 +309,7 @@ public sealed partial class TFDecider
             {
                 _fireDecides++;
                 _fireRange += (long)dist;
+                SwitchHold();
                 return;
             }
 
@@ -308,6 +321,7 @@ public sealed partial class TFDecider
                 _fireDecides++;
                 _fireRange += (long)dist;
                 _burstDecides++;
+                SwitchHold();
                 return;
             }
 
@@ -316,8 +330,38 @@ public sealed partial class TFDecider
             _heldFire++;
         }
 
+        /// <summary>
+        /// The friend gate let the minigun's Fire go for a teammate in the line: the spin is kept (an AltFire hold, no shot), or
+        /// the gun would wind down 0.2 s later and spin up again from cold once the line is clear. Counted, with every held
+        /// decide, as the gate's share of the spin's losses (review r3hvy point 1).
+        /// </summary>
+        public override ActionIntent HeldFire()
+        {
+            _friendGateDecides++;
+            if (!HoldingMinigun)
+                return ActionIntent.None;
+            _friendHolds++;
+            return new ActionIntent(ActionKind.AltFire, FireStyle.Hold, 0, 0);
+        }
+
+        /// <summary>
+        /// A fire-to-fire switch of target (round 2's leftover; the Heavy review's finding 3 and A4): the last decide fired the
+        /// spun gun at another actor, so this decide's Fire is a new look the applier makes wait for the reaction and the flick
+        /// with neither trigger down, and the gun winds down 0.2 s after its last shot. This decide sends the spin instead
+        /// (<see cref="FireStyle.Hold"/>, pressed whatever the view), which the applier keeps down while the next decide's Fire
+        /// waits for the eye. No shot is lost: the new look's Fire could not go before its reaction.
+        /// </summary>
+        private void SwitchHold()
+        {
+            if (!_heavySpun || !_heavyFiredAt.IsValid || D._target is null || D._target.Id == _heavyFiredAt)
+                return;
+            D._action = new ActionIntent(ActionKind.AltFire, FireStyle.Hold, 0, 0);
+            _switchHolds++;
+        }
+
         public override void Hands()
         {
+            NoteStyle(Item(TFLoadoutSlot.Primary), Item(TFLoadoutSlot.Secondary), Item(TFLoadoutSlot.Melee));
             if (EnemyInReach())
                 _heavyEnemySeen = D._now;
             if (D.EnemyInSight())
@@ -332,10 +376,14 @@ public sealed partial class TFDecider
                 // The taunt shows: the Sandvich is being eaten, and comes back only when its meter has filled again.
                 (_heavyEatPending, _heavyPressedAt) = (false, new Tick(-1));
                 _eats++;
+                if (SteakInKit)
+                    _steakEats++;
                 if (Item(TFLoadoutSlot.Secondary) is { ItemClass: TFHeavyClass.LunchboxClass } eaten)
                     _heavyLunchboxEmptyUntil = D._now + (int)(TFHeavyClass.RefillSeconds(eaten) / D._tick);
             }
             _heavySpun = HoldingMinigun && D._action.Kind is ActionKind.Fire or ActionKind.AltFire;
+            // The actor the gun fired at this decide (none when it only spun or was let go): the next decide's switch reads it.
+            _heavyFiredAt = HoldingMinigun && D._action.Kind == ActionKind.Fire ? D._look.Actor : ActorId.None;
             if (_heavySpun)
                 _spunDecides++;
         }
@@ -410,9 +458,14 @@ public sealed partial class TFDecider
         {
             if (HoldingMinigun)
                 _heavyMinigunAmmo = D._self.Reserve;
-            if (D._action.Kind != ActionKind.None || D.Busy)
+            if (D.Busy)
                 return;
-            Senses.TFKitItem? secondary = Item(TFLoadoutSlot.Secondary), melee = Item(TFLoadoutSlot.Melee);
+            Senses.TFKitItem? primary = Item(TFLoadoutSlot.Primary), secondary = Item(TFLoadoutSlot.Secondary), melee = Item(TFLoadoutSlot.Melee);
+            // A playstyle's change of weapon goes first, over a fire (the Boxer's fists for a Scout he is shooting at).
+            if (StyleSwitch(primary, secondary, melee))
+                return;
+            if (D._action.Kind != ActionKind.None)
+                return;
             bool lunchbox = secondary is { ItemClass: TFHeavyClass.LunchboxClass };
 
             if (_heavyEatPending && Holding(secondary) && lunchbox)
@@ -470,16 +523,24 @@ public sealed partial class TFDecider
                 return;
             }
 
+            // A playstyle keeps the hands it chose (StyleSwitch): the Fat Scout loads his shotgun, and the spin still holds on a
+            // minigun it left in hand, but the Heavy's lull hands never put the minigun back for it.
+            bool styled = StyleWant(primary, secondary, melee) is not null;
+            if (FatLoads(secondary))
+                return;
             if (HoldingMinigun && SpinWanted())
             {
                 D._action = new ActionIntent(ActionKind.AltFire, FireStyle.Hold, 0, 0);
                 return;
             }
 
+            if (styled)
+                return;
+
             if (lunchbox && Holding(secondary) && !_heavyEatPending)
             {
                 // The lunchbox is no weapon: back to the gun at once, fight or not.
-                if (Item(TFLoadoutSlot.Primary) is { } primary)
+                if (primary is not null)
                     D.Select(primary.WeaponKind);
                 return;
             }
@@ -506,13 +567,19 @@ public sealed partial class TFDecider
         /// <summary>Whether it is quiet enough to eat: nobody seen lately, no target believed near, nothing carried.</summary>
         private bool EatSafe()
             => Seconds(_heavyAnyEnemySeen) >= TFHeavyClass.EatQuietSeconds && !D.Carrying
-               && (D._target is null || D._targetDist > TFHeavyClass.EatClearUnits);
+               && (D._target is null || D._targetDist > TFHeavyClass.EatClearUnits || SteakInKit);
+
+        /// <summary>Whether the lunchbox in the kit is the Steak: eaten for a target believed near (the Boxer's ambush), not away from one.</summary>
+        private bool SteakInKit => Item(TFLoadoutSlot.Secondary) is { ItemClass: TFHeavyClass.LunchboxClass } box
+                                   && (int)box.Attribute(TFHeavyClass.ModeAttribute, 0f) == TFHeavyClass.ModeSteak;
 
         /// <summary>Whether the bot takes the lunchbox out to eat: hurt enough for its kind, quiet, and not known empty.</summary>
         private bool WantsEat(Senses.TFKitItem lunchbox)
         {
             int mode = (int)lunchbox.Attribute(TFHeavyClass.ModeAttribute, 0f);
-            if (mode == TFHeavyClass.ModeSteak || D._now < _heavyLunchboxEmptyUntil || !EatSafe())
+            if (mode == TFHeavyClass.ModeSteak)
+                return D._now >= _heavyLunchboxEmptyUntil && WantsSteak();
+            if (D._now < _heavyLunchboxEmptyUntil || !EatSafe())
                 return false;
             float under = mode is TFHeavyClass.ModeChocolate or TFHeavyClass.ModeFishcake ? TFHeavyClass.ChocolateShare
                           : mode == TFHeavyClass.ModeBanana ? TFHeavyClass.BananaShare : TFHeavyClass.EatShare;
@@ -525,6 +592,8 @@ public sealed partial class TFDecider
         /// </summary>
         public override bool FightInSight()
         {
+            if (StyleFootwork() is { } styled)
+                return styled;
             if (!HoldingMinigun)
                 return D.FightAtRange();
             // A Siege Heavy closes only on a target past its reach of fire at will: spun, at 44 u/s, it holds inside it.
@@ -543,11 +612,22 @@ public sealed partial class TFDecider
             var cls = (TFClass)target.ClassBelieved;
             bool mobile = cls == TFClass.Scout || MathF.Abs(target.LastSeenVel.Z) > GroundedSpeed;
             float factor = (cls == TFClass.Scout ? Way.ScoutFactor : 1f) * (mobile ? Way.MobileFactor : 1f);
-            return TFHeavyClass.DangerBonus * TFHeavyClass.ThreatDanger(cls) * factor;
+            return TFHeavyClass.DangerBonus * TFHeavyClass.ThreatDanger(cls) * factor + CounterBonus(cls);
         }
 
         /// <summary>A chase after a target out of sight, weighed by the archetype (a Siege Heavy keeps its ground).</summary>
-        public override float Weigh(string branch) => branch == Fight && !D._targetSighted && !D.SightJustLost ? Way.ChaseWeight : 1f;
+        public override float Weigh(string branch)
+        {
+            // A drained maximum (the GRU's) is no hurt, and a Boxer under the Steak heals only under 25 % (TFHeavyStyles.cs).
+            if (branch == Survive)
+                return DrainedFull || SteakHolds ? 0f : 1f;
+            if (branch != Fight)
+                return 1f;
+            // Surrounded, the Fat Scout runs: the fight's footwork (StyleFootwork) is the run, over the walk to the objective.
+            if (FatScout && Surrounded && D._targetSighted)
+                return TFHeavyClass.FatRunWeight;
+            return !D._targetSighted && !D.SightJustLost ? Way.ChaseWeight : 1f;
+        }
 
         /// <summary>The share of its health under which the bot goes to heal: the archetype's.</summary>
         public override float HurtShare => Way.HurtShare;
@@ -564,7 +644,9 @@ public sealed partial class TFDecider
             _heavyPressedAt = new Tick(-1);
             _heavyMinigunAmmo = -1;
             _heavySightedBefore = null;
+            _heavyFiredAt = ActorId.None;
             _heavyHasLast = false;
+            Array.Fill(_dryAt, new Tick(-1));
         }
 
         public override void Count(List<KeyValuePair<string, long>> into)
@@ -586,6 +668,11 @@ public sealed partial class TFDecider
             into.Add(new("heavy.wanted_idle", _wantedIdle));
             into.Add(new("heavy.travel_held", _travelHeld));
             into.Add(new("heavy.travel_hurt_answers", _hurtAnswers));
+            into.Add(new("heavy.switch_holds", _switchHolds));
+            into.Add(new("heavy.friend_gate_decides", _friendGateDecides));
+            into.Add(new("heavy.friend_holds", _friendHolds));
+            CountStyles(into);
+            CountHolds(into);
             into.Add(new("heavy.chase_decides", _chaseDecides));
             into.Add(new("heavy.fire_range_sum", _fireRange));
             into.Add(new("heavy.moved_u", (long)_moved));

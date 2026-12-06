@@ -8,6 +8,7 @@
 using SourceSharp.Abi;
 using SourceSharp.Server;
 using SourceSharp.Shared;
+using TF2.Shared.Rules;
 using TF2.Server.Entities.Ctf;
 using TF2.Server.Entities.Items;
 using TF2.Shared;
@@ -178,6 +179,8 @@ public sealed class FuncRespawnRoom(IGameClock clock, IEntityDirectory directory
     public override void OnSpawn()
     {
         base.OnSpawn();
+        // TFCOLLISION_GROUP_RESPAWNROOMS (func_respawnroom.cpp:91): the room meets players alone.
+        SetCollisionGroup((CollisionGroup)TFCollisionGroup.RespawnRooms);
         _team = RoomVars.TeamNum;
         _active = true;
     }

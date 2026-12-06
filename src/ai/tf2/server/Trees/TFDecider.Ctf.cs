@@ -170,15 +170,22 @@ public sealed partial class TFDecider
     /// <summary>
     /// Near the flag: every <see cref="DefendSpotSeconds"/> a spot drawn anew, one where its side's players held
     /// (<see cref="PickLearnedHold"/>) or, as before, a point within <see cref="DefendRadius"/> of the flag. Holding a learned
-    /// spot it faces the way they faced there.
+    /// spot it faces the way they faced there. A class with a spot of its own (<see cref="ClassPlay.DefendSpot"/>: the Heavy's
+    /// intel room or bridge, round 3) holds that one, facing its yaw, for as long as the class names it.
     /// </summary>
     private bool GoDefend()
     {
         if (_ownFlag is not { } flag)
             return false;
         float limit = _defendLearned ? HoldReach * 1.5f : DefendRadius * 1.5f;
-        if (!_defendPicked || _now >= _defendUntil || _defendSpot.DistanceTo(flag.Position) > limit)
+        if (_classPlay.DefendSpot(flag.Position) is { } own)
         {
+            (_defendSpot, _defendYaw, _defendLearned, _defendOwn, _defendPicked) = (own.At, own.Yaw, false, true, true);
+            _defendUntil = _now + (int)(DefendSpotSeconds / _tick);
+        }
+        else if (!_defendPicked || _defendOwn || _now >= _defendUntil || _defendSpot.DistanceTo(flag.Position) > limit)
+        {
+            _defendOwn = false;
             if (!PickLearnedHold(flag.Position))
             {
                 float a = _rng.NextFloat() * MathF.Tau, r = DefendRadius * MathF.Sqrt(_rng.NextFloat());
@@ -197,6 +204,8 @@ public sealed partial class TFDecider
             _verdict = "holding at our flag";
             if (_defendLearned)
                 FaceHeldYaw();
+            else if (_defendOwn)
+                FaceYaw(_defendYaw);
             return true;
         }
 

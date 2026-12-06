@@ -14,13 +14,17 @@ namespace SourceSharp.Ai.TF2.Trees;
 /// and a rocket jump keeps the health floor wherever it lands (<see cref="JumpHealth"/>, lane G9), and a fighting Soldier
 /// sidesteps only by Agility's share, a coin for each side, with no hop, crouch or cover (<see cref="Fight"/>, lane Gfight),
 /// and every bot's searches take the one shortest way, with no field of its own (<see cref="Routes"/>, lane Groutes: read by
-/// <see cref="Nav.TFRouteVariation"/>, not the decider).
+/// <see cref="Nav.TFRouteVariation"/>, not the decider), and a Soldier shoots a sentry and its Engineer with no thought of
+/// a blast that reaches both (<see cref="Splash"/>, lane r3sol). One part is off as shipped: a Spy whose unmasked victim
+/// stands within touch has his cover blown to him (<see cref="SpyTouch"/>, lane r3spy), which stock has no rule for and
+/// which cost the Spy kills and backstabs in its A/B (batch 14 ruling, 2026-11-27); <c>ai_tf_feel_spytouch 1</c> turns it on.
 /// </summary>
 public readonly record struct TFFeelSwitches(bool Carrier, bool Search, bool Aim, bool Retreat, bool FriendGate, bool Glance, bool Prefire = true,
-                                             bool JumpHealth = true, bool Fight = true, bool Routes = true)
+                                             bool JumpHealth = true, bool Fight = true, bool Routes = true, bool Splash = true, bool SpyTouch = false,
+                                             bool DirectHitFocus = true, bool HitShot = true)
 {
-    /// <summary>Every part on: the layer as it is.</summary>
-    public static TFFeelSwitches All => new(true, true, true, true, true, true, true, true, true, true);
+    /// <summary>Every part as shipped: all on but <see cref="SpyTouch"/>, the A/B switch that ships off.</summary>
+    public static TFFeelSwitches All => new(true, true, true, true, true, true, true, true, true, true, true, SpyTouch: false);
 }
 
 /// <summary>
@@ -212,6 +216,11 @@ public sealed partial class TFDecider
         // Fire at a teammate on purpose (a heal beam: FireAtFriend) is not held for one.
         if (!Feel.FriendGate || _action.Kind != ActionKind.Fire || !TeamRule.IsGameTeam(_self.Team) || _friendFire)
             return;
+        // A one-shot press is no held shot (the Heavy's eat: a tapped Fire with the lunchbox in hand, the only one-shot Fire in
+        // the tree): nothing flies at the teammate, and holding it called the eat off and marked the lunchbox empty (review
+        // r3hvy-2 F2: 26 of 27 held decides of one control run were a Standard Heavy's, not the minigun's).
+        if (_action.OneShotSeq != 0)
+            return;
         // A drawn charge (a bow's draw: a Fire held as FireStyle.Hold) is held, not let go: letting go is its shot. Stock keeps the
         // button down while the line is not clear (bot/behavior/tf_bot_behavior.cpp:1382-1386); the play tests the line at its release.
         if (_action.Style == FireStyle.Hold)
@@ -225,7 +234,8 @@ public sealed partial class TFDecider
         if (!FriendLine.Blocked(_view, OwnEye.Z - _self.Origin.Z, aim, FireReach, blast, body.Standing, body.Crouched,
                                 _target is { } t && t.Unmasked(_now, _tick) ? t.Id : default))
             return;
-        _action = ActionIntent.None;
+        // What the hands hold instead (ClassPlay.HeldFire): nothing by default; a minigun's spin, which is no shot.
+        _action = _classPlay.HeldFire();
         _verdict = "held fire (teammate)";
         HeldFireFriend++;
         if (_prefireFiring)
@@ -253,6 +263,9 @@ public sealed partial class TFDecider
     private float AimErrorNow => _streaks.AimErrorDeg(in _p);
 
     private float LeadNow => _streaks.LeadQuality(in _p);
+
+    /// <summary>How long the bot's eyes take to recognise a body in view now: its Alertness's, or its streak's.</summary>
+    private float RecognizeNow => _streaks.RecognizeSeconds(in _p);
 
     /// <summary>
     /// <paramref name="doing"/> with the streak's four fields filled, which the motion layer (its
@@ -393,9 +406,29 @@ public sealed partial class TFDecider
         return false;
     }
 
+    /// <summary>
+    /// Searches of a place a hit nobody was seen to take made (<see cref="BotMemory.FromBlindHit"/>, lane r4hit's counters):
+    /// begun (the search went for one), and reached (the bot came within <see cref="SoundSearch.ReachedUnits"/> of it).
+    /// </summary>
+    public int HitSearches { get; private set; }
+
+    public int HitSearchesReached { get; private set; }
+
+    // The hit's place the search last went for, and whether it was reached.
+    private Investigation _hitSearch;
+    private bool _hitSearchReached;
+
     /// <summary>The search's leaf: to the sound, which is settled once the bot is there.</summary>
     private bool GoSearch()
     {
+        if (_memory.Board.TryBestInvestigation(_now, _tick, out Investigation sound) && _memory.FromBlindHit(in sound))
+        {
+            if (sound != _hitSearch)
+                (_hitSearch, _hitSearchReached, HitSearches) = (sound, false, HitSearches + 1);
+            if (!_hitSearchReached && _self.Origin.DistanceTo(sound.Position) < SoundSearch.ReachedUnits)
+                (_hitSearchReached, HitSearchesReached) = (true, HitSearchesReached + 1);
+        }
+
         if (!SoundSearch.Next(_memory.Board, _now, _tick, _self.Origin, gettingNowhere: false, out AiVector at))
             return false;
         GoTo(at, MoveSpeed.Run);

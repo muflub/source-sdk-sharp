@@ -341,11 +341,51 @@ public class DebugChannelSessionTests
             "that had simply stopped inviting, and this is what says it has not");
     }
 
+    /// <summary>
+    /// A listener on a port the kernel hands nobody else: below the ephemeral
+    /// range, which is where every <c>bind(0)</c> and outgoing connection on the
+    /// box takes its port. A port 0 listener's port is IN that range, so between
+    /// closing it and binding it again any process could be handed it, and the
+    /// rebind failed "Address already in use" once in <c>make test</c>
+    /// (2026-10-27). The game ports (27000-28999) are left alone; a port a peer
+    /// holds explicitly is skipped at the first bind, where it costs a retry.
+    /// </summary>
+    private static DebugChannelListener ListeningBelowTheEphemeralRange()
+    {
+        int low = EphemeralRangeStart();
+        Assert.True(low > 20000, $"the ephemeral range starts at {low}, leaving no room below it");
+        var random = new Random();
+        for (int attempt = 1; ; attempt++)
+        {
+            int port = random.Next(10000, low);
+            if (port is >= 27000 and < 29000)
+                continue;
+            try
+            {
+                var listener = new DebugChannelListener(port, false, _ => { }, _ => { });
+                listener.Start();
+                return listener;
+            }
+            catch (System.Net.Sockets.SocketException e)
+                when (e.SocketErrorCode == System.Net.Sockets.SocketError.AddressAlreadyInUse && attempt < 50)
+            {
+            }
+        }
+    }
+
+    /// <summary>Linux names its range; Windows' dynamic ports start at 49152 unless reconfigured.</summary>
+    private static int EphemeralRangeStart()
+        => OperatingSystem.IsLinux()
+            ? int.Parse(File.ReadAllText("/proc/sys/net/ipv4/ip_local_port_range")
+                            .Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)[0])
+            : 49152;
+
     [Fact]
     public void DisposingTheListenerGivesThePortBack()
     {
-        var listener = Listening();
+        var listener = ListeningBelowTheEphemeralRange();
         int port = listener.Port;
+        Assert.True(port < EphemeralRangeStart(), $"port {port} is one the kernel could hand another process");
 
         listener.Dispose();
 

@@ -759,7 +759,7 @@ again.
 |---|---|---|
 | `AiRecordFormat` 7 → 8, one serialised change: what a TF2 session needs to replay through TF2's own tree as the game decided (class, objectives, team zones, abilities, bodies: without them a TF2 replay has no flag to go for and believes 190 again), the experience snapshot's hash and the tick its slot is replaced at, a ground flag and a self-blast event (G.6) | `src/ai/core/Record/AiRecordFormat.cs` | agreed with the TF2 AI session as one change; announce before starting |
 | `PositionPredictor.Hop` is the brains' cost that is left, and in debug every vector operator in it is a call | `src/ai/core/Predict/PositionPredictor.cs` | a scalar rewrite, or the core built optimised in debug: a build-policy call |
-| the pool's main cost is now the drive steps (`ai.drive.us` 116 to 158 µs, 66 a second a bot) | `src/ai/server/Apply/` | measure before the next cost work |
+| the pool's main cost is now the drive steps (`ai.drive.us` 116 to 158 µs, 66 a second a bot); on dm_lockdown at cbc1042bed (2026-11-27, the path's wall margin's side points) 142 µs against 103 at its base, late steps 0.54% against 0.56%, three runs a side | `src/ai/server/Apply/`, `src/ai/core/Nav/PathSmoother.cs` | a per-corridor smoothing cache (docs/todo.md, "The path's wall margin makes a drive dearer") |
 | the two facts that run the whole place-finding pass take over 2 s in debug | `tools/test-tiers.tsv` | `tools/test-tiers measure --write` |
 | `tools/ai-tf-jump sim` deletes every json under `bin/<config>/ai-jump/` | `tools/ai-tf-jump` | the pass's reports come back when its facts run; narrow the delete |
 | the Descent session makes a memory's predictors lazy (one made when a foe is first known) | `src/ai/core/Memory/BotMemory.cs` | done, `fc5a752f2` |

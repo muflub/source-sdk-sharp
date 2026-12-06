@@ -225,7 +225,7 @@ public class TFTeammatePassPredictionTests
         var teams = new ClientTeams(CTF.TFTeam.Red, otherTeam);
         var clip = new CClient.PredictionPlayerClip(new ClientPlayers(mover, other), engine,
             new ClientHooks(new client::TF2.Client.Player.TFClientTeamCollide(
-                convars.Declared<CTF.TFAvoidTeammatesConVar>(), teams)), () => 2);
+                convars.Declared<CTF.TFAvoidTeammatesConVar>(), teams)), () => 2, client::SourceSharp.Abi.CollisionGroups.Shared());
 
         var players = new TFMovementFixtures.ClientPlayers();
         players.Add(1, TFClass.Soldier);

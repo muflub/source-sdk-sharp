@@ -4,6 +4,8 @@
     tools/box-ready check            exit 0 if a `make check` / `make test` fits now
     tools/box-ready gate             exit 0 if a `make live-gate` fits now
     tools/box-ready gate --wait      poll until it fits (two ready readings in a row)
+    tools/box-ready gate --games N   a gate that runs N listen games at once (GPU memory for each)
+    tools/box-ready dedicated [--wait]   the same for a bot-only dedicated game (tools/ai-tf-class's default)
     tools/box-ready --self-test
 
 WHY. Several worktrees share one box. Two `make test`s at once once committed
@@ -28,6 +30,24 @@ actually went wrong:
      10-01 21:22 cluster: managed 21-40 s and native 25-44 s against 10-18 s
      and 16-21 s idle), so both lanes waited longer than if one had queued.
 
+  4. GPU MEMORY (gate only). A listen game holds 0.6-1.9 GB of the 8 GB GPU,
+     flat over time, and one that cannot get it dies in DXVK device creation
+     ("Failed to create device", 2026-11-01: ready by RAM and cores while ten
+     games held 7,801 MiB). A gate needs NEED_GPU_GIB free per game it starts
+     (--games N, default 1; BOX_READY_NEED_GPU_GIB overrides the per-game
+     figure), read from nvidia-smi. Unreadable is not ready.
+
+Only LISTEN games (hl2_linux64) count as busy for a check or a gate. A busy
+dedicated game (srcds_linux64) renders nothing and holds no GPU memory; what
+it costs a peer is CPU, which rule 3's idle cores already read. Counted as a
+busy game, two lanes' dedicated bot batches held every peer's gate at the
+limit of one busy game for as long as the batches ran.
+
+A DEDICATED bot game (`dedicated`: tools/ai-tf-class, ai-scenario hitcorner and sentrykill) renders nothing and holds no
+GPU memory, so it is not held to a gate's limit of one busy game: it needs its own measured memory and one idle core, and
+tolerates up to MAX_BUSY_GAMES_DEDICATED busy games of either kind (lane r4fast's step 5, 3e782abf80: 16 dedicated tf2 games of 8 bots
+at once each kept 66.2 ticks a second or better).
+
 What this does NOT cover: two runs that both start while memory is plentiful
 and then grow. The NEED figures are a run's measured peak use, so the second
 run sees the first's growth only once it has happened. A check's compile and
@@ -43,6 +63,9 @@ import sys
 import time
 
 GAMES = ("hl2_linux64", "srcds_linux64")
+# The games whose being busy holds a run of each kind back: a dedicated game only competes for CPU, which the idle
+# cores read, except beside other dedicated games, whose own limit was measured together.
+BUSY_COUNTED = {"check": ("hl2_linux64",), "gate": ("hl2_linux64",), "dedicated": GAMES}
 # What one run needs free, in GiB: a run's sampled peak plus headroom.
 #   check: MEASURED 2026-09-30 at d76ec0a+wave 7b, an incremental `make check`
 #          (a few TUs rebuilt, every test leg): the process tree peaked at 6.0
@@ -50,15 +73,22 @@ GAMES = ("hl2_linux64", "srcds_linux64")
 #          A full rebuild (32 compile jobs) is NOT measured; if one is killed
 #          by earlyoom, measure it and raise this.
 #   gate:  PROVISIONAL, not yet measured (its game is ~1.3 GiB RSS).
-NEED_GIB = {"check": 8.0, "gate": 6.0}
+#   dedicated: MEASURED 2026-11-28 at 3e782abf80 (debug, tf2, 8 bots): a srcds game's RSS 1.4-2.9 GiB over six
+#          concurrent runs; no GPU memory.
+NEED_GIB = {"check": 8.0, "gate": 6.0, "dedicated": 3.0}
+# GPU memory free per listen game a run starts, in GiB: a running game holds 0.6-1.9 GB, flat over time (nvidia-smi,
+# 2026-11-01, ten games on the 8 GB card). A check and a dedicated game start no listen game.
+NEED_GPU_GIB = {"check": 0.0, "gate": 2.0, "dedicated": 0.0}
 # Idle cores one run needs, of nproc (32 here): a routine `make test` runs
 # eight legs at once, four of them xUnit processes of up to 16 threads, and
 # kept the 1-minute load near 10-20 alone (2026-10-04); a gate's game is
 # about one core.
-NEED_CORES = {"check": 12.0, "gate": 2.0}
+NEED_CORES = {"check": 12.0, "gate": 2.0, "dedicated": 1.0}
 CPU_SAMPLE_S = 2.0
 BUSY_CORE_PCT = 50.0
 MAX_BUSY_GAMES = 1
+# Busy games a dedicated bot game starts beside: 12, below the 16 measured to keep their tick rate together.
+MAX_BUSY_GAMES_DEDICATED = 12
 SAMPLE_S = 5.0
 POLL_S = 15.0
 
@@ -71,6 +101,21 @@ def mem_available_gib(meminfo_text):
             if len(fields) >= 2 and fields[1].isdigit():
                 return int(fields[1]) / (1024.0 * 1024.0)
     return None
+
+
+def gpu_free_gib(smi_text):
+    """Free GPU memory in GiB from `nvidia-smi --query-gpu=memory.used,memory.total --format=csv,noheader,nounits`
+    (MiB, one line per GPU): the GPU with the most free, which is where a game can land; None if unreadable."""
+    best = None
+    for line in smi_text.splitlines():
+        fields = [f.strip() for f in line.split(",")]
+        if not line.strip():
+            continue
+        if len(fields) != 2 or not all(f.isdigit() for f in fields) or int(fields[0]) > int(fields[1]):
+            return None
+        free = (int(fields[1]) - int(fields[0])) / 1024.0
+        best = free if best is None else max(best, free)
+    return best
 
 
 def idle_cores(stat_before, stat_after):
@@ -94,10 +139,18 @@ def idle_cores(stat_before, stat_after):
     return (b[0][1] - a[0][1]) * b[1] / float(b[0][0] - a[0][0])
 
 
-def decide(avail_gib, need_gib, games, idle=None, need_cores=0.0):
-    """(ready, reasons). games is [(pid, name, core_pct)]; idle is the idle
-    cores over the sample (None: not measured). PURE."""
+def decide(avail_gib, need_gib, games, idle=None, need_cores=0.0, max_busy=None, counted=GAMES,
+           gpu_free=None, need_gpu=0.0):
+    """(ready, reasons). games is [(pid, name, core_pct)], of which only the
+    names in counted can be busy; idle is the idle cores over the sample
+    (None: not measured); gpu_free the free GPU GiB (None: not measured),
+    asked only when need_gpu is above 0. PURE."""
     reasons = []
+    if need_gpu > 0:
+        if gpu_free is None:
+            reasons.append("cannot read GPU memory: not measured, so not ready")
+        elif gpu_free < need_gpu:
+            reasons.append("%.1f GiB GPU memory free, the run needs %.1f" % (gpu_free, need_gpu))
     if need_cores > 0:
         if idle is None:
             reasons.append("cannot read idle CPU: not measured, so not ready")
@@ -109,13 +162,16 @@ def decide(avail_gib, need_gib, games, idle=None, need_cores=0.0):
         reasons.append("%.1f GiB available, the run needs %.1f" % (avail_gib, need_gib))
     busy = []
     for pid, name, pct in games:
+        if name not in counted:
+            continue
         if pct is None:
             reasons.append("%s %d: its CPU use could not be sampled" % (name, pid))
         elif pct > BUSY_CORE_PCT:
             busy.append("%s %d at %.0f%% of a core" % (name, pid, pct))
-    if len(busy) > MAX_BUSY_GAMES:
+    limit = MAX_BUSY_GAMES if max_busy is None else max_busy
+    if len(busy) > limit:
         reasons.append("%d busy games (at most %d tolerated): %s"
-                       % (len(busy), MAX_BUSY_GAMES, ", ".join(busy)))
+                       % (len(busy), limit, ", ".join(busy)))
     return (not reasons, reasons)
 
 
@@ -179,9 +235,39 @@ def measure():
     return avail, sampled, idle
 
 
+def gpu_unmeasurable(need_gpu, gpu_free):
+    """Whether a run needing GPU memory cannot read any: a broken nvidia-smi (a driver upgraded under a running box) does
+    not mend while --wait polls, so main fails at once, and the daily gate (which runs on whatever box-ready says) goes
+    on to report the real fault instead of waiting out its unit's timeout. PURE."""
+    return need_gpu > 0 and gpu_free is None
+
+
+def read_gpu_free():
+    """Free GPU GiB now, from nvidia-smi; None when it cannot be asked or answers nothing readable."""
+    import subprocess
+    try:
+        r = subprocess.run(["nvidia-smi", "--query-gpu=memory.used,memory.total", "--format=csv,noheader,nounits"],
+                           capture_output=True, text=True, timeout=20)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return gpu_free_gib(r.stdout) if r.returncode == 0 else None
+
+
+def gpu_need_for(kind, games):
+    """GPU GiB a run of `kind` starting `games` listen games needs free."""
+    override = os.environ.get("BOX_READY_NEED_GPU_GIB")
+    per_game = float(override) if override else NEED_GPU_GIB[kind]
+    return per_game * games if NEED_GPU_GIB[kind] > 0 else 0.0
+
+
 def need_for(kind):
     override = os.environ.get("BOX_READY_NEED_GIB")
     return float(override) if override else NEED_GIB[kind]
+
+
+def busy_for(kind):
+    """The busy games a run of `kind` starts beside: a dedicated bot game's own limit, else a gate's."""
+    return MAX_BUSY_GAMES_DEDICATED if kind == "dedicated" else MAX_BUSY_GAMES
 
 
 def cores_for(kind):
@@ -206,8 +292,32 @@ def self_test():
        "one game at a gate's 108% of a core is tolerated")
     ok(not decide(30.0, 6.0, [(1, "hl2_linux64", 108.0), (2, "hl2_linux64", 95.0)])[0],
        "two busy games block")
-    ok(not decide(30.0, 6.0, [(1, "hl2_linux64", 108.0), (2, "srcds_linux64", 80.0)])[0],
-       "a busy dedicated server counts as a busy game")
+    ok(not decide(30.0, 6.0, [(1, "hl2_linux64", 108.0), (2, "hl2_linux64", 80.0)], counted=BUSY_COUNTED["gate"])[0],
+       "two busy listen games still block a gate")
+    ok(decide(30.0, 6.0, [(1, "hl2_linux64", 108.0), (2, "srcds_linux64", 80.0), (3, "srcds_linux64", 95.0)],
+              counted=BUSY_COUNTED["gate"])[0],
+       "busy dedicated games are not busy games for a gate: their CPU is in the idle cores")
+    ok(decide(30.0, 8.0, [(2, "srcds_linux64", 80.0), (3, "srcds_linux64", 95.0)], counted=BUSY_COUNTED["check"])[0],
+       "nor for a check")
+    ok(decide(30.0, 6.0, [(1, "srcds_linux64", None)], counted=BUSY_COUNTED["gate"])[0],
+       "an unsampled dedicated game does not hold a gate either")
+    ok(abs((gpu_free_gib("1, 8192\n") or 0) - 7.999) < 0.001,
+       "nvidia-smi's used, total MiB read as free GiB")
+    ok(abs((gpu_free_gib("7801, 8192\n100, 4096\n") or 0) - 3.902) < 0.001, "the GPU with the most free is the one read")
+    ok(gpu_free_gib("") is None and gpu_free_gib("[N/A], 8192\n") is None and gpu_free_gib("9000, 8192\n") is None,
+       "no GPU line, an N/A or used above total is None, never a number")
+    ok(not decide(36.9, 6.0, [], 24.5, 2.0, gpu_free=0.4, need_gpu=gpu_need_for("gate", 1))[0],
+       "2026-11-01's box: RAM and cores free, 7,801 of 8,192 MiB used: a gate waits")
+    ok(decide(36.9, 6.0, [], 24.5, 2.0, gpu_free=5.0, need_gpu=gpu_need_for("gate", 1))[0],
+       "5 GiB free fits one game")
+    ok(not decide(36.9, 6.0, [], 24.5, 2.0, gpu_free=3.0, need_gpu=gpu_need_for("gate", 2))[0],
+       "but 3 GiB does not fit two")
+    ok(not decide(36.9, 6.0, [], 24.5, 2.0, gpu_free=None, need_gpu=gpu_need_for("gate", 1))[0],
+       "unreadable GPU memory is not ready, never a pass")
+    ok(gpu_unmeasurable(2.0, None) and not gpu_unmeasurable(2.0, 0.5) and not gpu_unmeasurable(0.0, None),
+       "an unreadable GPU fails a gate at once, never a run that needs none")
+    ok(gpu_need_for("dedicated", 1) == 0 and gpu_need_for("check", 1) == 0,
+       "a dedicated game and a check need no GPU memory")
     ok(decide(30.0, 6.0, [(1, "hl2_linux64", 108.0), (2, "hl2_linux64", 12.0)])[0],
        "an idle game does not count towards the busy limit")
     ok(not decide(30.0, 6.0, [(1, "hl2_linux64", None)])[0], "an unsampled game blocks")
@@ -218,6 +328,16 @@ def self_test():
     ok(decide(30.0, 6.0, [], 20.0, 12.0)[0], "enough idle cores: ready")
     ok(not decide(30.0, 6.0, [], 5.0, 12.0)[0], "too few idle cores: not ready")
     ok(not decide(30.0, 6.0, [], None, 12.0)[0], "unmeasured CPU is not ready, never a pass")
+    two_busy = [(1, "hl2_linux64", 108.0), (2, "hl2_linux64", 95.0)]
+    ok(not decide(30.0, 6.0, two_busy, 20.0, 2.0, busy_for("gate"), BUSY_COUNTED["gate"])[0],
+       "a gate still waits behind two busy listen games")
+    ok(decide(30.0, 3.0, two_busy, 20.0, 1.0, busy_for("dedicated"), BUSY_COUNTED["dedicated"])[0],
+       "a dedicated bot game starts beside two busy games")
+    many = [(i, "srcds_linux64", 90.0) for i in range(MAX_BUSY_GAMES_DEDICATED + 1)]
+    ok(not decide(30.0, 3.0, many, 20.0, 1.0, busy_for("dedicated"), BUSY_COUNTED["dedicated"])[0],
+       "past its own limit a dedicated bot game waits too: dedicated games count beside each other")
+    ok(not decide(2.0, need_for("dedicated"), [], 20.0, 1.0, busy_for("dedicated"))[0], "a dedicated game still needs its memory")
+    ok(NEED_GIB["gate"] > NEED_GIB["dedicated"] > 0 and NEED_CORES["dedicated"] > 0, "a dedicated game needs less than a gate, and some")
     st0 = "cpu  100 0 100 800 0 0 0 0 0 0\ncpu0 1\ncpu1 1\ncpu2 1\ncpu3 1\nintr 5\n"
     st1 = "cpu  200 0 200 1400 0 0 0 0 0 0\ncpu0 1\ncpu1 1\ncpu2 1\ncpu3 1\nintr 9\n"
     got = idle_cores(st0, st1)
@@ -241,21 +361,34 @@ def main(argv):
     if argv[1:2] == ["--self-test"]:
         return self_test()
     if len(argv) < 2 or argv[1] not in NEED_GIB:
-        print(__doc__.split("\n\n")[0] + "\n\nusage: tools/box-ready {check|gate} [--wait] | --self-test",
+        print(__doc__.split("\n\n")[0] + "\n\nusage: tools/box-ready {check|gate|dedicated} [--wait] [--games N] | --self-test",
               file=sys.stderr)
         return 2
     kind, wait = argv[1], "--wait" in argv[2:]
-    need, cores = need_for(kind), cores_for(kind)
+    count = 1
+    if "--games" in argv[2:]:
+        at = argv.index("--games")
+        if at + 1 >= len(argv) or not argv[at + 1].isdigit() or int(argv[at + 1]) < 1:
+            print("box-ready: --games takes a count of 1 or more", file=sys.stderr)
+            return 2
+        count = int(argv[at + 1])
+    need, cores, need_gpu = need_for(kind), cores_for(kind), gpu_need_for(kind, count)
     streak = 0
     while True:
         avail, games, idle = measure()
-        ready, reasons = decide(avail, need, games, idle, cores)
+        gpu = read_gpu_free() if need_gpu > 0 else None
+        if gpu_unmeasurable(need_gpu, gpu):
+            print("box-ready %s: %s refused: cannot read GPU memory from nvidia-smi, and waiting will not change that"
+                  % (time.strftime("%H:%M:%S"), kind), flush=True)
+            return 1
+        ready, reasons = decide(avail, need, games, idle, cores, busy_for(kind), BUSY_COUNTED[kind], gpu, need_gpu)
         stamp = time.strftime("%H:%M:%S")
         if ready:
             streak += 1
             if not wait or streak >= 2:
-                print("box-ready %s: %s ready (%.1f GiB available, %.1f cores idle, %d idle game(s))"
-                      % (stamp, kind, avail, idle, len(games)))
+                print("box-ready %s: %s ready (%.1f GiB available, %.1f cores idle, %d game(s) up%s)"
+                      % (stamp, kind, avail, idle, len(games),
+                         ", %.1f GiB GPU free" % gpu if need_gpu > 0 else ""))
                 return 0
         else:
             streak = 0

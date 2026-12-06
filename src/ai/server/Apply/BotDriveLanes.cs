@@ -100,6 +100,16 @@ public sealed class BotDriveLanes(Func<IAiTransport> transport, int slots)
     /// <summary>Ticks a bot's step had not finished when its command was due: <c>ai.drive.late</c>.</summary>
     public long Late { get; private set; }
 
+    /// <summary>
+    /// Lockstep (<c>ai_lockstep 1</c>, as <see cref="AiSession.Lockstep"/>): a step not finished when its bot's command is
+    /// due is waited for, never late, so whether a bot's command is fresh is no longer the wall clock's (a timescaled
+    /// server's ticks come faster than the workers do). Counted in <see cref="LockstepWaits"/>.
+    /// </summary>
+    public bool Lockstep { get; set; }
+
+    /// <summary>Steps <see cref="Take"/> waited for under <see cref="Lockstep"/>: <c>ai.lockstep.drive_waits</c>.</summary>
+    public long LockstepWaits { get; private set; }
+
     /// <summary>Steps handed over: <c>ai.drive.steps</c>.</summary>
     public long Steps { get; private set; }
 
@@ -235,6 +245,15 @@ public sealed class BotDriveLanes(Func<IAiTransport> transport, int slots)
         self = default;
         if ((uint)bot.Slot >= (uint)_lanes.Length || _lanes[bot.Slot] is not { } lane || lane.Bot != bot || lane.Idle)
             return DriveTaken.None;
+        if (lane.InFlight && Lockstep)
+        {
+            LockstepWaits++;
+            // Yields only: SpinOnce's Sleep(1) would cost a millisecond a wait, half a tick at eight times the speed.
+            SpinWait spin = default;
+            while (lane.InFlight)
+                spin.SpinOnce(sleep1Threshold: -1);
+        }
+
         if (lane.InFlight)
         {
             Late++;

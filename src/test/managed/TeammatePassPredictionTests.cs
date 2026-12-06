@@ -240,7 +240,7 @@ public class TeammatePassPredictionTests
         var published = DeclaredClientConVars.Holding<CClient.MpTeammatesPassConVar>("1");
         var standalones = new ClientPlayers(mover, other, resource);
         var clip = new CClient.PredictionPlayerClip(standalones, engine,
-            new ClientHooks(new CClient.ClientTeammatesPassRule(published, standalones)), () => 2);
+            new ClientHooks(new CClient.ClientTeammatesPassRule(published, standalones)), () => 2, client::SourceSharp.Abi.CollisionGroups.Shared());
 
         C.MoveConstants constants = client::SourceSharp.Abi.MoveConstantDefaults.Stock;
         var loop = new C.GameMovement(new ClientWorld(clip, mover.Handle), constants);

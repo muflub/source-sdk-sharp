@@ -78,7 +78,7 @@ public sealed class LootReplayTests
         var parties = new TF2.Descent.Server.Party.InMemoryParties(rules, new Party.PartyChanges().Hooks);
         Assert.True((await parties.Make([nameA, nameB])).Ok);
         var party = new HeroLootParty(heroes.Heroes, keys, heroes.Engine, heroes.Engine, rules,
-                                      new TF2.Descent.Server.Party.PartyRoster(parties, new TF2.Descent.Server.Party.EnginePartySlots(heroes.Heroes, keys)));
+                                      new TF2.Descent.Server.Party.PartyRoster(parties, new TF2.Descent.Server.Party.EnginePartySlots(heroes.Heroes, keys)), heroes.Sheets);
         var rewards = new LootRewards(rules, level, party, ledger, new RigGround(), floorRig.Floor, floorRig.Log);
         var roster = horde.Roster;
         var kills = new RobotKills(new Rosters(roster), horde.Registry, horde.Engine, new Chain(rewards, experience), horde.Log);

@@ -20,8 +20,19 @@ public sealed class HordeSettingsTests
     {
         var h = Rules.Content.Horde;
 
-        Assert.Equal((256, 48, 1, 49, 2), (h.RosterCapacity, h.PoolBodies, h.BossBodies, h.Bodies, h.WakeRooms));
+        Assert.Equal((256, 63, 1, 64, 2), (h.RosterCapacity, h.PoolBodies, h.BossBodies, h.Bodies, h.WakeRooms));
         Assert.Equal((10.0, 10.0, 2.0), (h.DemoteDelaySeconds, h.SleepDelaySeconds, h.FarTickHz));
+    }
+
+    /// <summary>Plan section 8.3 (the coordinator's ruling R4): the pool at 64 bodies, its 63 and the boss's, fills every per-body table and no more.</summary>
+    [Fact]
+    public void The_shipped_pool_is_64_bodies_within_the_code_caps()
+    {
+        var h = Rules.Content.Horde;
+
+        Assert.Equal(64, h.Bodies);
+        Assert.True(h.Bodies <= TF2.Descent.Server.Horde.Motion.MotionAudit.MaxBodies, $"the motion audit holds {TF2.Descent.Server.Horde.Motion.MotionAudit.MaxBodies}");
+        Assert.True(h.Bodies <= TF2.Descent.Ai.Brains.HordeSlots.LastBody, $"the AI session's body slots end at {TF2.Descent.Ai.Brains.HordeSlots.LastBody}");
     }
 
     [Fact]

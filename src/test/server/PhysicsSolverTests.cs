@@ -26,7 +26,7 @@ public class PhysicsSolverTests
 
     public PhysicsSolverTests()
     {
-        _solver = new PhysicsSolver(_world, _objects, new PhysicsSolverRules(),
+        _solver = new PhysicsSolver(_world, _objects, new PhysicsSolverRules(CollisionGroups.Shared()),
                                     new EntityPairCollisions(_world, _objects), new PhysicsPenetrationLedger(),
                                     new SolverClock(), _ => { }, new RecordingCrushes(), () => 0, _ => { });
         _objects.Owned(Obj(A), A);
@@ -443,7 +443,7 @@ public class EntityPairCollisionsTests
     [Fact]
     public void A_level_shutdown_forgets_every_pair()
     {
-        var solver = new PhysicsSolver(_world, _objects, new PhysicsSolverRules(), _pairs,
+        var solver = new PhysicsSolver(_world, _objects, new PhysicsSolverRules(CollisionGroups.Shared()), _pairs,
                                        new PhysicsPenetrationLedger(), new SolverClock(), _ => { }, new RecordingCrushes(), () => 0, _ => { });
         _pairs.SetEnabled(A, B, false);
 

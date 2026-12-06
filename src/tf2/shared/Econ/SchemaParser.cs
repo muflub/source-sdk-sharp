@@ -5,6 +5,8 @@
 //
 //=============================================================================//
 
+using System.Globalization;
+
 using SourceSharp.Abi;
 
 namespace TF2.Shared.Econ;
@@ -20,9 +22,11 @@ public sealed class ItemSchemaContents
                                 Dictionary<string, AttributeDefinition> attributesByName,
                                 Dictionary<string, AttributeDefinition[]> attributesByClass,
                                 int prefabCount, IReadOnlyList<ItemDefinition> baseItems,
-                                IReadOnlyDictionary<string, int> qualities, IReadOnlyList<string> warnings)
+                                IReadOnlyDictionary<string, int> qualities, IReadOnlyList<string> warnings,
+                                IReadOnlyDictionary<int, AttachedParticleSystem>? attachedParticles = null)
     {
         Qualities = qualities;
+        AttachedParticles = attachedParticles ?? new Dictionary<int, AttachedParticleSystem>();
         Items = items;
         ItemsByName = items.Values.GroupBy(i => i.Name, StringComparer.OrdinalIgnoreCase)
                            .ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
@@ -67,6 +71,13 @@ public sealed class ItemSchemaContents
 
     /// <summary>What stock only asserts on (an unknown prefab name), said rather than dropped.</summary>
     public IReadOnlyList<string> Warnings { get; }
+
+    /// <summary>
+    /// The <c>attribute_controlled_attached_particles</c> block, by entry key
+    /// (<c>m_mapAttributeControlledParticleSystems</c>): what an attached-particle
+    /// attribute's value names. Empty when the file has no such block.
+    /// </summary>
+    public IReadOnlyDictionary<int, AttachedParticleSystem> AttachedParticles { get; }
 }
 
 /// <summary>
@@ -155,6 +166,10 @@ public static class SchemaParser
             else
                 _errors.Add("Required key \"items\" missing.");
 
+            var attachedParticles = new Dictionary<int, AttachedParticleSystem>();
+            if (root.Find("attribute_controlled_attached_particles") is { } particles)
+                InitAttachedParticles(particles, attachedParticles);
+
             if (_errors.Count > 0)
                 throw new ItemSchemaException($"{_errors.Count} schema error(s); the first: {_errors[0]}", 0, _errors);
 
@@ -174,7 +189,58 @@ public static class SchemaParser
 
             return new ItemSchemaContents(items, defaultItem, _attributes, _attributesByName,
                 byClass.ToDictionary(p => p.Key, p => p.Value.ToArray(), StringComparer.OrdinalIgnoreCase),
-                _prefabs.Count, baseItems, _qualities, _warnings);
+                _prefabs.Count, baseItems, _qualities, _warnings, attachedParticles);
+        }
+
+        // s_particle_controlpoint_names (econ_item_schema.cpp:6076-6085).
+        private static string ParticleControlPointName(int i) =>
+            i == 0 ? "attachment" : string.Create(CultureInfo.InvariantCulture, $"control_point_{i}");
+
+        // BInitAttributeControlledParticleSystems (:6089-6157): every block's
+        // entries under one map, keyed by the entry's name; an index that is
+        // not positive is an error (SCHEMA_INIT_CHECK). Stock's CUtlMap Insert
+        // keeps a repeated key twice and Find answers one of them; here the
+        // first stands and the repeat is said.
+        private void InitAttachedParticles(KeyValuesText particles, Dictionary<int, AttachedParticleSystem> into)
+        {
+            foreach (var category in particles.Children)
+            {
+                if (!category.IsBlock)
+                    continue;
+
+                var kind = category.Name switch
+                {
+                    "cosmetic_unusual_effects" => AttachedParticleCategory.Cosmetic,
+                    "weapon_unusual_effects" => AttachedParticleCategory.Weapon,
+                    "taunt_unusual_effects" => AttachedParticleCategory.Taunt,
+                    _ => AttachedParticleCategory.Other,
+                };
+
+                foreach (var entry in category.Children)
+                {
+                    if (!entry.IsBlock)
+                        continue;
+
+                    int index = CNumbers.Atoi(entry.Name);
+                    if (index <= 0)
+                    {
+                        _errors.Add($"Particle system index {index} greater than zero");
+                        continue;
+                    }
+
+                    var points = new string?[AttachedParticleSystem.ControlPointCount];
+                    for (int i = 0; i < points.Length; i++)
+                        points[i] = entry.GetString(ParticleControlPointName(i), null);
+
+                    var system = new AttachedParticleSystem(
+                        index, entry.GetString("system", null), entry.GetInt("attach_to_rootbone", 0) != 0,
+                        entry.GetFloat("refire_time", 0f), entry.GetInt("draw_in_viewmodel", 0) != 0,
+                        entry.GetInt("use_suffix_name", 0) != 0, points, kind);
+
+                    if (!into.TryAdd(index, system))
+                        _warnings.Add($"Particle system index {index} is listed twice: the first ({into[index].SystemName}) stands");
+                }
+            }
         }
 
         // BInitDefinitionPrefabs (:4894-4911): FOR_EACH_TRUE_SUBKEY, a repeated

@@ -439,6 +439,19 @@ public sealed class FamilyDecidersTests
     }
 
     [Fact]
+    public void A_summoned_soldiers_leash_runs_from_its_summoners_room()
+    {
+        // 8.6: the last fact's soldier and quarry, but its HUD names a summoner in room 5: the quarry is in its home room.
+        var (sim, soldier) = LeashedSoldier(2);
+        sim.Hud = new HordeHud(-1, Centre(5));
+        sim.Hero(Centre(5));
+
+        sim.Step(60);
+
+        Assert.Equal(FamilyNode.Close, soldier.Node(sim));
+    }
+
+    [Fact]
     public void A_soldier_seeing_a_hero_on_its_leash_closes_on_him()
     {
         var (sim, soldier) = LeashedSoldier(0);
@@ -448,6 +461,34 @@ public sealed class FamilyDecidersTests
 
         Assert.Equal(FamilyNode.Close, soldier.Node(sim));
         Assert.True(soldier.At.X > Centre(0).X, $"it came on, at {soldier.At}");
+    }
+
+    [Fact]
+    public void A_soldier_seeing_a_hero_in_a_live_bosss_arena_on_its_leash_walks_home()
+    {
+        // Home room 0, standing in room 1, the hero in room 3 (three doors from home: on its leash), the arena.
+        var (sim, soldier) = LeashedSoldier(1);
+        sim.Hud = new HordeHud(3);
+        sim.Hero(Centre(3));
+        Assert.True(Centre(1).DistanceTo(Centre(3)) > Band(Levels.Eleven()), "out of its band");
+
+        sim.Step(60);
+
+        Assert.Equal(FamilyNode.Home, soldier.Node(sim));
+        Assert.True(soldier.At.X < Centre(1).X, $"it turned for home, at {soldier.At}");
+    }
+
+    [Fact]
+    public void A_soldier_seeing_a_hero_in_an_arena_whose_boss_is_dead_closes_on_him()
+    {
+        var (sim, soldier) = LeashedSoldier(1);
+        sim.Hud = new HordeHud(-1);
+        sim.Hero(Centre(3));
+
+        sim.Step(60);
+
+        Assert.Equal(FamilyNode.Close, soldier.Node(sim));
+        Assert.True(soldier.At.X > Centre(1).X, $"it came on, at {soldier.At}");
     }
 
     [Fact]

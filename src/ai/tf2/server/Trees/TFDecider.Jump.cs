@@ -84,9 +84,8 @@ public sealed partial class TFDecider
 
     /// <summary>
     /// The share of a jump's blast the bot's own kit pays (P7; research soldier.md §4.3 C): the book's plans are flown with the
-    /// stock launcher and no wearables (<c>BlastJumpSims</c>). The self blast is the rocket's own damage
-    /// (<c>TFProjectileEntities</c>: <c>selfBaseDamage: Damage</c>), which the launcher's <c>mult_dmg</c> scales
-    /// (<c>TFWeaponHooks</c>, stock's <c>GetProjectileDamage</c>: the Direct Hit's 1.25), and <c>rocket_jump_dmg_reduction</c>
+    /// stock launcher and no wearables (<c>BlastJumpSims</c>). The self blast is the launcher script's damage, which no
+    /// <c>mult_dmg</c> scales (<c>TFProjectileEntities</c>' script damage, stock tf_gamerules.cpp:5669-5671), and <c>rocket_jump_dmg_reduction</c>
     /// on any item multiplies (<c>TFBlastApplier</c>; the Gunboats' 0.4, measured live 44 against 17); a kit with
     /// <c>no_self_blast_dmg</c> pays none. With no kit read (a replay) the whole cost, as before. One rule with the route
     /// planner's (<see cref="Nav.TFJumpBudget.CostShare(IEnumerable{Senses.TFKitItem})"/>, round 2's S13), so the plan and

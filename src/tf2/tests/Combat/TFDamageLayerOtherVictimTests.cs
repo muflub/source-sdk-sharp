@@ -46,6 +46,7 @@ public sealed class TFDamageLayerOtherVictimTests
         var rig = new CombatRig { AttackerWeapon = weapon, AttackerAt = new Vector(attackerX, 0f, 0f) };
         var entity = new OtherVictim { Handle = Other };
         rig.Entities.Placed[Other] = entity;
+        rig.Engine.Returns("GameEvents.EventCreate", IntPtr.Zero);   // the boss handler's npc_hurt
         return (rig, entity);
     }
 

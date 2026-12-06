@@ -6,6 +6,7 @@ using SourceSharp.Server;
 using TF2.Descent.Rules;
 using TF2.Descent.Rules.Hero;
 using TF2.Descent.Rules.Skills;
+using TF2.Descent.Rules.Spells;
 using TF2.Descent.Server.Hero;
 using TF2.Descent.Shared;
 
@@ -108,7 +109,7 @@ public sealed class SkillRuntime(TF2DescentRules rules, Heroes heroes, SkillCast
             log.Msg(Line(playerIndex, $"cast {id} refused: the hero is down"));
             return new SkillUse(SkillUseKind.Downed, id);
         }
-        if (rules.Skills.Find(id) is not { } def)
+        if (CastableOf(id) is not { } def)
             return Refuse(caster, id, CastRefusal.UnknownSkill);
 
         Sync(caster, hero);
@@ -207,8 +208,9 @@ public sealed class SkillRuntime(TF2DescentRules rules, Heroes heroes, SkillCast
 
     /// <summary>
     /// Puts <paramref name="skillId"/> in <paramref name="slot"/> (<c>none</c>
-    /// empties it): a cast skill the hero has a real rank in. The refusal's
-    /// words, or null when assigned.
+    /// empties it): a cast skill the hero has a real rank in, or a spell the
+    /// hero has read a tome of (cast from the bar as an action, R27). The
+    /// refusal's words, or null when assigned.
     /// </summary>
     public string? Assign(int playerIndex, int slot, string skillId)
     {
@@ -224,6 +226,13 @@ public sealed class SkillRuntime(TF2DescentRules rules, Heroes heroes, SkillCast
         }
         else
         {
+            if (rules.Skills.Find(skillId) is null && rules.Spells.Find(skillId) is { } spell)
+            {
+                if (SpellRules.Rank(sheet, skillId) <= 0)
+                    return $"{spell.Name} is not read";
+                set = slots.Set(playerIndex, slot, skillId);
+                return Assigned(playerIndex, slot, set);
+            }
             if (rules.Skills.Find(skillId) is not { } def)
                 return $"'{skillId}' is not a skill";
             if (!def.IsCast)
@@ -232,6 +241,11 @@ public sealed class SkillRuntime(TF2DescentRules rules, Heroes heroes, SkillCast
                 return $"{def.Name} is not learned";
             set = slots.Set(playerIndex, slot, skillId);
         }
+        return Assigned(playerIndex, slot, set);
+    }
+
+    private string? Assigned(int playerIndex, int slot, AuditResult set)
+    {
         if (!set.Ok)
             return $"the sheet refused it: {set.Rule}";
 
@@ -565,7 +579,9 @@ public sealed class SkillRuntime(TF2DescentRules rules, Heroes heroes, SkillCast
         var sheet = hero.Sheet!;
         var stats = hero.Stats!;
         int now = Now;
-        var result = rules.Casting.Cast(sheet, stats, SkillBonuses.None, caster.State, def.Id, stages);
+        var result = def.Class == SpellRules.SpellClass
+            ? rules.Spells.Cast(sheet, stats, caster.State, def.Id)
+            : rules.Casting.Cast(sheet, stats, SkillBonuses.None, caster.State, def.Id, stages);
         if (!result.Ok)
             return Refuse(caster, def.Id, result.Refusal!.Value);
 
@@ -687,7 +703,11 @@ public sealed class SkillRuntime(TF2DescentRules rules, Heroes heroes, SkillCast
     private void Sync(SkillCaster caster, HeroComponent hero) =>
         caster.State = caster.State with { Mana = hero.Mana, Now = Seconds(Now), BlastJumping = caster.BlastJumping };
 
-    private string NameOf(string skillId) => rules.Skills.Find(skillId)?.Name ?? skillId;
+    private string NameOf(string skillId) => rules.Skills.Find(skillId)?.Name ?? rules.Spells.Find(skillId)?.Name ?? skillId;
+
+    /// <summary>What a bar slot's id casts as: the skill, else the spell as an action (<see cref="SpellRules.AsSkill"/>), else null.</summary>
+    private SkillDef? CastableOf(string id) =>
+        rules.Skills.Find(id) ?? (rules.Spells.Find(id) is not null ? rules.Spells.AsSkill(id) : null);
 
     /// <summary>The owner's bar, sent when it differs from the last one sent.</summary>
     private void SendBar(SkillCaster caster)

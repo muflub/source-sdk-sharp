@@ -269,7 +269,8 @@ public sealed class SkillRulesTests
 
         double[] Each(HeroStats stats) =>
             [.. actions.Select(a => Skills.Damage(hero, stats, None, a)),
-             .. Content.Spells.Rows.Select(s => Rules.Spells.Resolve(hero, stats, s.Id, 1).Damaging!["damage"])];
+             .. Content.Spells.Rows.Where(s => s.Effect.Any(e => e.DealsDamage))   // Overheal, Stealth and the like deal none
+                 .Select(s => Rules.Spells.Resolve(hero, stats, s.Id, 1).Damaging!["damage"])];
         var none = Each(Skills.Stats(hero, None));
 
         Assert.Equal(18, Content.Families.Count);

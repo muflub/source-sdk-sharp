@@ -102,6 +102,22 @@ public abstract class FlyingProjectile : AnimatingEntity
     protected virtual TraceMask SweepMask => TraceMask.Shot;
 
     /// <summary>
+    /// The engine's group its sweep is in (<c>UTIL_TraceEntity</c>'s entity group): <c>COLLISION_GROUP_NONE</c>
+    /// (0) by default, which leaves the sweep as it was. A mod's projectile answers its mod's group (a TF rocket's).
+    /// An engine number, not one of <see cref="CollisionGroup"/>'s names: the two agree only for 0 and a mod's own
+    /// groups (20..31), so the entity's group is <see cref="SpawnCollisionGroup"/>.
+    /// </summary>
+    protected virtual int FlightCollisionGroup => 0;
+
+    /// <summary>
+    /// The group the entity is put in at spawn (stock's <c>SetCollisionGroup</c> in its Spawn), in SourceSharp's
+    /// names: by default the flight group when it is a mod's own (it crosses the native switch as itself), else
+    /// none is set. A shared group is named here (the syringe's <see cref="CollisionGroup.Projectile"/>).
+    /// </summary>
+    protected virtual CollisionGroup? SpawnCollisionGroup
+        => FlightCollisionGroup >= (int)CollisionGroup.ModFirst ? (CollisionGroup)FlightCollisionGroup : null;
+
+    /// <summary>
     /// Whether something this struck is flown past rather than gone off on: a
     /// sweep mask in stock that leaves a body out (the TF shots' teammate
     /// window). Never asked about the shooter or a trigger. Nothing by default.
@@ -122,6 +138,9 @@ public abstract class FlyingProjectile : AnimatingEntity
         Vector hull = HullExtent;
         if (hull.X != 0f || hull.Y != 0f || hull.Z != 0f)
             Entities.SetBounds(Handle, hull * -1f, hull);
+
+        if (SpawnCollisionGroup is { } group)
+            SetCollisionGroup(group);
     }
 
     /// <summary>
@@ -159,7 +178,7 @@ public abstract class FlyingProjectile : AnimatingEntity
         // (plan_entity.md step 2f). SetVelocity above still goes to the shell,
         // and is not redundant: it is what EntityGetVelocity, the save state
         // and the mover's "whose velocity is this" rule all read.
-        Motion.Launch(Handle, velocity, GravityScale, Bounces, shooter, LaunchSpin, HullExtent, SweepMask);
+        Motion.Launch(Handle, velocity, GravityScale, Bounces, shooter, LaunchSpin, HullExtent, SweepMask, FlightCollisionGroup);
     }
 
     public override void OnTouch(EntityHandle toucher)
@@ -212,7 +231,8 @@ public abstract class FlyingProjectile : AnimatingEntity
             Entities.SetAngles(Handle, Angles.FromVector(_keepVelocity));
             Entities.SetVelocity(Handle, _keepVelocity);
             Physics.SetGravity(Handle, _keepGravity);
-            Motion.Launch(Handle, _keepVelocity, _keepGravity, Bounces, Shooter, hull: HullExtent, mask: SweepMask);
+            Motion.Launch(Handle, _keepVelocity, _keepGravity, Bounces, Shooter, hull: HullExtent, mask: SweepMask,
+                          collisionGroup: FlightCollisionGroup);
             return;
         }
 
@@ -284,7 +304,7 @@ public abstract class FlyingProjectile : AnimatingEntity
     protected void Steer(Vector velocity, float gravityScale)
     {
         Entities.SetVelocity(Handle, velocity);
-        Motion.Launch(Handle, velocity, gravityScale, Bounces, Shooter, LaunchSpin, HullExtent, SweepMask);
+        Motion.Launch(Handle, velocity, gravityScale, Bounces, Shooter, LaunchSpin, HullExtent, SweepMask, FlightCollisionGroup);
     }
 
     /// <summary>

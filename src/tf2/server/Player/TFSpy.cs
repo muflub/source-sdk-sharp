@@ -50,7 +50,7 @@ public sealed class TFSpyComponent(
     ITFWeaponOwners owners, IEngineSound sound, TFDisguiseWeapons disguiseWeapons,
     ICtfRules ctf, ILagCompensation lagCompensation,
     ITFPlayerResupply resupply, DeathNotice notice, Corpses corpses,
-    TFDeathDrops drops, TFFeignRagdoll feignRagdoll) : IPlayerComponent
+    TFDeathDrops drops, TFFeignRagdoll feignRagdoll, TF2.Server.Weapons.TFHonorBound? honour = null) : IPlayerComponent
 {
     /// <summary><c>TF_TIME_TO_DISGUISE</c> (tf_shareddefs.h:674).</summary>
     public const float TimeToDisguise = 2.0f;
@@ -421,6 +421,9 @@ public sealed class TFSpyComponent(
         // calling-card and ghost arms (:15704-15778) wait with their modes.
         sound.EntityEmitSound(_player, "BaseCombatCharacter.StopWeaponSounds");   // :15724
         notice.Fire(_player, attacker);                                            // :15736
+        // The feign counts as the attacker's kill for an honourbound blade (OnTakeDamage, tf_player.cpp:9685).
+        if (attacker != EntityHandle.None && attacker != default && scopes.TryCurrent(out _, out _, out string killedWith))
+            honour?.KillScored(owners, attacker.EntryIndex, killedWith);
         drops.OnFeignDeathDropped(new PlayerDeath(_player, _index, attacker,
                                                   entities.GetOrigin(_player), EntityHandle.None));   // :15742
         EntityHandle corpse = corpses.Make(_player);                               // :15782
@@ -1025,7 +1028,7 @@ public sealed class TFSpy(ITFPlayerData players, ITFPlayerConditions conditions,
                           ICtfRules ctf, ILagCompensation lagCompensation,
                           ITFPlayerResupply resupply, DeathNotice notice,
                           Corpses corpses, TFDeathDrops drops,
-                          TFFeignRagdoll feignRagdoll)
+                          TFFeignRagdoll feignRagdoll, TF2.Server.Weapons.TFHonorBound? honour = null)
     : IPlayerComponentSource, IOrderedHook, ITFSpyState, ITFConditionHook
 {
     private readonly Dictionary<int, TFSpyComponent> _byIndex = new();
@@ -1044,7 +1047,7 @@ public sealed class TFSpy(ITFPlayerData players, ITFPlayerConditions conditions,
         yield return new TFSpyComponent(players, conditions, enginePlayers, entities, world, damage,
                                         hitGroups, scopes, random, classes, this, winners,
                                         rooms, hooks, owners, sound, disguiseWeapons, ctf, lagCompensation,
-                                        resupply, notice, corpses, drops, feignRagdoll);
+                                        resupply, notice, corpses, drops, feignRagdoll, honour);
     }
 
     internal TFSpyCloakConsumeRateConVar ConsumeRate => consumeRate;

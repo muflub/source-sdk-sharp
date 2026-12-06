@@ -291,7 +291,7 @@ public class PlayerCommandTests
         });
 
         Assert.Equal(
-            new[] { "native:0:0", "phase0", "native:0:1", "phase1", "buttons", "native:0:2" },
+            new[] { "native:0:0", "phase0", "native:0:3", "native:0:1", "phase1", "buttons", "native:0:2" },
             trace.ToArray());
     }
 
@@ -315,9 +315,9 @@ public class PlayerCommandTests
         Assert.Equal(3, trace.Count(t => t == "phase0"));
         Assert.Equal(3, trace.Count(t => t == "phase1"));
         Assert.Equal(3, trace.Count(t => t == "buttons"));
-        Assert.Equal(new[] { "native:0:0", "native:0:1", "native:0:2",
-                             "native:1:0", "native:1:1", "native:1:2",
-                             "native:2:0", "native:2:1", "native:2:2" },
+        Assert.Equal(new[] { "native:0:0", "native:0:3", "native:0:1", "native:0:2",
+                             "native:1:0", "native:1:3", "native:1:1", "native:1:2",
+                             "native:2:0", "native:2:3", "native:2:1", "native:2:2" },
                      trace.Where(t => t.StartsWith("native:", StringComparison.Ordinal)).ToArray());
     }
 
@@ -435,18 +435,20 @@ public class PlayerCommandTests
     [Fact]
     public void TheReadoutLineNamesTheCommandsRunAndThePerBatchRatio()
     {
-        string line = PlayerCommandsReport.Line(batches: 4, queued: 40, ran: 40);
+        string line = PlayerCommandsReport.Line(batches: 4, queued: 40, ran: 40, thinks: 39, drives: 38);
 
         Assert.Contains("batches=4", line, StringComparison.Ordinal);
         Assert.Contains("queued=40", line, StringComparison.Ordinal);
         Assert.Contains("ran=40", line, StringComparison.Ordinal);
         Assert.Contains("ranPerBatch=10.000", line, StringComparison.Ordinal);
+        Assert.Contains("thinks=39", line, StringComparison.Ordinal);
+        Assert.Contains("drives=38", line, StringComparison.Ordinal);
     }
 
     [Fact]
     public void TheReadoutLineDoesNotDivideByZero()
     {
-        Assert.Contains("ranPerBatch=0.000", PlayerCommandsReport.Line(0, 0, 0), StringComparison.Ordinal);
+        Assert.Contains("ranPerBatch=0.000", PlayerCommandsReport.Line(0, 0, 0, 0, 0), StringComparison.Ordinal);
     }
 
     [Fact]

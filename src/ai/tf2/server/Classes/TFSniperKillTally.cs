@@ -29,6 +29,7 @@ public sealed class TFSniperKillCounts : IDebugRouteProvider, IOrderedHook, IMat
 
     private readonly int[,] _kills = new int[VisionPass.Slots, Classes];
     private readonly int[] _headshots = new int[VisionPass.Slots];
+    private readonly int[,] _hits = new int[VisionPass.Slots, (int)TFSniperHit.Count];
 
     /// <summary>Players soaked in Jarate (their condition coming on) since the last reset: the Sniper lane's jar measure.</summary>
     public int Soaked { get; private set; }
@@ -49,6 +50,16 @@ public sealed class TFSniperKillCounts : IDebugRouteProvider, IOrderedHook, IMat
             _headshots[scorer]++;
     }
 
+    /// <summary>A hit the player in <paramref name="scorer"/> landed on another player, by its kind.</summary>
+    public void NoteHit(int scorer, TFSniperHit kind)
+    {
+        if ((uint)scorer < (uint)_headshots.Length && (uint)kind < (uint)TFSniperHit.Count)
+            _hits[scorer, (int)kind]++;
+    }
+
+    /// <summary>The hits of <paramref name="kind"/> the player in <paramref name="slot"/> landed.</summary>
+    public int Hits(int slot, TFSniperHit kind) => (uint)slot < (uint)_headshots.Length && (uint)kind < (uint)TFSniperHit.Count ? _hits[slot, (int)kind] : 0;
+
     /// <summary>The scores were reset (waiting for players ended, a restart): the tally with them.</summary>
     public void OnMatchReset(string why) => Clear();
 
@@ -61,6 +72,7 @@ public sealed class TFSniperKillCounts : IDebugRouteProvider, IOrderedHook, IMat
     {
         Array.Clear(_kills);
         Array.Clear(_headshots);
+        Array.Clear(_hits);
         Soaked = 0;
     }
 
@@ -69,6 +81,17 @@ public sealed class TFSniperKillCounts : IDebugRouteProvider, IOrderedHook, IMat
 
     /// <summary>The headshot kills the player in <paramref name="slot"/> scored.</summary>
     public int Headshots(int slot) => (uint)slot < (uint)_headshots.Length ? _headshots[slot] : 0;
+
+    /// <summary>A hit kind's name on the route.</summary>
+    public static string HitName(TFSniperHit kind) => kind switch
+    {
+        TFSniperHit.Arrow => "arrow",
+        TFSniperHit.ArrowHeadshot => "arrow_headshot",
+        TFSniperHit.Rifle => "rifle",
+        TFSniperHit.RifleHeadshot => "rifle_headshot",
+        TFSniperHit.Melee => "melee",
+        _ => "melee_crit",
+    };
 
     public DebugRouteReply Handle(string path, IReadOnlyDictionary<string, string> query)
     {
@@ -82,8 +105,15 @@ public sealed class TFSniperKillCounts : IDebugRouteProvider, IOrderedHook, IMat
                     by[TFClassNames.Raw((TFClass)c)] = _kills[slot, c];
             }
 
-            if (by.Count > 0 || _headshots[slot] > 0)
-                rows.Add(new { slot, kills = by, headshots = _headshots[slot] });
+            var hits = new Dictionary<string, int>();
+            for (int k = 0; k < (int)TFSniperHit.Count; k++)
+            {
+                if (Hits(slot, (TFSniperHit)k) is > 0 and var n)
+                    hits[HitName((TFSniperHit)k)] = n;
+            }
+
+            if (by.Count > 0 || _headshots[slot] > 0 || hits.Count > 0)
+                rows.Add(new { slot, kills = by, headshots = _headshots[slot], hits });
         }
 
         return new DebugRouteReply(200, AiJson.Write(new { scorers = rows, soaked = Soaked }));
@@ -138,5 +168,59 @@ public sealed class TFSniperSoakTally(ITFPlayerConditions conditions, TFSniperKi
                 counts.NoteSoaked();
             _soaked[i] = now;
         }
+    }
+}
+
+/// <summary>The kinds of a Sniper's hit the lane's measure counts (<see cref="TFSniperHitTally"/>).</summary>
+public enum TFSniperHit
+{
+    Arrow,
+    ArrowHeadshot,
+    Rifle,
+    RifleHeadshot,
+    Melee,
+    MeleeCrit,
+    Count,
+}
+
+/// <summary>
+/// Counts the hits a player lands on another with the Sniper's weapons into <see cref="TFSniperKillCounts"/>, from the hit's
+/// own record as the damage layer kept it (its weapon, its custom kind, its crit), as each <c>player_hurt</c> is told: the
+/// bow's arrows and their headshots, the rifle's shots and theirs, the club's swings and their crits. The r3 lane's measure
+/// of arrows that hit (the bot's own HUD reads cannot see a killing arrow) and of the Bushwacka's crit swings. No bot reads it.
+/// </summary>
+[SideService(Side.Server)]
+public sealed class TFSniperHitTally(TFDamageRecords records, TFSniperKillCounts counts) : IPlayerHurtHook, IOrderedHook
+{
+    /// <summary>Among the hurt hooks after the damage tally's +937, a measurement.</summary>
+    public int HookOrder => ModStages.First + 948;
+
+    public void OnPlayerHurt(in PlayerHurt hurt)
+    {
+        if (hurt.Attacker == EntityHandle.None || hurt.Attacker == hurt.Player || records.LastHit(hurt.Player.EntryIndex) is not { } hit
+            || hit.Attacker != hurt.Attacker)
+            return;
+        foreach (TFSniperHit kind in Kinds(in hit))
+            counts.NoteHit(hurt.Attacker.EntryIndex, kind);
+    }
+
+    /// <summary>
+    /// What a hit counts as: an arrow (and a headshot), a rifle shot (and a headshot), a club's swing (and a crit); nothing for
+    /// another weapon, nor for a burn's or a bleed's tick (stock's IsDOTDmg kinds, tf_shareddefs.h:1295-1301), which carries
+    /// the weapon that lit or cut (a burning arrow's afterburn, a Tribalman's Shiv's bleed) but is no arrow or swing.
+    /// </summary>
+    public static IEnumerable<TFSniperHit> Kinds(in TFHitRecord hit)
+    {
+        if (hit.Custom is TFDamageCustom.Burning or TFDamageCustom.BurningFlare or TFDamageCustom.BurningArrow or TFDamageCustom.Bleeding)
+            return [];
+        bool head = TFSniperKillTally.IsHeadshot(hit.Custom);
+        return hit.Weapon switch
+        {
+            TFWeaponId.CompoundBow => head ? [TFSniperHit.Arrow, TFSniperHit.ArrowHeadshot] : [TFSniperHit.Arrow],
+            TFWeaponId.Sniperrifle or TFWeaponId.SniperrifleDecap or TFWeaponId.SniperrifleClassic
+                => head ? [TFSniperHit.Rifle, TFSniperHit.RifleHeadshot] : [TFSniperHit.Rifle],
+            TFWeaponId.Club => hit.Crit == TFCritType.Full ? [TFSniperHit.Melee, TFSniperHit.MeleeCrit] : [TFSniperHit.Melee],
+            _ => [],
+        };
     }
 }

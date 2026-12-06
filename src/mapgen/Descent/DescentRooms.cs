@@ -58,22 +58,24 @@ public static class DescentRooms
     /// <see cref="RoomTheme.Arrival"/>, redrawn in it first, and for a room of the theme's
     /// <see cref="RoomTheme.CaveFamilies"/> its <see cref="RoomTheme.Caves"/>.
     /// </summary>
-    public static IReadOnlyList<(Room Built, Room Dressed, RoomTheme Theme)> Dressed(int depth, ulong seed)
+    public static IReadOnlyList<(Room Built, Room Dressed, RoomTheme Theme)> Dressed(int depth, ulong seed) =>
+        [.. Built(depth, seed).Select(room => Dressed(depth, seed, room))];
+
+    /// <summary>One room of <see cref="Built"/>'s for <paramref name="depth"/> and <paramref name="seed"/> as <see cref="Dressed(int, ulong)"/> dresses it.</summary>
+    public static (Room Built, Room Dressed, RoomTheme Theme) Dressed(int depth, ulong seed, Room room)
     {
         RoomTheme theme = ThemeFor(depth);
-        var rooms = new List<(Room, Room, RoomTheme)>();
-        foreach (Room room in Built(depth, seed))
-        {
-            var (built, use) = room.Role == RoomRole.Up && theme.Arrival is { } arrival ? (theme.Redraw(room, arrival), arrival)
-                : theme.Caves is { } caves && theme.CaveFamilies.Contains(Dressing.RoomDresser.Family(room.Name)) ? (theme.Redraw(room, caves), caves)
-                : (room, theme);
-            // A maze cell holds only the breakable its shape stood in its niche (brief p18): 92 of them share the level's 96.
-            int cap = Shapes.MazeShape.IsMaze(built.Name) ? 0 : Breakables.CapAt(depth);
-            rooms.Add((built, Dressing.RoomDresser.Dress(built, use, seed, cap), use));
-        }
-
-        return rooms;
+        var (built, use) = room.Role == RoomRole.Up && theme.Arrival is { } arrival ? (theme.Redraw(room, arrival), arrival)
+            : theme.Caves is { } caves && theme.CaveFamilies.Contains(Dressing.RoomDresser.Family(room.Name)) ? (theme.Redraw(room, caves), caves)
+            : (room, theme);
+        // A maze cell holds only the breakable its shape stood in its niche (brief p18): 92 of them share the level's 96.
+        int cap = Shapes.MazeShape.IsMaze(built.Name) ? 0 : Breakables.CapAt(depth);
+        return (built, Dressing.RoomDresser.Dress(built, use, seed, cap), use);
     }
+
+    /// <summary>What refuses a dressed room of <paramref name="depth"/>'s library (<see cref="Write"/>): its room lint's and its dressing lint's findings.</summary>
+    public static IEnumerable<LintFinding> Lint(int depth, (Room Built, Room Dressed, RoomTheme Theme) room) =>
+        RoomLint.Check(room.Dressed).Concat(Dressing.DressLint.Check(room.Built, room.Dressed, room.Theme, Breakables.CapAt(depth)));
 
     /// <summary>The library of a depth's rooms: its kit, and its theme's fog, tone map, sky and sun (the library's singletons).</summary>
     public static RoomLibrary Library(int depth, IEnumerable<Room> rooms)
@@ -117,8 +119,7 @@ public static class DescentRooms
     {
         var dressed = Dressed(depth, seed);
         var rooms = dressed.Select(r => r.Dressed).ToArray();
-        var findings = rooms.SelectMany(RoomLint.Check)
-            .Concat(dressed.SelectMany(r => Dressing.DressLint.Check(r.Built, r.Dressed, r.Theme, Breakables.CapAt(depth)))).ToArray();
+        var findings = dressed.SelectMany(r => Lint(depth, r)).ToArray();
         if (findings.Length > 0)
             throw new InvalidOperationException("the library does not lint clean:\n  " + string.Join("\n  ", findings.Select(f => f.ToString())));
 
@@ -133,7 +134,7 @@ public static class DescentRooms
 
         string library = LibraryName(depth);
         Put(library + ".vmf", Library(depth, rooms).Build().Write());
-        Put("library.json", LibraryManifestWriter.Write(library, rooms));
+        Put("library.json", LibraryManifestWriter.Write(library, rooms, depth));
         return written;
     }
 

@@ -61,6 +61,22 @@ public sealed class TFDangerShotTests
 
     private static bool AtTheKiller(IntentCommand i) => i.Action.Kind == ActionKind.Fire && i.Look.Kind == LookKind.CornerCheck && i.Look.Point.DistanceTo(KillerFloor) < 1f;
 
+    /// <summary>
+    /// A hit out of reach does not hold the danger shot (review r4-hit, review r5-sol finding 5): a hit nobody was seen to take
+    /// behind him, further round than a turn, newer than anything he saw, with a teammate's scream where the store says they
+    /// die: the rocket goes at the killer's place within the hit's 1.5 s, and the hit draws no chance.
+    /// </summary>
+    [Fact]
+    public void AHitOutOfReachFallsThroughToTheDangerShot()
+    {
+        TFField f = Field();
+        AiEvent behind = AiEvent.HitSeen(f.Bot, new Tick(f.Tick + 2), ActorId.None, Self0 + new AiVector(-640f, 0f, 0f), 0f, HitCues.Ding | HitCues.Placed);
+        List<IntentCommand> intents = After(f, [Scream(f, Mate, DiedAt), Feed(f, Mate), behind], decides: 4);
+        Assert.True(f.Decider.PrefireRefused[(int)TFPrefireRefusal.Turn] > 0, $"the stimulus: the hit's place was refused as too far round ({string.Join(",", f.Decider.PrefireRefused.ToArray())})");
+        Assert.True(intents.Exists(AtTheKiller), $"prefire '{f.Decider.Doing.Prefire}', danger chances {f.Decider.DangerChances}, refused {string.Join(",", f.Decider.PrefireRefused.ToArray())}");
+        Assert.Equal(0, f.Decider.HitShotChances);
+    }
+
     [Fact]
     public void AScreamWhereTheStoreSaysTeammatesDieIsARocketAtThePlaceTheyDieFrom()
     {
@@ -176,7 +192,7 @@ public sealed class TFDangerShotTests
         int fired = -1;
         for (int k = 0; k < 20; k++)
         {
-            AiEvent[] events = [.. Answer(f), .. fired >= 0 && k == fired + 3 ? [AiEvent.DealtDamage(f.Bot, new Tick(f.Tick + 1), Enemy, 50f, 100)] : Array.Empty<AiEvent>()];
+            AiEvent[] events = [.. Answer(f), .. fired >= 0 && k == fired + 3 ? [AiEvent.HitSeen(f.Bot, new Tick(f.Tick + 1), Enemy, default, 50f, HitCues.Number)] : Array.Empty<AiEvent>()];
             IntentCommand i = f.StepHearing(TFField.Self(Self0, clip: fired >= 0 ? 3 : 4), TFField.Ctf(), events);
             if (fired < 0 && AtTheKiller(i))
                 fired = k;

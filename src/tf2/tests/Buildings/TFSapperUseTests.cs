@@ -463,6 +463,94 @@ public sealed class TFSapperUseTests
         Assert.Equal(0, BuildingsRig.Hit(plainSapper, plainEngineer, 35f, DamageType.Club));
     }
 
+    /// <summary>
+    /// A Pyro's sapper swing at a sapped teleporter (the Homewrecker's <c>set_dmg_apply_to_sapper</c> arm,
+    /// tf_weaponbase_melee.cpp:469-494: the line, then the ±18 hull, ignoring players, onto a friendly object that has a
+    /// sapper). The teleporter's box is TELEPORTER_MINS/MAXS, 48 u a side and 12 u tall (tf_obj_teleporter.cpp:34-35), its
+    /// origin 48 u off the Pyro's feet, where his 24 u and its 24 u touch. From the floor, his eye 68 u up and aimed at its near
+    /// top edge, the 48 u swing's line ends short and the hull reaches its top: the blow lands on the sapper. Stood on it, his
+    /// eye 80 u over its origin and aimed down at its far top edge, the hull ends 3 u over its top and nothing is struck (the
+    /// live Pybro's miss, 1 of 13 sappers off on ss_ai_tf_jump at c3f1e73487; scripted from the floor at 49 u, 5 of 6).
+    /// Crouched (a 45 u eye) the swing lands from on top, its eye 57 u over the origin, and from the floor 66 u off.
+    /// The world here is the teleporter's box alone, swept exactly.
+    /// </summary>
+    [Fact]
+    public void A_melee_swing_reaches_a_sapped_teleporters_sapper_from_the_floor_and_not_from_on_top()
+    {
+        Assert.Equal((true, false), (SwingAtATeleporter(new Vector(0f, 0f, 68f), new Vector(24f, 0f, 12f)),
+                                     SwingAtATeleporter(new Vector(58f, 0f, 80f), new Vector(72f, 0f, 12f))));
+        Assert.Equal((true, true), (SwingAtATeleporter(new Vector(58f, 0f, 57f), new Vector(72f, 0f, 12f)),
+                                    SwingAtATeleporter(new Vector(-18f, 0f, 45f), new Vector(24f, 0f, 12f))));
+    }
+
+    /// <summary>
+    /// A Homewrecker's 48 u swing from <paramref name="eye"/> aimed at <paramref name="aim"/> on a sapped red teleporter whose origin
+    /// is (48, 0, 0): whether the sapper riding it took the blow.
+    /// </summary>
+    private static bool SwingAtATeleporter(Vector eye, Vector aim)
+    {
+        var (rig, entrance, _, builder) = APair();
+        EntityHandle spy = rig.AddBuilder(TFTeam.Blue, TFClass.Spy);
+        EntityHandle pyro = rig.AddBuilder(TFTeam.Red, TFClass.Pyro);
+        StubEngine(rig, builder, spy, pyro);
+        Assert.True(Use(rig).PlaceSapper(spy.EntryIndex));
+        TFSapper sapper = SapperOn(rig, entrance);
+
+        Vector origin = new(48f, 0f, 0f), mins = origin + new Vector(-24f, -24f, 0f), maxs = origin + new Vector(24f, 24f, 12f);
+        rig.Centers[entrance.Handle] = origin + new Vector(0f, 0f, 6f);
+        Vector to = aim - eye;
+        float pitch = MathF.Atan2(-to.Z, MathF.Sqrt(to.X * to.X + to.Y * to.Y)) * (180f / MathF.PI);
+        float yaw = MathF.Atan2(to.Y, to.X) * (180f / MathF.PI);
+        rig.Engine.Returns("Players.GetShootOrigin", eye);
+        rig.Engine.Returns("Entities.GetEyeAngles", new Vector(pitch, yaw, 0f));
+        rig.Engine.ReturnsEachCall("WorldQuery.TraceLine", () =>
+        {
+            EngineCall call = rig.Engine.Last("WorldQuery.TraceLine") ?? default;
+            Vector start = call.ArgAs<Vector>(0), end = call.ArgAs<Vector>(1);
+            return SweptEntry(start, end, 0f, mins, maxs) is { } f
+                ? new TraceResult(true, f, start + (end - start) * f, Vector.Zero, entrance.Handle)
+                : default;
+        });
+        rig.Engine.ReturnsEachCall("WorldQuery.TraceHull", () =>
+        {
+            EngineCall call = rig.Engine.Last("WorldQuery.TraceHull") ?? default;
+            float half = call.ArgAs<Vector>(3).X;
+            return SweptEntry(call.ArgAs<Vector>(0), call.ArgAs<Vector>(1), half, mins, maxs) is not null
+                ? new HullResult(true, false, entrance.Handle)
+                : default;
+        });
+
+        Use(rig).MeleeSmack(pyro.EntryIndex, 48f, 35f);
+        return rig.Engine.AllOf("Damage.TakeDamage").Any(c => c.ArgAs<EntityHandle>(0) == sapper.Handle);
+    }
+
+    /// <summary>
+    /// Where along <paramref name="start"/> to <paramref name="end"/> a cube of half width <paramref name="half"/> first meets the
+    /// box <paramref name="mins"/>..<paramref name="maxs"/> (the segment against the box widened by it, by slabs), or null.
+    /// </summary>
+    private static float? SweptEntry(Vector start, Vector end, float half, Vector mins, Vector maxs)
+    {
+        float enter = 0f, leave = 1f;
+        float[] s = [start.X, start.Y, start.Z], d = [end.X - start.X, end.Y - start.Y, end.Z - start.Z];
+        float[] lo = [mins.X - half, mins.Y - half, mins.Z - half], hi = [maxs.X + half, maxs.Y + half, maxs.Z + half];
+        for (int axis = 0; axis < 3; axis++)
+        {
+            if (MathF.Abs(d[axis]) < 1e-6f)
+            {
+                if (s[axis] < lo[axis] || s[axis] > hi[axis])
+                    return null;
+                continue;
+            }
+
+            float a = (lo[axis] - s[axis]) / d[axis], b = (hi[axis] - s[axis]) / d[axis];
+            (enter, leave) = (MathF.Max(enter, MathF.Min(a, b)), MathF.Min(leave, MathF.Max(a, b)));
+            if (enter > leave)
+                return null;
+        }
+
+        return enter;
+    }
+
     [Fact]
     public void The_wrenchs_smack_hurts_the_sapper_on_a_friendly_building()
     {

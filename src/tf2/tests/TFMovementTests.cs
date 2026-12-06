@@ -2089,6 +2089,36 @@ public sealed class TFMovementRulesTests
     }
 
     /// <summary>
+    /// CheckJumpButton's <c>flJumpMod</c> (tf_gamemovement.cpp:1287-1315): the player's <c>mod_jump_height</c> (the
+    /// halloween speed boost's 1.5) scales the ground jump, then the active weapon's <c>mod_jump_height_from_weapon</c>.
+    /// </summary>
+    [Fact]
+    public void The_jump_height_attributes_scale_the_ground_jump()
+    {
+        var players = new TFMovementFixtures.Players();
+        _ = players.Add(Index, TFClass.Scout);
+        var items = new TFPlayerItems();
+        var owners = new OwnersOf(items);
+        var rules = TFMovementFixtures.Rules(players, owners: owners, hooks: new AttributeHooks());
+        var request = new JumpRequest { PlayerIndex = Index, VerticalSpeed = 100f };
+        var manager = new AttributeContainer();
+        manager.Set(AttributeValue.OfFloat(new AttributeDefinition(5009, "attr 5009", TFJump.JumpHeightAttrib,
+            AttributeDescriptionFormat.Percentage, AttributeEffectType.Neutral, false, false,
+            AttributeValueType.Default, MergedKeys.Block("x")), 1.5f));
+        items.SetManager(Index, manager);
+
+        Assert.Equal(1.5f, rules.JumpScale(in request), 4);
+
+        var weapon = new AttributeContainer();
+        weapon.Set(AttributeValue.OfFloat(new AttributeDefinition(5010, "attr 5010", TFJump.JumpHeightFromWeaponAttrib,
+            AttributeDescriptionFormat.Percentage, AttributeEffectType.Neutral, false, false,
+            AttributeValueType.Default, MergedKeys.Block("x")), 2f));
+        owners.Active = weapon;
+
+        Assert.Equal(3f, rules.JumpScale(in request), 4);
+    }
+
+    /// <summary>
     /// The Mantreads' air-control scale rides the blast-jump condition alone and its
     /// home is the air cap, where stock reads both attributes
     /// (<c>CTFGameMovement::GetAirSpeedCap</c>, tf_gamemovement.cpp:2081-2094): the

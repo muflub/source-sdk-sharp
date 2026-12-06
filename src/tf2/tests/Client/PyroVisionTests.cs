@@ -29,7 +29,7 @@ using RenderPlanBuilder = client::SourceSharp.Client.Render.RenderPlanBuilder;
 using RenderPlanText = client::SourceSharp.Client.Render.RenderPlanText;
 using RenderTrace = client::SourceSharp.Client.Render.RenderTrace;
 
-namespace TF2.Descent.Tests;
+namespace TF2.Tests.Client;
 
 /// <summary>
 /// TF2.Client's pyro vision (viewpostprocess.cpp's DrawPyroVignette,

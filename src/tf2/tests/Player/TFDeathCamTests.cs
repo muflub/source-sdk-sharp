@@ -28,10 +28,11 @@ public sealed class TFDeathCamTests
         public readonly Observers Observers;
         public readonly SsPlayer Player;
         public readonly TFDeathCam DeathCam;
+        public readonly ScriptedEntityRegistry Registry;
 
         public Rig()
         {
-            var registry = new ScriptedEntityRegistry(TestEngines.Server());
+            var registry = Registry = new ScriptedEntityRegistry(TestEngines.Server());
             registry.RegisterAll(typeof(SsPlayer).Assembly);
             var services = Services(out Engine);
             Engine.Returns("Entities.IsValid", true)
@@ -106,5 +107,34 @@ public sealed class TFDeathCamTests
             .ToList();
 
         Assert.Contains(typeof(TFDeathCam), hooks);
+    }
+
+    private static readonly EntityHandle Killer = new(0x0100_0005u);
+
+    private static Rig KillerRig()
+    {
+        var r = new Rig();
+        r.Player.State.Alive = false;
+        r.Registry.KeyValue(Killer, EntityNames.Player, "targetname", "k");
+        ((SsPlayer)r.Registry.Get(Killer)!).State.BindLocal();
+        return r;
+    }
+
+    /// <summary>The killer the engine reported is the freeze cam's target (stock Event_Killed, tf_player.cpp:12431).</summary>
+    [Fact]
+    public void The_engines_killer_is_the_death_cams_target()
+    {
+        var r = KillerRig();
+        r.DeathCam.OnPlayerDied(r.Died(new EntityHandle(0x0100_0002u)) with { Attacker = Killer });
+        Assert.Equal(Killer.Value, r.Player.State.ObserverTarget);
+    }
+
+    /// <summary>A fall credited to the pusher keeps the engine's attacker for the cam: none (stock's pPlayerAttacker, :11580).</summary>
+    [Fact]
+    public void A_credited_fall_targets_nobody()
+    {
+        var r = KillerRig();
+        r.DeathCam.OnPlayerDied(r.Died(new EntityHandle(0x0100_0002u)) with { Attacker = Killer, EngineAttacker = EntityHandle.None });
+        Assert.Equal(EntityHandle.None.Value, r.Player.State.ObserverTarget);
     }
 }

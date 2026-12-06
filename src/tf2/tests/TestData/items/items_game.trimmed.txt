@@ -2412,5 +2412,50 @@
 			"effect_type"	"neutral"
 			"stored_as_integer"	"1"
 		}
+		"444"
+		{
+			"name"	"head scale"
+			"attribute_class"	"head_scale"
+			"description_format"	"value_is_percentage"
+			"hidden"	"0"
+			"effect_type"	"negative"
+			"stored_as_integer"	"0"
+		}
+		"548"
+		{
+			"name"	"halloween reload time decreased"
+			"attribute_class"	"hwn_mult_reload_time"
+			"description_format"	"value_is_inverted_percentage"
+			"hidden"	"1"
+			"effect_type"	"positive"
+			"stored_as_integer"	"0"
+		}
+		"549"
+		{
+			"name"	"halloween fire rate bonus"
+			"attribute_class"	"hwn_mult_postfiredelay"
+			"description_format"	"value_is_inverted_percentage"
+			"hidden"	"1"
+			"effect_type"	"positive"
+			"stored_as_integer"	"0"
+		}
+		"550"
+		{
+			"name"	"halloween increased jump height"
+			"attribute_class"	"mod_jump_height"
+			"description_format"	"value_is_percentage"
+			"hidden"	"1"
+			"effect_type"	"positive"
+			"stored_as_integer"	"0"
+		}
+		"2048"
+		{
+			"name"	"voice pitch scale"
+			"attribute_class"	"voice_pitch_scale"
+			"description_format"	"value_is_percentage"
+			"hidden"	"1"
+			"effect_type"	"negative"
+			"stored_as_integer"	"0"
+		}
 	}
 }

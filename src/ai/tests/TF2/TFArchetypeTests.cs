@@ -75,13 +75,13 @@ public sealed class TFArchetypeTests
         Assert.Equal(-1, TFArchetypeChoice.Choose(null, 1, TFLoadoutSlot.Primary, Primaries));
     }
 
-    /// <summary>The Soldier's shipped table: every row is drawn by some seed, the stock archetype the most, and it carries the stock launcher (a reskin stands for it).</summary>
+    /// <summary>The Soldier's shipped table: every row with a weight is drawn by some seed (a pin-only row, weight 0, by none), the stock archetype the most, and it carries the stock launcher (a reskin stands for it).</summary>
     [Fact]
     public void TheSoldiersStockArchetypeIsTheMostDrawnAndCarriesTheStockLauncher()
     {
         TFArchetypeTable soldier = TFSoldierClass.Archetypes();
         var drawn = Enumerable.Range(0, 1000).Select(s => soldier.Draw((ulong)s)!.Name).GroupBy(n => n).ToDictionary(g => g.Key, g => g.Count());
-        Assert.Equal(soldier.Rows.Select(r => r.Name).Order(), drawn.Keys.Order());
+        Assert.Equal(soldier.Rows.Where(r => r.Weight > 0f).Select(r => r.Name).Order(), drawn.Keys.Order());
         Assert.Equal("Stock", drawn.MaxBy(kv => kv.Value).Key);
         Assert.Equal([18], soldier.Named("Stock")!.Prefer(TFLoadoutSlot.Primary).ToArray());
     }

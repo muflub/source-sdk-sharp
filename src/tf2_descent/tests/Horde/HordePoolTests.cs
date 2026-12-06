@@ -12,7 +12,7 @@ namespace TF2.Descent.Tests.Horde;
 
 /// <summary>
 /// The controller and the pool (plan_descent_logic HO2): the controller takes
-/// no edict; the pool makes 49 bodies and 49 weapons once, at level ready, and
+/// no edict; the pool makes 64 bodies and 64 weapons once, at level ready, and
 /// none after however often they are lent; a parked body and its weapon are
 /// never sent.
 /// </summary>
@@ -28,15 +28,15 @@ public sealed class HordePoolTests
     }
 
     [Fact]
-    public void The_pool_makes_49_bodies_and_49_weapons_at_level_ready()
+    public void The_pool_makes_64_bodies_and_64_weapons_at_level_ready()
     {
         var rig = new ServerHordeRig();
 
-        Assert.Equal(49, rig.Spawner.Bodies);
-        Assert.Equal(49, rig.Spawner.Weapons);
-        Assert.Equal(49, rig.Controller.BodiesMade);
-        Assert.Equal(49, rig.Bodies.LastBody);
-        Assert.Equal(48, rig.Controller.Pool!.PoolBodies);
+        Assert.Equal(64, rig.Spawner.Bodies);
+        Assert.Equal(64, rig.Spawner.Weapons);
+        Assert.Equal(64, rig.Controller.BodiesMade);
+        Assert.Equal(64, rig.Bodies.LastBody);
+        Assert.Equal(63, rig.Controller.Pool!.PoolBodies);
     }
 
     [Fact]
@@ -53,7 +53,7 @@ public sealed class HordePoolTests
             Assert.Equal(TransmitAnswer.Never, transmit.ShouldTransmit(body.Weapon!.Handle, 1));
         }
 
-        Assert.Equal(98, rig.Parking.Count);
+        Assert.Equal(128, rig.Parking.Count);
     }
 
     [Fact]
@@ -62,7 +62,7 @@ public sealed class HordePoolTests
         var rig = new ServerHordeRig();
         var (id, _) = rig.Lent("soldier");
         int made = rig.Spawner.Bodies + rig.Spawner.Weapons + rig.Spawner.Controllers;
-        Assert.Equal(1 + 98, made);
+        Assert.Equal(1 + 128, made);
 
         for (int k = 0; k < 1000; k++)
         {
@@ -84,7 +84,7 @@ public sealed class HordePoolTests
 
         Assert.Equal(TransmitAnswer.Default, transmit.ShouldTransmit(body.Handle, 1));
         Assert.Equal(TransmitAnswer.Default, transmit.ShouldTransmit(body.Weapon!.Handle, 1));
-        Assert.Equal(96, rig.Parking.Count);
+        Assert.Equal(126, rig.Parking.Count);
     }
 
     [Fact]

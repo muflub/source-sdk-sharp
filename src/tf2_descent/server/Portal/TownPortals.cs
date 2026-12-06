@@ -34,13 +34,16 @@ public readonly record struct PortalUse(bool Started, string? Why);
 /// the town, so the level is unloaded; coming back loads the same map and seed again, and the
 /// level starts over from them (robots, loot and furniture as new). The hero is told so. A hosted
 /// return is to the same live instance while it runs (the host's contract).</item>
+/// <item><b>The view</b> (the death plan's M5): an opened portal and each exit pad that stands
+/// are told to <see cref="IPortalViewer"/>, which has the opener's client capture the entrance's
+/// view and shows it on the town's pad.</item>
 /// <item><b>Edicts</b>: one pad a portal on each map, so at most one entity a portal in any
 /// process (plan section 2's "hero bodies, teleporter pads, boss props": 16).</item>
 /// </list>
 /// </summary>
 [SideService(Side.Server, As = [typeof(ITownPortal), typeof(IPortalOwnerGone), typeof(IPortalRecords)])]
 public sealed class TownPortals(IDescentModeState mode, IPortalWorld world, IPortalRoute route, IHostAnchors anchors,
-                                IPortalParty party, ILog log)
+                                IPortalParty party, IPortalViewer viewer, ILog log)
     : ITownPortal, IPortalOwnerGone, IPortalRecords, IGameLifecycle, IFrameLifecycle
 {
     /// <summary>After the level's data (+50) and the loot floor's pool, so a pad is made after the level's own pools.</summary>
@@ -161,6 +164,7 @@ public sealed class TownPortals(IDescentModeState mode, IPortalWorld world, IPor
 
         if (route.Hosted)
             _ = Anchor(hero, portal);
+        viewer.Opened(portal, playerIndex);
         return new PortalAnswer(true, null);
     }
 
@@ -402,6 +406,8 @@ public sealed class TownPortals(IDescentModeState mode, IPortalWorld world, IPor
             return;
         }
         _pads[portal.Id] = new Pad(pad, end, at, yaw);
+        if (end == PortalEnd.Exit)
+            viewer.ExitStands(portal);
         log.Msg(string.Create(CultureInfo.InvariantCulture,
             $"[TF2Descent/Portal] {_map}: portal {portal.Id}'s {end.ToString().ToLowerInvariant()} pad #{pad} at ({at.X:0} {at.Y:0} {at.Z:0}) yaw {yaw:0}\n"));
     }
@@ -542,9 +548,19 @@ public sealed class TownPortals(IDescentModeState mode, IPortalWorld world, IPor
             _ = ReadLevelAnchors(_mapSerial);
         }
 
+        // A hero who left is asked again when he comes back: the hub stays on its map while he is away, and a
+        // teleporter he placed on a level meanwhile is one the town has not heard of.
+        var present = new HashSet<string>(StringComparer.Ordinal);
+        foreach (int player in heroes)
+            if (world.HeroOf(player) is { } id)
+                present.Add(id);
+        _askedHere.RemoveWhere(h => !present.Contains(h));
+
         foreach (int player in heroes)
         {
-            if (world.HeroOf(player) is not { } hero || !_askedHere.Add(hero))
+            // Asked once a map, once the host's Join has answered (a hero stands in the world before his lease
+            // is held, and the town's pads or a level's arrival asked then came back empty for the map).
+            if (world.HeroOf(player) is not { } hero || !anchors.Holds(hero) || !_askedHere.Add(hero))
                 continue;
             _ = here.IsLevel ? TakeArrival(player, hero, _mapSerial) : ReadPartyAnchors(player, hero, _mapSerial);
         }

@@ -98,6 +98,18 @@ public class MotdPanelTests
     }
 
     [Fact]
+    public void Show_sends_the_panel_without_asking_the_gates()
+    {
+        var refuses = new Gate(shows: false);
+        var (panel, engine) = Gated(refuses);
+
+        panel.Show(3);
+
+        Assert.Equal(("info", 3), (Sent(engine).Menu.Name, Sent(engine).Slot));
+        Assert.Empty(refuses.Asked);
+    }
+
+    [Fact]
     public void Gates_that_all_allow_show_the_motd()
     {
         var (panel, engine) = Gated(new Gate(shows: true), new Gate(shows: true));

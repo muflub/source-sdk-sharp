@@ -106,4 +106,11 @@ public interface IHostItems
 
     /// <summary><c>Items.LootCorpse</c> under the player's lease (<see cref="IHostLink.LootCorpse"/>, the same method).</summary>
     Task<LootAnswer> LootCorpse(string steamId);
+
+    /// <summary>
+    /// <c>Items.ListWorldItems</c> (plan X6): every live item on this instance's floor, piles included,
+    /// as the host keeps them (it keeps no place), each one's <see cref="HostItem.ForCharacter"/> the
+    /// SteamID of its player when he is held here. No lease: the instance's own read.
+    /// </summary>
+    Task<HostResult<IReadOnlyList<HostItem>>> ListWorldItems();
 }

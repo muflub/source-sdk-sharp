@@ -58,11 +58,12 @@ public sealed class BossAbilities(IHordeRules rules, IBossWorld world, IBossAdds
 
     public int HookOrder => Order;
 
-    private const int MaxBodies = 64, MaxHeroes = 33;
+    /// <summary>Its per-body tables are indexed by body number, 1 to 64 (slot 0 unused): the pool and the boss, horde.json's most.</summary>
+    private const int BodySlots = 65, MaxHeroes = 33;
 
-    private readonly long[] _landAt = new long[MaxBodies];
-    private readonly int[] _serial = new int[MaxBodies];
-    private readonly BossSpecial?[] _special = new BossSpecial?[MaxBodies];
+    private readonly long[] _landAt = new long[BodySlots];
+    private readonly int[] _serial = new int[BodySlots];
+    private readonly BossSpecial?[] _special = new BossSpecial?[BodySlots];
     private readonly HeroPlace[] _places = new HeroPlace[MaxHeroes];
     private readonly HeroEye[] _eyes = new HeroEye[MaxHeroes];
     private readonly HashSet<(int Row, int Phase, int Reset)> _summoned = [];
@@ -94,7 +95,7 @@ public sealed class BossAbilities(IHordeRules rules, IBossWorld world, IBossAdds
     public long Refused(BossRefusal why) => _refused[(int)why];
 
     /// <summary>The tick body <paramref name="body"/>'s special lands, 0 for none winding up.</summary>
-    public long LandsAt(int body) => (uint)body < MaxBodies ? _landAt[body] : 0;
+    public long LandsAt(int body) => (uint)body < BodySlots ? _landAt[body] : 0;
 
     public bool Act(HordeController horde, RobotBody body, int row, in ActionIntent action, IRobotAbilityHands hands, long now)
     {
@@ -130,7 +131,7 @@ public sealed class BossAbilities(IHordeRules rules, IBossWorld world, IBossAdds
         Begin(horde);
         if (horde is not { Bodies: { } bodies, Roster: { } roster })
             return;
-        for (int b = 1; b <= bodies.LastBody && b < MaxBodies; b++)
+        for (int b = 1; b <= bodies.LastBody && b < BodySlots; b++)
         {
             if (_landAt[b] == 0 || now < _landAt[b])
                 continue;
@@ -174,7 +175,7 @@ public sealed class BossAbilities(IHordeRules rules, IBossWorld world, IBossAdds
         }
 
         int b = body.Index;
-        if ((uint)b >= MaxBodies)
+        if ((uint)b >= BodySlots)
             return;
         if (_landAt[b] != 0)
         {

@@ -9,7 +9,9 @@ namespace SourceSharp.Server;
 /// value this side already owns: the fourteen convars MoveVars.cs declares
 /// (read back natively through CManagedConVarRef), the jump height, air cap,
 /// duck scale and hulls the movement params registered, sv_gravity
-/// (<c>GetCurrentGravity()</c>), the two globals, and the engine's wall clock.
+/// (<c>GetCurrentGravity()</c>), the two globals, and the movement's clock
+/// (<see cref="MovementClock"/>: the engine's wall clock, the game's in the
+/// benchmark mode).
 ///
 /// <para>
 /// Read fresh per command, as native did: every convar is one an operator can
@@ -21,15 +23,15 @@ public sealed class ServerMoveConstants
     private readonly MoveConVars _convars;
     private readonly Func<MovementParams> _params;
     private readonly IEngineEnvironment _environment;
-    private readonly Func<float> _engineTime;
+    private readonly MovementClock _clock;
 
     public ServerMoveConstants(MoveConVars convars, Func<MovementParams> parameters,
-                               IEngineEnvironment environment, Func<float> engineTime)
+                               IEngineEnvironment environment, MovementClock clock)
     {
         _convars = convars ?? throw new ArgumentNullException(nameof(convars));
         _params = parameters ?? throw new ArgumentNullException(nameof(parameters));
         _environment = environment ?? throw new ArgumentNullException(nameof(environment));
-        _engineTime = engineTime ?? throw new ArgumentNullException(nameof(engineTime));
+        _clock = clock ?? throw new ArgumentNullException(nameof(clock));
     }
 
     /// <summary><c>g_bMovementOptimizations</c>: shell_movement.cpp's, a constant true.</summary>
@@ -73,7 +75,7 @@ public sealed class ServerMoveConstants
             DeadViewHeight = p.DeadViewHeight,
         };
 
-        return new MoveFrameConstants(constants, p.JumpHeight, _engineTime(),
+        return new MoveFrameConstants(constants, p.JumpHeight, _clock.Now(),
                                       ModelScale: 1f, CurrentGravity: _convars.Gravity.Value);
     }
 }

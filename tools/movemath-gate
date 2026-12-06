@@ -210,7 +210,9 @@ targets_compiling_gamemovement() {   # <cmake build dir>
         list="$(python3 "$CMAKEGRAPH" sources "$side" --build-dir "$1" 2>/dev/null)" \
             || { echo UNREADABLE; return; }
         [ -n "$list" ] || { echo UNREADABLE; return; }
-        if printf '%s\n' "$list" | grep -qE '(^|/)gamemovement\.cpp$'; then
+        # A here-string, not printf | grep -q: under pipefail, grep -q leaving at
+        # an early match kills printf's next write with SIGPIPE and reads as no match.
+        if grep -qE '(^|/)gamemovement\.cpp$' <<< "$list"; then
             n=$(( n + 1 ))
         fi
     done
@@ -380,6 +382,9 @@ if [ "$SELFTEST" = 1 ]; then
     mkfix decoy     "$GM.bak"                            "game/shared/movevars_shared.cpp"
     mkfix decoy2    "sourcesharp/game/shared/shell_gamemovement.cpp" "game/shared/movevars_shared.cpp"
     mkfix stale     "game/shared/gamestringpool.cpp"     "game/shared/movevars_shared.cpp"
+    # long: the file first (the filler sorts after it), then more than a pipe holds (64 KiB) of sources.
+    LONG="$(for i in $(seq 1 2500); do printf 'game/shared/zz_a_long_enough_filler_source_%04d.cpp ' "$i"; done)"
+    mkfix long      "$GM $LONG"                          "$GM $LONG"
     # stale: the list names the file, the build never compiled it (a list
     # edited and the build not re-run) -- the build answers for nothing.
     sed -i "s#^)#    $GM\n)#" "$ST/stale/repo/src/server/native/CMakeLists.txt"
@@ -392,6 +397,7 @@ if [ "$SELFTEST" = 1 ]; then
     eq "gamemovement.cpp.bak is not gamemovement.cpp"          "$(fixgm decoy)" "0"
     eq "shell_gamemovement.cpp is not gamemovement.cpp"        "$(fixgm decoy2)" "0"
     eq "a list the build disagrees with is UNREADABLE, not 0"  "$(fixgm stale)" "UNREADABLE"
+    eq "the file first in a list longer than a pipe holds still counts" "$(fixgm long)" "2"
     eq "a build dir that is not there is UNREADABLE, not 0" \
         "$(targets_compiling_gamemovement "$ST/no-such-build")" "UNREADABLE"
 

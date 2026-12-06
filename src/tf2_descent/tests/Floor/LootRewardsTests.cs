@@ -2,6 +2,7 @@ using System.Collections.Immutable;
 
 using SourceSharp.Abi;
 using SourceSharp.Host.Contracts;
+using SourceSharp.Host.Sdk;
 
 using TF2.Descent.Rules.Loot;
 using TF2.Descent.Server.Items;
@@ -68,6 +69,35 @@ public sealed class LootRewardsTests
         throw new InvalidOperationException("no kill in 20,000 rolls satisfies the fact's wish");
     }
 
+    private const ulong HubSeed = 0xB0B_0001;
+
+    [Fact]
+    public async Task A_kill_in_a_hosted_town_rolls_at_the_hubs_depth_and_seed_as_the_host_replays_it()
+    {
+        var k = Make();
+        k.Level.Current = null;
+        k.Rewards.OnBooted(new BootInfo(ModuleAnswer.Known, HubSeed, "hub", 0, "", false));
+        uint kill = Enumerable.Range(0, 20_000).Select(n => (uint)n).First(n =>
+            R.Loot.PerSeat(HubSeed, n, "soldier", 0, 2, R.Salt)[0] != R.Loot.PerSeat(0, n, "soldier", 1, 2, R.Salt)[0]);
+
+        var reward = await k.Rewards.Reward(kill, "soldier", InRoom(0), SlotA, ownTable: false);
+
+        Assert.Equal(R.Loot.PerSeat(HubSeed, kill, "soldier", 0, 2, R.Salt), reward!.Rolls);
+    }
+
+    [Fact]
+    public async Task A_kill_in_an_unhosted_town_rolls_at_depth_1_and_seed_0()
+    {
+        var k = Make();
+        k.Level.Current = null;
+        uint kill = Enumerable.Range(0, 20_000).Select(n => (uint)n).First(n =>
+            R.Loot.PerSeat(HubSeed, n, "soldier", 0, 2, R.Salt)[0] != R.Loot.PerSeat(0, n, "soldier", 1, 2, R.Salt)[0]);
+
+        var reward = await k.Rewards.Reward(kill, "soldier", InRoom(0), SlotA, ownTable: false);
+
+        Assert.Equal(R.Loot.PerSeat(0, kill, "soldier", 1, 2, R.Salt), reward!.Rolls);
+    }
+
     [Fact]
     public async Task Each_hero_near_gets_his_own_roll_on_his_own_seat()
     {
@@ -83,6 +113,48 @@ public sealed class LootRewardsTests
         Assert.Equal(expected[1].Tier, drop.SeatOf(SlotB)!.Item!.Item.Tier);
         Assert.Equal(A, drop.SeatOf(SlotA)!.Item!.ForHero);
         Assert.Equal(B, drop.SeatOf(SlotB)!.Item!.ForHero);
+    }
+
+    [Fact]
+    public async Task A_seat_rolls_with_its_heros_magic_find()
+    {
+        var k = Make();
+        var hero = R.Heroes.New("soldier", "a");
+        var scavenger = hero with { SkillRanks = hero.SkillRanks.SetItem("scavenger", 5) };
+        k.Rig.Party.Members[0] = k.Rig.Party.Members[0] with { Roller = scavenger };
+        uint kill = Enumerable.Range(0, 20_000).Select(n => (uint)n).First(n =>
+            !R.Loot.PerSeat(Seed, n, "soldier", Depth, 2, R.Salt)[0].Item && R.SeatRoll(Seed, R.Loot.KillSeq(n, 0), "soldier", Depth, 2, scavenger).Item);
+
+        var reward = await k.Rewards.Reward(kill, "soldier", InRoom(0), SlotA, ownTable: false);
+
+        Assert.Equal(R.SeatRoll(Seed, R.Loot.KillSeq(kill, 0), "soldier", Depth, 2, scavenger), reward!.Rolls[0]);
+        Assert.True(reward.Rolls[0].Item, "the stimulus: the plain roll gives seat 0 no item, the Scavenger's does");
+    }
+
+    private sealed class NoLedgerHooks : IHooks<IItemLedgerHook>
+    {
+        public IReadOnlyList<IItemLedgerHook> All => [];
+        public void Each(string what, Action<IItemLedgerHook> call) { }
+    }
+
+    private sealed class NoLog : ILog
+    {
+        public void Msg(string message) { }
+        public void Warning(string message) { }
+    }
+
+    [Fact]
+    public async Task A_seats_potion_is_asked_of_the_host_with_the_kills_robot_and_party()
+    {
+        var host = new TF2.Descent.Tests.Items.Ledger.FakeHostItems(R);
+        host.AddCharacter(A, R.Heroes.New("soldier", "a"));
+        host.AddCharacter(B, R.Heroes.New("soldier", "b"));
+        var k = Make(new HostedItemLedger(R, new NoLedgerHooks(), host, new NoLog()));
+        uint kill = Find(r => r[0].Potion is not null && r[0].Australium == 0 && !r[1].Item && r[1].Potion is null);
+
+        await k.Rewards.Reward(kill, "soldier", InRoom(0), SlotA, ownTable: false);
+
+        Assert.Equal([(A, R.Loot.KillSeq(kill, 0), "soldier", 2)], host.PotionMints);
     }
 
     [Fact]

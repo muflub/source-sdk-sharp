@@ -81,8 +81,7 @@ public sealed class ItemLedger(
     public long? BuyBackPrice(string hero, int index) => Current.BuyBackPrice(hero, index);
     public Task<DropResult> KillDrop(KillDrop kill) => Current.KillDrop(kill);
     public Task<DropResult> BossDrop(BossDrop boss) => Current.BossDrop(boss);
-    public Task<DropResult> PotionDrop(string hero, string potionBase, uint killSeq, int depth, Vector position) =>
-        Current.PotionDrop(hero, potionBase, killSeq, depth, position);
+    public Task<DropResult> PotionDrop(PotionDrop drop) => Current.PotionDrop(drop);
     public Task<DropResult> ContainerDrop(ContainerDrop drop) => Current.ContainerDrop(drop);
     public Task<LedgerResult> Claim(string hero, long floorId) => Current.Claim(hero, floorId);
     public Task<LedgerResult> CollectAustralium(string hero, long amount) => Current.CollectAustralium(hero, amount);
@@ -112,6 +111,7 @@ public sealed class ItemLedger(
     public Task<LedgerResult> Give(string hero, string baseId, int rarity, int itemLevel) => Current.Give(hero, baseId, rarity, itemLevel);
     public Task<bool> RecordDeath(string hero, Vector position) => Current.RecordDeath(hero, position);
     public Task<LootAnswer> LootCorpse(string hero) => Current.LootCorpse(hero);
+    public Task<IReadOnlyList<FloorItem>> RecoverFloor(string hero, Vector position) => Current.RecoverFloor(hero, position);
     public LedgerCorpse? Corpse(string hero) => Current.Corpse(hero);
     public IReadOnlyList<string> CorpsesLost() => Current.CorpsesLost();
     public LedgerCorpse? LostAndFound(string hero) => Current.LostAndFound(hero);

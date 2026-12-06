@@ -137,6 +137,8 @@ public class AbilityProgramTests
         public bool Ducked(EntityHandle player) => false;
 
         public bool OnGround(EntityHandle player) => Standing;
+
+        public bool InWater(EntityHandle player) => false;
     }
 
     private sealed class NoInventory : IBotInventory

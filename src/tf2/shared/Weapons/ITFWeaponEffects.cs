@@ -25,6 +25,12 @@ public interface ITFWeaponEffects
     void Detonate(in WeaponAttackContext attack, TFWeaponScript script);
 
     /// <summary>
+    /// Whether the bat's ball has room to be made (<c>CTFBat_Wood::CanCreateBall</c>'s trace, tf_weapon_bat.cpp:434-449): the
+    /// 16 u box from 50 over the feet to 32 along the aim strikes no world and no door. Yes where a side cannot trace.
+    /// </summary>
+    bool BallRoom(in WeaponAttackContext attack) => true;
+
+    /// <summary>
     /// The Shortstop's shove (<c>CTFPistol_ScoutPrimary::Push</c>,
     /// <c>tf_weapon_pistol.cpp:119-197</c>): the enemy in front of the muzzle
     /// takes the push and the point of damage.

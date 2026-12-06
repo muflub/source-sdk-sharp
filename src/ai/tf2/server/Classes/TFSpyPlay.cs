@@ -19,7 +19,7 @@ public sealed partial class TFDecider
     /// give a backstab. Found out (hurt, undisguised), it fights with the revolver. The Saboteur goes for the enemy's
     /// buildings first and saps them. Its victims are chosen Medic first (pub order).
     /// </summary>
-    internal sealed class SpyPlay(TFDecider d) : ClassPlay(d, TFClass.Spy)
+    internal sealed partial class SpyPlay(TFDecider d) : ClassPlay(d, TFClass.Spy)
     {
         /// <summary>Stock's <c>tf_bot_spy_knife_range</c> (tf_bot_spy_attack.cpp:17): the knife comes out inside it.</summary>
         public const float KnifeRange = 300f;
@@ -163,7 +163,22 @@ public sealed partial class TFDecider
 
         /// <summary>Found out: undisguised and uncloaked, or hurt by someone in the last second.</summary>
         private bool Blown => (!Disguised && !Disguising && !Cloaked) || (D._memory.Board.LastAttackTick.Value > 0
-                                                                          && (D._now - D._memory.Board.LastAttackTick) * D._tick < BlownSeconds);
+                                                                          && (D._now - D._memory.Board.LastAttackTick) * D._tick < BlownSeconds)
+                              || TouchedVictim;
+
+        /// <summary>
+        /// Found out by its own victim (the Spy-against-Spy lock, review r3-spy-2): the victim is a disguise the Spy unmasked
+        /// and stands within <see cref="TouchReach"/>, so the two bodies met, and a touch is felt both ways (an enemy is solid
+        /// to the other's body whatever either wears; stock's CTFBot::Touch realises the Spy for the toucher, tf_bot.cpp:1445).
+        /// He knows the Spy as the Spy knows him: the cover is blown to him, and the Spy fights as stock's does when exposed,
+        /// the knife at once in reach ("we're exposed - stab! stab! stab!", tf_bot_spy_attack.cpp:242-245), the revolver
+        /// beyond it. Before, two such Spies, each disguised and neither behind, held the swing and stood face to face (2fort's
+        /// bridge, 120 s, 34 and 35 let-gos in style-CloakDagger5).
+        /// </summary>
+        private bool TouchedVictim => D.Feel.SpyTouch && D._target is { } t && D._targetSighted && D._targetDist <= TouchReach && t.Unmasked(D._now, D._tick);
+
+        /// <summary>Two bodies within this have met: two 48 u hulls touching, and a step's play (the bump's own reach is 49 u a side).</summary>
+        public const float TouchReach = 64f;
 
         private int Row(ref int cached, string name) => cached == -2 ? cached = D.AbilityRow(name) : cached;
 
@@ -212,7 +227,7 @@ public sealed partial class TFDecider
         private AiVector _stallSelf, _stallVictim, _letGoAt;
         private ActorId _letGo;
         private bool _repath;
-        private int _stalls, _letGos;
+        private int _stalls, _letGos, _stalledDecides;
 
         /// <summary>How far the Spy or its victim must go to count as moving (a step).</summary>
         public const float StallMove = 24f;
@@ -250,6 +265,8 @@ public sealed partial class TFDecider
             if (still >= StallSeconds && !_repath)
                 _stalls++;
             _repath = still >= StallSeconds;
+            if (_repath)
+                _stalledDecides++;
         }
 
         /// <summary>
@@ -260,11 +277,18 @@ public sealed partial class TFDecider
             => D._now < _letGoUntil && (victim == _letGo || at.DistanceTo(_letGoAt) <= StallNear);
 
         /// <summary>
+        /// Whether the Spy let this actor itself go and the time has not run out: no place arm, for a body whose actor does not
+        /// change with a disguise (an Engineer: review r5-spy-2 F3, where the place arm also let go the building's Engineer
+        /// standing where a Heavy the Spy stalled on had stood).
+        /// </summary>
+        private bool LetGoActor(ActorId victim) => D._now < _letGoUntil && victim == _letGo;
+
+        /// <summary>
         /// The fight with a let-go victim weighs next to nothing, so the flag or a retreat takes the bot elsewhere: the Spy's own
         /// fight leaf can answer no, but a chase of the believed victim is the general fight's (the Spy-against-Spy stand).
         /// </summary>
         public override float Weigh(string branch)
-            => branch == TFDecider.Fight && D._target is { } t && LetGo(t.Id, D._targetPos) ? LetGoWeight : 1f;
+            => branch == TFDecider.Fight && D._target is { } t && LetGo(t.Id, D._targetPos) ? LetGoWeight : StyleWeigh(branch);
 
         /// <summary>What the fight with a let-go victim weighs against the other branches.</summary>
         public const float LetGoWeight = 0.05f;
@@ -274,8 +298,9 @@ public sealed partial class TFDecider
             if (LetGo(target.Id, sighted ? target.LastSeenPos : target.BelievedAt(D._graph)))
                 return -LetGoPenalty;
             float p = Priority((TFClass)target.ClassBelieved);
-            // A victim near is worth more: stock changes victim for one 300 u nearer (tf_bot_spy_attack.cpp:18).
-            return 2f * p + (distance < KnifeRange ? 0.5f : 0f);
+            // A victim near is worth more: stock changes victim for one 300 u nearer (tf_bot_spy_attack.cpp:18). The sapper's
+            // Engineer by a sapped building is next (TFSpySap.cs).
+            return 2f * p + (distance < KnifeRange ? 0.5f : 0f) + SapperVictimBonus(target);
         }
 
         /// <summary>What a let-go victim's priority loses: any other victim in sight comes first.</summary>
@@ -284,42 +309,28 @@ public sealed partial class TFDecider
         /// <summary>A disguised Spy walks past a sentry: it does not shoot him (research §1); found out he keeps away, the Saboteur never.</summary>
         public override bool AvoidsSentries => !Saboteur && Blown;
 
-        /// <summary>The Saboteur's own place (research §2 A3, stock tf_bot_spy_sap.cpp): the enemy sentry it last saw, while it has one.</summary>
-        public override float PlaceUtility() => Saboteur && !Blown && NearestSentry(out _) ? SaboteurPull : 0f;
+        /// <summary>The Saboteur's own place (research §2 A3, stock tf_bot_spy_sap.cpp): its sap target (TFSpySap.cs), while it has one.</summary>
+        public override float PlaceUtility() => Saboteur && !Blown && SaboteurPlace(out _) ? SaboteurPull : 0f;
 
         /// <summary>How hard the Saboteur's sentry pulls against the objectives (a root utility; the Fetch branch's is about 0.6).</summary>
         public const float SaboteurPull = 0.9f;
 
         public override bool GoPlace()
         {
-            if (!NearestSentry(out AiVector at))
+            if (!SaboteurPlace(out AiVector at))
                 return false;
             D.GoTo(at, MoveSpeed.Run);
-            D._verdict = "to the sentry";
+            D._verdict = "to the sap target";
             return true;
-        }
-
-        private bool NearestSentry(out AiVector at)
-        {
-            at = default;
-            float best = float.MaxValue;
-            foreach (SeenSentry s in D.Sentries)
-            {
-                float dist = D._self.Origin.DistanceTo(s.At);
-                if (dist < best)
-                    (best, at) = (dist, s.At);
-            }
-
-            return best < float.MaxValue;
         }
 
         public override void Engage()
         {
             if (!TargetFacts(out ActorFacts f))
                 return;
-            if (Cloaked || LetGo(f.Id, f.Origin))
+            if (Cloaked || LetGo(f.Id, f.Origin) || KunaiGetsAway)
             {
-                // No attack while cloaked, nor at a victim it let go: look the way it goes.
+                // No attack while cloaked, nor at a victim it let go, nor while the Kunai gets away: look the way it goes.
                 return;
             }
 
@@ -446,6 +457,10 @@ public sealed partial class TFDecider
             _decides++;
             _deadNow = false;
             WatchStall();
+            SeeEnemyBuildings();
+            if (GuardedNear())
+                _guardedSkips++;
+            StyleMoves();
             if (Disguised)
                 _disguisedDecides++;
             if (D._memory.OwnKills.Last != _killsSeen)
@@ -462,35 +477,6 @@ public sealed partial class TFDecider
             // A carrier can neither disguise nor cloak (TFSpy.cs:297, :912): asking would only cost the decide.
             if (Sap() || (!D.Carrying && (Watch() || Dress())))
                 return;
-        }
-
-        /// <summary>
-        /// The sapper (research §4.3, stock tf_bot_spy_sap.cpp): an enemy building in sight inside <see cref="SapReach"/>,
-        /// looked at, gets the <c>sap</c> verb; the building already sapped is the game's to refuse.
-        /// </summary>
-        private bool Sap()
-        {
-            if (D._now < _sapAt || Cloaked)
-                return false;
-            float best = float.MaxValue;
-            AiVector at = default;
-            foreach (ref readonly ThingFacts t in D._view.Things)
-            {
-                if (t.Kind != ThingKind.Building || t.Team == D._self.Team || !TeamRule.IsGameTeam(t.Team))
-                    continue;
-                float dist = D._self.Origin.DistanceTo(t.Origin);
-                if (dist < best)
-                    (best, at) = (dist, t.Origin);
-            }
-
-            if (best > SapReach)
-                return false;
-            D._look = new LookIntent(LookKind.Point, at + new AiVector(0f, 0f, 20f), ActorId.None, AimPoint.Body, 0f, 0);
-            if (!Send(Row(ref _sapRow, TFSpyClass.Sap)))
-                return false;
-            _saps++;
-            _sapAt = D._now + (int)(1f / D._tick);
-            return true;
         }
 
         private bool EnemyWithin(float range, bool facing)
@@ -515,7 +501,11 @@ public sealed partial class TFDecider
         {
             if (FeignWatch)
                 return Ringer();
-            if (D._now < _cloakAt)
+            if (KunaiCloak())
+                return true;
+            if (DaggerWatch)
+                return DaggerCloak();
+            if (D._now < _cloakAt || (!Cloaked && StyleHoldsCloak()))
                 return false;
             bool cloaked = Cloaked;
             bool enemyNear = EnemyWithin(DecloakClear, facing: false);
@@ -525,14 +515,14 @@ public sealed partial class TFDecider
             if (cloaked)
             {
                 bool clear = !enemyNear && (D._now - _clearSince) * D._tick >= 1f;
-                press = CloakLeft <= DecloakAt || clear || (D._targetSighted && D._targetDist < DecloakShort);
+                press = CloakLeft <= DecloakAt || clear || (D._targetSighted && D._targetDist < DecloakShort) || SapTargetWithin(DecloakShort);
                 if (press)
                     _decloaks++;
             }
             else
             {
                 press = CloakLeft >= CloakFrom && EnemyWithin(CloakNear, facing: false) && !(D._targetSighted && D._targetDist < DecloakShort)
-                        && !Disguising;
+                        && !Disguising && !SapTargetWithin(DecloakShort);
                 if (press)
                     _cloaks++;
             }
@@ -597,7 +587,7 @@ public sealed partial class TFDecider
         /// </summary>
         private bool Dress()
         {
-            if (Disguised || Disguising || D._now < _disguiseAt)
+            if (Disguised || Disguising || D._now < _disguiseAt || YerHoldsDress())
                 return false;
             if (!Cloaked && EnemyWithin(1200f, facing: true))
                 return false;
@@ -658,10 +648,13 @@ public sealed partial class TFDecider
             into.Add(new("spy.disguised_decides", _disguisedDecides));
             into.Add(new("spy.stalls", _stalls));
             into.Add(new("spy.let_gos", _letGos));
+            into.Add(new("spy.stall_s", (long)(_stalledDecides * DecideSchedule.Period * D._tick)));
             into.Add(new("spy.cloaked_decides", _cloakedDecides));
             into.Add(new("spy.lives", _lives));
             into.Add(new("spy.arms", _arms));
             into.Add(new("spy.feigns", _feigns));
+            CountSapper(into);
+            CountStyles(into);
         }
 
         public override void Died()

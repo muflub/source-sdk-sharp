@@ -273,7 +273,7 @@ public sealed class InMemoryLedgerFacts : LedgerFacts
     {
         await _ledger.Load(A);
 
-        var drop = await _ledger.PotionDrop(A, "health_small", 9, 2, new Vector(1, 2, 3));
+        var drop = await _ledger.PotionDrop(new PotionDrop(A, "health_small", 9, "heavy", 2, new Vector(1, 2, 3)));
 
         Assert.True(drop.Ok, drop.Refusal);
         var potion = Assert.Single(drop.Items);
@@ -337,7 +337,7 @@ public sealed class InMemoryLedgerFacts : LedgerFacts
     {
         await _ledger.Load(A);
 
-        var drop = await _ledger.PotionDrop(A, "no_such_potion", 9, 2, default);
+        var drop = await _ledger.PotionDrop(new PotionDrop(A, "no_such_potion", 9, "heavy", 2, default));
 
         Assert.Equal(LedgerRefusals.UnknownBase, drop.Refusal);
         Assert.Empty(_ledger.Floor);

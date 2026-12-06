@@ -77,7 +77,7 @@ public sealed class TFEngineerRosterTests
         }));
         var sent = new Commands();
         return (new TFBotClassPick(null!, null!, null!, sent, null!, new TFBotPins(), convars.Declare<AiBotClassCooldownConVar>(),
-                                   convars.Declare<AiBotClassStayConVar>(), convars.Declare<AiBotClassesReadyConVar>(), null!, null!, null!), sent);
+                                   convars.Declare<AiBotClassStayConVar>(), convars.Declare<AiBotClassesReadyConVar>(), null!, null!, null!, null!), sent);
     }
 
     /// <summary>A red team of five Soldiers and the dead Engineer: it wants a Medic, so the Engineer would change.</summary>

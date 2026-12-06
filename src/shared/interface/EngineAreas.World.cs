@@ -50,6 +50,15 @@ public interface IEngineWorldQuery
     /// </summary>
     SurfaceTraceResult TraceBoxInGroup(Vector start, Vector end, Vector mins, Vector maxs, uint contentsMask, EntityHandle ignore, int collisionGroup);
 
+    /// <summary>
+    /// A flying entity's sweep in its own collision group: stock's <c>UTIL_TraceEntity</c>, whose
+    /// <c>CTraceFilterEntity</c> takes the entity's <c>GetCollisionGroup()</c> (a TF rocket's flight passes
+    /// grenades). A <paramref name="hull"/> of zero is a line, as <see cref="TraceLine"/> is (its hitboxes);
+    /// any other the box <see cref="TraceBox"/> sweeps (±<paramref name="hull"/>). Group
+    /// <c>COLLISION_GROUP_NONE</c> answers what those two do.
+    /// </summary>
+    TraceResult TraceEntityInGroup(Vector start, Vector end, Vector hull, TraceMask mask, EntityHandle ignore, int collisionGroup);
+
     /// <inheritdoc cref="EngineSide.EntityTraceHull"/>
     EntityHullTrace EntityTraceHull(EntityHandle entity, Vector start, Vector end, Vector mins, Vector maxs,
                                     uint mask, int collisionGroup);
@@ -470,7 +479,10 @@ public interface IEngineEffects
     /// instead of its owner: the medigun beam's muzzle end rides its weapon, its
     /// far end the patient. Point 0 may follow too. When the entity has no such
     /// attachment the point falls back to the entity's origin. A zero
-    /// <paramref name="entity"/> hands the point back to the owner feed.
+    /// <paramref name="entity"/> hands the point back to the owner feed. A
+    /// negative <paramref name="attachment"/> names a bone instead (-1 is bone
+    /// 0): the point takes the bone's position and orientation, as stock's
+    /// <c>PATTACH_ROOTBONE_FOLLOW</c> takes the root bone's.
     /// </summary>
     /// <param name="offset">Added to the attachment's origin.</param>
     /// <returns>true if the entity had a running system to configure.</returns>

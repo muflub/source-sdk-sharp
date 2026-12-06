@@ -2,6 +2,7 @@ using SourceSharp.Abi;
 using SourceSharp.Server;
 
 using TF2.Descent.Rules;
+using TF2.Descent.Rules.Hero;
 using TF2.Descent.Server.Hero;
 using TF2.Descent.Server.Items;
 
@@ -14,8 +15,12 @@ namespace TF2.Descent.Server.Loot;
 // one a point is in, and whether it is awake) are the level's IRoomActivity.
 //=============================================================================
 
-/// <summary>One hero a kill's loot is rolled for: his client slot, the ledger's name for him and where he stands.</summary>
-public sealed record LootMember(int Player, string Hero, Vector Origin);
+/// <summary>
+/// One hero a kill's loot is rolled for: his client slot, the ledger's name for him, where he stands,
+/// and the sheet his seat's roll is made with (<see cref="HeroSheets.RollSheet"/>: his magic find, X1),
+/// null for none.
+/// </summary>
+public sealed record LootMember(int Player, string Hero, Vector Origin, HeroSheet? Roller = null);
 
 /// <summary>Who shares a kill (R4), and who a client slot is.</summary>
 public interface ILootParty
@@ -46,7 +51,7 @@ public interface ILootParty
 /// <summary>The heroes, the engine's places, the ledger's names (<see cref="HeroKeys"/>) and the killer's party (<see cref="Party.IPartyRoster"/>).</summary>
 [SideService(Side.Server, As = [typeof(ILootParty)])]
 public sealed class HeroLootParty(Heroes heroes, HeroKeys keys, IEngineEntities entities, IEnginePlayers players, TF2DescentRules rules,
-                                   Party.IPartyRoster roster)
+                                   Party.IPartyRoster roster, HeroSheets sheets)
     : ILootParty
 {
     public IReadOnlyList<LootMember> Near(Vector at, int killer)
@@ -62,7 +67,7 @@ public sealed class HeroLootParty(Heroes heroes, HeroKeys keys, IEngineEntities 
             var origin = entities.GetOrigin(hero.Player);
             if (LootFloor.Distance(origin, at) > range || keys.Of(hero.PlayerIndex) is not { } name)
                 continue;
-            near.Add(new LootMember(hero.PlayerIndex, name, origin));
+            near.Add(new LootMember(hero.PlayerIndex, name, origin, sheets.RollSheet(hero.PlayerIndex)));
             if (near.Count == rules.Loot.Seats)
                 break;
         }

@@ -16,6 +16,14 @@
     { "base": "tome_fireball", "spell": "fireball" },
     { "base": "tome_lightning_ball", "spell": "lightning_ball" },
     { "base": "tome_pumpkin_mirv", "spell": "pumpkin_mirv" },
-    { "base": "tome_blast_jump", "spell": "blast_jump" }
+    { "base": "tome_blast_jump", "spell": "blast_jump" },
+    { "base": "tome_bats", "spell": "bats" },
+    { "base": "tome_overheal", "spell": "overheal" },
+    { "base": "tome_stealth", "spell": "stealth" },
+    { "base": "tome_teleport", "spell": "teleport" },
+    { "base": "tome_athletic", "spell": "athletic" },
+    { "base": "tome_meteor_shower", "spell": "meteor_shower" },
+    { "base": "tome_skeleton_horde", "spell": "skeleton_horde" },
+    { "base": "tome_summon_monoculus", "spell": "summon_monoculus" }
   ]
 }

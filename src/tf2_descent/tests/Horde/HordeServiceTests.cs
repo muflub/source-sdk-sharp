@@ -1,5 +1,6 @@
 using SourceSharp.Abi;
 using SourceSharp.Ai;
+using SourceSharp.Host.Sdk;
 using SourceSharp.Tests;
 using TF2.Descent.Ai.Level;
 using TF2.Descent.Server.Horde;
@@ -71,8 +72,38 @@ public sealed class HordeServiceTests
         Assert.Equal(1, kit.Service.ControllersMade);
         Assert.True(kit.Service.Current!.Begun);
         Assert.Equal(1, kit.Rig.Spawner.Controllers);
-        Assert.Equal(49, kit.Rig.Spawner.Bodies);
+        Assert.Equal(64, kit.Rig.Spawner.Bodies);
         Assert.Equal(("tf2_descent-1-s1", 1, 1UL), kit.Levels.Asked.Single());
+    }
+
+    private const string Hosted = "tf2_descent-1-31c91470393fc122";
+
+    private static BootInfo Booted(ulong seed) => new(ModuleAnswer.Known, seed, "level", 1, "hash", false);
+
+    [Fact]
+    public void A_hosted_level_ready_after_booting_rolls_its_horde_from_the_boot_seed()
+    {
+        var kit = new Kit();
+        kit.Service.OnBooted(Booted(77));
+
+        kit.Service.OnLevelReady(Hosted);
+
+        Assert.NotNull(kit.Service.Current);
+        Assert.Equal((Hosted, 1, 77UL), kit.Levels.Asked.Single());
+    }
+
+    [Fact]
+    public void A_hosted_level_ready_before_booting_begins_its_horde_on_the_tick_after()
+    {
+        var kit = new Kit();
+        kit.Service.OnLevelReady(Hosted);
+        Assert.Null(kit.Service.Current);
+
+        kit.Service.OnBooted(Booted(78));
+        kit.Service.OnThink(0.015f);
+
+        Assert.NotNull(kit.Service.Current);
+        Assert.Equal((Hosted, 1, 78UL), kit.Levels.Asked.Single());
     }
 
     [Fact]
@@ -107,7 +138,7 @@ public sealed class HordeServiceTests
 
         var roll = kit.Service.Current!.Roll!;
         Assert.Contains(kit.Rig.Log.Lines,
-            m => !m.Warning && m.Text.Contains($"[TF2Descent/Horde] level ready: {roll.Robots} robots in {roll.Packs} packs, 49 bodies, 49 weapons, {25 + 98} entities (map 25)"));
+            m => !m.Warning && m.Text.Contains($"[TF2Descent/Horde] level ready: {roll.Robots} robots in {roll.Packs} packs, 64 bodies, 64 weapons, {25 + 128} entities (map 25)"));
     }
 
     [Fact]
@@ -132,7 +163,7 @@ public sealed class HordeServiceTests
         var kit = new Kit();
         kit.Service.OnLevelReady("tf2_descent-1-s1");
         var controller = kit.Service.Current!;
-        Assert.Equal(98, kit.Rig.Parking.Count);
+        Assert.Equal(128, kit.Rig.Parking.Count);
 
         kit.Service.OnLevelShutdownPreEntity();
 
@@ -156,7 +187,7 @@ public sealed class HordeServiceTests
         Assert.Equal(2, kit.Service.ControllersMade);
         Assert.NotSame(first, kit.Service.Current);
         Assert.True(kit.Service.Current!.Begun);
-        Assert.Equal(98, kit.Rig.Parking.Count);
+        Assert.Equal(128, kit.Rig.Parking.Count);
     }
 
     [Fact]

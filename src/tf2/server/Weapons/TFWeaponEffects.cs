@@ -15,6 +15,9 @@ public interface ITFProjectileEffects
     /// <inheritdoc cref="ITFWeaponEffects.Detonate"/>
     void Detonate(in WeaponAttackContext attack, TFWeaponScript script);
 
+    /// <inheritdoc cref="ITFWeaponEffects.BallRoom"/>
+    bool BallRoom(in WeaponAttackContext attack) => true;
+
     /// <inheritdoc cref="ITFWeaponEffects.ShockAttack"/>
     void ShockAttack(in WeaponAttackContext attack, TFWeaponScript script);
 }
@@ -187,6 +190,8 @@ public sealed class TFWeaponEffects(ITFProjectileEffects projectiles, ITFFlameEf
 
     public void Detonate(in WeaponAttackContext attack, TFWeaponScript script)
         => projectiles.Detonate(in attack, script);
+
+    public bool BallRoom(in WeaponAttackContext attack) => projectiles.BallRoom(in attack);
 
     public void Shove(in WeaponAttackContext attack, TFWeaponScript script)
         => _shove.Shove(in attack, script);

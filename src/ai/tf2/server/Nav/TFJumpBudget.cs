@@ -1,6 +1,5 @@
 using SourceSharp.Ai.TF2.Jump;
 using TF2.Server.Econ;
-using TF2.Shared;
 
 namespace SourceSharp.Ai.TF2.Nav;
 
@@ -14,18 +13,18 @@ namespace SourceSharp.Ai.TF2.Nav;
 public static class TFJumpBudget
 {
     /// <summary>The kit attributes that scale a jump's cost, as the tree reads them.</summary>
-    public const string RocketJumpCostScale = "rocket_jump_dmg_reduction", NoSelfBlastDamage = "no_self_blast_dmg", LauncherDamageScale = "mult_dmg";
+    public const string RocketJumpCostScale = "rocket_jump_dmg_reduction", NoSelfBlastDamage = "no_self_blast_dmg";
 
     /// <summary>
-    /// The share of a link's blast <paramref name="kit"/> pays: the self blast is the rocket's own damage, which the
-    /// launcher's <c>mult_dmg</c> scales (stock's <c>GetProjectileDamage</c>: the Direct Hit's 1.25), times every item's
-    /// <c>rocket_jump_dmg_reduction</c> (<c>TFBlastApplier</c>: the Gunboats' 0.4); 0 with <c>no_self_blast_dmg</c> on any
+    /// The share of a link's blast <paramref name="kit"/> pays: the self blast is the launcher script's damage, which no
+    /// <c>mult_dmg</c> scales (stock tf_gamerules.cpp:5669-5671: the Direct Hit hurts its Soldier as the stock launcher does),
+    /// times every item's <c>rocket_jump_dmg_reduction</c> (<c>TFBlastApplier</c>: the Gunboats' 0.4); 0 with <c>no_self_blast_dmg</c> on any
     /// item (the Rocket Jumper). 1 for the stock kit.
     /// </summary>
     public static float CostShare(IReadOnlyList<TFOwnKitItem> kit)
     {
         ArgumentNullException.ThrowIfNull(kit);
-        return Share(kit, static i => i.Slot, static i => i.WeaponKind, static i => i.Attributes);
+        return Share(kit, static i => i.Attributes);
     }
 
     /// <summary>The same share over the bot's HUD kit, as its tree reads it at the link (<c>TFDecider.BlastCostShare</c>):
@@ -33,24 +32,31 @@ public static class TFJumpBudget
     public static float CostShare(IEnumerable<Senses.TFKitItem> kit)
     {
         ArgumentNullException.ThrowIfNull(kit);
-        return Share(kit, static i => i.Slot, static i => i.WeaponKind, static i => i.Attributes);
+        return Share(kit, static i => i.Attributes);
     }
 
-    private static float Share<T>(IEnumerable<T> kit, Func<T, TFLoadoutSlot> slotOf, Func<T, int> kindOf, Func<T, IReadOnlyList<TFOwnKitAttribute>> attributesOf)
+    /// <summary>
+    /// The share of his own rocket's blast a bot pays when the rocket also hurts someone else (a close shot at an enemy, lane
+    /// r4hit): the whole of it, none under <c>no_self_blast_dmg</c>, but no <c>rocket_jump_dmg_reduction</c>,
+    /// which the game applies only to a self blast that hurt no other player (<c>TFBlastApplier</c>, stock
+    /// tf_gamerules.cpp:7449-7456).
+    /// </summary>
+    public static float ShotShare(IEnumerable<Senses.TFKitItem> kit)
+    {
+        ArgumentNullException.ThrowIfNull(kit);
+        return Share(kit, static i => i.Attributes, jumpReduction: false);
+    }
+
+    private static float Share<T>(IEnumerable<T> kit, Func<T, IReadOnlyList<TFOwnKitAttribute>> attributesOf, bool jumpReduction = true)
     {
         float share = 1f;
-        foreach (T item in kit)
-        {
-            if (slotOf(item) == TFLoadoutSlot.Primary && kindOf(item) >= 0)
-                share *= Value(attributesOf(item), LauncherDamageScale, 1f);
-        }
-
         foreach (T item in kit)
         {
             IReadOnlyList<TFOwnKitAttribute> attributes = attributesOf(item);
             if (Has(attributes, NoSelfBlastDamage))
                 return 0f;
-            share *= Value(attributes, RocketJumpCostScale, 1f);
+            if (jumpReduction)
+                share *= Value(attributes, RocketJumpCostScale, 1f);
         }
 
         return MathF.Max(0f, share);

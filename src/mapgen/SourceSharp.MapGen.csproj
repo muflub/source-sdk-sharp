@@ -14,4 +14,8 @@
          and the level layout generator `descent-level` lays a level out with. -->
     <ProjectReference Include="..\tf2_descent\rules\TF2.Descent.Rules.csproj" />
   </ItemGroup>
+  <ItemGroup>
+    <!-- The seeded stream the rooms are drawn by is the rules module's, which lays level 5's maze with it too. -->
+    <Using Include="TF2.Descent.Rules.Layout.RoomSeed" Alias="RoomSeed" />
+  </ItemGroup>
 </Project>

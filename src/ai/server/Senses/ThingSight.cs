@@ -66,12 +66,14 @@ public sealed class ThingSight(IEnginePlayers players, IEngineEntities entities,
             if (view.ThingCount == view.ThingCapacity)
                 return;
             AiVector at = Centre(in t);
-            if (eye.DistanceTo(at) > bot.Vision.SightRange || !VisionMath.InCone(eye, forward, at, bot.Vision.FovDeg))
+            // A thing the game says this bot knows wherever it is (its own sticky) needs no range, cone, PVS or sight line.
+            bool known = t.KnownTo > 0 && t.KnownTo == bot.Player.EntryIndex;
+            if (!known && (eye.DistanceTo(at) > bot.Vision.SightRange || !VisionMath.InCone(eye, forward, at, bot.Vision.FovDeg)))
                 continue;
             float r = t.Reach;
-            if (!players.BoxInPvs(bot.Player, new Vector(at.X - r, at.Y - r, at.Z - r), new Vector(at.X + r, at.Y + r, at.Z + r)))
+            if (!known && !players.BoxInPvs(bot.Player, new Vector(at.X - r, at.Y - r, at.Z - r), new Vector(at.X + r, at.Y + r, at.Z + r)))
                 continue;
-            if (!LineClear(in bot, eye, in t))
+            if (!known && !LineClear(in bot, eye, in t))
                 continue;
             ThingFacts drawn = t.Facts;
             if (game.View.RenderThing(bot.Player, ref drawn))

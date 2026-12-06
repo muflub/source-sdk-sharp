@@ -42,24 +42,36 @@ public sealed record TFArchetypeTable(TFClass Class, ImmutableArray<TFArchetype>
     public static TFArchetypeTable None(TFClass playerClass) => new(playerClass, []);
 
     /// <summary>The archetype the bot with <paramref name="seed"/> draws for the class, by weight; null for a table with none.</summary>
-    public TFArchetype? Draw(ulong seed)
+    public TFArchetype? Draw(ulong seed) => Draw(seed, null);
+
+    /// <summary>
+    /// <see cref="Draw(ulong)"/> with the rows <paramref name="off"/> names (<see cref="OffKey"/>s) at weight 0: an A/B of an
+    /// archetype's weight against none (<c>ai_bot_archetypes_off</c>).
+    /// </summary>
+    public TFArchetype? Draw(ulong seed, IReadOnlySet<string>? off)
     {
         ImmutableArray<TFArchetype> rows = Rows.IsDefault ? [] : Rows;
         float total = 0f;
         foreach (TFArchetype a in rows)
-            total += Math.Max(0f, a.Weight);
+            total += WeightOf(a, off);
         if (rows.Length == 0 || total <= 0f)
             return null;
         float at = new AiRandom(AiRandom.SeedFor(seed ^ DrawSalt, (int)Class)).NextFloat() * total;
         foreach (TFArchetype a in rows)
         {
-            at -= Math.Max(0f, a.Weight);
-            if (at < 0f && a.Weight > 0f)
+            float w = WeightOf(a, off);
+            at -= w;
+            if (at < 0f && w > 0f)
                 return a;
         }
 
         return rows[^1];
     }
+
+    private float WeightOf(TFArchetype a, IReadOnlySet<string>? off) => off is not null && off.Contains(OffKey(Class, a.Name)) ? 0f : Math.Max(0f, a.Weight);
+
+    /// <summary>The key an archetype that is off is named by: its class's number and its name, lower case.</summary>
+    public static string OffKey(TFClass playerClass, string name) => $"{(int)playerClass}:{name.ToLowerInvariant()}";
 
     /// <summary>The archetype called <paramref name="name"/> (any case), or null.</summary>
     public TFArchetype? Named(string name)
@@ -74,7 +86,8 @@ public sealed record TFArchetypeTable(TFClass Class, ImmutableArray<TFArchetype>
     }
 
     /// <summary>The archetype the bot plays: <paramref name="pinned"/> when the table has it, else its seed's draw.</summary>
-    public TFArchetype? For(ulong seed, string? pinned) => pinned is { Length: > 0 } && Named(pinned) is { } named ? named : Draw(seed);
+    public TFArchetype? For(ulong seed, string? pinned, IReadOnlySet<string>? off = null)
+        => pinned is { Length: > 0 } && Named(pinned) is { } named ? named : Draw(seed, off);
 }
 
 /// <summary>

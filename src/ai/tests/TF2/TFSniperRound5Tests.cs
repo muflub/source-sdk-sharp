@@ -1,0 +1,401 @@
+using SourceSharp.Ai.Server;
+using SourceSharp.Ai.TF2.Senses;
+using SourceSharp.Ai.TF2.Trees;
+using SourceSharp.Shared;
+using TF2.Server.Econ;
+using TF2.Shared;
+using Xunit;
+
+namespace SourceSharp.Ai.Tests.TF2;
+
+/// <summary>
+/// The Sniper's wave 5 (batch 13's open rows): a team's Snipers start apart when stock's band has fewer spots than there are
+/// Snipers; the Bushwacka's jar reaches no further than its swing, and the bot closes behind its crit jar.
+/// </summary>
+public sealed class TFSniperRound5Tests
+{
+    private static readonly AiVector Middle = new(2048f, 256f, 0f);
+    private static readonly ActorId A = new(5, 0x4000_0001);
+
+    private static TFKitItem Item(TFLoadoutSlot slot, int defindex, string itemClass, int kind, params TFOwnKitAttribute[] attributes)
+        => new(slot, defindex, itemClass, kind, [.. attributes]);
+
+    /// <summary>The Jarate kit with the Bushwacka (its minicrits_become_crits).</summary>
+    private static TFHud Bushwacka(float jarMeter)
+        => new([Item(TFLoadoutSlot.Primary, 14, "tf_weapon_sniperrifle", TFSniperPlayTests.Rifle),
+                Item(TFLoadoutSlot.Secondary, 58, "tf_weapon_jar", TFSniperPlayTests.JarKind),
+                Item(TFLoadoutSlot.Melee, 232, "tf_weapon_club", TFSniperPlayTests.Kukri, new TFOwnKitAttribute("minicrits_become_crits", 1f))],
+               [new TFMeter(TFSniperMeters.Zoomed, 0f), new TFMeter(TFSniperMeters.Charge, 0f), new TFMeter(TFSniperMeters.Jar, jarMeter)], []);
+
+    private static TFField Jarate() => new(seed: TFSniperPlayTests.SeedOf(TFSniperClass.Jarate), weapons: TFSniperPlayTests.Weapons);
+
+    private static ActorFacts Soldier(float distance) => TFSniperPlayTests.Drawn(A, Middle + new AiVector(distance, 0f, 0f), TFClass.Soldier);
+
+    private static IntentCommand Step(TFField f, int weapon, float jarMeter, float distance)
+    {
+        f.Hud = Bushwacka(jarMeter);
+        return f.StepDrawn(TFSniperPlayTests.Me(Middle, weapon), TFField.Ctf(), Soldier(distance));
+    }
+
+    private static bool Takes(in IntentCommand i, int kind) => i.Action.Kind == ActionKind.SelectWeapon && i.Action.WeaponSlot == EngineBotSelf.ByKind + kind;
+
+    private static bool Closes(in IntentCommand i) => i.Move.Kind != MoveKind.Hold && i.Move.Direction.X > 0f;
+
+    // ------------------------------------------------------------------ the Bushwacka's footwork
+
+    /// <summary>
+    /// A lone enemy 350 u off, the jar ready: no crit jar, for the swing is taken only within 300 u (the jar reached 450 u, so
+    /// a man soaked at 300 to 450 u was never swung at); at 250 u the jar comes out.
+    /// </summary>
+    [Fact]
+    public void TheCritJarReachesNoFurtherThanTheSwing()
+    {
+        bool Jars(float distance)
+        {
+            TFField f = Jarate();
+            return Enumerable.Range(0, 6).Select(_ => Step(f, TFSniperPlayTests.Rifle, 1f, distance)).Any(i => Takes(in i, TFSniperPlayTests.JarKind));
+        }
+
+        Assert.Equal((false, true), (Jars(350f), Jars(250f)));
+    }
+
+    /// <summary>
+    /// A lone enemy 250 u off, the jar ready and being taken out for the crit: the bot closes on him, where the rifle's footwork
+    /// inside 400 u backs off.
+    /// </summary>
+    [Fact]
+    public void TakingOutTheCritJarTheBotCloses()
+    {
+        TFField f = Jarate();
+        IntentCommand first = Step(f, TFSniperPlayTests.Rifle, 1f, 250f);
+        Assert.True(Takes(in first, TFSniperPlayTests.JarKind), $"{first.Action.Kind} {first.Action.WeaponSlot}");
+        for (int n = 0; n < 4; n++)
+        {
+            IntentCommand i = Step(f, TFSniperPlayTests.Rifle, 1f, 250f);
+            Assert.True(Closes(in i), $"decide {n}: {i.Move.Kind} along {i.Move.Direction} ({f.Decider.Doing.Verdict})");
+        }
+    }
+
+    /// <summary>
+    /// The crit jar thrown at 250 u and the hands back on the rifle, the soak not yet shown: the bot keeps closing for the jar's
+    /// flight and the soak's showing (0.6 s), then backs off as the rifle does when nothing came of it.
+    /// </summary>
+    [Fact]
+    public void AfterTheCritJarItClosesForTheFlightThenBacksOff()
+    {
+        TFField f = Jarate();
+        bool thrown = false;
+        for (int n = 0; n < 12 && !thrown; n++)
+            thrown = Step(f, TFSniperPlayTests.JarKind, 1f, 250f).Action.Kind == ActionKind.Fire;
+        Assert.True(thrown, "no throw");
+        // The meter emptied and the rifle back: the throw ends at the first decide, and five decides of 0.09 s stay in the window.
+        for (int n = 1; n <= 5; n++)
+        {
+            IntentCommand next = Step(f, TFSniperPlayTests.Rifle, 0f, 250f);
+            Assert.True(Closes(in next), $"{n} decides after the throw: {next.Move.Kind} along {next.Move.Direction} ({f.Decider.Doing.Verdict})");
+        }
+
+        for (int n = 0; n < 8; n++)
+            Step(f, TFSniperPlayTests.Rifle, 0f, 250f);
+        Assert.Equal("backing off (too near)", f.Decider.Doing.Verdict);
+    }
+
+    /// <summary>The bow (a weapon table with it) for a pinned Huntsman with the Bushwacka.</summary>
+    private static readonly WeaponKnowledge BowWeapons = new([
+        .. TFSniperPlayTests.Weapons.All,
+        new WeaponFacts(TFSniperBowTests.Bow, TFSniperKit.BowClass, 0, 2f, 0f, false, false, 2600f, ProjectileGravity: 80f, ChargeSeconds: 1f),
+    ]);
+
+    private static TFHud BowAndBushwacka(float draw, float jarMeter = 0f)
+        => new([Item(TFLoadoutSlot.Primary, 56, TFSniperKit.BowClass, TFSniperBowTests.Bow),
+                Item(TFLoadoutSlot.Secondary, 58, "tf_weapon_jar", TFSniperPlayTests.JarKind),
+                Item(TFLoadoutSlot.Melee, 232, "tf_weapon_club", TFSniperPlayTests.Kukri, new TFOwnKitAttribute("minicrits_become_crits", 1f))],
+               [new TFMeter(TFSniperMeters.Zoomed, 0f), new TFMeter(TFSniperMeters.Charge, 0f), new TFMeter(TFSniperMeters.Jar, jarMeter),
+                new TFMeter(TFSniperMeters.Draw, draw)], []);
+
+    /// <summary>
+    /// A Huntsman with the Bushwacka throws its crit jar at a dry Soldier 250 u off, and the bow is back in hand, undrawn: for the
+    /// jar's flight it closes, where the bow's footwork inside 300 u backs off (review r5-snp2 section 2.2).
+    /// </summary>
+    [Fact]
+    public void AfterItsCritJarAHuntsmanClosesWithTheBowBackInHand()
+    {
+        TFField f = new(seed: TFSniperPlayTests.SeedOf(TFSniperClass.Huntsman), weapons: BowWeapons);
+        var dry = TFSniperPlayTests.Drawn(A, Middle + new AiVector(250f, 0f, 0f), TFClass.Soldier);
+        bool thrown = false;
+        for (int n = 0; n < 12 && !thrown; n++)
+        {
+            f.Hud = BowAndBushwacka(0f, jarMeter: 1f);
+            thrown = f.StepDrawn(TFSniperPlayTests.Me(Middle, TFSniperPlayTests.JarKind), TFField.Ctf(), dry).Action.Kind == ActionKind.Fire;
+        }
+
+        Assert.True(thrown, "no throw");
+        for (int n = 1; n <= 5; n++)
+        {
+            f.Hud = BowAndBushwacka(0f);
+            IntentCommand i = f.StepDrawn(TFSniperPlayTests.Me(Middle, TFSniperBowTests.Bow), TFField.Ctf(), dry);
+            Assert.True(Closes(in i), $"{n} decides after the throw: {i.Move.Kind} along {i.Move.Direction} ({f.Decider.Doing.Verdict})");
+        }
+    }
+
+    /// <summary>
+    /// A Huntsman with the Bushwacka (no archetype deals it; a pin can), the bow drawn, a soaked Soldier 250 u off: the bow is
+    /// kept and the feet are the draw's (still), not the crit swing's walk in (review r3-snp point 7: the closing branch ran
+    /// before the bow's); with the bow not drawn it closes for the swing.
+    /// </summary>
+    [Fact]
+    public void ADrawnBowStandsForTheDrawNotTheCritSwing()
+    {
+        IntentCommand Decide(float draw)
+        {
+            TFField f = new(seed: TFSniperPlayTests.SeedOf(TFSniperClass.Huntsman), weapons: BowWeapons);
+            var soaked = TFSniperPlayTests.Drawn(A, Middle + new AiVector(250f, 0f, 0f), TFClass.Soldier, conditions: ActorConditions.Jarated);
+            IntentCommand i = default;
+            for (int n = 0; n < 3; n++)
+            {
+                f.Hud = BowAndBushwacka(draw);
+                i = f.StepDrawn(TFSniperPlayTests.Me(Middle, TFSniperBowTests.Bow), TFField.Ctf(), soaked);
+            }
+
+            return i;
+        }
+
+        IntentCommand drawn = Decide(0.5f), loose = Decide(0f);
+        Assert.Equal(MoveKind.Hold, drawn.Move.Kind);
+        Assert.True(Closes(in loose), $"undrawn: {loose.Move.Kind} along {loose.Move.Direction}");
+    }
+
+    // ------------------------------------------------------------------ the jar's look
+
+    /// <summary>
+    /// The angle between the view and the throw's look when a group jar goes at two Soldiers 800 u off crossing at 300 u/s,
+    /// the view stepped each tick by a real <see cref="HumanMotion"/> toward the sent look with the applier's own stimulus
+    /// (<see cref="BotCommandApplier.StimulusOf"/>), and the jar out a decide after it is asked for; null when no jar went.
+    /// </summary>
+    private static float? JarViewErrorAtTheThrow()
+    {
+        TFField f = new(seed: TFSniperPlayTests.SeedOf(TFSniperClass.Jarate), weapons: TFSniperPlayTests.Weapons);
+        var motion = new HumanMotion(MotionCurves.For(SkillPresets.TryGet("hard", out SkillProfile? p) ? p! : throw new InvalidOperationException(), f.Params),
+                                     new AiRandom(99));
+        var run = new AiVector(0f, 300f, 0f);
+        AiVector eye = Middle + new AiVector(0f, 0f, 75f);
+        int weapon = TFSniperPlayTests.Rifle;
+        IntentCommand intent = default;
+        for (int t = 0; t < 600; t++)
+        {
+            if (t % DecideSchedule.Period == 0)
+            {
+                float s = t * 0.015f;
+                ActorFacts a = TFSniperPlayTests.Drawn(A, Middle + new AiVector(800f, -400f + run.Y * s, 0f), TFClass.Soldier) with { Velocity = run };
+                ActorFacts b = TFSniperPlayTests.Drawn(new ActorId(6, 0x4000_0001), Middle + new AiVector(860f, -340f + run.Y * s, 0f), TFClass.Soldier) with { Velocity = run };
+                f.Hud = TFSniperPlayTests.Kit(jar: true);
+                intent = f.StepDrawn(TFSniperPlayTests.Me(Middle, weapon) with { Eye = motion.View }, TFField.Ctf(), a, b);
+                if (weapon == TFSniperPlayTests.JarKind && intent.Action.Kind == ActionKind.Fire)
+                {
+                    AiAngles want = BotCommandApplier.AnglesTo(eye, intent.Look.Point);
+                    return MathF.Max(MathF.Abs(HumanMotion.AngleDelta(motion.View.Yaw, want.Yaw)), MathF.Abs(motion.View.Pitch - want.Pitch));
+                }
+
+                if (Takes(in intent, TFSniperPlayTests.JarKind))
+                    weapon = TFSniperPlayTests.JarKind;
+            }
+
+            LookIntent look = intent.Look;
+            motion.Step(BotCommandApplier.AnglesTo(eye, look.Point), BotCommandApplier.StimulusOf(in look), 0.015f);
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// A group jar at two Soldiers crossing at 300 u/s, 800 u off: the view is on the throw's look (within 2 degrees) when the
+    /// jar goes. The look names its mark, so the applier holds one stimulus while the point moves, and leads by the view's
+    /// tracking lag (the Scout's cleaver review, r5-sct2 finding 1: a point look with no actor was a new stimulus each decide,
+    /// and the view never turned).
+    /// </summary>
+    [Fact]
+    public void TheViewIsOnTheJarsLookWhenItGoesAtACrossingPair()
+    {
+        float? error = JarViewErrorAtTheThrow();
+        Assert.True(error is { } e && e <= 2f, $"view {error:F2} degrees off the look at the throw");
+    }
+
+    /// <summary>
+    /// The jar's look at the first decide with the jar out, at two Soldiers 800 u off crossing at 300 u/s, with the view always
+    /// on the last look (no motion, so both arms decide the same ticks) and a tracking lag of <paramref name="lagMs"/>.
+    /// </summary>
+    private static AiVector? JarLookWithLag(float lagMs)
+    {
+        TFField f = new(seed: TFSniperPlayTests.SeedOf(TFSniperClass.Jarate), weapons: TFSniperPlayTests.Weapons, tune: p => p with { TrackingLagMs = lagMs });
+        var run = new AiVector(0f, 300f, 0f);
+        int weapon = TFSniperPlayTests.Rifle;
+        for (int n = 0; n < 20; n++)
+        {
+            float s = n * DecideSchedule.Period * 0.015f;
+            ActorFacts a = TFSniperPlayTests.Drawn(A, Middle + new AiVector(800f, -400f + run.Y * s, 0f), TFClass.Soldier) with { Velocity = run };
+            ActorFacts b = TFSniperPlayTests.Drawn(new ActorId(6, 0x4000_0001), Middle + new AiVector(860f, -340f + run.Y * s, 0f), TFClass.Soldier) with { Velocity = run };
+            f.Hud = TFSniperPlayTests.Kit(jar: true);
+            IntentCommand i = f.StepDrawn(TFSniperPlayTests.Me(Middle, weapon), TFField.Ctf(), a, b);
+            if (weapon == TFSniperPlayTests.JarKind)
+                return i.Look.Point;
+            if (Takes(in i, TFSniperPlayTests.JarKind))
+                weapon = TFSniperPlayTests.JarKind;
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// The jar's look leads a crossing pair by the view's own tracking lag: with 150 ms it is further along their run (+y) than
+    /// with none, by their run times the lag scaled by the bot's lead skill (more than 10 u at 300 u/s), and no further across.
+    /// </summary>
+    [Fact]
+    public void TheJarsLookLeadsACrossingPairByTheViewsLag()
+    {
+        AiVector? lagged = JarLookWithLag(150f), none = JarLookWithLag(0f);
+        Assert.True(lagged is { } l && none is { } z && l.Y - z.Y > 10f && MathF.Abs(l.X - z.X) < 1f, $"lag 150 ms {lagged}, none {none}");
+    }
+
+    // ------------------------------------------------------------------ stock's band
+
+    private static float Flat(AiVector a, AiVector b) => MathF.Sqrt((a.X - b.X) * (a.X - b.X) + (a.Y - b.Y) * (a.Y - b.Y));
+
+    /// <summary>A spawn 656 u off the middle's line, below x 1,000: the vantages about 1,000 u down the field from the middle are from 350 to 800 u nearer it than the middle is.</summary>
+    private static readonly AiVector SideSpawn = new(1000f, -400f, 0f);
+
+    /// <summary>
+    /// Stock's band is tolerance-limited when attacking (tf_bot.cpp:55, 750 u): with the spawn off to the side, a kept vantage
+    /// 1,000 u or more from the objective but under 750 u nearer the spawn than the objective is not in the band, and one
+    /// 750 u nearer or more is.
+    /// </summary>
+    [Fact]
+    public void AnAttackersBandSpotIsSevenFiftyNearerItsSpawn()
+    {
+        var spots = TFSniperSpots.Find(TFField.Floor(), null, null, Middle, SideSpawn, attack: true);
+        float objective = Flat(Middle, SideSpawn);
+        bool Far(TFSniperSpot s) => s.At.DistanceTo(Middle) >= TFSniperSpots.StockRangeUnits;
+        Assert.Contains(spots, s => Far(s) && Flat(s.At, SideSpawn) > objective - TFSniperSpots.StockAttackBackUnits);
+        Assert.Contains(spots, s => Far(s) && Flat(s.At, SideSpawn) <= objective - TFSniperSpots.StockAttackBackUnits);
+        Assert.All(spots, s => Assert.True(s.StockBand == (Far(s) && Flat(s.At, SideSpawn) <= objective - TFSniperSpots.StockAttackBackUnits),
+                                           $"{s.At}: {s.At.DistanceTo(Middle):F0} u off, {objective - Flat(s.At, SideSpawn):F0} u nearer, band {s.StockBand}"));
+    }
+
+    /// <summary>A defender's band has no such tolerance: every vantage 1,000 u or more from its objective is in it, wherever its spawn.</summary>
+    [Fact]
+    public void ADefendersBandIsTheRangeAlone()
+    {
+        var spots = TFSniperSpots.Find(TFField.Floor(), null, null, Middle, SideSpawn, attack: false);
+        Assert.Contains(spots, s => s.At.DistanceTo(Middle) >= TFSniperSpots.StockRangeUnits
+                                    && Flat(s.At, SideSpawn) > Flat(Middle, SideSpawn) - TFSniperSpots.StockAttackBackUnits);
+        Assert.All(spots, s => Assert.Equal(s.At.DistanceTo(Middle) >= TFSniperSpots.StockRangeUnits, s.StockBand));
+    }
+
+    // ------------------------------------------------------------------ the first spot
+
+    /// <summary>
+    /// One spot in stock's band, six kept, two Snipers on the team: the first takes the band's spot and the second the whole
+    /// list's next, whatever either's draw (it was the band's one spot for both).
+    /// </summary>
+    [Fact]
+    public void WithOneBandSpotTwoSnipersStartApart()
+    {
+        foreach (int draw in new[] { 0, 1, 2, 3, 5, 7 })
+        {
+            int first = TFSniperClass.FirstSpot(stock: 1, n: 6, draw: draw, rank: 0, snipers: 2);
+            int second = TFSniperClass.FirstSpot(stock: 1, n: 6, draw: draw + 1, rank: 1, snipers: 2);
+            Assert.Equal((0, 1), (first, second));
+        }
+    }
+
+    /// <summary>A lone Sniper's first spot is drawn among the band's (two of six here), as before: never one outside it.</summary>
+    [Fact]
+    public void ALoneSnipersFirstSpotIsDrawnInTheBand()
+    {
+        int[] got = [.. Enumerable.Range(0, 8).Select(draw => TFSniperClass.FirstSpot(stock: 2, n: 6, draw: draw, rank: 0, snipers: 1))];
+        Assert.Equal(new[] { 0, 1 }, got.Distinct().Order().ToArray());
+    }
+
+    /// <summary>
+    /// The first spot onto the middle between the flags, with each of <paramref name="seen"/> drawn in sight beside the spawn on
+    /// the first decide (when the spot is drawn) and then gone.
+    /// </summary>
+    private static AiVector? FirstGoal(int slot, params ActorFacts[] seen)
+        => FirstGoal(new TFField(slot: slot, seed: TFSniperPlayTests.SeedOf(TFSniperClass.Marksman), weapons: TFSniperPlayTests.Weapons), seen);
+
+    private static AiVector? FirstGoal(TFField f, params ActorFacts[] seen)
+    {
+        for (int n = 0; n < 12; n++)
+        {
+            f.Hud = TFSniperPlayTests.Kit();
+            f.StepDrawn(TFSniperPlayTests.Me(TFField.RedSpawn), TFField.Ctf(), n == 0 ? seen : []);
+            if (f.Decider.Doing.HasGoal && f.Decider.Doing.Verdict == "to a sniper spot")
+                return f.Decider.Doing.Goal;
+        }
+
+        return null;
+    }
+
+    /// <summary>A teammate at <paramref name="slot"/>, drawn as <paramref name="cls"/> 128 u from the red spawn.</summary>
+    private static ActorFacts Mate(int slot, TFClass cls)
+        => TFSniperPlayTests.Drawn(new ActorId(slot, 1), TFField.RedSpawn + new AiVector(128f, 64f, 0f), cls, team: TFField.Red);
+
+    /// <summary>
+    /// Two Snipers of one team, at slot 1 and at each of slots 2 to 7, each having drawn the other as a Sniper: they head for
+    /// different spots, and the first of them for one in stock's band. A slot draw met whenever the slots' gap was a multiple
+    /// of the band's spots, so some pair here met for any band of one to six.
+    /// </summary>
+    [Fact]
+    public void TwoSnipersOfATeamHeadForDifferentSpots()
+    {
+        AiVector? low = FirstGoal(1, Mate(2, TFClass.Sniper));
+        Assert.True(low is { } l && l.DistanceTo(Middle) >= TFSniperSpots.StockRangeUnits, $"slot 1 {low}");
+        for (int other = 2; other <= 7; other++)
+        {
+            AiVector? lower = FirstGoal(1, Mate(other, TFClass.Sniper)), higher = FirstGoal(other, Mate(1, TFClass.Sniper));
+            Assert.True(lower is { } a && higher is { } b && a.DistanceTo(b) > 1f, $"slot 1 {lower}, slot {other} {higher}");
+        }
+    }
+
+    /// <summary>
+    /// The first spot onto the middle, with <paramref name="rows"/> on the bot's scoreboard as the tap tells them (each row's
+    /// <c>player_team</c>, then the row with its team and class), nobody in sight.
+    /// </summary>
+    private static AiVector? FirstGoalByBoard(int slot, params (int Slot, TFClass Class)[] rows)
+    {
+        TFField f = new(slot: slot, seed: TFSniperPlayTests.SeedOf(TFSniperClass.Marksman), weapons: TFSniperPlayTests.Weapons,
+                        mates: [.. rows.Select(r => r.Slot)]);
+        foreach ((int row, TFClass cls) in rows)
+            f.Memory.Apply(AiEvent.ScoreboardRow(f.Bot, new Tick(1), new ActorId(row, 1), 0, 0, 0, TFField.Red, (int)cls));
+        return FirstGoal(f);
+    }
+
+    /// <summary>
+    /// Two Snipers of one team at a map's first spawn, neither having seen the other, each told the other's row (team and class)
+    /// by the scoreboard, as the tap now sends it to a teammate: they head for different spots (review r5-snp findings 1).
+    /// </summary>
+    [Fact]
+    public void TwoSnipersToldByTheScoreboardHeadForDifferentSpots()
+    {
+        for (int other = 2; other <= 7; other++)
+        {
+            AiVector? lower = FirstGoalByBoard(1, (other, TFClass.Sniper)), higher = FirstGoalByBoard(other, (1, TFClass.Sniper));
+            Assert.True(lower is { } a && higher is { } b && a.DistanceTo(b) > 1f, $"slot 1 {lower}, slot {other} {higher}");
+        }
+    }
+
+    /// <summary>
+    /// A lone Sniper (slots 3 to 8) that sees an enemy Sniper (slot 2, below it) and a teammate Soldier (slot 9) draws its first
+    /// spot as with nobody in sight: neither is one of its team's Snipers (review r5-snp finding 4: the friend test and the
+    /// class test had no fact).
+    /// </summary>
+    [Fact]
+    public void ALoneSniperDrawsAsAloneBesideAnEnemySniperAndAMateSoldier()
+    {
+        var enemy = TFSniperPlayTests.Drawn(new ActorId(2, 0x4000_0001), TFField.RedSpawn + new AiVector(2400f, 0f, 0f), TFClass.Sniper);
+        for (int slot = 3; slot <= 8; slot++)
+        {
+            AiVector? alone = FirstGoal(slot), beside = FirstGoal(slot, enemy, Mate(9, TFClass.Soldier));
+            Assert.True(alone is { } a && beside is { } b && a.DistanceTo(b) < 1f, $"slot {slot}: alone {alone}, beside {beside}");
+        }
+    }
+}

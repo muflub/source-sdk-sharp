@@ -57,6 +57,11 @@ def run(flt):
 
 
 if __name__ == '__main__':
+    # The whole mutant's life under the tree's mutation lock (tools/mutation-lock), so no `make debug` builds it into a game.
+    # Under the lock, built apart: SourceSharpConfig=mutants sends every build to bin/mutants, never the game dir a launch copies.
+    if os.environ.get('SourceSharpConfig') != 'mutants':
+        lock = os.path.join(HERE, 'mutation-lock')
+        os.execv(lock, [lock, 'run', '--say', 'tools/mutate-managed', '--build-apart', '--', sys.executable, os.path.realpath(__file__)] + sys.argv[1:])
     rel, find, repl, flt = sys.argv[1:5]
     path = os.path.join(ROOT, rel)
     original = io.open(path, encoding='utf-8').read()

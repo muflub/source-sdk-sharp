@@ -292,4 +292,17 @@ public sealed class FlagCarrierDropsTests
         Assert.True(red.IsHome);
         Assert.Empty(rig.Events.Fired);
     }
+
+    /// <summary>A carrier pushed to his death is credited to the pusher, but stock's defence asks the engine's attacker (none, tf_player.cpp:12326).</summary>
+    [Fact]
+    public void A_carrier_whose_fall_is_credited_pays_no_defence()
+    {
+        var (rig, red, carrier, drops) = Carried();
+        var killer = rig.Players.Add(2, TFTeam.Red);
+
+        drops.OnPlayerDied(Death(carrier, killer) with { EngineAttacker = EntityHandle.None });
+
+        Assert.True(red.IsDropped);
+        Assert.DoesNotContain(rig.Events.Fired, e => e.StartsWith("flag Defend", StringComparison.Ordinal));
+    }
 }

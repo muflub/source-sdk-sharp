@@ -186,13 +186,18 @@ public sealed class TFMovementRules : IMovementRules
     public bool NoHl2Arms => true;
 
     /// <summary>
-    /// The ground jump is the constants' (289 at gravity 800); no scale — but
+    /// The ground jump is the constants' (289 at gravity 800) — but
     /// the weapon's word can refuse it outright, the drawn bow's
     /// <c>OwnerCanJump</c> stock asks at CheckJumpButton's head
-    /// (tf_gamemovement.cpp:1210) before anything is pushed.
+    /// (tf_gamemovement.cpp:1210) before anything is pushed; else the
+    /// jump-height attributes' <c>flJumpMod</c> (<see cref="TFJump.JumpMod"/>).
     /// </summary>
     public float JumpScale(in JumpRequest request)
-        => !_owners.OwnerCanJump(request.PlayerIndex) ? 0f : 1f;
+        => !_owners.OwnerCanJump(request.PlayerIndex)
+            ? 0f
+            // CheckJumpButton's flJumpMod (tf_gamemovement.cpp:1287-1315, flMul = 289 * flJumpMod * ground factor):
+            // the jump-height attributes scale the jump the loop pushes.
+            : TFJump.JumpMod(_owners.ActiveItemOf(request.PlayerIndex), _hooks, _owners.ManagerOf(request.PlayerIndex));
 
     public float FrictionScale(int playerIndex, float friction, float speed, bool ducking, int groundMaterial)
         => friction;

@@ -140,9 +140,18 @@ public static partial class RoomDresser
                 // A larger room's: no side on an internal cell face (the tools refuse one), so a lump that would end on one moves.
                 bool OnCellFace(Brush b) => Enumerable.Range(1, Math.Max(0, room.Cells - 1)).Any(k =>
                     ((float[])[b.Mins.X, b.Maxs.X, b.Mins.Y, b.Maxs.Y]).Any(v => Math.Abs(v - k * kit.Cell) < 0.01f));
-                Brush lump = Shapes.Parts.Rock(x, y, r, r, sill, sill + h, rock, rng, sides: 6);
+                // A lump by an outer wall reaches into it, never past the room's box: one that would is moved back in.
+                Brush InRoom(Brush b)
+                {
+                    float e = room.Extent;
+                    float Back(float lo, float hi) => lo < 0 ? -lo : hi > e ? e - hi : 0;
+                    float dx = Back(b.Mins.X, b.Maxs.X), dy = Back(b.Mins.Y, b.Maxs.Y);
+                    return dx == 0 && dy == 0 ? b : b.Offset(new Point(dx, dy, 0));
+                }
+
+                Brush lump = InRoom(Shapes.Parts.Rock(x, y, r, r, sill, sill + h, rock, rng, sides: 6));
                 for (int nudge = 3; OnCellFace(lump) && nudge < 12; nudge += 3)
-                    lump = Shapes.Parts.Rock(x + nudge, y + nudge, r, r, sill, sill + h, rock, rng, sides: 6);
+                    lump = InRoom(Shapes.Parts.Rock(x + nudge, y + nudge, r, r, sill, sill + h, rock, rng, sides: 6));
                 if (!OnCellFace(lump))
                     brushes.Add(lump);
             }

@@ -10,12 +10,14 @@ using SourceSharp.Server;
 using SourceSharp.Shared;
 using TF2.Server.Combat;
 using TF2.Server.Entities.Items;
+using TF2.Server.Medigun;
 using TF2.Server.Player;
 using TF2.Server.Voice;
 using TF2.Shared;
 using TF2.Shared.Buildings;
 using TF2.Shared.Combat;
 using TF2.Shared.Econ;
+using TF2.Shared.Rules;
 
 namespace TF2.Server.Buildings;
 
@@ -31,12 +33,126 @@ public interface ITFObjectAnnouncer
 
     /// <summary>The object is gone — built or not, by hand or by damage.</summary>
     void Destroyed(EntityHandle builder, TFObjectType type, int mode);
+
+    /// <summary>
+    /// The object was destroyed by damage (<c>CBaseObject::Killed</c>, tf_obj.cpp:2336-2422): the kill's scorer (none for no
+    /// player) is credited a building destroyed, the sapper's owner (none for none) a kill assist, and with a scorer the
+    /// <c>object_destroyed</c> event is fired, the line every client's feed shows (:2369-2402).
+    /// </summary>
+    void KilledBy(in TFObjectKill kill);
+}
+
+/// <summary>
+/// A building destroyed by damage, as <c>CBaseObject::Killed</c> knows it: the building, its builder, kind, mode and team,
+/// whether it was still being built, who dealt the blow, the death's scorer (a building's blow names its builder; none for
+/// no player), and the sapper's owner who earns the assist (none for none).
+/// </summary>
+public readonly record struct TFObjectKill(EntityHandle Building, EntityHandle Builder, TFObjectType Type, int Mode, int Team, bool WasBuilding,
+                                           EntityHandle Attacker, EntityHandle Scorer, EntityHandle SapperAssist);
+
+/// <summary>
+/// Told each <c>object_destroyed</c> line as it fires (a building's kill with a scorer): what every client's kill feed shows
+/// of it, for the bots' feed (the AI's TFKillFeedTap). Order among several is <see cref="IOrderedHook"/>'s.
+/// </summary>
+public interface ITFObjectDestroyedHook
+{
+    void ObjectDestroyed(in TFObjectKill kill);
 }
 
 /// <summary>The console voice of the buildings: one line per turn of the story.</summary>
 [SideService(Side.Server, As = [typeof(ITFObjectAnnouncer)])]
-public sealed class TFObjectAnnouncer(ILog log) : ITFObjectAnnouncer
+public sealed class TFObjectAnnouncer(ILog log, ITFPlayerStats stats, IEngineGameEvents events, IEnginePlayers players,
+                                      IEngineEntities entities, IHooks<ITFObjectDestroyedHook> destroyedHooks,
+                                      ITFPlayerHealing healing, ITFWeaponOwners owners) : ITFObjectAnnouncer
 {
+    /// <summary>
+    /// <c>CTFGameStats::Event_PlayerDestroyedBuilding</c> (tf_gamestats.cpp:845-858) for the scorer, and
+    /// <c>Event_AssistDestroyBuilding</c> (:864-871) for the sapper's owner: the scoreboard's destroyed buildings and assists.
+    /// With a scorer, the <c>object_destroyed</c> event as stock fires it (tf_obj.cpp:2369-2402): the builder's userid, the
+    /// scorer's as attacker, the assister's when he is not the scorer, the killing weapon, the object's type and index,
+    /// whether it was building, its team; then the hooks (the bots' feed). The assister is the sapper's owner, else the
+    /// scorer's Medic (<see cref="MedicHealer"/>), who takes the event's name and no stat.
+    /// </summary>
+    public void KilledBy(in TFObjectKill kill)
+    {
+        // A sapper is no building to the scoreboard (Event_PlayerDestroyedBuilding's and Event_AssistDestroyBuilding's early
+        // returns, tf_gamestats.cpp:848-850, :867-869); its line is in the feed as any building's (tf_obj.cpp:2369).
+        bool sapper = kill.Type == TFObjectType.AttachmentSapper;
+        if (kill.Scorer != EntityHandle.None && !sapper)
+            stats.Increment(kill.Scorer, TFStat.Buildingsdestroyed);
+        if (kill.SapperAssist != EntityHandle.None && !sapper)
+            stats.Increment(kill.SapperAssist, TFStat.Killassists);
+        if (kill.Scorer == EntityHandle.None)
+            return;
+        IntPtr e = events.EventCreate(ObjectDestroyedEvent);
+        if (e != IntPtr.Zero)
+        {
+            events.EventSetInt(e, "userid", kill.Builder != EntityHandle.None ? players.GetUserId(kill.Builder) : 0);
+            EntityHandle assister = kill.SapperAssist != EntityHandle.None ? kill.SapperAssist : MedicHealer(kill.Scorer);
+            if (assister != EntityHandle.None && assister != kill.Scorer)
+                events.EventSetInt(e, "assister", players.GetUserId(assister));
+            events.EventSetInt(e, "attacker", players.GetUserId(kill.Scorer));
+            string held = HeldClass(kill.Scorer);
+            string weapon = FeedWeapon(kill.Attacker, kill.Scorer, entities.GetClassName, _ => held);
+            events.EventSetString(e, "weapon", weapon);
+            events.EventSetInt(e, "weaponid", (int)FeedWeaponId(kill.Attacker, kill.Scorer, held));
+            events.EventSetString(e, "weapon_logclassname", weapon);
+            events.EventSetInt(e, "priority", 6);
+            events.EventSetInt(e, "objecttype", (int)kill.Type);
+            events.EventSetInt(e, "index", kill.Building.EntryIndex);
+            events.EventSetBool(e, "was_building", kill.WasBuilding);
+            events.EventSetInt(e, "team", kill.Team);
+            events.EventFire(e);
+            log.Msg($"[TF2/Build] object_destroyed: {TFObjectClassNames.Raw(kill.Type)} mode {kill.Mode} by userid {players.GetUserId(kill.Scorer)}\n");
+        }
+
+        TFObjectKill told = kill;
+        destroyedHooks.Each(nameof(ITFObjectDestroyedHook.ObjectDestroyed), h => h.ObjectDestroyed(in told));
+    }
+
+    /// <summary>Stock's event name (resource/modevents.res).</summary>
+    public const string ObjectDestroyedEvent = "object_destroyed";
+
+    /// <summary>
+    /// With no sapper's owner to credit, the scorer's first healer when he is a Medic (tf_obj.cpp:2357-2366,
+    /// <c>GetFirstHealer</c>): a dispenser healing the scorer is no Medic, and only the first healer is asked. The port's
+    /// sapper assist is none exactly when stock's sapper arm did not run (a sapper always has its owner: a Spy's objects go
+    /// with him), so this is stock's <c>else if ( pScorer )</c>.
+    /// </summary>
+    private EntityHandle MedicHealer(EntityHandle scorer)
+    {
+        foreach (int healerIndex in healing.HealerIndexes(scorer.EntryIndex))
+            return owners.ClassOf(healerIndex) == TFClass.Medic ? players.GetHandle(healerIndex) : EntityHandle.None;
+        return EntityHandle.None;
+    }
+
+    private string HeldClass(EntityHandle scorer)
+        => scorer != EntityHandle.None && players.GetActiveWeaponEntity(scorer) is var w && w != EntityHandle.None ? entities.GetClassName(w) : "";
+
+    /// <summary>
+    /// The killing weapon's id, as stock's <c>GetKillingWeaponName</c> gives it (tf_gamerules.cpp:12443-12456, the event's
+    /// weaponid at tf_obj.cpp:2413): the weapon in the scorer's hands when the scorer dealt the blow himself, none when a
+    /// building did (a sapper's drain, a sentry's fire).
+    /// </summary>
+    public static TFWeaponId FeedWeaponId(EntityHandle attacker, EntityHandle scorer, string heldClass)
+        => attacker != scorer && attacker != EntityHandle.None ? TFWeaponId.None : TFWeaponNames.IdOf(heldClass);
+
+    /// <summary>
+    /// The killing weapon's feed name, as stock's <c>GetKillingWeaponName</c> gives it in the common cases (its "tf_weapon_"
+    /// strip): a building's blow names the building's class (a sapper's drain "obj_attachment_sapper", a sentry's
+    /// "obj_sentrygun"), a player's the weapon in his hands. The inflictor's own name (a rocket's launcher, an item's icon)
+    /// is not read: a divergence of the feed's icon only.
+    /// </summary>
+    public static string FeedWeapon(EntityHandle attacker, EntityHandle scorer, Func<EntityHandle, string> classOf, Func<EntityHandle, string> heldOf)
+    {
+        if (attacker != scorer && attacker != EntityHandle.None)
+            return classOf(attacker);
+        string held = scorer == EntityHandle.None ? "" : heldOf(scorer);
+        if (held.StartsWith("tf_weapon_", StringComparison.Ordinal))
+            return held["tf_weapon_".Length..];
+        return held.Length > 0 ? held : "world";
+    }
+
     public void Built(EntityHandle builder, TFObjectType type, int mode)
         => log.Msg($"[TF2/Build] {TFObjectClassNames.Raw(type)} mode {mode} built\n");
 
@@ -519,9 +635,25 @@ public abstract class TFBaseObject(ITFMapPlayers players, ITFObjectAnnouncer ann
     /// this class, the model string gates the dress, not the object table the
     /// sapper has no row in.
     /// </summary>
+    /// <summary>
+    /// Stock's group for the object: <c>CBaseObject::Spawn</c>'s <c>SetSolidToPlayers</c> (tf_obj.cpp:386,
+    /// 3368-3379) from objects.txt's <c>SolidToPlayerMovement</c> (1 on the teleporter's row alone; the
+    /// parse's default 0, tf_shareddefs.cpp:1497, for the sentry, the dispenser and the sapper), and the
+    /// sapper's <c>CBaseObjectUpgrade::Spawn</c> <c>TFCOLLISION_GROUP_COMBATOBJECT</c>
+    /// (tf_obj_baseupgrade_shared.cpp:35). <see cref="TFObjectCollide"/> answers the team pass of
+    /// <see cref="TFCollisionGroup.Object"/>.
+    /// </summary>
+    public int StockCollisionGroup => Type switch
+    {
+        TFObjectType.Teleporter => TFCollisionGroup.ObjectSolidToPlayerMovement,
+        TFObjectType.AttachmentSapper => TFCollisionGroup.CombatObject,
+        _ => TFCollisionGroup.Object,
+    };
+
     public override void OnSpawn()
     {
         base.OnSpawn();
+        SetCollisionGroup((CollisionGroup)StockCollisionGroup);
         SetPlacing(true);
         _desiredBuildRotations = 0;           // m_iDesiredBuildRotations' Spawn reset (tf_obj.cpp:402)
         Entities.SetHealth(Handle, 0);
@@ -648,11 +780,8 @@ public abstract class TFBaseObject(ITFMapPlayers players, ITFObjectAnnouncer ann
         // (tf_obj.cpp:1406): construction is lived in the world, visible and
         // solid on the object's hull — SENTRYGUN_MINS/MAXS and kin
         // (tf_obj_sentrygun.cpp:470-482's UTIL_SetSize). Bounds before
-        // solidity: the partition insert carries the box. The collision group
-        // stays the default — stock's TFCOLLISION_GROUP_OBJECT_* is beyond the
-        // engine's LAST_SHARED_COLLISION_GROUP, and the default blocks every
-        // player as the SOLIDTOPLAYERMOVEMENT rule observably does
-        // (baseobject_shared.cpp:464-496).
+        // solidity: the partition insert carries the box. The group is the
+        // spawn's (StockCollisionGroup).
         if (TFObjectInfo.Of(Type) is not null)
         {
             ResetHull();
@@ -1293,6 +1422,9 @@ public abstract class TFBaseObject(ITFMapPlayers players, ITFObjectAnnouncer ann
     /// </summary>
     public void DetonateObject() => OnKilled(Handle);
 
+    /// <summary>A building's hits are told to the hurt hooks (its own rule makes the number): the bots' hit sense reads them (lane r4hit).</summary>
+    public override bool TellsHurt => true;
+
     /// <summary>
     /// <c>CBaseObject::OnTakeDamage</c>'s refusals, on the core's damage path:
     /// dead and placing objects take nothing, friendly fire is swallowed, and
@@ -1358,12 +1490,14 @@ public abstract class TFBaseObject(ITFMapPlayers players, ITFObjectAnnouncer ann
         if (_dead)
             return;
 
+        bool wasBuilding = _building;
         _dead = true;
         _building = false;
         _built = false;
         if (_carried)
             SetCarriedObject(_builder, false);   // the carried object dies with the life (shared.Spawn's reset, tf_player_shared.cpp:991)
         Announcer.Destroyed(_builder, Type, _mode);
+        CreditKill(attacker, wasBuilding);
 
         // The builder's line (tf_obj.cpp:2041-2045): the blow's death tells
         // its builder, the same object word beside it.
@@ -1377,6 +1511,33 @@ public abstract class TFBaseObject(ITFMapPlayers players, ITFObjectAnnouncer ann
 
         StopThinking();
         Remove();
+    }
+
+    /// <summary>
+    /// <c>CBaseObject::Killed</c>'s credit (tf_obj.cpp:2336-2422), read before the sapper is taken off: the scorer is the
+    /// attacker, or the builder of the building that dealt the blow (a sapper's drain names the sapper, stock's
+    /// <c>GetDeathScorer</c>, tf_gamerules.cpp:12761-12801); a building that blew itself up (<see cref="DetonateObject"/>)
+    /// has no scorer (the gate at :2369). A sapper on it that did not deal the blow, with no plasma stumble, earns its owner
+    /// the assist whatever the blow, a detonation too (:2341-2356 run before that gate: an Engineer whose sapped sentry is
+    /// detonated as he changes class gives the Spy the assist). A sapper is no building to the scoreboard
+    /// (Event_PlayerDestroyedBuilding's early return), but its line is in the feed: the announcer skips only the stats.
+    /// </summary>
+    private void CreditKill(EntityHandle attacker, bool wasBuilding)
+    {
+        EntityHandle scorer = EntityHandle.None;
+        if (attacker != Handle && attacker != EntityHandle.None)
+        {
+            TFBaseObject? blow = FindByHandle<TFBaseObject>(attacker);
+            scorer = blow is not null ? blow.Builder : attacker;
+            if (scorer != EntityHandle.None && Players.ClassOf(scorer) == TFClass.Undefined)
+                scorer = EntityHandle.None;
+        }
+
+        EntityHandle assist = EntityHandle.None;
+        if (_sapper != EntityHandle.None && attacker != _sapper && !IsPlasmaDisabled && FindByHandle<TFSapper>(_sapper) is { } sapper)
+            assist = sapper.Builder;
+        if (scorer != EntityHandle.None || assist != EntityHandle.None)
+            Announcer.KilledBy(new TFObjectKill(Handle, _builder, Type, _mode, Team, wasBuilding, attacker, scorer, assist));
     }
 
     /// <summary>

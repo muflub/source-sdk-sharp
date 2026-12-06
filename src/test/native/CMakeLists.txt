@@ -2143,6 +2143,65 @@ if(TARGET tier0_spew_forward_test)
   add_dependencies(tier0_spew_forward_test ss_fake_tier0)
 endif()
 
+# The same facts in the dedicated server's layout: the engine's slot is in
+# libtier0_srv.so (fake_tier0_srv/, the same stand-in under that name), and a
+# libtier0.so (the client install's) is loaded beside it, whose slot no line
+# may reach (a dedicated server's console.log had none of the managed lines).
+if(SS_PLATFORM STREQUAL linux)
+add_library(ss_fake_tier0_srv SHARED ${PROJECT_SOURCE_DIR}/src/test/native/fake_tier0/fake_tier0.cpp)
+ss_test_compile_flags(ss_fake_tier0_srv)
+set_target_properties(ss_fake_tier0_srv PROPERTIES
+    OUTPUT_NAME tier0_srv
+    LIBRARY_OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/fake_tier0_srv
+    CXX_VISIBILITY_PRESET hidden)
+endif()
+ss_cpptest(tier0_spew_dedicated_test
+    LINUX_ONLY "finds libtier0_srv.so's spew function with dlopen and dlsym"
+    DEFINES POSIX LINUX _LINUX GNUC PLATFORM_64BITS COMPILER_GCC DEBUG _DEBUG
+            "SS_FAKE_TIER0=\"$<TARGET_FILE:ss_fake_tier0>\""
+            "SS_FAKE_TIER0_SRV=\"$<TARGET_FILE:ss_fake_tier0_srv>\""
+    OPTIONS -Wno-unknown-pragmas -Wno-dangling-else -Wno-unused-variable
+    INCLUDES public public/tier0 public/tier1 ${PROJECT_SOURCE_DIR}/src/shared/native
+             ${PROJECT_SOURCE_DIR}/src/test/native
+    SOURCES ${PROJECT_SOURCE_DIR}/src/test/native/tier0_spew_forward_test.cpp
+            ${PROJECT_SOURCE_DIR}/src/shared/native/tier0_spew_port.cpp
+            ${PROJECT_SOURCE_DIR}/src/shared/native/fatal_report.cpp
+            ${PROJECT_SOURCE_DIR}/src/shared/native/loaded_symbol.cpp
+    LIBS dl)
+if(TARGET tier0_spew_dedicated_test)
+  add_dependencies(tier0_spew_dedicated_test ss_fake_tier0 ss_fake_tier0_srv)
+endif()
+
+# engine_heap.cpp's FindEngineHeap and EngineHeapFree over the same stand-ins,
+# whose g_pMemAlloc counts its frees: libtier0.so alone, then the dedicated
+# layout, where the engine's heap is libtier0_srv.so's and the client
+# install's libtier0.so beside it is another heap no free may reach.
+ss_cpptest(engine_heap_test
+    LINUX_ONLY "finds libtier0.so's g_pMemAlloc with dlopen and dlsym"
+    DEFINES POSIX LINUX _LINUX GNUC PLATFORM_64BITS COMPILER_GCC DEBUG _DEBUG
+            "SS_FAKE_TIER0=\"$<TARGET_FILE:ss_fake_tier0>\""
+    INCLUDES ${PROJECT_SOURCE_DIR}/src/shared/native
+    SOURCES ${PROJECT_SOURCE_DIR}/src/test/native/engine_heap_test.cpp
+            ${PROJECT_SOURCE_DIR}/src/shared/native/engine_heap.cpp
+            ${PROJECT_SOURCE_DIR}/src/shared/native/loaded_symbol.cpp
+    LIBS dl)
+if(TARGET engine_heap_test)
+  add_dependencies(engine_heap_test ss_fake_tier0)
+endif()
+ss_cpptest(engine_heap_dedicated_test
+    LINUX_ONLY "finds libtier0_srv.so's g_pMemAlloc with dlopen and dlsym"
+    DEFINES POSIX LINUX _LINUX GNUC PLATFORM_64BITS COMPILER_GCC DEBUG _DEBUG
+            "SS_FAKE_TIER0=\"$<TARGET_FILE:ss_fake_tier0>\""
+            "SS_FAKE_TIER0_SRV=\"$<TARGET_FILE:ss_fake_tier0_srv>\""
+    INCLUDES ${PROJECT_SOURCE_DIR}/src/shared/native
+    SOURCES ${PROJECT_SOURCE_DIR}/src/test/native/engine_heap_test.cpp
+            ${PROJECT_SOURCE_DIR}/src/shared/native/engine_heap.cpp
+            ${PROJECT_SOURCE_DIR}/src/shared/native/loaded_symbol.cpp
+    LIBS dl)
+if(TARGET engine_heap_dedicated_test)
+  add_dependencies(engine_heap_dedicated_test ss_fake_tier0 ss_fake_tier0_srv)
+endif()
+
 # client.so's tier0 bindings (plan_client_novalve C9): every name
 # tier_bindings_client.cpp defines reaches the library the engine loaded. The
 # fake stands in for the game's libtier0.so (its file name, each name the client

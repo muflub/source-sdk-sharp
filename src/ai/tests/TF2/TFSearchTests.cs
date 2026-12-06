@@ -41,6 +41,35 @@ public sealed class TFSearchTests
         Assert.Equal((MoveKind.Follow, Noise), (i.Move.Kind, i.Move.Corner0));
     }
 
+    /// <summary>
+    /// Lane r4hit's counters: a hit nobody was seen to take is a place the bot with nothing better to do goes to look into; the
+    /// search of it is counted begun once, and reached once when the bot stands there.
+    /// </summary>
+    [Fact]
+    public void ASearchOfAHitsPlaceIsCountedBegunAndReached()
+    {
+        TFField f = Bot();
+        f.StepHearing(TFField.Self(Mid), null, []);
+        f.StepHearing(TFField.Self(Mid), null, [AiEvent.HitSeen(f.Bot, new Tick(f.Tick + 1), ActorId.None, Noise, 0f, HitCues.Ding | HitCues.Placed)]);
+        for (int k = 0; k < 12; k++)
+            f.StepHearing(TFField.Self(Mid), null, []);
+        Assert.Equal((TFDecider.Search, 1, 0), (Branch(f), f.Decider.HitSearches, f.Decider.HitSearchesReached));
+        f.StepHearing(TFField.Self(Noise), null, []);
+        f.StepHearing(TFField.Self(Noise), null, []);
+        Assert.Equal((1, 1), (f.Decider.HitSearches, f.Decider.HitSearchesReached));
+    }
+
+    [Fact]
+    public void ASearchOfASoundHeardIsNoHitsSearch()
+    {
+        TFField f = Bot();
+        f.StepHearing(TFField.Self(Mid), null, []);
+        f.StepHearing(TFField.Self(Mid), null, [Heard(f, Noise, SoundKind.Pain)]);
+        for (int k = 0; k < 12; k++)
+            f.StepHearing(TFField.Self(Mid), null, []);
+        Assert.Equal((TFDecider.Search, 0), (Branch(f), f.Decider.HitSearches));
+    }
+
     [Fact]
     public void AnAttackerOnItsWayToTheEnemysFlagIsNotTurnedByASound()
     {

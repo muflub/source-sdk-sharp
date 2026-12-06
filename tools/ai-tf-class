@@ -3,19 +3,45 @@
 
   tools/ai-tf-class --class scout[,medic,...] [--archetype NAME] [--items 450[,..]] [--map cp_granary] [--bots 8] [--pinned 4]
                     [--seconds 300] [--control soldier] [--control-archetype NAME (a Soldier control: Stock)] [--arms arm,control]
-                    [--config debug] [--extra "+convar value"] [--tag TAG] [--keep]
+                    [--config debug] [--extra "+convar value"] [--cmds "cmd;cmd"] [--tag TAG] [--keep] [--one-team]
+                    [--listen | --dedicated [--timescale N | --fast]] [--lockstep 0|1]
 
 Runs the map once per arm, each a headless tf2 game of its own (tools/ai-scenario's Game: its instance, temp dir,
-dev-API directory and port, from AI_SCENARIO_API_DIR, AI_SCENARIO_TMPDIR and AI_SCENARIO_PORT). In each arm
+dev-API directory and port, from AI_SCENARIO_API_DIR, AI_SCENARIO_TMPDIR and AI_SCENARIO_PORT): a listen server and its
+client (`make headless`) with --listen, or by default a dedicated server with no client (`make dedicated`; --dedicated says
+so), which reads nothing the listen client gives: every read below is the server's (the routes, the console log). It
+needs no GPU, so many run at once (lane r4fast, 3e782abf80: 16 dedicated games of 8 bots kept
+66.2 ticks a second or better; 4 listen games filled the 8 GiB GPU). --timescale N (dedicated only) runs
+it at host_timescale N, NOT proven to play the same above 1 (DEFAULT_TIMESCALE says why); every length is game time, so --seconds 300 is 300 game seconds at any speed (the samples' "t"
+is the server's tick in seconds, "wall" the wall clock's). Above timescale 1 a dedicated server runs the AI in lockstep
+(ai_lockstep 1: a step lands a tick after its hand-over, a drive is never late, a corridor search and the jump desk are
+waited for), so its play is the ticks' and not the wall clock's; at 1 it is out of lockstep, as the listen game is;
+--lockstep 0|1 says otherwise. --fast (dedicated only) runs it in the engine's dedicated-server benchmark mode
+(ss_benchmark_mode 1: one tick a frame with no wait, as fast as the CPU computes one, at host_timescale 1, the movement's
+CheckStuck on the game's clock), in lockstep; a fast arm no faster than the wall clock is faulted (the engine's flag read
+back by its effect). Every arm reads cs_sv_playercmds over its run and is faulted unless each command ran its player's
+PreThink and animation drive once (thinks == drives == ran). Each arm's result has its "speed" (game and wall seconds) and the AI's
+lateness counters ("ai_counters"). NEVER compare a dedicated server's number with an earlier listen server's (or the
+reverse): they are separate baselines (lane r4fast's cp_granary arms differed); report.json's "mode" ("listen",
+"dedicated ts 1", "dedicated ts 8 lockstep") says which a number is, and an arm and its control in one call share it.
+Each arm and the report also carry "steam" (loggedon, on, off or unknown: the game server's Steam state, asked with
+cs_sv_steam_status at the end of the run; the report says "mixed" when the arms differ), and the table and --rescore
+refuse arms whose states differ, naming each arm's: a Steam-less game and a Steam-up one are separate baselines too.
+A dedicated game runs through `make dedicated`, which names both of its installs to the launcher (tools/steam_installs.py,
+from the Steam libraries on disk), so a dedicated batch never asks the Steam client and runs with Steam stopped; a
+listen game still needs Steam running. Each game counts console lines from a log of its own, so many runs at once do not see each other's lines. In each arm
 --bots bots are added: the first --pinned of them pinned (`ai_bot_add <name> hard team=2|3 class=<c> archetype=<a>`),
-split between the teams, the rest picked by the composition. The arm pins --class (and --archetype, and --items:
+split between the teams, the rest picked by the composition. The arm pins --class (and --archetype, each a comma list taken
+in turn for a mixed team, and --items:
 `items=<defindex,...>` over the archetype's, round 2's live proofs); the control
 pins --control (the Soldier by default) with the same names, so the same seeds. Both arms run --seconds from the
 adds.
 
 Read through the dev API's routes, not the log: /ai/points once a second (the objectives, the capture areas, each
 bot's place), /ai/classes at the end (class, archetype, kit, ability uses by row, the class's own counters, stuck
-lines, the scoreboard's kills, deaths, damage, captures). A class lane's own counters (ClassPlay.Count: ubers
+lines, the scoreboard's kills, deaths, damage, captures), and /ai/hits at the end (what the bots' own hits showed them
+and did, summed: <arm>.hits.json and the result's "hits"); the console's building kill lines are counted
+("object_destroyed_lines"). A class lane's own counters (ClassPlay.Count: ubers
 popped, sentry seconds, backstabs) are in /ai/classes and come out in the table summed over the pinned bots, with
 no change here.
 
@@ -33,6 +59,7 @@ import argparse
 import importlib.machinery
 import importlib.util
 import json
+import re
 import os
 import sys
 import time
@@ -88,6 +115,32 @@ def owner_changes(samples):
 
 RUNNING = "RoundRunning"
 
+# A bot-only run's default (lane r4fast, step 4): a dedicated server at the real speed, out of lockstep, which measured as the
+# listen server does within the run-to-run spread on ctf_2fort. Not faster by default: at host_timescale 8 ctf_2fort's bots
+# were stuck twice as often (43±21 against 24±5, six runs each). --fast (lane r5fast, f364ab40c0, six runs an arm, pinned
+# Soldier's stuck lines) plays cp_granary as the real speed does (6.8±2.6 against 5.8±3.0) but not ctf_2fort (23.7±1.8
+# against 17.2±1.3; the real speed in lockstep 19.5±1.6), so it is not the default. --listen runs today's listen server.
+DEFAULT_TIMESCALE = 1.0
+
+
+def mode_of(listen, dedicated, timescale):
+    """(dedicated, timescale) for the flags: a dedicated server unless --listen, at --timescale or the default; a listen
+    server only at the real speed (None: refused)."""
+    if listen:
+        return (False, 1.0) if timescale in (None, 1.0) and not dedicated else None
+    return True, DEFAULT_TIMESCALE if timescale is None else timescale
+
+
+def fast_refusal(listen, dedicated, timescale, fast):
+    """Why --fast is refused with these flags, or None: it is a dedicated server's mode, at host_timescale 1."""
+    if not fast:
+        return None
+    if listen:
+        return "--fast is a dedicated server's mode: no --listen"
+    if timescale not in (None, 1.0):
+        return "--fast runs at host_timescale 1: no --timescale"
+    return None
+
 
 def first_on_objective(samples, pinned):
     """The seconds from a round's start until a pinned bot first stands on an objective it may take, and that start.
@@ -135,6 +188,31 @@ def samples_fault(samples):
     return None
 
 
+# cs_sv_playercmds's line (PlayerCommandsReport.Line).
+PLAYERCMDS_RE = r"\[playercmds\] batches=(\d+) queued=(\d+) ran=(\d+) ranPerBatch=\S+ thinks=(\d+) drives=(\d+)"
+
+
+def playercmds_fault(line):
+    """Why a run's cs_sv_playercmds line shows the command loop not thinking for its players, or None: every command run
+    ran its player's PreThink and animation drive once (thinks == drives == ran, above 0), stock's once a usercmd."""
+    import re
+    m = re.search(PLAYERCMDS_RE, line or "")
+    if not m:
+        return "no cs_sv_playercmds line: %r" % (line,)
+    ran, thinks, drives = int(m.group(3)), int(m.group(4)), int(m.group(5))
+    if ran <= 0 or thinks != ran or drives != ran:
+        return "commands ran %d, PreThinks %d, animation drives %d: not one each a command" % (ran, thinks, drives)
+    return None
+
+
+def speed_fault(fast, game_per_wall):
+    """Why a fast arm's speed says the benchmark mode did not take, or None: the mode's line is managed's own, so the
+    engine's flag is read back by what it does, a game faster than the wall clock."""
+    if fast and (game_per_wall is None or game_per_wall <= 1.0):
+        return "the fast mode ran %s game s a wall s, no faster than the real speed" % game_per_wall
+    return None
+
+
 def read_classes(fetch, tries=40, wait=0.25, sleep=time.sleep):
     """/ai/classes once every brain was read: a brain busy deciding answers read false and class undefined, so read again."""
     last = None
@@ -150,48 +228,195 @@ def read_classes(fetch, tries=40, wait=0.25, sleep=time.sleep):
     return last, "/ai/classes never read every brain in %d tries" % tries
 
 
+def game_args(a):
+    """An arm's game: tools/ai-scenario's Game on the map, the tf2 mod with room for the bots, a dedicated server with --dedicated,
+    at --timescale or in the fast mode (--fast), in lockstep as --lockstep says (unset: on in the fast mode or above timescale 1)."""
+    return (a.map, a.config), {"extra": ("+maxplayers 16 " + a.extra).strip(), "mod": "tf2", "dedicated": a.dedicated,
+                               "timescale": a.timescale, "lockstep": a.lockstep, "fast": a.fast}
+
+
+def sample_points(game, seconds, write, wall=time.time):
+    """/ai/points once a game second for `seconds` game seconds from now: each sample's "t" is the game seconds since the first,
+    from the server's tick (the sample's own, else the counters'), and "wall" the wall seconds, so a timescaled run's samples
+    are the same game seconds as a real-speed one's. Answers the samples, the ticks and the wall seconds the run took."""
+    tick0, w0, k, samples = game.tick(), wall(), 0, []
+    while True:
+        try:
+            s = game.json("/ai/points")
+        except Exception as e:  # a busy frame: the next second's sample
+            s = {"error": str(e)}
+        tick = (s.get("round") or {}).get("tick")
+        if not isinstance(tick, int):
+            tick = game.tick()
+        if (tick - tick0) * sc.TICK_S >= seconds:
+            break
+        s["t"], s["wall"] = round((tick - tick0) * sc.TICK_S, 2), round(wall() - w0, 2)
+        write(s)
+        samples.append(s)
+        k += 1
+        game.until_tick(sc.next_sample_tick(tick0, k))
+    return samples, tick - tick0, wall() - w0
+
+
+def userids(lines):
+    """Each player's userid by name from the console's `status` table (`#  2 "P7Pin1" BOT active`); the last table wins."""
+    ids = {}
+    for line in lines:
+        m = re.match(r'^#\s*(\d+)\s+(?:\d+\s+)?"([^"]*)"', line)
+        if m:
+            ids[m.group(2)] = int(m.group(1))
+    return ids
+
+
+def userid_fault(unnamed):
+    """A pinned bot the `status` table gave no userid is a fault, not zero kills: its kill lines cannot be told (review r5-sol2
+    finding 4: the table not yet in the log, or the bot gone before the end)."""
+    return "no status userid for " + ", ".join(unnamed) if unnamed else None
+
+
+def kills_by(lines, ids, names):
+    """The console's building kill lines (`[TF2/Build] object_destroyed: obj_sentrygun mode 0 by userid 3`) whose scorer is one
+    of names (by its status userid): {type: count}. Lane r5sol: the Direct Hit A/B reads the pinned Soldiers' sentry kills."""
+    wanted = {ids[n] for n in names if n in ids}
+    out = {}
+    for line in lines:
+        m = re.search(r"\[TF2/Build\] object_destroyed: (\S+) mode \S+ by userid (-?\d+)", line)
+        if m and int(m.group(2)) in wanted:
+            out[m.group(1)] = out.get(m.group(1), 0) + 1
+    return out
+
+
+def teams_of(bots, pinned, one_team=False):
+    """Each bot's team in add order: alternate red and blue; with one_team the pinned bots are all red and the rest fill the
+    teams to even sizes (red's remaining places first), so a one-team A/B's pinned bots never meet each other."""
+    if not one_team:
+        return [RED if i % 2 == 0 else BLUE for i in range(bots)]
+    red_places = max(0, (bots + 1) // 2 - pinned)
+    teams = [RED] * min(pinned, bots)
+    for _ in range(bots - len(teams)):
+        teams.append(RED if red_places > 0 else BLUE)
+        red_places -= 1 if teams[-1] == RED else 0
+    return teams
+
+
+FAULT_MARKS = ("EXCEPTION IN", "Exception", "cannot be")
+
+
+def fault_lines(lines):
+    """The console lines a run must be read for before its numbers are trusted: a managed exception, or a hook chain or
+    service that "cannot be" constructed (an unregistered chain fails only so)."""
+    return [l for l in lines if any(m in l for m in FAULT_MARKS)]
+
+
+BUILD_KEYS = ("hash", "at", "commit", "dirty", "freshness")
+
+
+def build_of(read):
+    """The build the game runs, from the dev API's /status (`read` answers its JSON): each half's content hash, write time,
+    commit, dirty flag and freshness, so a measure names the DLLs it ran. An unanswered or unknown half is an error, said so."""
+    try:
+        build = read().get("build") or {}
+    except Exception as e:
+        return {"error": str(e)}
+    got = {}
+    for half in ("native", "managed"):
+        h = build.get(half) or {}
+        if not h.get("known") or not h.get("hash"):
+            return {"error": "the %s half has no build stamp" % half}
+        got[half] = {k: h.get(k) for k in BUILD_KEYS}
+    return got
+
+
+def builds_seen(results):
+    """The distinct builds a report's arms ran (by the two halves' hashes): one for a frozen batch."""
+    seen = []
+    for r in results:
+        b = r.get("build") or {}
+        key = None if "error" in b or not b else (b["native"]["hash"], b["managed"]["hash"])
+        if key not in seen:
+            seen.append(key)
+    return seen
+
+
 def run_arm(a, arm, cls, archetype, out, items=""):
-    game = sc.Game(a.map, a.config, extra=("+maxplayers 16 " + a.extra).strip(), mod="tf2")
-    result = {"arm": arm, "class": cls, "archetype": archetype or "", "ok": False}
+    where, how = game_args(a)
+    game = sc.Game(*where, **how)
+    result = {"arm": arm, "class": cls, "archetype": archetype or "", "ok": False, "dedicated": a.dedicated,
+              "mode": sc.mode_label(a.dedicated, a.timescale, sc.lockstep_for(a.dedicated, a.timescale, a.lockstep, a.fast), a.fast)}
     samples = []
     try:
         game.start()
+        result["build"] = build_of(lambda: game.json("/status"))
         names = []
+        teams = teams_of(a.bots, a.pinned, a.one_team)
         for i in range(a.bots):
             name = "P7%s%d" % ("Pin" if i < a.pinned else "Mix", i + 1)
-            team = RED if i % 2 == 0 else BLUE
+            team = teams[i]
             words = ["ai_bot_add", name, a.skill, "team=%d" % team]
             if i < a.pinned:
-                # A comma list pins the classes in turn: --class scout,medic,heavy is a mixed team.
-                words.append("class=%s" % cls.split(",")[i % len(cls.split(","))])
-                if archetype:
-                    words.append("archetype=%s" % archetype)
-                if items:
-                    words.append("items=%s" % items)
+                words += pin_words(cls, archetype, items, i)
             game.cmd(" ".join(words))
             names.append(name)
         pinned = set(names[:a.pinned])
-        t0 = time.time()
+        # Console commands after the adds, in both arms (--cmds "ai_tf_errand P7Pin5 -517 2968 -176;..."): a scripted part
+        # of the field, such as a Pyro kept by its team's nest.
+        for c in [x.strip() for x in a.cmds.split(";") if x.strip()]:
+            game.cmd(c)
+        game.cmd("cs_sv_playercmds reset")
         with open(os.path.join(out, arm + ".points.jsonl"), "w") as f:
-            while time.time() - t0 < a.seconds:
-                t = time.time()
-                try:
-                    s = game.json("/ai/points")
-                except Exception as e:  # a busy frame: the next second's sample
-                    s = {"error": str(e)}
-                s["t"] = round(t - t0, 2)
-                f.write(json.dumps(s) + "\n")
-                samples.append(s)
-                time.sleep(max(0.0, 1.0 - (time.time() - t)))
+            samples, ticks, wall_s = sample_points(game, a.seconds, lambda s: f.write(json.dumps(s) + "\n"))
+        game.cmd("cs_sv_playercmds")
+        try:
+            game.wait_for(PLAYERCMDS_RE, 30)
+        except SystemExit:
+            pass
+        cmds_line = next((l for l in reversed(game.lines()) if "[playercmds] batches=" in l), None)
+        result["playercmds"] = cmds_line
+        result["speed"] = {"timescale": a.timescale, "fast": game.fast, "lockstep": game.lockstep, "ticks": ticks, "game_s": round(ticks * sc.TICK_S, 1),
+                           "wall_s": round(wall_s, 1), "game_per_wall": round(ticks * sc.TICK_S / wall_s, 2) if wall_s > 0 else None}
+        try:
+            result["ai_counters"] = {k: v for k, v in game.json("/ai/counters").items()
+                                  if k in ("ai.drive.late", "ai.drive.steps", "ai.lockstep", "ai.lockstep.brain_waits", "ai.lockstep.drive_waits",
+                                           "ai.steps.skipped", "ai.brain.steps", "ai.sync")}
+        except Exception as e:
+            result["ai_counters"] = {"error": str(e)}
         first, started = first_on_objective(samples, pinned)
         classes, unread = read_classes(lambda: game.json("/ai/classes"))
-        fault = samples_fault(samples) or unread
+        # What the bots' own hits showed them and did (/ai/hits, lane r3hit), and the buildings' kill lines the game printed.
+        try:
+            hits = game.json("/ai/hits")
+        except Exception as e:  # an older build without the route: no hits, said so
+            hits = {"error": str(e)}
+        with open(os.path.join(out, arm + ".hits.json"), "w") as f:
+            json.dump(hits, f, indent=1)
+        destroyed = sum(1 for line in game.lines() if "[TF2/Build] object_destroyed:" in line)
+        faults = fault_lines(game.lines())
+        result["fault_lines"] = {"count": len(faults), "first": faults[:10]}
+        fault = (samples_fault(samples) or unread or playercmds_fault(cmds_line)
+                 or speed_fault(game.fast, result["speed"]["game_per_wall"]))
         classes = classes if isinstance(classes, dict) else {}
+        # The buildings each pinned class destroyed, by the scorer's userid on the kill line (the status table names them).
+        game.cmd("status")
+        game.sleep(1.0)
+        lines = game.lines()
+        ids = userids(lines)
+        by_class = {}
+        for b in classes.get("bots", []):
+            if b["name"] in pinned:
+                c = by_class.setdefault(b.get("class", "?"), [])
+                c.append(b["name"])
+        pinned_kills = {c: kills_by(lines, ids, names) for c, names in by_class.items()}
+        unnamed = sorted(n for n in pinned if n not in ids)
+        fault = fault or userid_fault(unnamed)
         with open(os.path.join(out, arm + ".classes.json"), "w") as f:
             json.dump(classes, f, indent=1)
+        # The run's stuck lines with their places (the counts above are per bot, not per place).
+        with open(os.path.join(out, arm + ".stuck.log"), "w") as f:
+            f.writelines(line + "\n" for line in game.lines() if "[SourceSharp/Ai] bot " in line and " is stuck at (" in line)
         mine = [b for b in classes.get("bots", []) if b["name"] in pinned]
         summed = {}
-        for key in ("kills", "deaths", "damage", "captures", "defenses", "healing", "backstabs", "buildings", "stuck_lines"):
+        for key in ("kills", "deaths", "damage", "captures", "defenses", "healing", "backstabs", "buildings", "buildings_destroyed",
+                    "kill_assists", "stuck_lines"):
             summed[key] = sum(b.get(key, 0) for b in mine)
         abilities, counters = {}, {}
         for b in mine:
@@ -206,22 +431,53 @@ def run_arm(a, arm, cls, archetype, out, items=""):
             "first_on_objective_s": first, "round_start_s": started, "points_changed": owner_changes(samples), "samples": len(samples),
             "pinned": summed, "abilities": abilities, "counters": counters, "clock": classes.get("clock", {}),
             "composition": sorted((b["name"], b.get("class")) for b in classes.get("bots", []) if b["name"] not in pinned),
+            "hits": {k: v for k, v in hits.items() if k != "bots"}, "object_destroyed_lines": destroyed,
+            "steam": game.steam(),
+            "objects_destroyed_by_pinned": pinned_kills, "pinned_without_userid": unnamed,
         })
     finally:
         game.stop(a.keep)
     return result
 
 
+def pin_words(cls, archetype, items, i):
+    """The pin of the i-th pinned bot: a comma list pins the classes in turn (--class scout,medic,heavy is a mixed team), and
+    the archetypes in turn the same way (--archetype Standard,Stock with --class heavy,soldier; an empty one is the seed's
+    draw), so a mixed team's classes each have their own."""
+    def turn(words):
+        parts = words.split(",")
+        return parts[i % len(parts)]
+    words = ["class=%s" % turn(cls)]
+    # One archetype over a mixed pin is the first listed class's (its other classes draw their own: an Engineer has no "Stock").
+    one = archetype and "," not in archetype and "," in cls
+    if archetype and turn(archetype) and (not one or turn(cls) == cls.split(",")[0]):
+        words.append("archetype=%s" % turn(archetype))
+    if items:
+        words.append("items=%s" % items)
+    return words
+
+
 def cls_raw(cls):
     return "heavyweapons" if cls == "heavy" else cls
 
 
+def report_steam(results):
+    """A report's Steam state (tools/ai-scenario's steam_state): the arms' one state, or "mixed"."""
+    states = {r.get("steam", "unknown") for r in results}
+    return states.pop() if len(states) == 1 else "mixed" if states else "unknown"
+
+
 def table(results):
+    """The arms side by side, or a refusal when their Steam states differ (a Steam-less arm and a Steam-up one are
+    separate baselines, as a dedicated and a listen one are)."""
+    mixed = sc.steam_mix([r.get("steam", "unknown") for r in results], [r["arm"] for r in results])
+    if mixed:
+        return "ai-tf-class: REFUSED: %s; the arms are not tabled" % mixed
     keys = ["first_on_objective_s", "points_changed", "kills", "deaths", "damage", "captures", "stuck_lines"]
-    rows = [["arm", "class", "archetype"] + keys + ["abilities", "counters"]]
+    rows = [["arm", "class", "archetype", "steam"] + keys + ["abilities", "counters"]]
     for r in results:
         p = r.get("pinned", {})
-        rows.append([r["arm"], r["class"], r["archetype"] or "-",
+        rows.append([r["arm"], r["class"], r["archetype"] or "-", r.get("steam", "unknown"),
                      str(r.get("first_on_objective_s")), "red %(2)s blue %(3)s" % {str(k): v for k, v in r.get("points_changed", {}).items()} if r.get("points_changed") else "-",
                      *[str(p.get(k, "-")) for k in keys[2:]],
                      ",".join("%s=%s" % kv for kv in sorted(r.get("abilities", {}).items())) or "-",
@@ -271,6 +527,8 @@ def self_test():
     bot = {"name": "x", "team": RED, "alive": True, "at": [0, 0, 0]}
     check(samples_fault([{"error": "busy"}] * 5) is not None, "an arm whose every sample erred is no measure")
     check(samples_fault([]) is not None, "an arm with no sample at all is no measure")
+    check(userid_fault(["P7Pin1"]) == "no status userid for P7Pin1", "a pinned bot with no userid is a fault: %r" % userid_fault(["P7Pin1"]))
+    check(userid_fault([]) is None, "every pinned bot named in the table is no fault")
     check(samples_fault([{"bots": []}] * 5) is not None, "samples with no bots are no measure")
     check(samples_fault([{"bots": [bot]}] * 9 + [{"error": "busy"}]) is None, "one erred sample in ten is fine")
     check(samples_fault([{"bots": [bot]}] * 8 + [{"error": "busy"}] * 2) is not None, "two in ten erred is too many")
@@ -280,7 +538,131 @@ def self_test():
     got, why = read_classes(lambda: {"bots": [{"read": False}]}, tries=3, sleep=lambda _: None)
     check(why is not None, "a brain never read fails the read")
     check(control_archetype("soldier", "") == "Stock", "a Soldier control plays the stock archetype unless one is named")
+    check(pin_words("heavy", "Siege", "", 3) == ["class=heavy", "archetype=Siege"], "one class and archetype pin every bot")
+    check([pin_words("heavy,soldier", "Standard,Stock", "", i) for i in (0, 1, 2)]
+          == [["class=heavy", "archetype=Standard"], ["class=soldier", "archetype=Stock"], ["class=heavy", "archetype=Standard"]],
+          "a comma list of archetypes goes in turn with the classes")
+    check(pin_words("heavy,soldier", "Standard,", "", 1) == ["class=soldier"], "an empty archetype in the list is the seed's draw")
+    check([pin_words("soldier,engineer", "Soldierai", "", i) for i in (0, 1)] == [["class=soldier", "archetype=Soldierai"], ["class=engineer"]],
+          "one archetype over a mixed pin is the first listed class's")
     check(control_archetype("soldier", "Roamer") == "Roamer" and control_archetype("scout", "") == "", "a named archetype or another class is left alone")
+    import types
+    for dedicated in (False, True):
+        where, how = game_args(types.SimpleNamespace(map="ctf_2fort", config="release", extra="+tf_bot_x 1", dedicated=dedicated, timescale=4.0,
+                                                     lockstep=None, fast=dedicated))
+        check(where == ("ctf_2fort", "release") and how == {"extra": "+maxplayers 16 +tf_bot_x 1", "mod": "tf2", "dedicated": dedicated,
+                                                             "timescale": 4.0, "lockstep": None, "fast": dedicated},
+              "an arm's game is the map's on the tf2 mod with room for 16, dedicated, timescaled and locked as asked: %r %r" % (where, how))
+
+    base = {"arm": "arm", "class": "soldier", "archetype": "", "pinned": {"kills": 3}}
+    same = [dict(base, steam="off"), dict(base, arm="control", steam="off")]
+    check(report_steam(same) == "off" and "REFUSED" not in table(same) and " off " in table(same).splitlines()[1],
+          "arms of one Steam state are tabled with it: %r" % table(same))
+    mixed = [dict(base, steam="loggedon"), dict(base, arm="control", steam="off")]
+    check(report_steam(mixed) == "mixed" and table(mixed).startswith("ai-tf-class: REFUSED") and "kills" not in table(mixed)
+          and "arm loggedon, control off" in table(mixed),
+          "arms of different Steam states are refused, each arm's state named, not tabled: %r" % table(mixed))
+    old = [base, dict(base, arm="control")]
+    check(sc.steam_mix(["unknown", "unknown"]) is None and "REFUSED" not in table(old) and report_steam(old) == "unknown",
+          "an old report's arms, with no Steam state, are still tabled: %r" % table(old))
+    import tempfile
+    with tempfile.TemporaryDirectory() as out:
+        with open(os.path.join(out, "report.json"), "w") as f:
+            json.dump({"results": mixed}, f)
+        import io, contextlib
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            rc = rescore(out)
+        check(rc == 1 and "REFUSED" in buf.getvalue(), "a report whose arms' Steam states differ is not rescored: %r" % buf.getvalue())
+    with tempfile.TemporaryDirectory() as out:
+        one = [dict(base, arm=arm, steam="off", pinned_seen=[["P7Pin1", "soldier", "", ""]]) for arm in ("arm", "control")]
+        with open(os.path.join(out, "report.json"), "w") as f:
+            json.dump({"results": one}, f)
+        for arm in ("arm", "control"):
+            with open(os.path.join(out, arm + ".points.jsonl"), "w") as f:
+                f.write(json.dumps({"t": 0.0, "points": []}) + "\n")
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            rc = rescore(out)
+        check(rc == 0 and "REFUSED" not in buf.getvalue() and buf.getvalue().count("first_on_objective_s") == 2,
+              "a report whose arms share one Steam state is rescored: %r" % buf.getvalue())
+
+    class Clock:
+        """A game whose server runs `per_wall` ticks a wall second, and a wall clock that moves only when the harness waits."""
+        def __init__(self, per_wall, tick=1000):
+            self.tick_now, self.per_wall, self.wall_now, self.reads = tick, per_wall, 50.0, 0
+
+        def tick(self):
+            return self.tick_now
+
+        def json(self, path):
+            self.reads += 1
+            self.tick_now += 2  # a read takes a couple of ticks
+            return {"round": {"tick": self.tick_now}, "bots": [1]}
+
+        def until_tick(self, tick):
+            if tick > self.tick_now:
+                self.wall_now += (tick - self.tick_now) / self.per_wall
+                self.tick_now = tick
+
+        def wall(self):
+            return self.wall_now
+
+    for per_wall in (66.67, 533.3):
+        g = Clock(per_wall)
+        got, ticks, wall_s = sample_points(g, 10, lambda s: None, wall=g.wall)
+        ts = [s["t"] for s in got]
+        check(len(got) == 10 and ts == [round((sc.next_sample_tick(1000, i) - 1000 + 2) * 0.015, 2) for i in range(10)],
+              "ten game seconds sample once a game second at %g ticks a wall second, t in game seconds: %r" % (per_wall, ts))
+        check(ticks * 0.015 >= 10 and abs(wall_s - 10 * 66.67 / per_wall) < 0.05 * 10 * 66.67 / per_wall,
+              "the run's ticks cover the game seconds and its wall seconds are the speed's: %r %r" % (ticks, wall_s))
+    check(sc.next_sample_tick(100, 3) == 300 and sc.wait_ticks(0.1) == 7 and sc.wait_ticks(0) == 1, "a game second is 66.67 ticks; a wait is one tick at least")
+    status_table = ['# userid name uniqueid connected ping loss state rate adr', '#      2 "P7Pin1"            BOT                                     active',
+             '#      3 "P7Pin2"            BOT                                     active']
+    kills = ["[TF2/Build] object_destroyed: obj_sentrygun mode 0 by userid 2", "[TF2/Build] object_destroyed: obj_dispenser mode 0 by userid 2",
+             "[TF2/Build] object_destroyed: obj_sentrygun mode 0 by userid 3", "[TF2/Build] object_destroyed: obj_sentrygun mode 0 by userid 9"]
+    check(userids(status_table) == {"P7Pin1": 2, "P7Pin2": 3}, "the status table names each player's userid: %r" % userids(status_table))
+    check(kills_by(kills, userids(status_table), ["P7Pin1"]) == {"obj_sentrygun": 1, "obj_dispenser": 1} and kills_by(kills, userids(status_table), []) == {},
+          "a building kill counts for its scorer's name only: %r" % kills_by(kills, userids(status_table), ["P7Pin1"]))
+    check(sc.wait_wall(667, 8.0) < sc.wait_wall(667, 1.0) <= 600 and sc.wait_wall(10 ** 6, 1.0) == 600, "a wait's wall cap shrinks with the speed, at most 600 s")
+    check(not sc.lockstep_for(True, 1.0) and sc.lockstep_for(True, 8.0) and sc.lockstep_for(True, 2.0) and not sc.lockstep_for(False, 1.0)
+          and sc.lockstep_for(False, 1.0, 1) and sc.lockstep_for(True, 1.0, 1) and not sc.lockstep_for(True, 8.0, 0),
+          "lockstep is on for a dedicated server above the real speed only, off on a listen one, as --lockstep says")
+    check(mode_of(False, False, None) == (True, DEFAULT_TIMESCALE) and mode_of(False, True, None) == (True, DEFAULT_TIMESCALE),
+          "a bot-only run is a dedicated server at the default speed unless told otherwise")
+    check(DEFAULT_TIMESCALE == 1.0, "the default speed is the real one until a faster one is proven to play the same")
+    check(mode_of(False, False, 4.0) == (True, 4.0) and mode_of(False, True, 2.0) == (True, 2.0), "--timescale sets the dedicated server's speed")
+    check(mode_of(True, False, None) == (False, 1.0) and mode_of(True, False, 1.0) == (False, 1.0), "--listen is today's listen server at the real speed")
+    check(mode_of(True, False, 4.0) is None and mode_of(True, True, None) is None, "--listen with a speed or with --dedicated is refused")
+    good = "[SourceSharp] x [playercmds] batches=10 queued=10 ran=10 ranPerBatch=1.000 thinks=10 drives=10"
+    check(playercmds_fault(good) is None, "every command ran its PreThink and drive once: no fault")
+    check(playercmds_fault(good.replace("thinks=10", "thinks=0")) and playercmds_fault(good.replace("drives=10", "drives=9"))
+          and playercmds_fault(good.replace("ran=10", "ran=0").replace("thinks=10", "thinks=0").replace("drives=10", "drives=0"))
+          and playercmds_fault(None), "a run without a PreThink or a drive a command, with none run, or with no line, is faulted")
+    check(speed_fault(True, 1.0) and speed_fault(True, None) and not speed_fault(True, 4.4) and not speed_fault(False, 1.0),
+          "a fast arm no faster than the wall clock is faulted; a real-speed arm is not")
+    check(fast_refusal(True, False, None, True) and fast_refusal(False, False, 4.0, True) and not fast_refusal(False, False, None, True)
+          and not fast_refusal(False, False, 1.0, True) and not fast_refusal(True, False, None, False),
+          "--fast is refused with --listen and with a --timescale above 1, and taken alone")
+    check(fault_lines(["[x] ok", "EXCEPTION IN hook", "System.NullReferenceException: x", "IHooks<X> cannot be constructed"])
+          == ["EXCEPTION IN hook", "System.NullReferenceException: x", "IHooks<X> cannot be constructed"],
+          "an exception and a construction failure are fault lines; an ordinary line is not")
+    check(teams_of(4, 2) == [RED, BLUE, RED, BLUE], "the bots alternate teams by default")
+    check(teams_of(8, 2, True) == [RED, RED, RED, RED, BLUE, BLUE, BLUE, BLUE] and teams_of(8, 1, True).count(RED) == 4
+          and teams_of(8, 4, True)[:4] == [RED] * 4 and teams_of(8, 4, True).count(BLUE) == 4,
+          "one team: the pinned bots are red and the teams are even")
+    half = {"known": True, "hash": "ab12", "at": 1, "parts": 3, "commit": "c0ffee", "dirty": False, "freshness": "Current", "path": "/x"}
+    stamped = build_of(lambda: {"build": {"native": half, "managed": dict(half, hash="cd34")}})
+    check(stamped == {"native": {"hash": "ab12", "at": 1, "commit": "c0ffee", "dirty": False, "freshness": "Current"},
+                      "managed": {"hash": "cd34", "at": 1, "commit": "c0ffee", "dirty": False, "freshness": "Current"}},
+          "the build is the two halves' stamps from /status: %r" % stamped)
+    check("error" in build_of(lambda: {"build": {"native": half, "managed": dict(half, known=False)}})
+          and "error" in build_of(lambda: {}) and "error" in build_of(lambda: 1 / 0),
+          "an unknown half, no build or no answer is an error, never a stamp")
+    one, other = {"build": stamped}, {"build": dict(stamped, managed=dict(stamped["managed"], hash="ef56"))}
+    check(builds_seen([one, one]) == [("ab12", "cd34")] and builds_seen([one, other]) == [("ab12", "cd34"), ("ab12", "ef56")]
+          and builds_seen([one, {"build": {"error": "x"}}]) == [("ab12", "cd34"), None],
+          "two arms of one build are one build; a rebuilt half or an unknown one is another")
     for f in fails:
         print("FAIL: " + f)
     print("ai-tf-class self-test: %d checks failed" % len(fails))
@@ -291,6 +673,10 @@ def rescore(out):
     """A run directory's first-on-objective times scored again from its saved samples (`--rescore <dir>`)."""
     with open(os.path.join(out, "report.json")) as f:
         report = json.load(f)
+    mixed = sc.steam_mix([r.get("steam", "unknown") for r in report["results"]], [r["arm"] for r in report["results"]])
+    if mixed:
+        print("ai-tf-class: REFUSED: %s; not rescored" % mixed)
+        return 1
     for r in report["results"]:
         pinned = {name for name, *_ in r.get("pinned_seen", [])}
         path = os.path.join(out, r["arm"] + ".points.jsonl")
@@ -330,9 +716,24 @@ def main():
     ap.add_argument("--seconds", type=float, default=300)
     ap.add_argument("--config", default="debug")
     ap.add_argument("--extra", default="")
+    ap.add_argument("--cmds", default="")
     ap.add_argument("--tag", default="")
+    ap.add_argument("--one-team", action="store_true", help="the pinned bots all red, the rest filling the teams evenly (a one-team A/B)")
     ap.add_argument("--keep", action="store_true")
+    ap.add_argument("--dedicated", action="store_true", help="a dedicated server with no client (the default)")
+    ap.add_argument("--listen", action="store_true", help="a listen server and its client, at the real speed, in place of the dedicated server")
+    ap.add_argument("--timescale", type=float, default=None, help="host_timescale on the dedicated server (default %g; faster is not proven to play the same)" % DEFAULT_TIMESCALE)
+    ap.add_argument("--fast", action="store_true", help="the engine's dedicated-server benchmark mode (ss_benchmark_mode 1), in lockstep")
+    ap.add_argument("--lockstep", type=int, choices=(0, 1), default=None, help="ai_lockstep (default: on for a dedicated server in the fast mode or above timescale 1)")
     a = ap.parse_args()
+    sc.own_games(os.environ, a.keep, os.getpid())
+    why = fast_refusal(a.listen, a.dedicated, a.timescale, a.fast)
+    if why:
+        ap.error(why)
+    mode = mode_of(a.listen, a.dedicated, a.timescale)
+    if mode is None:
+        ap.error("--listen runs at the real speed and is no dedicated server: no --timescale, no --dedicated")
+    a.dedicated, a.timescale = mode
     stamp = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime())
     out = os.path.join(ROOT, "bin", a.config, "ai-class", "%s-%s" % (stamp, a.tag or a.cls))
     os.makedirs(out, exist_ok=True)
@@ -341,13 +742,30 @@ def main():
         cls, archetype = (a.cls, a.archetype) if arm == "arm" else (a.control, control_archetype(a.control, a.control_archetype))
         results.append(run_arm(a, arm, cls, archetype, out, a.items if arm == "arm" else ""))
     with open(os.path.join(out, "report.json"), "w") as f:
-        json.dump({"map": a.map, "bots": a.bots, "pinned": a.pinned, "seconds": a.seconds, "results": results}, f, indent=1)
-    print("ai-tf-class %s, %d bots (%d pinned), %gs a run: %s" % (a.map, a.bots, a.pinned, a.seconds, out))
+        json.dump({"map": a.map, "bots": a.bots, "pinned": a.pinned, "one_team": a.one_team, "seconds": a.seconds, "dedicated": a.dedicated, "timescale": a.timescale,
+                   "fast": a.fast,
+                   "mode": sc.mode_label(a.dedicated, a.timescale, sc.lockstep_for(a.dedicated, a.timescale, a.lockstep, a.fast), a.fast),
+                   "steam": report_steam(results), "builds": [list(k) if k else None for k in builds_seen(results)],
+                   "results": results}, f, indent=1)
+    print("ai-tf-class %s, %d bots (%d pinned), %g game s a run, %s %s: %s" % (
+        a.map, a.bots, a.pinned, a.seconds, "dedicated" if a.dedicated else "listen server",
+        "in the fast mode" if a.fast else "at timescale %g" % a.timescale, out))
+    for r in results:
+        if r.get("speed"):
+            print("  %s: %s game s in %s wall s (%sx), lockstep %s" % (r["arm"], r["speed"]["game_s"], r["speed"]["wall_s"],
+                                                                     r["speed"]["game_per_wall"], r["speed"]["lockstep"]))
     print(table(results))
+    for r in results:
+        if (r.get("fault_lines") or {}).get("count"):
+            print("  %s: %d exception or construction lines, first: %s" % (r["arm"], r["fault_lines"]["count"], r["fault_lines"]["first"][0][:200]))
+    builds = builds_seen(results)
+    print("  build: %s" % "; ".join("native %s managed %s" % (k[0][:12], k[1][:12]) if k else "unknown" for k in builds))
+    if len(builds) > 1 or None in builds:
+        print("ai-tf-class: the arms did not run one known build: their numbers are not one table")
     for r in results:
         if not r.get("ok"):
             print("ai-tf-class: arm %s failed: %s" % (r["arm"], r.get("fault") or "no pinned bot of the class was seen"))
-    sys.exit(0 if all(r["ok"] for r in results) else 1)
+    sys.exit(0 if all(r["ok"] for r in results) and report_steam(results) != "mixed" else 1)
 
 
 if __name__ == "__main__":

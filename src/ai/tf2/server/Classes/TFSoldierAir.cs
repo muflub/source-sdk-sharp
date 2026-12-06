@@ -16,7 +16,7 @@ public sealed partial class TFDecider
     /// <item><b>The Market Gardener</b> (416; any melee with <c>crit_while_airborne</c>). Stock crits its every hit while the
     /// attacker is <c>InAirDueToExplosion</c>: off the ground, out of water and in a blast jump's state
     /// (tf_gamerules.cpp:6073-6085, tf_player.h:599), which a rocket jump sets until the landing (tf_player.cpp:8701, :8712).
-    /// So in the air after its own blast it looks at its landing past the apex, takes the melee weapon out for an enemy a swing
+    /// So in the air after its own blast it looks at its landing, takes the melee weapon out for an enemy a swing
     /// from the landing reaches while the fall leaves the switch (stock's 0.5 s, tf_weaponbase.cpp:1255), and swings falling
     /// at him when the swing meets him with the bot still in the air when it lands, stock's smack 0.2 s after the press
     /// (tf_weapon_parse.cpp:96) (<c>Garden</c>).</item>
@@ -48,20 +48,23 @@ public sealed partial class TFDecider
         public const string CritWhileAirborne = "crit_while_airborne", ParachuteAttribute = "parachute_attribute";
 
         private AirFlight? _airFlight;
-        private bool _chuteAsked;
+        private bool _chuteAsked, _gardenTakenOut;
         private int _gardenLooks, _gardenTakeOuts, _gardenSwings, _chuteAsks;
 
         public override AirAsk? InFlight(AirFlight flight)
         {
             if (!ReferenceEquals(flight, _airFlight))
-                (_airFlight, _chuteAsked) = (flight, false);
+                (_airFlight, _chuteAsked, _gardenTakenOut) = (flight, false, false);
             JumpPlan plan = flight.Plan;
             if (D.Kit is not { } kit)
                 return null;
             int hold = 0, press = 0, weapon = -1;
-            AiAngles? look = null;
+            AiVector? look = null;
+            bool planned = false;
             if (Gardener(kit, out int melee))
-                Garden(plan, melee, ref look, ref weapon, ref hold);
+                Garden(plan, melee, ref look, ref planned, ref weapon, ref hold);
+            if (weapon < 0 && AirFire(out AiVector at, ref hold))
+                (look, planned) = (at, false);
 
             if (ChuteDue(kit, plan))
             {
@@ -70,7 +73,8 @@ public sealed partial class TFDecider
                 _chuteAsks++;
             }
 
-            return hold == 0 && press == 0 && weapon < 0 && look is null ? null : new AirAsk(D._bot) { Hold = hold, Press = press, Look = look, Weapon = weapon };
+            return hold == 0 && press == 0 && weapon < 0 && look is null ? null
+                : new AirAsk(D._bot) { Hold = hold, Press = press, LookAt = look, Planned = planned, Weapon = weapon };
         }
 
         /// <summary>The melee weapon in the kit that crits in a blast jump (<c>crit_while_airborne</c>), if any.</summary>
@@ -83,54 +87,79 @@ public sealed partial class TFDecider
         /// <summary>
         /// The Market Garden in the air of <paramref name="plan"/>'s flight:
         /// <list type="bullet">
-        /// <item>past the apex, with no enemy sighted, the view goes to the landing, so one standing there comes into the sight's
-        /// cone (a level view along the way, the program's own, never holds what is under it);</item>
-        /// <item>an enemy in sight a swing from the landing reaches (<see cref="SpyPlay.InSwingReach"/> from the eye at the touch):
-        /// the view on him, and the melee taken out only while the fall leaves its switch (<see cref="DeploySeconds"/>) before the
-        /// landing: out by then, it is the weapon for him on the ground too;</item>
-        /// <item>with the melee out, falling, a swing that meets him with the bot still in the air when it lands (stock decides the
-        /// crit at the damage: tf_gamerules.cpp:6073-6085): the trigger.</item>
+        /// <item>the melee comes out on the plan, as a human Gardener's does when the rocket leaves: at the first lend of the flight
+        /// with the air left for its switch (<see cref="DeploySeconds"/>), whoever is by the landing (the coordinator's ruling,
+        /// 2026-11-27, on the review's question 3: switching on sight left no air for the switch and the smack);</item>
+        /// <item>with no enemy in sight a swing from the landing reaches, the view goes to a point past the landing along the flight
+        /// (its bearing steady as the bot comes over the touch), a look the bot planned (<see cref="AirAsk.Planned"/>: no reaction to
+        /// wait); an enemy glimpsed there keeps the eyes, a look at what was seen;</item>
+        /// <item>an enemy in sight a swing from the landing reaches (<see cref="SpyPlay.InSwingReach"/> from the eye at the touch): the
+        /// view on him, a stimulus; and with the melee out, falling, a swing that meets him with the bot still in the air when it lands
+        /// (stock decides the crit at the damage: tf_gamerules.cpp:6073-6085): the trigger. Only the swing waits on sight.</item>
         /// </list>
         /// </summary>
-        private void Garden(JumpPlan plan, int melee, ref AiAngles? look, ref int weapon, ref int hold)
+        private void Garden(JumpPlan plan, int melee, ref AiVector? look, ref bool planned, ref int weapon, ref int hold)
         {
             AiVector touch = Touch(plan);
             bool falling = D._self.Velocity.Z < 0f;
+            if (D._self.ActiveWeapon != melee && !_gardenTakenOut && AirLeft(touch.Z) >= DeploySeconds)
+            {
+                weapon = SourceSharp.Ai.Server.EngineBotSelf.ByKind + melee;
+                _gardenTakenOut = true;
+                _gardenTakeOuts++;
+            }
+
             if (!D._targetSighted || D._target is not { } target || !D._view.TryActor(target.Id, out ActorFacts enemy) || !InReachOfTheTouch(touch, enemy))
             {
-                if (falling)
-                {
-                    look = SourceSharp.Ai.Server.BotCommandApplier.AnglesTo(D.OwnEye, touch);
-                    _gardenLooks++;
-                }
-
+                if (GlimpsedAtTheTouch(touch, out AiVector seen))
+                    (look, planned) = (seen + new AiVector(0f, 0f, GardenBodyHeight), false);
+                else
+                    (look, planned) = (PastTheLanding(plan, touch), true);
+                _gardenLooks++;
                 return;
             }
 
-            look = SourceSharp.Ai.Server.BotCommandApplier.AnglesTo(D.OwnEye, enemy.Origin + new AiVector(0f, 0f, TFKnowledge.AimHeight(AimPoint.Body, (TFClass)enemy.Class).At((enemy.Activity & ActorActivity.Crouched) != 0)));
-            if (D._self.ActiveWeapon != melee)
-            {
-                if (AirLeft(touch.Z) < DeploySeconds)
-                    return;
-                weapon = SourceSharp.Ai.Server.EngineBotSelf.ByKind + melee;
-                _gardenTakeOuts++;
-            }
-            else if (falling && FeetAfter(SmackSeconds) > touch.Z && SwingLands(enemy))
+            look = enemy.Origin + new AiVector(0f, 0f, TFKnowledge.AimHeight(AimPoint.Body, (TFClass)enemy.Class).At((enemy.Activity & ActorActivity.Crouched) != 0));
+            planned = false;
+            if (D._self.ActiveWeapon == melee && falling && FeetAfter(SmackSeconds) > touch.Z && SwingLands(enemy))
             {
                 hold |= GameMovement.InAttack;
                 _gardenSwings++;
             }
         }
 
+        /// <summary>The point a Gardener's planned look holds: past the landing by <see cref="GardenLookPast"/> along the flight, at a body's height.</summary>
+        private static AiVector PastTheLanding(JumpPlan plan, AiVector touch)
+        {
+            var way = new AiVector(touch.X - plan.Recipe.Takeoff.X, touch.Y - plan.Recipe.Takeoff.Y, 0f);
+            AiVector dir = way.Length < 1f ? AiVector.Zero : way.Normalised();
+            return touch + dir * GardenLookPast + new AiVector(0f, 0f, GardenBodyHeight);
+        }
+
         /// <summary>Whether a swing from the eye of a bot standing on the jump's landing reaches <paramref name="enemy"/>.</summary>
         private bool InReachOfTheTouch(AiVector touch, in ActorFacts enemy)
             => SpyPlay.InSwingReach(touch + (D.OwnEye - D._self.Origin), enemy.Origin, (enemy.Activity & ActorActivity.Crouched) != 0);
 
-        /// <summary>The seconds before the bot's feet, falling freely, come down to <paramref name="floor"/>; 0 under it.</summary>
+        /// <summary>The target as last seen within <see cref="GardenGlimpseSeconds"/>, standing a swing from the landing (a player's own memory of a glimpse).</summary>
+        private bool GlimpsedAtTheTouch(AiVector touch, out AiVector seen)
+        {
+            seen = default;
+            if (D._target is not { EverSeen: true } known || (D._now - known.LastSeenTick) * D._tick > GardenGlimpseSeconds
+                || !SpyPlay.InSwingReach(touch + (D.OwnEye - D._self.Origin), known.LastSeenPos, false))
+                return false;
+            seen = known.LastSeenPos;
+            return true;
+        }
+
+        /// <summary>
+        /// The seconds before the bot's feet, flying freely, come down to <paramref name="floor"/>; 0 when they never will. Rising
+        /// still under a landing on high ground counts the rise over it too (live, a jump onto a ledge rises past the lip with
+        /// the enemy coming into view under the landing's height: the bot was taken to have no air at all, lane r3sol).
+        /// </summary>
         private float AirLeft(float floor)
         {
-            float z = D._self.Origin.Z - floor, vz = D._self.Velocity.Z;
-            return z <= 0f ? 0f : (vz + MathF.Sqrt(vz * vz + 2f * Gravity * z)) / Gravity;
+            float z = D._self.Origin.Z - floor, vz = D._self.Velocity.Z, disc = vz * vz + 2f * Gravity * z;
+            return disc < 0f ? 0f : MathF.Max(0f, (vz + MathF.Sqrt(disc)) / Gravity);
         }
 
         /// <summary>The bot's feet <paramref name="seconds"/> from now, falling freely.</summary>
@@ -148,6 +177,12 @@ public sealed partial class TFDecider
             if (_chuteAsked || D._self.Velocity.Z >= 0f || !kit.TryItem(TFLoadoutSlot.Secondary, out TFKitItem chute) || !chute.Has(ParachuteAttribute))
                 return false;
             AiVector at = D._self.Origin, touch = Touch(plan);
+            if (ParaChuteDue())
+            {
+                _paraChutes++;
+                return true;
+            }
+
             return plan.Recipe.Takeoff.Z - touch.Z >= ChuteDrop || CrossesGap(at, touch, MathF.Min(plan.Recipe.Takeoff.Z, touch.Z) - ChuteGap);
         }
 
@@ -177,4 +212,10 @@ public sealed partial class TFDecider
             into.Add(new("soldier.chute_asks", _chuteAsks));
         }
     }
+
+    /// <summary>How long a glimpse of an enemy by the landing holds a Market Gardener's eyes, and the height on him they hold.</summary>
+    public const float GardenGlimpseSeconds = 1.5f, GardenBodyHeight = 40f;
+
+    /// <summary>How far past the landing, along the flight, a Gardener's planned look holds.</summary>
+    public const float GardenLookPast = 128f;
 }

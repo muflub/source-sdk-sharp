@@ -33,3 +33,10 @@ public sealed class MatHdrTonemapScaleConVar : FloatConVar { }
 /// <summary>The renderer's DirectX level, for how many gibs a level may keep.</summary>
 [EngineConVar("mat_dxlevel", Fallback = "90")]
 public sealed class MatDxLevelConVar : IntConVar { }
+
+/// <summary>
+/// Whether the server sends snapshots to bots as to clients: the engine's
+/// benchmark call sets it to 1 (<see cref="DedicatedBenchmarkMode"/> puts it back).
+/// </summary>
+[EngineConVar("sv_stressbots")]
+public sealed class SvStressBotsConVar : IntConVar { }

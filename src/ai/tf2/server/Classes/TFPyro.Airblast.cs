@@ -85,6 +85,15 @@ public sealed partial class TFDecider
 
         public override void OneShots()
         {
+            NoteNestKills();
+            Blasts();
+            // The Pybro's spy check takes a decide no blast took (SpyCheck asks for an empty action).
+            SpyCheck();
+        }
+
+        /// <summary>The blast's one-shots, in order: the Phlogistinator's taunt, a reflect, a burning teammate put out, a shove.</summary>
+        private void Blasts()
+        {
             _reflectingNow = _uberShovable = false;
             ConfirmReflects();
             if (IsPhlog && !D.Busy && !D.HeldStill && Taunt())
@@ -126,7 +135,8 @@ public sealed partial class TFDecider
             _uberShovable = why != ShoveWhy.None && (victim.Conditions & ActorConditions.Invulnerable) != 0;
             if (!ready)
                 return;
-            if (BurningMate(centre, out ActorId mate, out AiVector mateAt, out bool mateInReach))
+            // A charging knight outranks a burning teammate: his crit swing is a death, the burn a few points a second.
+            if (why != ShoveWhy.Charge && BurningMate(centre, out ActorId mate, out AiVector mateAt, out bool mateInReach))
             {
                 if (mateInReach)
                 {

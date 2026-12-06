@@ -64,6 +64,12 @@ public sealed partial class TFDecider
         public virtual bool GoPlace() => false;
 
         /// <summary>
+        /// The class's own spot to defend its flag at <paramref name="flag"/> from, and the yaw it faces there (round 3: the Heavy's
+        /// intel room or bridge, TFDecider.Ctf.cs GoDefend); null, the general draw by the flag.
+        /// </summary>
+        public virtual (AiVector At, float Yaw)? DefendSpot(AiVector flag) => null;
+
+        /// <summary>
         /// The class's terms for the shared ammo errand (round 2's S5, TFDecider.Ammo.cs): its floor and its utility. Off by
         /// default: a class that names none never goes for ammo on its own account.
         /// </summary>
@@ -93,6 +99,13 @@ public sealed partial class TFDecider
         public virtual bool AvoidsSentries => true;
 
         /// <summary>
+        /// Whether the bot flanks (round 2 §5, the Demoman's knights: "stay off teammates and hang on flank routes"; any class
+        /// may answer it): this life's corridor is a way other than the shortest, the one fewest teammates are on
+        /// (<see cref="Nav.TFRouteVariation"/>). The general play's: no.
+        /// </summary>
+        public virtual bool Flanks => false;
+
+        /// <summary>
         /// Whether the bot backs off and loads when its primary is dry with the target in sight (the shared fight's first
         /// leaf, "launcher dry"): yes by default. A class with a loaded secondary, or a target within a swing, says no and
         /// fights on with its own footwork while its hands swap (round 2's S10: the Scout).
@@ -108,6 +121,23 @@ public sealed partial class TFDecider
 
         /// <summary>Whether the bot carries out the reflex <paramref name="verdict"/> names (a dodge, backing off an Über, a sentry's range): yes by default; a Pyro may shove the Über instead.</summary>
         public virtual bool TakesReflex(string verdict) => true;
+
+        /// <summary>
+        /// What the hands hold when the friend gate lets the trigger go for a teammate in the line (TFDecider.Feel.cs FriendGate):
+        /// nothing by default. A class whose second trigger is no shot keeps it (the Heavy's minigun spin: stock spins for 3 s after
+        /// any enemy was seen, apart from the fire and its line, tf_bot_behavior.cpp:1285-1291). Asked only on a held decide.
+        /// </summary>
+        public virtual ActionIntent HeldFire() => ActionIntent.None;
+
+        /// <summary>
+        /// The class's bonus to the priority of <paramref name="target"/>, in sight as <paramref name="drawn"/> and thrown into the
+        /// air by a blast (S4's <see cref="ActorConditions.BlastAirborne"/>; round2.md §6: a hitscan class raises an airborne
+        /// Soldier's priority, who cannot change his course): 0 by default. Read in the shared condition bonus beside the
+        /// mini-crit weapon's own (TFDecider.Fight.cs ConditionBonus) and counted with it (<c>shared.airborne_target_decides</c>).
+        /// It is asked twice for the target taken (ConditionBonus and NoteConditionPick) and once for every other candidate, so
+        /// an override must be pure: the same answer for the same view, and it counts nothing.
+        /// </summary>
+        public virtual float AirborneBonus(KnownActor target, in ActorFacts drawn) => 0f;
 
         /// <summary>The class's bonus to a target's priority (a Spy's to a Medic, a Sniper's to a Sniper): 0 by default.</summary>
         public virtual float TargetBonus(KnownActor target, bool sighted, float distance) => 0f;
@@ -209,6 +239,7 @@ public sealed partial class TFDecider
         Shared(into, "shared.ammo_trips", AmmoTrips);
         Shared(into, "shared.sapped_answer_decides", SappedAnswerDecides);
         Shared(into, "shared.teleporter_trips", TeleporterTrips);
+        Shared(into, "shared.charge_sidesteps", ChargeSidesteps);
         Shared(into, "shared.teleporter_give_ups", TeleporterGiveUps);
         Shared(into, "shared.friendly_building_sightings", FriendlyBuildingSightings);
         Shared(into, "shared.ready_entrance_sightings", ReadyEntranceSightings);
@@ -216,6 +247,8 @@ public sealed partial class TFDecider
         Shared(into, "shared.teleporter_skips_far", TeleporterSkipsFar);
         Shared(into, "shared.teleporter_skips_no_exit", TeleporterSkipsNoExit);
         Shared(into, "shared.teleporter_skips_no_walk", TeleporterSkipsNoWalk);
+        Shared(into, "shared.seen_disguising", _memory.SeenDisguisings);
+        Shared(into, "shared.buildings_fed", _memory.BuildingsFedCount);
         SharedLong(into, "shared.teleporter_searches", TeleporterSearches);
         SharedLong(into, "shared.teleporter_expanded", TeleporterExpanded);
         SharedLong(into, "shared.teleporter_search_us", TeleporterSearchMicros);
@@ -235,6 +268,15 @@ public sealed partial class TFDecider
 
     /// <summary>The archetype the bot plays its class as now ("" for none), for the routes and the facts.</summary>
     public string Archetype => _classPlay?.Archetype ?? "";
+
+    /// <summary>Whether the bot's class play flanks (<see cref="ClassPlay.Flanks"/>), for the routes.</summary>
+    public bool Flanks => _classPlay?.Flanks ?? false;
+
+    /// <summary>
+    /// Whether the bot has decided alive in the life it is in (false from its death's decide to its next alive one): its class
+    /// play, and so <see cref="Flanks"/>, is then this life's, for the routes.
+    /// </summary>
+    public bool AliveDecided { get; private set; }
 
     /// <summary>What the class branch goes to: the class's own place, or a shared errand the class asks for (round 2's hooks).</summary>
     private enum ClassErrand : byte

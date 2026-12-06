@@ -22,11 +22,20 @@ public sealed record AirAsk(ActorId Bot)
     /// <summary>Where the view is to come to, or null: the program's own look (the way it goes).</summary>
     public AiAngles? Look { get; init; }
 
+    /// <summary>
+    /// A world point the view is to come to, or null; the program turns it into angles from the body's eye every command (an angle
+    /// asked at the decide is up to six ticks old while the bot flies 250 to 400 u/s). Wins over <see cref="Look"/>.
+    /// </summary>
+    public AiVector? LookAt { get; init; }
+
+    /// <summary>Whether the look is one the bot planned (its jump's own landing): no reaction to wait (<see cref="SourceSharp.Ai.AbilityCommand.Planned"/>).</summary>
+    public bool Planned { get; init; }
+
     /// <summary>A weapon to select, as a <see cref="ActionKind.SelectWeapon"/> one-shot names it, or -1: none. Selected once for the ask, as its press.</summary>
     public int Weapon { get; init; } = -1;
 
     /// <summary>Whether the ask asks anything.</summary>
-    public bool Empty => Hold == 0 && Press == 0 && Look is null && Weapon < 0;
+    public bool Empty => Hold == 0 && Press == 0 && Look is null && LookAt is null && Weapon < 0;
 }
 
 /// <summary>

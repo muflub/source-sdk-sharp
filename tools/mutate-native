@@ -29,6 +29,12 @@ worktree path mutates somebody else's tree while reporting RED/GREEN for yours.
 
 Lane 3c-entityshell's commit messages name this as `.lane3c/mutate.py`, which
 is where it was written; it is the same script.
+
+The whole mutant's life runs under the tree's mutation lock (tools/mutation-lock),
+so `make debug` in this tree waits rather than compiling the mutant into
+server.so or client.so. What the lock does not cover: this harness's own build
+of the test target, and a game launched in the window with `-o debug` (no build)
+runs whatever the build directory holds then.
 """
 import io, os, subprocess, sys, time
 
@@ -48,6 +54,9 @@ def run_test(name):
 
 
 if __name__ == '__main__':
+    if os.environ.get('SourceSharpConfig') != 'mutants':
+        lock = os.path.join(os.path.dirname(os.path.realpath(__file__)), 'mutation-lock')
+        os.execv(lock, [lock, 'run', '--say', 'tools/mutate-native', '--build-apart', '--', sys.executable, os.path.realpath(__file__)] + sys.argv[1:])
     rel, find, repl, test = sys.argv[1:5]
     path = os.path.join(ROOT, rel)
 

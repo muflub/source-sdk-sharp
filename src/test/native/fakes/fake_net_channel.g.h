@@ -141,7 +141,7 @@ public:
 
 	void unused_IsNull() override {}
 
-	void unused_GetNumBitsWritten() override {}
+	int GetNumBitsWritten(bool bReliable) override { return {}; }
 
 	void unused_SetInterpolationAmount() override {}
 

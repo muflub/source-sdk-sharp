@@ -482,7 +482,7 @@ public sealed class BotCommandApplier(IPlayerCommandRunner runner, IBotSelf self
         }
     }
 
-    private static int StimulusOf(in LookIntent look)
+    internal static int StimulusOf(in LookIntent look)
     {
         // One actor looked at one way is one stimulus wherever the brain's point
         // falls: each decide moves that point (the target moves, the aim wanders),
@@ -828,7 +828,9 @@ public sealed class BotCommandApplier(IPlayerCommandRunner runner, IBotSelf self
         }
 
         NotePunch(in facts);
-        AiAngles view = bot.Motion.Step(step.View, ProgramStimulus + step.Look, dt);
+        // A look the program planned (lane r3sol: a jump's own landing) pays no reaction: the motion's stimulus 0, pursued from the
+        // start under the same per-tick cap; every other program look is a new stimulus, as before.
+        AiAngles view = bot.Motion.Step(step.View, step.Planned ? 0 : ProgramStimulus + step.Look, dt);
         SetView(ref cmd, view);
         float yaw = view.Yaw * (MathF.PI / 180f), fx = MathF.Cos(yaw), fy = MathF.Sin(yaw);
         cmd.ForwardMove = step.Wish.X * fx + step.Wish.Y * fy;

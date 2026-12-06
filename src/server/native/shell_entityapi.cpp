@@ -22,6 +22,7 @@
 #include "game_entity_relays.h"
 
 #include "collision_group_names.h"
+#include "standalone_nettable.h"
 #include "physics_bridge_refusal.h"
 #include "ss_world.h"
 #include "entity_name_match.h"
@@ -794,9 +795,16 @@ static const CollisionGroupName_t s_CollisionGroupNames[] = {
 	{SS_COLLISION_GROUP_PROJECTILE, COLLISION_GROUP_PROJECTILE},
 	{SS_COLLISION_GROUP_BREAKABLE_GLASS, COLLISION_GROUP_BREAKABLE_GLASS},
 	{SS_COLLISION_GROUP_PASSABLE_DOOR, COLLISION_GROUP_PASSABLE_DOOR},
+	{SS_COLLISION_GROUP_PLAYER, COLLISION_GROUP_PLAYER},
 };
 
 static const int s_nCollisionGroupNames = sizeof(s_CollisionGroupNames) / sizeof(s_CollisionGroupNames[0]);
+
+// The mod groups that pass through are the engine's own past the shared table, and no wider than the wire's field.
+static_assert((int)SS_COLLISION_GROUP_MOD_FIRST == (int)LAST_SHARED_COLLISION_GROUP,
+			  "a mod's first collision group is LAST_SHARED_COLLISION_GROUP");
+static_assert(SS_COLLISION_GROUP_MOD_LAST == (1 << STANDALONE_COLLISION_GROUP_BITS) - 1,
+			  "a mod's last collision group is the widest m_CollisionGroup the wire carries");
 
 void CServerCollision::EntitySetCollisionGroup(uint32_t hEntity, int32_t nGroup)
 {

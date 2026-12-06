@@ -5,8 +5,8 @@ using SourceSharp.Ai.Server;
 
 namespace SourceSharp.Ai.Server.Senses;
 
-/// <summary>One scoreboard row as every client's HUD has it (the player resource's kills and deaths).</summary>
-public readonly record struct ScoreRow(ActorId Actor, int Frags, int Deaths);
+/// <summary>One scoreboard row: its frags and deaths, and its team and class columns (0 where the game shows none).</summary>
+public readonly record struct ScoreRow(ActorId Actor, int Frags, int Deaths, int Team = 0, int Class = 0);
 
 /// <summary>
 /// The bots' kill feed, for a game that builds its own from what its clients' feed shows (TF2's <c>player_death</c>
@@ -19,6 +19,12 @@ public interface IBotKillFeed
     /// <paramref name="silent"/> kill, the victim's teammates (stock's <c>tf_hud_deathnotice.cpp:695-702</c>).
     /// </summary>
     void Feed(EntityHandle victim, EntityHandle killer, bool silent);
+
+    /// <summary>
+    /// A line of the feed for a building (TF2's <c>object_destroyed</c>): building <paramref name="building"/> (the view's
+    /// thing id) destroyed by <paramref name="killer"/>, shown to every bot as to every client.
+    /// </summary>
+    void FeedBuilding(int building, EntityHandle killer);
 }
 
 /// <summary>When a bot last gave or took a hit, as its own HUD showed it (§3.6's "in a fight"); -1 for never.</summary>
@@ -35,10 +41,11 @@ public interface IBotFightClock
 /// with their ranks, pushed when they change (Headhunter reads the leader,
 /// §5.4).
 /// </summary>
-[SideService(Side.Server, As = [typeof(IPlayerHurtHook), typeof(IPlayerDeathHook), typeof(IBotFightClock), typeof(IBotKillFeed)])]
+[SideService(Side.Server, As = [typeof(IPlayerHurtHook), typeof(IEntityHurtHook), typeof(IPlayerDeathHook), typeof(IBotFightClock), typeof(IBotKillFeed)])]
 public sealed class CombatTap(AiSenses senses, VisionPass vision, AiBots bots, IEnginePlayers players, IEngineEntities entities,
-                              IPlayerDirectory directory, IEngineFrame frame, ShotTap shots, AimMeter aim, IRenderedTeams teams, IBotGame game)
-    : IPlayerHurtHook, IPlayerDeathHook, IGameLifecycle, IFrameLifecycle, IBotFightClock, IOrderedHook, IBotKillFeed
+                              IPlayerDirectory directory, IEngineFrame frame, ShotTap shots, AimMeter aim, IRenderedTeams teams, IBotGame game,
+                              HitSense hits)
+    : IPlayerHurtHook, IEntityHurtHook, IPlayerDeathHook, IGameLifecycle, IFrameLifecycle, IBotFightClock, IOrderedHook, IBotKillFeed
 {
     /// <summary>
     /// After the game's own death and hurt hooks, in the mods' range: unordered (0) it collided
@@ -57,13 +64,14 @@ public sealed class CombatTap(AiSenses senses, VisionPass vision, AiBots bots, I
 
     private readonly List<AiEvent> _events = new();
     private readonly List<ScoreRow> _rows = new();
-    private readonly Dictionary<ActorId, (int Frags, int Deaths, int Rank)> _shown = new();
+    private readonly Dictionary<(ActorId Bot, ActorId Actor), (int Frags, int Deaths, int Rank, int Team, int Class)> _shown = new();
     private readonly Dictionary<int, bool> _alive = new();
     private readonly Dictionary<int, int> _lastHit = new();
     private readonly Dictionary<(ActorId Bot, ActorId Actor), int> _toldTeam = new();
     private readonly Dictionary<(ActorId Bot, int Team), int> _toldScores = new();
     private readonly List<(ActorId Actor, int Team)> _teamRows = new();
     private readonly Dictionary<ActorId, bool> _toldFriendlyFire = new();
+    private int _remakesSeen;
 
     public int LastHitTick(int slot) => _lastHit.GetValueOrDefault(slot, -1);
 
@@ -73,13 +81,20 @@ public sealed class CombatTap(AiSenses senses, VisionPass vision, AiBots bots, I
 
     public void OnLevelInitPostEntity(string mapName)
     {
-        _shown.Clear();
+        ForgetTold();
         _alive.Clear();
         _lastHit.Clear();
+        Array.Clear(_watching);
+        hits.Clear();
+    }
+
+    /// <summary>What every bot was told of the board, the teams, the scores and friendly fire: told again from nothing.</summary>
+    private void ForgetTold()
+    {
+        _shown.Clear();
         _toldTeam.Clear();
         _toldScores.Clear();
         _toldFriendlyFire.Clear();
-        Array.Clear(_watching);
     }
 
     private ActorId ActorOf(EntityHandle p, out int slot)
@@ -92,6 +107,18 @@ public sealed class CombatTap(AiSenses senses, VisionPass vision, AiBots bots, I
             return ActorId.None;
         ActorId bot = BotIn(slot);
         return bot.IsValid ? bot : ActorDirectory.HumanActor(slot, p);
+    }
+
+    /// <summary>A bot's field of view, its skills' (<see cref="VisionCurves.For(SkillProfile)"/>): what its screen shows.</summary>
+    private float FovOf(ActorId bot)
+    {
+        foreach (AiBot b in bots.Bots)
+        {
+            if (b.Id == bot)
+                return VisionCurves.For(b.Skills).FovDeg;
+        }
+
+        return VisionParams.MaxFovDeg;
     }
 
     private ActorId BotIn(int slot)
@@ -115,7 +142,29 @@ public sealed class CombatTap(AiSenses senses, VisionPass vision, AiBots bots, I
         ActorId attacker = ActorOf(hurt.Attacker, out int attackerSlot);
         _lastHit[victimSlot] = _lastHit[attackerSlot] = frame.TickCount();
         _events.Clear();
-        Hurt(victim, attacker, hurt.Taken, hurt.HealthLeft, vision.DirectionFrom(victimSlot, attackerSlot), BotIds(), Tick, _events);
+        AiEvent? seen = null;
+        if (attacker.IsValid && BotIn(attackerSlot) == attacker && victim.IsValid)
+        {
+            hits.Hurt(attackerSlot, victimSlot, hurt.Taken, Tick);
+            seen = hits.OfPlayer(attacker, hurt.Attacker, victim, victimSlot, hurt.Player, hurt.Taken, hurt.Kind, FovOf(attacker), Tick);
+        }
+
+        Hurt(victim, attacker, hurt.Taken, vision.DirectionFrom(victimSlot, attackerSlot), BotIds(), Tick, seen, _events);
+        Push();
+    }
+
+    /// <summary>A bot's hit on something that is no player (a building): what its client showed of it (<see cref="HitSense.OfThing"/>).</summary>
+    public void OnEntityHurt(in EntityHurt hurt)
+    {
+        if (bots.Bots.Count == 0)
+            return;
+        ActorId attacker = ActorOf(hurt.Attacker, out int attackerSlot);
+        if (!attacker.IsValid || BotIn(attackerSlot) != attacker)
+            return;
+        if (hits.OfThing(attacker, hurt.Attacker, hurt.Victim, hurt.Taken, hurt.Kind, hurt.Critical, FovOf(attacker), Tick) is not { } seen)
+            return;
+        _events.Clear();
+        _events.Add(seen);
         Push();
     }
 
@@ -123,8 +172,11 @@ public sealed class CombatTap(AiSenses senses, VisionPass vision, AiBots bots, I
     {
         if (bots.Bots.Count == 0)
             return;
-        ActorId victim = ActorOf(death.Player, out _);
-        ActorId killer = death.Attacker != death.Player ? ActorOf(death.Attacker, out _) : ActorId.None;
+        ActorId victim = ActorOf(death.Player, out int victimSlot);
+        int killerSlot = 0;
+        ActorId killer = death.Attacker != death.Player ? ActorOf(death.Attacker, out killerSlot) : ActorId.None;
+        if (killer.IsValid)
+            hits.Died(victimSlot, killerSlot, Tick);
         _events.Clear();
         Died(victim, killer, BotIds(), Tick, _events, feed: !game.View.OwnKillFeed);
         Push();
@@ -150,6 +202,23 @@ public sealed class CombatTap(AiSenses senses, VisionPass vision, AiBots bots, I
     }
 
     private readonly List<(ActorId Bot, int Team)> _feedBots = new();
+
+    public void FeedBuilding(int building, EntityHandle killer)
+    {
+        if (bots.Bots.Count == 0)
+            return;
+        ActorId by = ActorOf(killer, out _);
+        _events.Clear();
+        FedBuilding(building, by, BotIds(), Tick, _events);
+        Push();
+    }
+
+    /// <summary>A building's line of a game's own feed: every bot's feed shows it (<see cref="AiEventKind.BuildingDestroyed"/>).</summary>
+    public static void FedBuilding(int building, ActorId killer, ReadOnlySpan<ActorId> bots, Tick tick, List<AiEvent> into)
+    {
+        foreach (ActorId b in bots)
+            into.Add(AiEvent.BuildingDestroyed(b, tick, building, killer));
+    }
 
     /// <summary>
     /// A line of a game's own feed (<see cref="IBotKillFeed"/>): every bot's feed shows it, but a bot on
@@ -179,18 +248,19 @@ public sealed class CombatTap(AiSenses senses, VisionPass vision, AiBots bots, I
 
     /// <summary>
     /// A hit: the victim, if a bot, takes <c>Damaged</c> (from the attacker,
-    /// with the indicator's direction); the attacker, if a bot, its hit
-    /// marker. Nobody else is told.
+    /// with the indicator's direction); the attacker, if a bot, what its
+    /// client showed of the hit (<paramref name="seen"/>: <see cref="HitSense"/>),
+    /// when it showed anything. Nobody else is told.
     /// </summary>
-    public static void Hurt(ActorId victim, ActorId attacker, int amount, int healthLeft, AiVector dirFromVictim, ReadOnlySpan<ActorId> bots,
-                            Tick tick, List<AiEvent> into)
+    public static void Hurt(ActorId victim, ActorId attacker, int amount, AiVector dirFromVictim, ReadOnlySpan<ActorId> bots,
+                            Tick tick, AiEvent? seen, List<AiEvent> into)
     {
         foreach (ActorId b in bots)
         {
             if (b == victim)
                 into.Add(AiEvent.Damaged(b, tick, attacker, amount, dirFromVictim, 0));
-            else if (b == attacker && victim.IsValid)
-                into.Add(AiEvent.DealtDamage(b, tick, victim, amount, healthLeft));
+            else if (b == attacker && victim.IsValid && seen is { } e && e.Bot == b)
+                into.Add(e);
         }
     }
 
@@ -229,6 +299,14 @@ public sealed class CombatTap(AiSenses senses, VisionPass vision, AiBots bots, I
     {
         Tick tick = Tick;
         _events.Clear();
+        // Brains made again (a room's navigation installed: AiSenses.RemakeBrains) hold none of what the last were told: the
+        // rows, teams, scores and friendly fire go to them again (review r5-snp3 T3).
+        if (senses.Remakes != _remakesSeen)
+        {
+            _remakesSeen = senses.Remakes;
+            ForgetTold();
+        }
+
         Lives(tick);
         if (tick.Value % SpectatorTicks == 0)
         {
@@ -269,8 +347,9 @@ public sealed class CombatTap(AiSenses senses, VisionPass vision, AiBots bots, I
             ActorId actor = ActorDirectory.HumanActor(slot, player);
             if (!WatchingChanged(_watching, slot, actor, Spectators.Is(players, player), out bool watching))
                 continue;
-            // Back on the board as anyone new is.
-            _shown.Remove(actor);
+            // Back on the board as anyone new is: every bot is told the row again.
+            foreach ((ActorId Bot, ActorId Actor) key in _shown.Keys.Where(k => k.Actor == actor).ToArray())
+                _shown.Remove(key);
             foreach (AiBot b in bots.Bots)
                 _events.Add(AiEvent.ActorSpectating(b.Id, tick, actor, watching));
         }
@@ -289,9 +368,12 @@ public sealed class CombatTap(AiSenses senses, VisionPass vision, AiBots bots, I
     /// <summary>
     /// The rows of those in the game (§4.1, §5.4): a spectator atop the board is nobody's leader.
     /// </summary>
-    public static void RowsInTheGame(IEnumerable<(EntityHandle Player, PlayerRecord Record)> all, Func<EntityHandle, int> slotOf, Func<int, ActorId> botIn, IEnginePlayers players, List<ScoreRow> into)
+    public static void RowsInTheGame(IEnumerable<(EntityHandle Player, PlayerRecord Record)> all, Func<EntityHandle, int> slotOf, Func<int, ActorId> botIn, IEnginePlayers players, List<ScoreRow> into,
+                                     Func<EntityHandle, int> teamOf, Func<EntityHandle, int> classOf)
     {
         ArgumentNullException.ThrowIfNull(all);
+        ArgumentNullException.ThrowIfNull(teamOf);
+        ArgumentNullException.ThrowIfNull(classOf);
         ArgumentNullException.ThrowIfNull(slotOf);
         ArgumentNullException.ThrowIfNull(botIn);
         ArgumentNullException.ThrowIfNull(into);
@@ -302,7 +384,7 @@ public sealed class CombatTap(AiSenses senses, VisionPass vision, AiBots bots, I
             if (slot is < 1 or >= VisionPass.Slots || Spectators.Is(players, player))
                 continue;
             ActorId bot = botIn(slot);
-            into.Add(new ScoreRow(bot.IsValid ? bot : ActorDirectory.HumanActor(slot, player), record.Kills, record.Deaths));
+            into.Add(new ScoreRow(bot.IsValid ? bot : ActorDirectory.HumanActor(slot, player), record.Kills, record.Deaths, teamOf(player), classOf(player)));
         }
     }
 
@@ -378,16 +460,42 @@ public sealed class CombatTap(AiSenses senses, VisionPass vision, AiBots bots, I
 
     private void Scores(Tick tick)
     {
-        RowsInTheGame(directory.All, entities.GetIndex, BotIn, players, _rows);
-        int[] ranks = Ranks(_rows);
-        for (int i = 0; i < _rows.Count; i++)
+        RowsInTheGame(directory.All, entities.GetIndex, BotIn, players, _rows, teams.TeamOf, game.View.ScoreboardClass);
+        TellRows(_rows, Ranks(_rows), BotIds(), _shown, tick, _events);
+    }
+
+    /// <summary>
+    /// Each bot is told each row when what its scoreboard shows of it differs from what that bot was last told: frags, deaths,
+    /// rank, team, and the class for a row on the bot's own team (0 for another's, whose class the board does not show). Told
+    /// per bot, as <see cref="TellTeams"/> is, so a bot added after a row was sent is told it, and a class change with no score
+    /// change is news.
+    /// </summary>
+    public static void TellRows(IReadOnlyList<ScoreRow> rows, int[] ranks, ReadOnlySpan<ActorId> bots,
+                                Dictionary<(ActorId Bot, ActorId Actor), (int Frags, int Deaths, int Rank, int Team, int Class)> told, Tick tick, List<AiEvent> into)
+    {
+        ArgumentNullException.ThrowIfNull(rows);
+        ArgumentNullException.ThrowIfNull(ranks);
+        ArgumentNullException.ThrowIfNull(told);
+        ArgumentNullException.ThrowIfNull(into);
+        foreach (ActorId b in bots)
         {
-            ScoreRow r = _rows[i];
-            if (_shown.TryGetValue(r.Actor, out var was) && was == (r.Frags, r.Deaths, ranks[i]))
-                continue;
-            _shown[r.Actor] = (r.Frags, r.Deaths, ranks[i]);
-            foreach (AiBot b in bots.Bots)
-                _events.Add(AiEvent.ScoreboardRow(b.Id, tick, r.Actor, r.Frags, r.Deaths, ranks[i]));
+            int own = 0;
+            foreach (ScoreRow r in rows)
+            {
+                if (r.Actor == b)
+                    own = r.Team;
+            }
+
+            for (int i = 0; i < rows.Count; i++)
+            {
+                ScoreRow r = rows[i];
+                int cls = own != 0 && r.Team == own ? r.Class : 0;
+                var shown = (r.Frags, r.Deaths, ranks[i], r.Team, cls);
+                if (told.TryGetValue((b, r.Actor), out var was) && was == shown)
+                    continue;
+                told[(b, r.Actor)] = shown;
+                into.Add(AiEvent.ScoreboardRow(b, tick, r.Actor, r.Frags, r.Deaths, ranks[i], r.Team, cls));
+            }
         }
     }
 }

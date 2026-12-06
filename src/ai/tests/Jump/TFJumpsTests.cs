@@ -89,12 +89,28 @@ public class TFJumpsTests
         public ExperienceSlot? Snapshots { get; init; }
     }
 
-    private static Rig Service(bool script = true, ITFLevelEntities? placed = null, string? cache = null, string? skip = null, ExperienceSlot? snapshots = null)
+    private static Rig Service(bool script = true, ITFLevelEntities? placed = null, string? cache = null, string? skip = null, ExperienceSlot? snapshots = null,
+                               TFBlastLinks? published = null)
     {
         var log = new Log();
         var nav = new Navigation { CacheDirectory = cache };
-        return new Rig(new TFJumps(Sims(), new global::TF2.Shared.TFWeaponScripts(log, new LauncherScript(script)), Classes(), nav, log, placed,
+        return new Rig(new TFJumps(Sims(), new global::TF2.Shared.TFWeaponScripts(log, new LauncherScript(script)), Classes(), nav, log, placed, published: published,
                                    skip: DeclaredConVars.Holding<TFLinksSkipConVar>(skip), snapshots: snapshots), nav, log);
+    }
+
+    /// <summary>
+    /// A bot's jump floor said to the service's book reaches the links it publishes, where the navigation profile budgets that bot's
+    /// route by it (lane r3sol: a roamer's 70; the review's F2, the wire between the decider and <c>TFNavProfile.LinksFor</c>).
+    /// </summary>
+    [Fact]
+    public void AFloorSaidToTheBookReachesThePublishedLinks()
+    {
+        var published = new TFBlastLinks();
+        Rig rig = Service(published: published);
+        var bot = new SourceSharp.Ai.ActorId(4, 1);
+        Assert.Equal(90f, published.Floors.Of(bot.Slot, 90f));
+        rig.Jumps.Book.Floor(bot, 70f);
+        Assert.Equal(70f, published.Floors.Of(bot.Slot, 90f));
     }
 
     /// <summary>The service with the level's navigation set and its desk open.</summary>
@@ -179,6 +195,48 @@ public class TFJumpsTests
         rig.Jumps.OnPreThink(TickSeconds);
         Assert.False(rig.Jumps.Desk.IsOpen);
         Assert.Equal(0, rig.Jumps.Book.Counts.Plans);
+    }
+
+    /// <summary>A strip of floor (<paramref name="columns"/> leaves, 200 u of headroom), its own nav: no map file needed.</summary>
+    private static LoadedNav Strip(int columns, string name)
+    {
+        var src = new FakeNavSource();
+        for (int x = 0; x < columns; x++)
+            src.Add(x, 0, 0f, 200f);
+        DerivedNav d = NavGraphFromNav3d.Derive(src, TFNavProfile.ModNumbers, NavEdgeCosts.Default, []);
+        return new LoadedNav(name, new NavFile(NavFile.Hull, $"maps/{name}.navhull", src, new OpenSpace()), d, new MapEntities([], null), "bsp", "nav", false, 0);
+    }
+
+    private sealed class OpenSpace : IVoxelSpace
+    {
+        public bool Free(AiVector p) => true;
+    }
+
+    /// <summary>
+    /// The level's free space is served on the book (<see cref="JumpBook.Columns"/>, the Demoman's sentry aim flies through
+    /// it) once its read completes, and taken away the frame the navigation changes: none while another level's is read.
+    /// </summary>
+    [Fact]
+    public async Task TheLevelsFreeSpaceIsServedOnceReadAndClearedWhenTheNavigationChanges()
+    {
+        Rig rig = Service();
+        rig.Nav.Current = Strip(4, "ss_strip_a");
+        rig.Jumps.OnPreThink(TickSeconds);
+        await rig.Jumps.Reading!.WaitAsync(TimeSpan.FromSeconds(60));
+        Assert.Null(rig.Jumps.Book.Columns);
+        rig.Jumps.OnPreThink(TickSeconds);
+        VoxelColumns? first = rig.Jumps.Book.Columns;
+        Assert.NotNull(first);
+        rig.Nav.Current = null;
+        rig.Jumps.OnPreThink(TickSeconds);
+        Assert.Null(rig.Jumps.Book.Columns);
+        rig.Nav.Current = Strip(6, "ss_strip_b");
+        rig.Jumps.OnPreThink(TickSeconds);
+        Assert.Null(rig.Jumps.Book.Columns);
+        await rig.Jumps.Reading!.WaitAsync(TimeSpan.FromSeconds(60));
+        rig.Jumps.OnPreThink(TickSeconds);
+        Assert.NotNull(rig.Jumps.Book.Columns);
+        Assert.NotSame(first, rig.Jumps.Book.Columns);
     }
 
     [JumpMapFact]
@@ -539,14 +597,14 @@ public class TFJumpsTests
     public void TheBindingHandsItsTreesTheBookAndTheApplierTheProgram()
     {
         Rig rig = Service();
-        var game = new TFBotGame(WeaponCatalog.Stock(), null!, Classes(), null!, null!, TF2.TFFeelSwitchTests.Switches(), rig.Jumps);
+        var game = new TFBotGame(WeaponCatalog.Stock(), null!, Classes(), null!, null!, TF2.TFFeelSwitchTests.Switches(), new TF2.NoGameFiles(), rig.Jumps);
         Assert.IsType<RocketJumpProgram>(game.Programs?.Named(TFAbilities.RocketJump));
         Assert.Null(game.Programs?.Named(TFAbilities.SpinUp));
         var field = new TF2.TFField();
         var decider = Assert.IsType<TFDecider>(game.Decider(new BrainSetup(field.Bot, 7, field.Memory, field.Params, TickSeconds)));
         Assert.Same(rig.Jumps.Book, decider.Jumps);
         // A binding composed without the service has no program and its trees no book.
-        var bare = new TFBotGame(WeaponCatalog.Stock(), null!, Classes(), null!, null!, TF2.TFFeelSwitchTests.Switches());
+        var bare = new TFBotGame(WeaponCatalog.Stock(), null!, Classes(), null!, null!, TF2.TFFeelSwitchTests.Switches(), new TF2.NoGameFiles());
         Assert.Null(bare.Programs);
         Assert.Null(Assert.IsType<TFDecider>(bare.Decider(new BrainSetup(field.Bot, 7, field.Memory, field.Params, TickSeconds))).Jumps);
     }
@@ -595,6 +653,26 @@ public class TFJumpsTests
             [.. typeof(global::TF2.Server.Player.TFServerActorFacts).Assembly.GetTypes(), .. typeof(SourceSharp.Ai.Server.AiBots).Assembly.GetTypes(), .. typeof(TFJumps).Assembly.GetTypes()]);
         Assert.True(services.IsRegistered(typeof(SourceSharp.Ai.Server.INavLinkReports)), "nothing is registered as the link reports");
         Assert.Contains(typeof(SourceSharp.Ai.Server.INavLinkReports), typeof(TFJumps).GetCustomAttributes(typeof(SideServiceAttribute), false).Cast<SideServiceAttribute>().SelectMany(a => a.As));
+    }
+
+    /// <summary>
+    /// Under <c>ai_lockstep 1</c> the session settles the game's own work through whatever the container has as
+    /// <see cref="SourceSharp.Ai.Server.IAiLockstepWork"/>: in the tf2 mod's list that is the jumps (their desk), and the
+    /// session's constructor takes it. Without the registration the settle was never wired in a game (review r4-fast 1).
+    /// </summary>
+    [Fact]
+    public void TheTF2ListHasTheJumpsAsTheLockstepWorkTheSessionTakes()
+    {
+        var services = new ServiceContainer();
+        IReadOnlyList<Type> registered = SideServices.Register(services, Side.Server,
+            [.. typeof(global::TF2.Server.Player.TFServerActorFacts).Assembly.GetTypes(), .. typeof(SourceSharp.Ai.Server.AiBots).Assembly.GetTypes(), .. typeof(TFJumps).Assembly.GetTypes()]);
+        Assert.True(services.IsRegistered(typeof(SourceSharp.Ai.Server.IAiLockstepWork)), "nothing is registered as the lockstep work");
+        Assert.Equal([typeof(TFJumps)], registered
+                                            .Where(t => t.GetCustomAttributes(typeof(SideServiceAttribute), false).Cast<SideServiceAttribute>()
+                                                         .Any(a => a.As.Contains(typeof(SourceSharp.Ai.Server.IAiLockstepWork))))
+                                            .ToArray());
+        Assert.Contains(typeof(SourceSharp.Ai.Server.Senses.ServerAiSession).GetConstructors().Single().GetParameters(),
+                        p => p.ParameterType == typeof(SourceSharp.Ai.Server.IAiLockstepWork));
     }
 
     [Fact]

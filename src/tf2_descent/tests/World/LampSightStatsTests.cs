@@ -23,6 +23,7 @@ public sealed class LampSightStatsTests
         public int Depth => 15;   // the black depth: darkness 1
         public bool IsAlive(EntityHandle player) => true;
         public double Pitch(EntityHandle player) => 0;
+        public bool RoomsMeasured => false;
     }
 
     private sealed class ModeOn : IDescentModeState
@@ -53,7 +54,7 @@ public sealed class LampSightStatsTests
         _rig.Contributions.Add(new CeilingGear(_rig.Rules.Content.Lamp));
         _lamps = new HeroLamps(new ModeOn(), _rig.Heroes, _rig.Rules, world, _rig.Log);
         _visibility = new HeroVisibility(_lamps, _rig.Heroes, world, _rig.Rules, DeclaredConVars.Holding<DescentDarkConVar>("-1"),
-                                         new TF2.Descent.Server.Skills.SkillCasters());
+                                         new TF2.Descent.Server.Skills.SkillCasters(), new RigConditions());
     }
 
     private LampSettings Lamp => _rig.Rules.Content.Lamp;

@@ -447,6 +447,12 @@ public sealed class ClientModule : ISideModule, IClientModule, IConVarHost, ICli
         // does, from the published mp_teammates_pass.
         _services.AddFactory<IHooks<IEntityCollideRule>>(locator => new Hooks<IEntityCollideRule>(locator, Log));
         _services.AddFactory<IHooks<IPredictionTraceClip>>(locator => new Hooks<IPredictionTraceClip>(locator, Log));
+        // The side's one collision-group matrix, as the server's: the mod's
+        // ICollisionGroupRules arms over the shared predicate, taken once the
+        // mods are in (read right after their scan), for the prediction's
+        // clips and the client solver.
+        var collisionGroups = CollisionGroups.After(_services);
+        _services.AddInstance(collisionGroups);
         _services.AddInstance(new ClientTeammatesPassRule(_services.Require<MpTeammatesPassConVar>(), _standalones));
         // And the props and brush entities, which the same client trace misses:
         // the prediction clips the solid partition native lists, deciding as the
@@ -454,9 +460,9 @@ public sealed class ClientModule : ISideModule, IClientModule, IConVarHost, ICli
         Func<int> predictionMaxClients =
             () => _services.Require<IEngineEnvironment>() is { Globals.IsAvailable: true } env ? env.Globals.MaxClients : 1;
         var entityClip = new PredictionEntityClip(_services.Require<IEngineWorldQuery>(),
-            _services.Require<IHooks<IEntityCollideRule>>(), predictionMaxClients);
+            _services.Require<IHooks<IEntityCollideRule>>(), predictionMaxClients, collisionGroups);
         var playerClip = new PredictionPlayerClip(_standalones, _services.Require<IEngineEntityRender>(),
-            _services.Require<IHooks<IEntityCollideRule>>(), predictionMaxClients, entityClip,
+            _services.Require<IHooks<IEntityCollideRule>>(), predictionMaxClients, collisionGroups, entityClip,
             _services.Require<IHooks<IPredictionTraceClip>>());
         _services.AddInstance(playerClip);
         _movement = MovementRunner.For(_engine, _services.Require<IFwdEngineTrace>(), _services.Require<IFwdPhysicsSurfaceProps>(),
@@ -1468,6 +1474,10 @@ public sealed class ClientModule : ISideModule, IClientModule, IConVarHost, ICli
             Log.Msg($"[SourceSharp] registered {_modServices.Count} mod service contract(s)\n");
         }
 
+        // THE COLLISION GROUPS, resolved once now the mods are in (the server's
+        // read): two owners fail here, naming both.
+        Log.Msg($"[SourceSharp] collision groups: {_services.Require<CollisionGroups>().Count}\n");
+
         // THIS SIDE's weapon tables, registered right after the mod services so
         // their lazy source-ask can see what the mods registered — and before
         // the native ammo/weapon registration below, which is what carries the
@@ -1990,7 +2000,8 @@ public sealed class ClientModule : ISideModule, IClientModule, IConVarHost, ICli
                                                        _services.Require<IClientImpactSoundEmitter>());
         _collisionSolver = new Physics.ClientCollisionSolver(
             new Physics.ClientCollisionFacts(_services.Require<IClientPhysicsObjectReads>(), _services.Require<Physics.ClientRagdollCollideConVar>(),
-                                             propOwners));
+                                             propOwners),
+            _services.Require<CollisionGroups>());
         _services.AddInstance(_impactSounds);
         _services.AddInstance(_collisionSolver);
         // The splash draws from the engine's own random stream, as stock's

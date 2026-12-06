@@ -289,8 +289,9 @@ public sealed class HeroRules
     }
 
     /// <summary>
-    /// The skill bar: barSlots slots, each empty or a cast skill (an action, toggle or
-    /// capstone) the hero has a real rank in, no skill twice.
+    /// The skill bar: barSlots slots, each empty, a cast skill (an action, toggle or
+    /// capstone) the hero has a real rank in, or a spell the hero has read a tome of, no
+    /// skill or spell twice.
     /// </summary>
     private AuditResult AuditBar(HeroSheet sheet)
     {
@@ -302,6 +303,12 @@ public sealed class HeroRules
         {
             if (!seen.Add(id))
                 return AuditResult.Fail("slot_duplicate", $"'{id}' is in two bar slots");
+            if (_content.Spells.TryGet(id, out _) && !_content.Skills.TryGet(id, out _))
+            {
+                if (!sheet.SpellRanks.TryGetValue(id, out var read) || read <= 0)
+                    return AuditResult.Fail("slot_unlearned", $"'{id}' in the bar is a spell never read");
+                continue;
+            }
             if (!_content.Skills.TryGet(id, out var skill) || !skill.IsCast)
                 return AuditResult.Fail("slot_not_castable", $"'{id}' in the bar is no skill to cast");
             if (!sheet.SkillRanks.TryGetValue(id, out var rank) || rank <= 0)

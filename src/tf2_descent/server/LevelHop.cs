@@ -28,7 +28,7 @@ public interface ISameProcessHop
 /// moves the client instead (CommandService).
 /// </para>
 /// </summary>
-[SideService(Side.Server)]
+[SideService(Side.Server, As = [typeof(ISameProcessHop)])]
 public sealed class LevelHop(IModInfo mod, IServerConsole console, ILog log) : IHostCommandHook, ISameProcessHop
 {
     private string? _changingTo;

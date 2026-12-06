@@ -127,6 +127,7 @@ public sealed partial class TFDecider
         if (HeldStill)
             return;
         HearSentryCalls();
+        HitSentries();
 
         AiVector body = BodyMiddle;
         float soonest = float.MaxValue, nearestSentry = float.MaxValue;
@@ -164,6 +165,9 @@ public sealed partial class TFDecider
         }
 
         ForgetShots();
+        // Round 2 §6: out of a charging knight's line (TFDecider.ChargeLine.cs), under a blast's dodge.
+        if (_reflexWhy.Length == 0 && OutOfAChargesLine(out AiVector aside))
+            (_reflex, _reflexWhy) = (Step(aside), ChargeLineVerdict);
         // Where the bot last stood out of every watched sentry's range: the way back when one has it in range.
         if (!InAWatchedSentrysRange())
             (_safeSpot, _safeSpotKnown) = (_self.Origin, true);
@@ -204,6 +208,7 @@ public sealed partial class TFDecider
             Dodges += _reflexWhy == DodgeVerdict ? 1 : 0;
             SentryRetreats += _reflexWhy == SentryVerdict ? 1 : 0;
             InvulnerableBackOffs += _reflexWhy == InvulnerableVerdict ? 1 : 0;
+            CountChargeSidestep(_reflexWhy);
         }
         else if (!Busy && WalksIntoASentry())
         {
@@ -346,6 +351,59 @@ public sealed partial class TFDecider
         }
 
         Keep(new SeenSentry(-1 - _sentryCalls++, call.Place, 0, _now, _now));
+    }
+
+    /// <summary>Enemy sentries the bot learnt of from its own hit's number over them (lane r3hit), not known to it before.</summary>
+    public int SentriesFoundByHit { get; private set; }
+
+    /// <summary>Of <see cref="SentriesFoundByHit"/>, those the bot's kill feed named destroyed after (lane r4hit's counters), by anyone.</summary>
+    public int HitFoundSentriesDestroyed { get; private set; }
+
+    // The sentries a hit found, the latest as many as the bot remembers: the thing id and when (tick 0: none, or counted).
+    private readonly (int Id, Tick Found)[] _hitFound = new (int, Tick)[RememberedSentries];
+    private int _hitFoundNext;
+
+    /// <summary>
+    /// An enemy sentry the bot's own hit showed its number over (<see cref="BotMemory.ThingHits"/>: the Demoman's pipe on a
+    /// sentry he had not seen) is remembered as a sighting is (<see cref="Remember"/>), and is news as one is.
+    /// </summary>
+    private void HitSentries()
+    {
+        HitFoundDestroyed();
+        foreach (BotMemory.ThingHit h in _memory.ThingHits)
+        {
+            if ((TFThingType)h.Type != TFThingType.Sentry || !TeamRule.IsGameTeam(h.Team) || h.Team == _self.Team)
+                continue;
+            bool known = false;
+            for (int i = 0; i < _sentryCount; i++)
+                known |= _sentries[i].Id == h.Id;
+            Remember(new ThingFacts(h.Id, ThingKind.Building, h.Type, h.At, AiVector.Zero, h.Team, Level: h.Level));
+            if (known)
+                continue;
+            SentriesFoundByHit++;
+            _hitFound[_hitFoundNext] = (h.Id, _now);
+            _hitFoundNext = (_hitFoundNext + 1) % _hitFound.Length;
+        }
+    }
+
+    /// <summary>A sentry a hit found that the kill feed has since named destroyed is counted, once.</summary>
+    private void HitFoundDestroyed()
+    {
+        for (int i = 0; i < _hitFound.Length; i++)
+        {
+            (int id, Tick found) = _hitFound[i];
+            if (found.Value == 0)
+                continue;
+            foreach ((int thing, Tick when) in _memory.BuildingsFed)
+            {
+                if (thing == id && when.Value > 0 && when >= found)
+                {
+                    HitFoundSentriesDestroyed++;
+                    _hitFound[i] = default;
+                    break;
+                }
+            }
+        }
     }
 
     /// <summary>

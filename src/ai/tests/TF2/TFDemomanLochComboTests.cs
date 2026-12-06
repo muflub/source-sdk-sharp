@@ -15,7 +15,7 @@ namespace SourceSharp.Ai.Tests.TF2;
 /// </summary>
 public sealed class TFDemomanLochComboTests
 {
-    private static TFHud LochKit()
+    internal static TFHud LochKit()
         => new([Item(TFLoadoutSlot.Primary, 308, "tf_weapon_grenadelauncher", Pipes, new TFOwnKitAttribute("set_detonate_mode", 2f), new TFOwnKitAttribute("mult_clipsize", 0.75f)),
                 Item(TFLoadoutSlot.Secondary, 20, "tf_weapon_pipebomblauncher", Stickies), Item(TFLoadoutSlot.Melee, 1, "tf_weapon_bottle", Bottle)], [], []);
 
@@ -94,7 +94,7 @@ public sealed class TFDemomanLochComboTests
             AiVector landing = Mid + new AiVector(300f, 0f, 0f);
             int at = DecidesToDetonate(f, _ => [Drawn(Enemy, landing, TFField.Blue)],
                                        // Seen moving through the air 60 u over the enemy's middle, never at rest.
-                                       l => [Sticky(77, l + new AiVector(0f, 0f, 60f), TFField.Red, new AiVector(300f, 0f, -50f))]);
+                                       l => [Own(77, l + new AiVector(0f, 0f, 60f), new AiVector(300f, 0f, -50f))]);
             return at < 0 ? float.PositiveInfinity : at * DecideSchedule.Period * 0.015f;
         }
 
