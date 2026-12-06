@@ -47,6 +47,10 @@ Entries by owner (the file keeps its order; this is the index):
   can take.
 - **TF2 AI, round 2** (lane r3dem): the Demoman's sentry aim's cost on the
   pool.
+- **TF2 AI, round 2** (lane r3s14): the path's wall margin's drive cost; the
+  rooms fact's teardown race; forced hops beside a jamb (2fort's up door); the
+  margin's side points: their height, a shallow exit from a wall, the 12 u
+  boundary.
 - **Not open work**: the rulings and divergences kept only here, and the
   closed entries still cited, in the last two sections.
 
@@ -78,6 +82,87 @@ crouch-jump at (168 850 15) landed at z 64), and along y 856 the wall brush 49
 (y 880..896) is 24 u off the line, so a body a unit north of it catches. The
 path's wall margin (`PathSmoother.WallMargin`) cannot help on a one-row strip.
 What is left is map-tools' floor height and rows of that block: ask its owner.
+
+## The path's wall margin makes a drive dearer (2026-11-27)
+
+`PathSmoother`'s wall margin (lane r3s14) asks for floor 12 u to each side of
+each shortcut candidate every 8 u. dm_lockdown, 8 bots, 300 s, debug, three
+runs a side interleaved on frozen builds (lane r3s14's soaks, `ai.drive.*` from
+`/ai/counters`): base ad514045c4 mean 91.0 us, late 0.24% of 478,659 steps; at
+b8eb62b527 135.9 us, late 0.31%; at cbc1042bed (portal ends ordered) 102.7 us
+against 142.2, max 47,665..82,148 against 37,876..75,885, late 2,690 of
+477,866 (0.56%) against 2,580 of 478,005 (0.54%), in a busier session. Stuck
+lines there 29.0 against 16.0 a run. The ctf_2fort measure (six pairs) predates
+cbc1042bed. The corridor is rebuilt and smoothed every tick. Next step: smooth
+once per corridor until the route changes (a per-corridor cache), then
+re-measure three runs a side. Owner: the nav follower (src/ai/core,
+src/ai/nav).
+
+## A forced hop beside a jamb is met off its line (2026-11-27)
+
+ctf_2fort's red up door (door_red1_2_up) is crossed by a forced two-column Door
+hop, cell 122469 to 122467, centres (952 1368) to (920 1368); the door is 192 u
+wide (y 1344..1536) and its south jamb 24 u from the hop's line. A bot's long
+shortcut from the spawn room arrives with a drift south and stops 2 u south of
+the line against the jamb. Every approach in the run samples (lane r3s14's
+batches; the review of r3s14, round 4):
+
+| build | approaches | from north of the line | stops, from north | stops, from south |
+|---|---|---|---|---|
+| base ad514045c4 (first batch) | 72 | 52 | 20 of 52 | 0 of 1 |
+| 469c8a0bb4 | 64 | 18 | 1 of 18 | 2 of 21 |
+| base (second batch) | 70 | 48 | 25 of 48 | 1 of 6 |
+| b8eb62b527 | 63 | 38 | 18 of 38 | 1 of 4 |
+
+It is main's behaviour, not the wall margin's (469c8a0bb4's drop was a side
+effect of a shortcut test since replaced). The margin adds a little: a forced
+hop's centre is 4 u on the wall's side of the one-walled portals round it, so
+the path steps towards the jamb onto the take-off (the ai-world golden's
+corner (580 240) before the hop at (584 248)). The blue hop at (1368 -1800 256)
+is the same kind (2 stuck lines at base, 7 at b8eb62b527, and two of that
+batch's Fetch stands, 54 s and 41 s). Next step: bring the path onto a forced
+hop's own line before its take-off, as Descent's horde does
+(`HordePaths.SquareDoors` / `DoorApproach`, `src/tf2_descent/server/Horde/Nav/HordePaths.cs:397-409`).
+Owner: src/ai/core/Nav/PathSmoother.cs.
+
+## The wall margin's side points (2026-11-27)
+
+`PathSmoother.Clear` (lane r3s14) asks for floor 12 u to each side of a
+shortcut every 8 u. Three shortfalls the review of r3s14 (round 4) found, none
+worse than main, which took all these lines:
+- **Height.** Each point takes its height from the straight line between the
+  shortcut's ends. Over a flat and then a stair that is more than a step off
+  the real floor, both points read "no place", which passes as a strip
+  narrower than the margin: a line 6 u from a post on a flat floor is refused,
+  the same line ending 228 u up a stair beyond the post is taken. Next step:
+  the points' height from the floor the line walks (the cell `WalkableLine`
+  is in at that sample).
+- **A shallow exit from a wall.** The first 12 u are forgiven, so a line
+  leaving an edge cell's centre at under about 14 degrees still fails its first
+  sample, and the furthest collinear corner down the wall is taken instead:
+  the ai-world golden's route is (648 248) (648 56) (700 40), 246 u, against
+  main's (648 248) (700 40), 214 u, 192 u of it on the edge cells' centre line.
+  Next step: a rule for a line leaving a wall (forgive the samples while the
+  line's distance from the wall grows).
+- **The exact 12 u boundary.** `NavGraph.Holds` is half-open, so a line
+  exactly 12 u off a wall passes beside a south or west wall and fails beside
+  a north or east one; and points 8 u apart let a wall cell's corner slip
+  between them (the nearest line taken past a one-cell post was 8.2 u off it,
+  over 3,630 simulated lines). Next step: ask the points 12 u + a hair out,
+  and 4 u apart near a wall's corner, or measure the distance to the nearest
+  non-place cell instead of sampling.
+Owner: src/ai/core/Nav/PathSmoother.cs.
+
+## AiNavRoomsTests' teardown races the nav cache writer (2026-11-27)
+
+`AiNavRoomsTests.Dispose` (`src/ai/tests/ServerNav/AiNavRoomsTests.cs:61`)
+calls `Directory.Delete(_dir, recursive: true)` after `AiNav.OnShutdown`, and
+once in four full `make ai-test` runs (lane r3s14, 2026-11-27) it threw
+`IOException: Directory not empty`: a writer was still putting the cache under
+`maps/ai-nav`. `OnShutdown` joins the room job with a timeout
+(`StopRoomJob`, `BuildStopSeconds`) and does not wait for that write. Next
+step: find the writer the shutdown leaves running and join it there (not a
+retry in the test). Owner: src/ai/server/Nav.
 
 ## A first spawn into a class may read the eye height before the class (2026-11-22)
 

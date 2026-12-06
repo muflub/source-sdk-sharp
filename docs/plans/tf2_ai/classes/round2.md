@@ -334,7 +334,7 @@ as batch 11 (`597fd806a`, 120 commits). Open after it:
   stands short of goal 3 / 136 s -> 0 in six runs). Wave 3 (r3s14): the hot spots were walls 24 u from the cells' line,
   which hold a body at their centres with no room to spare (the spawn exits' jambs, the up doors' frames, the block by
   the red bridge end, the clip in blue's upper hall): a path now moves a portal end with no place beyond it in by
-  `PathSmoother.WallMargin` (12 u), at most to the portal's middle (on 16 u cells: to the edge cells' centre line). At b8eb62b527, six interleaved pairs: stuck lines 351 -> 337 (the upper halls 61 -> 29), first capture 154 -> 136 s.
+  `PathSmoother.WallMargin` (12 u): the whole 12 u when the portal's other end is open (on 16 u cells, 4 u past the edge cells' centres), and to the portal's middle when both ends are walled (a one-cell strip's centre line). At b8eb62b527, six interleaved pairs: stuck lines 351 -> 337 (the upper halls 61 -> 29), first capture 154 -> 136 s.
   Open: the block by the red bridge end is in the nav at z 53.3 on one 16 u row where its top is 64 over y 796..880
   (map-tools' nav3d), so its stuck lines stay.
 - **Grenades:** the Scout bot never throws the Flying Guillotine, so no live cleaver hit is shown; the generic
