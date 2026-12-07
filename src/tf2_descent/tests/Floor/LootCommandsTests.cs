@@ -93,7 +93,7 @@ public sealed class LootCommandsTests
         await Task.Yield();
 
         var hero = k.Rig.Memory.Find(keys.Of(SlotA)!)!;
-        Assert.Equal(-1, LootRig.Rules.Inventory.FreeSlot(hero.Inventory, hero.Sheet));
+        Assert.Equal(-1, LootRig.Rules.Inventory.BackpackGrid(hero.Inventory, hero.Sheet).FirstFit(LootRig.Rules.Inventory.SizeOf("shovel")));
         Assert.True(hero.Inventory.Backpack.Count > 3, "the stimulus: the fill gave more than the starting kit");
         Assert.Contains("(full)", Lines(k.Rig));
     }

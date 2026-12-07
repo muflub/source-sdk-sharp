@@ -184,7 +184,7 @@ public sealed class OwnerItemSender(
     private void SendState(HeroComponent hero, LedgerHero held, Sent sent, bool always)
     {
         long australium = held.Inventory.Australium;
-        int capacity = hero.Sheet is { } sheet ? rules.Inventory.BackpackSlots(sheet) : rules.Inventory.BackpackSlots(held.Sheet);
+        int capacity = hero.Sheet is { } sheet ? rules.Inventory.BackpackCells(sheet) : rules.Inventory.BackpackCells(held.Sheet);
         if (!always && australium == sent.Australium && capacity == sent.Capacity)
             return;
         sent.Australium = australium;

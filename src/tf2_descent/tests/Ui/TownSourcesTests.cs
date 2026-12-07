@@ -88,7 +88,7 @@ public sealed class TownSourcesTests
         town.OnTownWindow(Window(TownScreen.Vendor));
         Wares(town, TownList.Stock, (11, "rocket_launcher", 400), (12, "shotgun", 900));
         Wares(town, TownList.BuyBack, (13, "cap", 30));
-        var vendor = new Src.VendorSource(town, items, new Src.ItemViewNames(Content), new Src.VendorPicks(town, new Lines()));
+        var vendor = new Src.VendorSource(town, items, new Src.ItemViewNames(Content), new Src.VendorPicks(town, new Lines()), Content);
 
         Assert.Equal(DescentVendorKind.Weapons, vendor.Kind);
         Assert.Equal("#Descent_Vendor_Hale", vendor.VendorNameToken);
@@ -109,7 +109,7 @@ public sealed class TownSourcesTests
         var town = new TownCache(Content);
         town.OnTownWindow(Window(TownScreen.Stash));
         Wares(town, TownList.Stock, (11, "rocket_launcher", 400));
-        var vendor = new Src.VendorSource(town, new FakeItems(), new Src.ItemViewNames(Content), new Src.VendorPicks(town, new Lines()));
+        var vendor = new Src.VendorSource(town, new FakeItems(), new Src.ItemViewNames(Content), new Src.VendorPicks(town, new Lines()), Content);
 
         Assert.Equal(0, vendor.BuyCount);
         Assert.Equal("", vendor.VendorNameToken);
@@ -147,7 +147,7 @@ public sealed class TownSourcesTests
         town.OnTownWindow(Window(TownScreen.Vendor, TownStance.Repair, repairAll: 77));
         town.OnTownQuotes(new TownQuotesView(TownQuoteKind.Repair, 0, 2, [5, 6], [30, 47]));
         var picks = new Src.VendorPicks(town, new Lines());
-        var vendor = new Src.VendorSource(town, items, new Src.ItemViewNames(Content), picks);
+        var vendor = new Src.VendorSource(town, items, new Src.ItemViewNames(Content), picks, Content);
 
         Assert.Equal(30, vendor.ServiceFee);       // nothing picked: the first quoted
         picks.PickService(4);
@@ -169,7 +169,9 @@ public sealed class TownSourcesTests
         var clock = new Clock();
         var pointer = new Src.WarePointer(clock);
         var hover = new Src.VendorHoverSource(pointer, town, items, new Src.ItemViewNames(Content), Content);
-        var hint = new Src.HintTipSource(new Src.SheetHoverSource(new Src.SheetPointer(clock), new NoNumbers(), Content, null!),
+        var noPlan = new Src.SheetPlan(new NoHeroes(), new NoNumbers(), Content, new Lines());
+        var noPreview = new Src.SheetPreviewSource(noPlan, Content, new Src.SheetPreviewCache(new Lines(), Content, new NoNumbers(), items, clock));
+        var hint = new Src.HintTipSource(new Src.SheetHoverSource(new Src.SheetPointer(clock), new NoNumbers(), Content, null!, noPreview),
                                          new Src.SkillHoverSource(new Src.SkillPointer(clock), new NoRanks(), Content), hover);
         Assert.False(hint.Active);
 
@@ -230,9 +232,9 @@ public sealed class TownSourcesTests
         items.Held.Add(Item(5, ItemContainer.Stash, 2, "cap"));
         items.Held.Add(Item(6, ItemContainer.Backpack, 0, "shotgun"));
         town.OnTownWindow(Window(TownScreen.Stash, stash: 36, rank: 1));
-        var stash = new Src.StashSource(town, items, new Src.ItemViewNames(Content));
+        var stash = new Src.StashSource(town, items, new Src.ItemViewNames(Content), Content);
 
-        Assert.Equal(1, stash.CellCount);
+        Assert.Equal(1, stash.ItemCount);
         Assert.Equal(36, stash.Capacity);
         Assert.Equal(1, stash.StoragePlanRankShown);
         Assert.NotNull(stash.Cell(2));

@@ -14,6 +14,9 @@ public interface IUiClientEvents
 
     /// <summary>A viewport panel shown or hidden; true when the UI took it (the stock panel then never sees it).</summary>
     bool ViewportPanel(string name, bool show);
+
+    /// <summary>An Escape press, asked before the engine toggles its GameUI (IBaseClientDLL::HandleUiToggle): true when the UI spent it, and the GameUI stays as it is.</summary>
+    bool UiToggle();
 }
 
 /// <summary>The engine's ICenterPrint (VCENTERPRINT002), as the client's shell forwards it.</summary>
@@ -118,6 +121,12 @@ public sealed class UiClientBinding(Crossings crossings, Func<IUiClientEvents?> 
     {
         crossings.Count(CrossingOp.ClientUiVoiceToggleBlocked);
         mutes?.Invoke()?.ToggleBlocked(a0);
+    }
+
+    public int UiToggle()
+    {
+        crossings.Count(CrossingOp.ClientUiToggle);
+        return target()?.UiToggle() == true ? 1 : 0;
     }
 
     /// <summary>No decision: the shell asks the HUD elements, then lets the engine run the binding.</summary>

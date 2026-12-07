@@ -62,7 +62,7 @@ public sealed class VendorPicks(ITownView town, IDescentCommandLine line) : IDes
 /// the item the window picked (or the first it would act on) and the Engineer's repair-all.
 /// </summary>
 [SideService(Side.Client, As = [typeof(IDescentVendor)])]
-public sealed class VendorSource(ITownView town, IItemViews items, ItemViewNames names, VendorPicks picks) : IDescentVendor
+public sealed class VendorSource(ITownView town, IItemViews items, ItemViewNames names, VendorPicks picks, DescentCatalog catalog) : IDescentVendor
 {
     private TownWindowView? Window => town.Window is { Screen: TownScreen.Vendor } w && !town.ContentMismatch ? w : null;
 
@@ -87,8 +87,11 @@ public sealed class VendorSource(ITownView town, IItemViews items, ItemViewNames
         var wares = town.List(list);
         if (Window is null || i < 0 || i >= wares.Count || wares[i] is not { } w)
             return default;
-        return new DescentWare(names.View(w.Item), w.Price, items.Australium >= w.Price);
+        var size = catalog.SizeOf(w.Item.Base);
+        return new DescentWare(names.View(w.Item), w.Price, items.Australium >= w.Price, w.Item.Slot, size.W, size.H);
     }
+
+    public int WareColumns => catalog.VendorColumns;
 
     /// <summary>The quote kind the window's stance answers with; null for a shop.</summary>
     private TownQuoteKind? Quotes => Window?.Stance switch
@@ -259,42 +262,32 @@ public sealed class VendorHoverSource(WarePointer pointer, ITownView town, IItem
 //-----------------------------------------------------------------------------
 
 /// <summary>
-/// The stash locker (<see cref="IDescentStash"/>): the owner's stash items by cell (the item
-/// views carry them), the capacity and the Storage Plan rank the server opened the locker with,
-/// and the withdraw-only tail past it.
+/// The stash locker (<see cref="IDescentStash"/>): the owner's stash items at the cells the server
+/// keyed them by, each its size's cells (the item views carry them), the grid's width
+/// (inventory.json), the capacity and the Storage Plan rank the server opened the locker with,
+/// and what is withdraw-only.
 /// </summary>
 [SideService(Side.Client, As = [typeof(IDescentStash)])]
-public sealed class StashSource(ITownView town, IItemViews items, ItemViewNames names) : IDescentStash
+public sealed class StashSource(ITownView town, IItemViews items, ItemViewNames names, DescentCatalog catalog) : IDescentStash
 {
-    public int CellCount
-    {
-        get
-        {
-            if (items.ContentMismatch)
-                return 0;
-            int n = 0;
-            foreach (var item in items.Items)
-                if (item.Container == ItemContainer.Stash)
-                    n++;
-            return n;
-        }
-    }
+    private readonly GridItems _grid = new(items, names, catalog, ItemContainer.Stash);
+
+    public int Columns => catalog.StashColumns;
 
     public int Capacity => town.Window?.StashCapacity ?? 0;
 
-    public bool Overflow
-    {
-        get
-        {
-            foreach (var item in items.Items)
-                if (item.Container == ItemContainer.Stash && item.Slot >= Capacity)
-                    return true;
-            return false;
-        }
-    }
+    public int ItemCount => _grid.Of(Capacity, Columns).Count;
 
-    public DescentItemView? Cell(int i) =>
-        items.ContentMismatch ? null : items.In(ItemContainer.Stash, i) is { } item ? names.View(item) : null;
+    public DescentGridItem Item(int i) => _grid.Of(Capacity, Columns)[i];
+
+    public int UsedCells => _grid.Used(Capacity, Columns);
+
+    public int KeySpan => _grid.Span(Capacity, Columns);
+
+    public bool Overflow => _grid.Overflow(Capacity, Columns);
+
+    public DescentItemView? Cell(int key) =>
+        items.ContentMismatch ? null : items.In(ItemContainer.Stash, key) is { } item ? names.View(item) : null;
 
     public int StoragePlanRankShown => town.Window?.StorageRank ?? 0;
 }

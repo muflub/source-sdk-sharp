@@ -115,7 +115,8 @@ public sealed class HeroSourcesTests
     }
 
     private sealed record Sheets(Src.SheetSource Sheet, Src.SheetActions Actions, Src.SheetHoverSource Hover, Lines Lines,
-                                 Clock Clock, FakeItems Items);
+                                 Clock Clock, FakeItems Items, Src.SheetPreviewCache Previews, Src.SheetPreviewSource Preview,
+                                 Numbers Numbers);
 
     private static Sheets SheetWindow(HeroState? hero = null, SheetNumbersView? numbers = null)
     {
@@ -127,7 +128,10 @@ public sealed class HeroSourcesTests
         var plan = new Src.SheetPlan(heroes, n, Content, lines);
         var sheet = new Src.SheetSource(heroes, Engine(), new Names(), n, items, Content, plan);
         var pointer = new Src.SheetPointer(clock);
-        return new Sheets(sheet, new Src.SheetActions(plan, pointer), new Src.SheetHoverSource(pointer, n, Content, sheet), lines, clock, items);
+        var previews = new Src.SheetPreviewCache(lines, Content, n, items, clock);
+        var preview = new Src.SheetPreviewSource(plan, Content, previews);
+        return new Sheets(sheet, new Src.SheetActions(plan, pointer), new Src.SheetHoverSource(pointer, n, Content, sheet, preview),
+                          lines, clock, items, previews, preview, n);
     }
 
     //-------------------------------------------------------------------------
@@ -308,14 +312,38 @@ public sealed class HeroSourcesTests
     [Fact]
     public void The_backpack_is_its_items_by_cell_with_the_servers_capacity()
     {
-        var items = new FakeItems { BackpackCapacity = 12 };
+        var items = new FakeItems { BackpackCapacity = 80 };
         items.Held.Add(Item(1, ItemContainer.Backpack, 3, "shotgun"));
         items.Held.Add(Item(2, ItemContainer.Belt, 0, "health_small"));
-        var bag = new Src.BackpackSource(items, Names2);
+        var bag = new Src.BackpackSource(items, Names2, Content);
 
-        Assert.Equal((1, 12, false), (bag.CellCount, bag.Capacity, bag.Overflow));
+        Assert.Equal((1, 80, false), (bag.ItemCount, bag.Capacity, bag.Overflow));
         Assert.Equal("Shotgun", bag.Cell(3)!.Value.BaseName);
         Assert.Null(bag.Cell(0));
+    }
+
+    [Fact]
+    public void A_backpack_item_spans_its_bases_size_from_its_key()
+    {
+        var items = new FakeItems { BackpackCapacity = 80 };
+        items.Held.Add(Item(1, ItemContainer.Backpack, 13, "rocket_launcher"));
+        var bag = new Src.BackpackSource(items, Names2, Content);
+
+        var it = bag.Item(0);
+        Assert.Equal((13, 2, 4, false), (it.Key, it.Width, it.Height, it.WithdrawOnly));
+        Assert.Equal((Content.BackpackColumns, 8, 80), (bag.Columns, bag.UsedCells, bag.KeySpan));
+    }
+
+    [Fact]
+    public void A_backpack_item_reaching_past_the_last_row_reads_withdraw_only()
+    {
+        var items = new FakeItems { BackpackCapacity = 80 };
+        items.Held.Add(Item(1, ItemContainer.Backpack, 60, "rocket_launcher"));   // rows 6..9 of 8
+        var bag = new Src.BackpackSource(items, Names2, Content);
+
+        Assert.True(bag.Item(0).WithdrawOnly);
+        Assert.True(bag.Overflow);
+        Assert.Equal(0, bag.UsedCells);
     }
 
     [Fact]
@@ -324,7 +352,9 @@ public sealed class HeroSourcesTests
         var items = new FakeItems { BackpackCapacity = 12 };
         items.Held.Add(Item(1, ItemContainer.Backpack, 14, "shotgun"));
 
-        Assert.True(new Src.BackpackSource(items, Names2).Overflow);
+        var bag = new Src.BackpackSource(items, Names2, Content);
+        Assert.True(bag.Overflow);
+        Assert.Equal(15, bag.KeySpan);
     }
 
     [Fact]
@@ -504,8 +534,8 @@ public sealed class HeroSourcesTests
         var items = new FakeItems { ContentMismatch = true };
         items.Held.Add(Item(1, ItemContainer.Backpack, 0, "shotgun"));
 
-        Assert.Equal(0, new Src.BackpackSource(items, Names2).CellCount);
-        Assert.Null(new Src.BackpackSource(items, Names2).Cell(0));
+        Assert.Equal(0, new Src.BackpackSource(items, Names2, Content).ItemCount);
+        Assert.Null(new Src.BackpackSource(items, Names2, Content).Cell(0));
     }
 
     //-------------------------------------------------------------------------

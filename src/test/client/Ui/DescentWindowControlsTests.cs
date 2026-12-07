@@ -40,11 +40,11 @@ public class DescentWindowControlsTests
         var screen = InventoryScreen(out var actions, out _);
         screen.SetMode(Inventory.CellMode.Move);
 
-        screen.OnCell(1);
-        Assert.Equal(1, screen.Picked);
+        screen.OnCell(2);   // the Bottle's key: the first fit beside the 2x3 Shotgun and Medigun
+        Assert.Equal(2, screen.Picked);
         screen.OnCell(9);
 
-        Assert.Equal((1, 9), (actions.LastFrom, actions.LastTo));
+        Assert.Equal((2, 9), (actions.LastFrom, actions.LastTo));
         Assert.Equal(-1, screen.Picked);
         Assert.Equal(-1, actions.LastUse);
     }
@@ -55,10 +55,10 @@ public class DescentWindowControlsTests
         var screen = InventoryScreen(out var actions, out _);
         screen.SetMode(Inventory.CellMode.Move);
 
-        screen.OnCell(1);
+        screen.OnCell(2);
         screen.OnBeltSlot(3);
 
-        Assert.Equal((1, 3), (actions.LastFrom, actions.LastToBelt));
+        Assert.Equal((2, 3), (actions.LastFrom, actions.LastToBelt));
         Assert.Equal(-1, screen.Picked);
     }
 

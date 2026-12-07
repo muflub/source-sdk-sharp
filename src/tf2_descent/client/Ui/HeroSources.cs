@@ -181,11 +181,12 @@ public sealed class SheetActions(SheetPlan plan, SheetPointer pointer) : IDescen
 /// plate, what it is and its value.
 /// </summary>
 [SideService(Side.Client, As = [typeof(IDescentSheetHover)])]
-public sealed class SheetHoverSource(SheetPointer pointer, IHeroSheetNumbers numbers, DescentCatalog catalog, IDescentSheet sheet)
+public sealed class SheetHoverSource(SheetPointer pointer, IHeroSheetNumbers numbers, DescentCatalog catalog, IDescentSheet sheet,
+                                     SheetPreviewSource preview)
     : IDescentSheetHover
 {
-    private readonly List<(string Token, string Good)> _lines = [];
-    private (int Row, int Other, SheetNumbersView? Sheet) _built = (-2, -2, null);
+    private readonly List<(string Token, string Good, bool Worse)> _lines = [];
+    private (int Row, int Other, SheetNumbersView? Sheet, SheetPreviewView? Preview) _built = (-2, -2, null, null);
 
     public int HoverAttribute => pointer.Active && pointer.Row >= 0 && pointer.Row < catalog.Attributes.Count ? pointer.Row : -1;
 
@@ -216,7 +217,7 @@ public sealed class SheetHoverSource(SheetPointer pointer, IHeroSheetNumbers num
 
     public string LineGood(int i) => i >= 0 && i < Lines().Count ? Lines()[i].Good : "";
 
-    public bool LineGoodNegative(int i) => LineGood(i).StartsWith('-');
+    public bool LineGoodNegative(int i) => i >= 0 && i < Lines().Count && Lines()[i].Worse;
 
     public string ValueToken(int i) => "";
 
@@ -231,10 +232,16 @@ public sealed class SheetHoverSource(SheetPointer pointer, IHeroSheetNumbers num
 
     public bool ValueGood(int i) => false;
 
-    /// <summary>The hint's lines, built again only when the subject or the numbers change.</summary>
-    private List<(string Token, string Good)> Lines()
+    /// <summary>
+    /// The hint's lines, built again only when the subject, the numbers or the staged plan's
+    /// preview change. With points staged and the server's preview in, a stat the plan moves
+    /// reads its total now and after the whole plan ("+20 → +30"), red when worse; a stat it
+    /// leaves reads what one point gives, as with nothing staged.
+    /// </summary>
+    private List<(string Token, string Good, bool Worse)> Lines()
     {
-        var key = (pointer.Active ? pointer.Row : -1, pointer.Active ? pointer.Other : -1, numbers.Sheet);
+        var answer = preview.Answer();
+        var key = (pointer.Active ? pointer.Row : -1, pointer.Active ? pointer.Other : -1, numbers.Sheet, answer);
         if (key == _built)
             return _lines;
         _built = key;
@@ -243,11 +250,20 @@ public sealed class SheetHoverSource(SheetPointer pointer, IHeroSheetNumbers num
         {
             var attribute = catalog.Attributes[a];
             foreach (var p in attribute.PerPoint)
-                _lines.Add((DescentCatalog.StatToken(p.Stat), ItemViewNames.Signed(p.Amount)));
-            if (numbers.Sheet is { } n && a < n.LifePerPointTenths.Count && n.LifePerPointTenths[a] != 0)
-                _lines.Add((DescentCatalog.StatToken("max_life"), ItemViewNames.Signed(n.LifePerPointTenths[a] / 10.0)));
-            if (numbers.Sheet is { } m && a < m.ManaPerPointTenths.Count && m.ManaPerPointTenths[a] != 0)
-                _lines.Add((DescentCatalog.StatToken("max_mana"), ItemViewNames.Signed(m.ManaPerPointTenths[a] / 10.0)));
+            {
+                if (preview.Total(p.Stat) is { } t && t.Before != t.After)
+                {
+                    bool better = PreviewNumbers.LowerIsBetter(p.Stat) ? t.After < t.Before : t.After > t.Before;
+                    _lines.Add((DescentCatalog.StatToken(p.Stat), Moved(PreviewNumbers.Signed(t.Before), PreviewNumbers.Signed(t.After)), !better));
+                }
+                else
+                {
+                    string per = ItemViewNames.Signed(p.Amount);
+                    _lines.Add((DescentCatalog.StatToken(p.Stat), per, per.StartsWith('-')));
+                }
+            }
+            Pool(a, life: true);
+            Pool(a, life: false);
         }
         else if (HoverDerived is int d and >= 0)
         {
@@ -258,10 +274,29 @@ public sealed class SheetHoverSource(SheetPointer pointer, IHeroSheetNumbers num
                 2 => "#Descent_Sheet_Armour_Detail",
                 3 => "#Descent_Sheet_Crit_Detail",
                 _ => "#Descent_Sheet_Damage_Detail",
-            }, ""));
+            }, "", false));
         }
         return _lines;
     }
+
+    /// <summary>What a point of attribute <paramref name="a"/> adds to maximum life or mana, or the plan's whole change to it.</summary>
+    private void Pool(int a, bool life)
+    {
+        if (numbers.Sheet is not { } n)
+            return;
+        var tenths = life ? n.LifePerPointTenths : n.ManaPerPointTenths;
+        if (a >= tenths.Count || tenths[a] == 0)
+            return;
+        string token = DescentCatalog.StatToken(life ? "max_life" : "max_mana");
+        if (preview.Pool(life) is { } pool && pool.Before != pool.After)
+            _lines.Add((token, Moved(pool.Before.ToString(CultureInfo.InvariantCulture), pool.After.ToString(CultureInfo.InvariantCulture)),
+                        pool.After < pool.Before));
+        else
+            _lines.Add((token, ItemViewNames.Signed(tenths[a] / 10.0), tenths[a] < 0));
+    }
+
+    /// <summary>A value now and after, as the hint prints a change.</summary>
+    public static string Moved(string before, string after) => before + " → " + after;
 }
 
 //-----------------------------------------------------------------------------
@@ -302,42 +337,31 @@ public sealed class EquipmentSource(IHeroStates heroes, IItemViews items, ItemVi
 }
 
 /// <summary>
-/// The backpack (<see cref="IDescentItemGridSource"/>): the owner's backpack
-/// items by cell, the capacity the server derives, and the withdraw-only tail
-/// when an item sits past it.
+/// The backpack (<see cref="IDescentItemGridSource"/>): the owner's backpack items at the cells
+/// the server keyed them by, each its size's cells wide and tall (the embedded content's), the
+/// grid's width (inventory.json) and the capacity the server derives, and what is withdraw-only.
 /// </summary>
 [SideService(Side.Client, As = [typeof(IDescentItemGridSource)])]
-public sealed class BackpackSource(IItemViews items, ItemViewNames names) : IDescentItemGridSource
+public sealed class BackpackSource(IItemViews items, ItemViewNames names, DescentCatalog catalog) : IDescentItemGridSource
 {
-    public int CellCount
-    {
-        get
-        {
-            if (items.ContentMismatch)
-                return 0;
-            int n = 0;
-            foreach (var item in items.Items)
-                if (item.Container == ItemContainer.Backpack)
-                    n++;
-            return n;
-        }
-    }
+    private readonly GridItems _grid = new(items, names, catalog, ItemContainer.Backpack);
+
+    public int Columns => catalog.BackpackColumns;
 
     public int Capacity => items.BackpackCapacity;
 
-    public bool Overflow
-    {
-        get
-        {
-            foreach (var item in items.Items)
-                if (item.Container == ItemContainer.Backpack && item.Slot >= items.BackpackCapacity)
-                    return true;
-            return false;
-        }
-    }
+    public int ItemCount => _grid.Of(Capacity, Columns).Count;
 
-    public DescentItemView? Cell(int i) =>
-        items.ContentMismatch ? null : items.In(ItemContainer.Backpack, i) is { } item ? names.View(item) : null;
+    public DescentGridItem Item(int i) => _grid.Of(Capacity, Columns)[i];
+
+    public int UsedCells => _grid.Used(Capacity, Columns);
+
+    public int KeySpan => _grid.Span(Capacity, Columns);
+
+    public bool Overflow => _grid.Overflow(Capacity, Columns);
+
+    public DescentItemView? Cell(int key) =>
+        items.ContentMismatch ? null : items.In(ItemContainer.Backpack, key) is { } item ? names.View(item) : null;
 }
 
 /// <summary>
@@ -471,13 +495,25 @@ public sealed class ItemHoverSource(ItemPointer pointer, IItemViews items, ItemV
 /// </summary>
 public static class StashKeys
 {
+    /// <summary>max(the backpack's capacity, its highest key + 1): what the backpack grid's <c>KeySpan</c> says.</summary>
     public static int Span(IItemViews items)
     {
-        int count = 0;
+        int span = items.BackpackCapacity;
         foreach (var item in items.Items)
             if (item.Container == ItemContainer.Backpack)
-                count++;
-        return Math.Max(count, items.BackpackCapacity);
+                span = Math.Max(span, item.Slot + 1);
+        return span;
+    }
+
+    /// <summary>The item an owner screen's key names: a backpack cell, a stash cell past the span, or an equipped slot as <c>-1 - slot</c>.</summary>
+    public static OwnerItemView? ItemAt(IItemViews items, int key)
+    {
+        if (items.ContentMismatch)
+            return null;
+        int span = Span(items);
+        return key >= span ? items.In(ItemContainer.Stash, key - span)
+            : key >= 0 ? items.In(ItemContainer.Backpack, key)
+            : items.In(ItemContainer.Equipped, -1 - key);
     }
 }
 

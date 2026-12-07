@@ -250,6 +250,20 @@ public sealed class TFConVarsTests
         { "tf_tauntcam_dist", TFPlayerClient, StockSide.Client },
         // tf_hud_account.cpp:79, the account panel's switch: USERINFO | ARCHIVE | ARCHIVE_XBOX, no help.
         { "hud_combattext", TFAccount, StockSide.Client },
+        // tf_hud_account.cpp:88-100 and :173-174, the hit sound's (TFHitSounds).
+        { "tf_dingalingaling", TFAccount, StockSide.Client },
+        { "tf_dingaling_volume", TFAccount, StockSide.Client },
+        { "tf_dingaling_pitchmindmg", TFAccount, StockSide.Client },
+        { "tf_dingaling_pitchmaxdmg", TFAccount, StockSide.Client },
+        { "tf_dingaling_pitch_override", TFAccount, StockSide.Client },
+        { "tf_dingalingaling_lasthit", TFAccount, StockSide.Client },
+        { "tf_dingaling_lasthit_volume", TFAccount, StockSide.Client },
+        { "tf_dingaling_lasthit_pitchmindmg", TFAccount, StockSide.Client },
+        { "tf_dingaling_lasthit_pitchmaxdmg", TFAccount, StockSide.Client },
+        { "tf_dingaling_lasthit_pitch_override", TFAccount, StockSide.Client },
+        { "tf_dingalingaling_repeat_delay", TFAccount, StockSide.Client },
+        { "tf_dingalingaling_effect", TFAccount, StockSide.Client },
+        { "tf_dingalingaling_last_effect", TFAccount, StockSide.Client },
         // tf_hud_notification_panel.cpp:29, the notification banner's duration (stage 2.5): no flags.
         { "tf_hud_notification_duration", TFNotification, StockSide.Client },
         // tf_weapon_grenade_pipebomb.cpp:949-953, inside the #ifdef GAME_DLL block.
@@ -563,9 +577,9 @@ public sealed class TFConVarsTests
         if (args.Count >= 8 && (args[4] == "true" || args[4] == "false"))
         {
             if (args[4] == "true")
-                min = Number(args[5]);
+                min = Number(args[5], text);
             if (args[6] == "true")
-                max = Number(args[7]);
+                max = Number(args[7], text);
         }
 
         return (new Stock(CString(args[0]), CString(args[1]), flags, help, min, max), at);
@@ -665,11 +679,21 @@ public sealed class TFConVarsTests
         return sb.ToString();
     }
 
-    private static float Number(string text)
+    private static float Number(string text, string file)
     {
         string atom = text.TrimEnd('f');
         if (float.TryParse(atom, NumberStyles.Float, CultureInfo.InvariantCulture, out float value))
             return value;
+        // A table's last index, ARRAYSIZE( g_HitSounds )-1 closing
+        // tf_dingalingaling_effect (tf_hud_account.cpp:173): the file's own
+        // table, its entries counted.
+        Match size = Regex.Match(atom, @"^ARRAYSIZE\(\s*(\w+)\s*\)\s*-\s*1$");
+        if (size.Success)
+        {
+            Match table = Regex.Match(file, @"\b" + Regex.Escape(size.Groups[1].Value) + @"\[\]\s*=\s*\{(?<body>[^}]*)\};");
+            Assert.True(table.Success, $"'{text}' names a table the file does not hold");
+            return Regex.Matches(table.Groups["body"].Value, @"\w+\s*\(").Count - 1;
+        }
         // A named bound, such as MAX_FOV (shareddefs.h:274) closing fov_desired
         // (clientmode_tf.cpp:114): read the define, not a table copied by hand.
         Match define = Regex.Match(ValveSdk.Read(SharedDefs), @"(?m)^#define\s+" + Regex.Escape(atom) + @"\s+([\d.]+)\s");

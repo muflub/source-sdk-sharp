@@ -7,6 +7,7 @@ using SourceSharp.Host.Contracts;
 using TF2.Descent.Rules;
 using TF2.Descent.Rules.Hero;
 using TF2.Descent.Rules.Sheets;
+using TF2.Descent.Server.Save;
 
 namespace TF2.Descent.Server.Hero;
 
@@ -27,18 +28,22 @@ public sealed record HeroCheckpoint(string SteamId, SheetCheckpoint Payload, Che
 /// hands it over when the join answers (<see cref="Leased"/>), keyed as it keys
 /// its entries, by the host's SteamID; every checkpoint it sends carries the
 /// sheet as it is now and drains the evidence (<see cref="TakeCheckpoint"/>).</item>
-/// <item>UNHOSTED (E8), a hero's sheet is a new character of the default
-/// class, made the first time it is asked for and held in memory for the
-/// process: it outlives a respawn, a level change and a reconnect. It is keyed
-/// by the engine's SteamID, or by the slot when the engine reports none.</item>
+/// <item>UNHOSTED (E8), a hero's sheet is the one his local save kept
+/// (<see cref="IHeroSaves"/>, the user's ruling 2026-12-06), else a new
+/// character of the default class, made the first time it is asked for and
+/// held in memory for the process: it outlives a respawn, a level change and a
+/// reconnect. It is keyed by the engine's SteamID, or by the slot when the
+/// engine reports none.</item>
 /// </list>
 ///
 /// Every change goes through <see cref="Apply"/>, which runs the rules' audit
 /// and refuses (and logs) a sheet that play could not have reached.
 /// </summary>
 [SideService(Side.Server)]
-public sealed class HeroSheets(TF2DescentRules rules, HostService host, IConnectedClients clients, ILog log)
+public sealed class HeroSheets(TF2DescentRules rules, HostService host, IConnectedClients clients, ILog log, IHeroSaves? saves = null)
 {
+    private readonly IHeroSaves _saves = saves ?? new NoHeroSaves();
+
     /// <summary>The class an unhosted hero starts as (PlayerService.NewCharacterClass's, hosted).</summary>
     public const string NewHeroClass = "soldier";
 
@@ -59,6 +64,9 @@ public sealed class HeroSheets(TF2DescentRules rules, HostService host, IConnect
     private readonly Dictionary<int, string> _hosted = new();
 
     private bool Hosted => host.Mode == HostingMode.Hosted;
+
+    /// <summary>Counts the changes to any sheet held here (a new one, a loaded one, an applied change): what the unhosted save watches.</summary>
+    public long Revision { get; private set; }
 
     /// <summary>The rules every sheet here is read and checked by.</summary>
     public TF2DescentRules Rules => rules;
@@ -101,6 +109,15 @@ public sealed class HeroSheets(TF2DescentRules rules, HostService host, IConnect
         if (Hosted)
             return null;
 
+        Revision++;
+        if (Items.HeroKeys.Unhosted(clients, entIndex) is { } saveKey && _saves.Saved(saveKey) is { } saved)
+        {
+            held = new Held(saved.Sheet);
+            _byKey[key] = held;
+            log.Msg($"[TF2Descent/Hero] {key} is the saved level {saved.Sheet.Level} {saved.Sheet.ClassId} (unhosted)\n");
+            return held;
+        }
+
         var sheet = rules.SheetCodec.Read(rules.NewCharacter(NewHeroClass, "hero-" + key, hardcore: false));
         held = new Held(sheet);
         _byKey[key] = held;
@@ -127,6 +144,7 @@ public sealed class HeroSheets(TF2DescentRules rules, HostService host, IConnect
         }
 
         held.Sheet = after;
+        Revision++;
         return audit;
     }
 

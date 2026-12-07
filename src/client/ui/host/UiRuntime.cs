@@ -281,6 +281,13 @@ public sealed class UiHost : IUiRuntime, IGameUiNavigation
     {
         Inputs++;
         var e = new UiInputEvent((UiInputKind)kind, x, y, code, (char)character, delta);
+        // The engine asked UiToggle about this press first and it was spent there
+        // (a window closed): the panel's copy of it closes nothing more.
+        if (_escapeSpent && e.Kind == UiInputKind.Key && (UiKey)code == UiKey.Escape)
+        {
+            _escapeSpent = false;
+            return;
+        }
         // The console's Tab completes: it does not walk the window's focus to a button.
         bool consoleTab = e.Kind == UiInputKind.Key && (UiKey)code == UiKey.Tab && Windows.Top == ConsoleScreen
                           && _menu.IsOpen(ConsoleScreen) && !_menu.IsHeld(ConsoleScreen);
@@ -352,13 +359,60 @@ public sealed class UiHost : IUiRuntime, IGameUiNavigation
         if (!ClaimEscape() || BackOutOfRadial())
             return;
 
-        var teamScreen = _claims.TryGetValue("team", out var team) ? team : "teammenu";
-        var infoScreen = _claims.TryGetValue("info", out var info) ? info : "motd";
-        if (_menu.IsOpen(teamScreen)) Close(teamScreen);
-        else if (_menu.IsOpen(infoScreen)) Close(infoScreen);
+        if (!CloseTopScreen() && _menu.Has(MainMenuScreen))
+            Open(MainMenuScreen);   // like Restore's skip: no screen, no decision
+    }
+
+    /// <summary>Whether this press was spent by <see cref="UiToggle"/>, so the
+    /// panel's copy of the same press is not decided again.</summary>
+    private bool _escapeSpent;
+
+    /// <summary>
+    /// The engine's Escape decision (IBaseClientDLL::HandleUiToggle, asked by
+    /// CEngineVGui::Key_Event before it toggles its GameUI, whether or not the
+    /// menu holds the keyboard): true keeps the GameUI where it is. With a
+    /// screen up (the team or info screen, a window, the radial menu) the press
+    /// closes the top one and the main menu stays shut, one press each, so a
+    /// vendor's window closes before the main menu shows; with nothing up the
+    /// engine toggles its GameUI and the pause menu comes with it. An open
+    /// dropdown keeps the press for its list (the panel's Escape closes it).
+    /// The chat line is left to the engine as before.
+    /// </summary>
+    public bool UiToggle()
+    {
+        _escapeSpent = false;
+        if (_gameUiUp || (_menus.Chat is not null && _menu.IsOpen("chatinput")))
+            return false;
+        if (_menu.Context.PopupHoldsKeys)
+            return true;
+        bool radial = _menus.RadialSource is { Showing: true };
+        if (!radial && !HasTopScreen())
+            return false;
+        if (ClaimEscape() && !BackOutOfRadial())
+            CloseTopScreen();
+        _escapeSpent = true;
+        return true;
+    }
+
+    private string TeamScreen => _claims.TryGetValue("team", out var team) ? team : "teammenu";
+
+    private string InfoScreen => _claims.TryGetValue("info", out var info) ? info : "motd";
+
+    /// <summary>Whether Escape has a screen to close before the pause menu: the
+    /// team screen, the info screen, the top window, or a main menu up without the GameUI.</summary>
+    private bool HasTopScreen()
+        => _menu.IsOpen(TeamScreen) || _menu.IsOpen(InfoScreen)
+           || (Windows.Top is { } top && _menu.IsOpen(top)) || _menu.IsOpen(MainMenuScreen);
+
+    /// <summary>Closes what <see cref="HasTopScreen"/> found, the first in its order; false with none.</summary>
+    private bool CloseTopScreen()
+    {
+        if (_menu.IsOpen(TeamScreen)) Close(TeamScreen);
+        else if (_menu.IsOpen(InfoScreen)) Close(InfoScreen);
         else if (Windows.Top is { } top && _menu.IsOpen(top)) Close(top);
         else if (_menu.IsOpen(MainMenuScreen)) Close(MainMenuScreen);
-        else if (_menu.Has(MainMenuScreen)) Open(MainMenuScreen);   // like Restore's skip: no screen, no decision
+        else return false;
+        return true;
     }
 
     private bool BackOutOfRadial()

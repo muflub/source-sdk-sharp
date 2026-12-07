@@ -715,6 +715,7 @@ struct SSManagedUiClientTable
 						int32_t bConsoleVisible, int32_t nMaxClients);
 	int32_t (*VoiceIsBlocked)(IManagedUiClient* self, int32_t nClient);
 	void (*VoiceToggleBlocked)(IManagedUiClient* self, int32_t nClient);
+	int32_t (*UiToggle)(IManagedUiClient* self);
 };
 
 class IManagedUiClient : public IManagedObject
@@ -759,16 +760,18 @@ public:
 
 	void VoiceToggleBlocked(int32_t nClient) { Table()->VoiceToggleBlocked(this, nClient); }
 
+	int32_t UiToggle() { return Table()->UiToggle(this); }
+
 private:
 	const SSManagedUiClientTable* Table() const { return static_cast<const SSManagedUiClientTable*>(m_pTable); }
 };
 
 static const uint32_t kIManagedUiClientSlotHashes[] = {
 	0x07e0f4c4, 0x0d54c15e, 0x4811e619, 0xf8c42a8c, 0x7537936b, 0x3169518e, 0x7d96ef98,
-	0x07e0f4c4, 0x7fb639b8, 0x7fb639b8, 0x82b96131, 0xa45f061a, 0xc83e311d,
+	0x07e0f4c4, 0x7fb639b8, 0x7fb639b8, 0x82b96131, 0xa45f061a, 0xc83e311d, 0x9d8d9245,
 };
-static const int32_t kIManagedUiClientSlotCount = 13;
-static_assert(sizeof(SSManagedUiClientTable) == 13 * sizeof(void*), "SSManagedUiClientTable is one pointer per slot");
+static const int32_t kIManagedUiClientSlotCount = 14;
+static_assert(sizeof(SSManagedUiClientTable) == 14 * sizeof(void*), "SSManagedUiClientTable is one pointer per slot");
 
 class IManagedWorldTextClient;
 

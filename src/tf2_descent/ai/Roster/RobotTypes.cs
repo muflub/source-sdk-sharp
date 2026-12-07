@@ -113,7 +113,7 @@ public interface IHeroSight
     /// <summary>
     /// Whether a hero's line is known to reach <paramref name="point"/>: as <see cref="CanSee"/>, but
     /// false where the caller could not look this tick (its trace budget spent), never a guess of
-    /// "seen". The far simulation's sight asks it (L27: a far robot sees a hero who could see it).
+    /// "seen". The far simulation's sight asks it (L28: a far robot sees a hero who could see it).
     /// </summary>
     bool LooksAt(AiVector point);
 }

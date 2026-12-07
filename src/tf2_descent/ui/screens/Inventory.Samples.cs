@@ -42,6 +42,84 @@ public static class InventorySamples
         return screen;
     }
 
+    /// <summary>The Shotgun picked up and the pointer on free cells to the right: its 2x3
+    /// footprint previewed there in the accent (it fits).</summary>
+    [UiSample("move-preview-fits")]
+    private static UiScreen MovePreviewFits(UiSampleServices s) => Previewing(s, 47);
+
+    /// <summary>The Shotgun picked up and the pointer over the Medigun and the Bottle: the
+    /// footprint in danger (two items under it: the server would refuse).</summary>
+    [UiSample("move-preview-refused")]
+    private static UiScreen MovePreviewRefused(UiSampleServices s) => Previewing(s, 2);
+
+    private static UiScreen Previewing(UiSampleServices s, int cell)
+    {
+        var grid = new ItemGrid();
+        grid.Point(cell);
+        s.Add(grid);
+        var screen = (Inventory)Build(s, new FakeInvEquip(), new FakeInvBackpack(), new FakeInvHover(), new FakeInvPurse(),
+                                      new FakeInvBelt(), new FakeInvActions());
+        screen.SetMode(Inventory.CellMode.Move);
+        screen.OnCell(0);
+        return screen;
+    }
+
+    /// <summary>A bag with nothing in it: the whole grid of empty wells.</summary>
+    [UiSample("empty-bag")]
+    private static UiScreen EmptyBag(UiSampleServices s) => Build(s,
+        new FakeInvEquip(), new FakeInvBackpack { Items = [] }, new FakeInvHover(), new FakeInvPurse(), new FakeInvBelt(), new FakeInvActions());
+
+    /// <summary>A bag packed to the brim at rank 0 (10 x 8): launchers, rifles, armour and
+    /// potions, each over its size's cells, packed at the first fit.</summary>
+    [UiSample("full-bag")]
+    private static UiScreen FullBag(UiSampleServices s) => Build(s,
+        new FakeInvEquip(), Brim(), new FakeInvHover(), new FakeInvPurse(), new FakeInvBelt(), new FakeInvActions());
+
+    /// <summary>Big items at the grid's edges: launchers in the bottom-right and bottom-left corners and
+    /// between, a body armour along the top edge, a trinket in the top-right cell.</summary>
+    [UiSample("big-at-edges")]
+    private static UiScreen BigAtEdges(UiSampleServices s) => Build(s,
+        new FakeInvEquip(),
+        new FakeInvBackpack
+        {
+            Items =
+            [
+                Item("Rocket Launcher", DescentRarity.Vintage, 8, true, 40, 60, 1),
+                Item("Sniper Rifle", DescentRarity.Strange, 12, true, 30, 40, 2),
+                Item("Minigun", DescentRarity.Stock, 5, true, 50, 60),
+                Item("Dog Tags", DescentRarity.Stock, 2, true, 0, 0),
+                Item("Plate Carrier", DescentRarity.Vintage, 9, true, 70, 80, 1),
+            ],
+            Sizes = [(2, 4), (2, 4), (2, 4), (1, 1), (2, 3)],
+            Keys = [28, 20, 24, 9, 2],
+        },
+        new FakeInvHover(), new FakeInvPurse(), new FakeInvBelt(), new FakeInvActions());
+
+    private static FakeInvBackpack Brim() => new()
+    {
+        // Every cell of the rank-0 10 x 6 grid: two columns at a time, then the singles' last two.
+        Items =
+        [
+            Item("Rocket Launcher", DescentRarity.Vintage, 8, true, 40, 60, 1),
+            Item("War Helm", DescentRarity.Stock, 7, true, 40, 40),
+            Item("Flamethrower", DescentRarity.Stock, 4, true, 30, 50),
+            Item("Combat Boots", DescentRarity.Unusual, 10, true, 30, 30, 2, unusual: true),
+            Item("Shotgun", DescentRarity.Stock, 4, true, 22, 40),
+            Item("Medigun", DescentRarity.Vintage, 9, true, 24, 40, 1),
+            Item("Plate Carrier", DescentRarity.Vintage, 9, true, 70, 80, 1),
+            Item("Flak Jacket", DescentRarity.Stock, 6, true, 50, 60),
+            Item("Bat", DescentRarity.Stock, 2, true, 20, 20),
+            Item("Kukri", DescentRarity.Stock, 3, true, 9, 10),
+            Item("Tome of Fireball", DescentRarity.Stock, 1, true, 0, 0),
+            Item("Health Potion", DescentRarity.Stock, 1, true, 0, 0),
+            Item("Mana Potion", DescentRarity.Stock, 1, true, 0, 0),
+            Item("Dossier", DescentRarity.Stock, 1, true, 0, 0),
+            Item("Lucky Coin", DescentRarity.Strange, 11, true, 0, 0, 2),
+        ],
+        Sizes = [(2, 4), (2, 2), (2, 4), (2, 2), (2, 3), (2, 3), (2, 3), (2, 3), (1, 3), (1, 3),
+                 (1, 2), (1, 1), (1, 1), (1, 1), (1, 1)],
+    };
+
     /// <summary>Everything the class may wear, worn: all nine doll slots
     /// earned and filled (the amulet is R29's), a full kit in the bag.</summary>
     [UiSample("full-kit")]
@@ -56,7 +134,7 @@ public static class InventorySamples
         new FakeInvEquip { Have = [true, true, true, true, true, true, true, false, false] },
         new FakeInvBackpack
         {
-            Cells =
+            Items =
             [
                 Item("Shotgun", DescentRarity.Stock, 4, false, 22, 40),
                 Item("Shotgun", DescentRarity.Vintage, 7, false, 30, 40),
@@ -65,6 +143,7 @@ public static class InventorySamples
                 Item("Shotgun", DescentRarity.Stock, 2, false, 8, 40),
                 Item("Shotgun", DescentRarity.Stock, 5, false, 27, 40),
             ],
+            Sizes = [(2, 3), (2, 3), (2, 3), (2, 3), (2, 3), (2, 3)],
         },
         new FakeInvHover(), new FakeInvPurse(), new FakeInvBelt(), new FakeInvActions());
 
@@ -80,34 +159,35 @@ public static class InventorySamples
         },
         new FakeInvBackpack
         {
-            Cells =
+            Items =
             [
                 Item("Rocket Launcher", DescentRarity.Unusual, 15, true, 40, 40, 3, true),
                 Item("Medigun", DescentRarity.Vintage, 9, true, 24, 40, 1),
                 Item("Bottle", DescentRarity.Stock, 1, true, 9, 12),
             ],
+            Sizes = [(2, 4), (2, 3), (1, 3)],
         },
         new FakeInvHover(), new FakeInvPurse(), new FakeInvBelt(), new FakeInvActions());
 
-    /// <summary>2d: loot past the rolled capacity - the tail cells dim with a
-    /// lock chip, the caption flags the state in the warning tone.</summary>
+    /// <summary>2d: a respec shrank the bag to 10 x 4 - what reaches past the last row, and what
+    /// fits nowhere (the strip under the grid), is withdraw-only: the tail dims, the items wear
+    /// the lock chip, and the caption flags the state in the warning tone.</summary>
     [UiSample("overflow")]
     private static UiScreen Overflow(UiSampleServices s) => Build(s,
         new FakeInvEquip { Have = [true, true, true, true, true, true, true, false, false] },
         new FakeInvBackpack
         {
-            Cells =
+            Items =
             [
                 .. Loose(),
                 Item("Medigun", DescentRarity.Vintage, 9, true, 24, 40, 1),
                 Item("Fire Axe", DescentRarity.Vintage, 8, true, 20, 40, 1),
                 Item("Medigun", DescentRarity.Vintage, 9, true, 24, 40, 1),
-                Item("Fire Axe", DescentRarity.Vintage, 8, true, 20, 40, 1),
-                Item("Medigun", DescentRarity.Vintage, 9, true, 24, 40, 1),
-                Item("Fire Axe", DescentRarity.Vintage, 8, true, 20, 40, 1),
+                Item("Rocket Launcher", DescentRarity.Vintage, 8, true, 20, 40, 1),
             ],
-            Capacity = 8,
-            Overflow = true,
+            Sizes = [(2, 3), (2, 3), (1, 3), (2, 3), (1, 3), (2, 2), (2, 4), (1, 3), (2, 3), (2, 3), (2, 3), (2, 4)],
+            Keys = [-1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, 28],
+            Capacity = 40,
         },
         new FakeInvHover(), new FakeInvPurse(), new FakeInvBelt(), new FakeInvActions());
 
@@ -138,6 +218,27 @@ public static class InventorySamples
             CompareItem = Item("Back Scatter", DescentRarity.Stock, 5, true, 21, 40, 1),
         },
         new FakeInvPurse(), new FakeInvBelt(), new FakeInvActions());
+
+    /// <summary>The tooltip with the item preview wired: the model turning in the engine's
+    /// view (a stamped handle here) under the name, and what equipping it would do to the
+    /// hero's own sheet under the compare block, after green when better and red when worse.</summary>
+    [UiSample("tooltip-model-and-stat-changes")]
+    private static UiScreen TooltipPreview(UiSampleServices s)
+    {
+        s.Add<IDescentItemPreview>(FakeItemPreview.Changes());
+        return Build(s,
+            new FakeInvEquip { Have = [true, true, true, true, true, true, true, false, false] },
+            new FakeInvBackpack(),
+            new FakeInvHover
+            {
+                Hovering = true,
+                Item = Item("Rocket Launcher", DescentRarity.Vintage, 11, true, 38, 40, 3),
+                Family = "rocket launcher",
+                CompareHas = true,
+                CompareItem = Item("Rocket Launcher", DescentRarity.Stock, 5, true, 21, 40, 1),
+            },
+            new FakeInvPurse(), new FakeInvBelt(), new FakeInvActions());
+    }
 
     private static DescentItemView Item(string name, DescentRarity rarity, int ilvl, bool id,
         int dur, int maxDur, int affixes = 0, bool unusual = false, bool broken = false)
@@ -194,24 +295,22 @@ public sealed class FakeInvEquip : IDescentEquipment
         => new(name, rarity, ilvl, id, dur, maxDur, affixes, unusual, broken, false, false);
 }
 
-/// <summary>The backpack's cells.</summary>
-public sealed class FakeInvBackpack : IDescentItemGridSource
+/// <summary>The backpack: a kit of weapons of their sizes (the content's), packed at the first fit.</summary>
+public sealed class FakeInvBackpack : FakeItemGrid
 {
-    public DescentItemView?[] Cells =
-    [
-        new("Shotgun", DescentRarity.Stock, 4, true, 22, 40, 0, false, false, false, false),
-        new("Medigun", DescentRarity.Vintage, 9, true, 24, 40, 1, false, false, false, false),
-        new("Bottle", DescentRarity.Stock, 1, true, 9, 12, 0, false, false, false, false),
-        new("Fire Axe", DescentRarity.Vintage, 8, true, 20, 40, 1, false, false, false, false),
-        new("Wrench", DescentRarity.Stock, 3, true, 14, 20, 0, false, false, false, false),
-        new("Revolver", DescentRarity.Vintage, 6, true, 31, 40, 1, false, false, false, false),
-    ];
-
-    public int Capacity { get; init; } = 12;
-    public bool Overflow { get; init; }
-
-    public int CellCount => Cells.Length;
-    public DescentItemView? Cell(int i) => i < Cells.Length ? Cells[i] : null;
+    public FakeInvBackpack()
+    {
+        Items =
+        [
+            new("Shotgun", DescentRarity.Stock, 4, true, 22, 40, 0, false, false, false, false),
+            new("Medigun", DescentRarity.Vintage, 9, true, 24, 40, 1, false, false, false, false),
+            new("Bottle", DescentRarity.Stock, 1, true, 9, 12, 0, false, false, false, false),
+            new("Fire Axe", DescentRarity.Vintage, 8, true, 20, 40, 1, false, false, false, false),
+            new("Wrench", DescentRarity.Stock, 3, true, 14, 20, 0, false, false, false, false),
+            new("Revolver", DescentRarity.Vintage, 6, true, 31, 40, 1, false, false, false, false),
+        ];
+        Sizes = [(2, 3), (2, 3), (1, 3), (2, 3), (1, 3), (2, 2)];
+    }
 }
 
 /// <summary>The hover projection; a sample forces it open.</summary>

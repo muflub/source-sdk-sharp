@@ -7,16 +7,17 @@ namespace TF2.Descent.Client.Ui.Screens;
 
 /// <summary>
 /// The vendor panel (plan §2.8, D15): ONE screen wearing four skins. The shop
-/// stances (weapons, armour, healing, magic, gambling) are a wares list on the
-/// left and the player's grid on the right, with the Buy / Sell / Buy-back tabs
+/// stances (weapons, armour, healing, magic, gambling) are the vendor's wares
+/// grid on the left and the player's grid on the right, with the Buy / Sell / Buy-back tabs
 /// and the purse in the footer; the service stances (identify, repair) flip it:
 /// the grid on the left, the picked item, the fee plates and the action on the
 /// right. Which skin it wears comes from <see cref="IDescentVendor.Kind"/> —
-/// the code never picks a vendor by name. The wares list is a
-/// <see cref="UiFrame.VirtualList"/> over <see cref="DescentWare"/> rows
-/// (rarity chip, rarity-coloured name, ilvl, right-aligned price with the
-/// Australium mark, Danger when unaffordable); the grid is a second
-/// <see cref="ItemGrid"/> instance, not a fork of it.
+/// the code never picks a vendor by name. The wares are an
+/// <see cref="ItemGrid"/> too (plan_descent_logic, 2026-12-06): each ware
+/// drawn once over its size's cells where the server laid it out, a click
+/// choosing it; under the grid the chosen ware's row (rarity chip,
+/// rarity-coloured name, ilvl, right-aligned price with the Australium mark,
+/// Danger when unaffordable). Both grids are the one part, not forks of it.
 /// </summary>
 public sealed class Vendor : UiScreen, IUiWindowed
 {
@@ -66,6 +67,12 @@ public sealed class Vendor : UiScreen, IUiWindowed
 
     private readonly WareRow _wareRow;
     private readonly WareRow _soldRow;
+    private readonly WareGrid _stockGrid;
+    private readonly WareGrid _soldGrid;
+    private readonly ItemGrid _wareGridPart = new();
+    private readonly Action<int> _pickWare;
+    private readonly Action<int> _pickSold;
+    private readonly Action<int> _hoverWare;
     private readonly VendorTabRow _tabs;
     private readonly RarityChip _chip = new();
     private readonly NumberPlate _plate = new();
@@ -96,6 +103,11 @@ public sealed class Vendor : UiScreen, IUiWindowed
         _grid = grid;
         _wareRow = new WareRow(this, false);
         _soldRow = new WareRow(this, true);
+        _stockGrid = new WareGrid(vendor, false);
+        _soldGrid = new WareGrid(vendor, true);
+        _pickWare = key => _ware = _stockGrid.IndexOf(key);
+        _pickSold = key => _sold = _soldGrid.IndexOf(key);
+        _hoverWare = key => actions.HoverWare(_stockGrid.IndexOf(key));
         _tabs = new VendorTabRow(this);
         _inspect = inspect;
         _inspectActions = inspectActions;
@@ -131,6 +143,9 @@ public sealed class Vendor : UiScreen, IUiWindowed
     /// <summary>A wares row's height, du.</summary>
     public const float RowDu = 44;
 
+    /// <summary>A cell of the two grids side by side: two ten-column grids fit the default window.</summary>
+    public const float CellDu = 40;
+
     /// <summary>The portrait's width: the service column's plate width.</summary>
     public const float PortraitDu = 320;
 
@@ -145,17 +160,18 @@ public sealed class Vendor : UiScreen, IUiWindowed
     /// Repairman, an unidentified one for the Spy; -1 when the pack holds neither.</summary>
     private int FirstServiceable(bool repair)
     {
-        for (int i = 0; i < _backpack.CellCount; i++)
+        int first = -1;
+        for (int i = 0; i < _backpack.ItemCount; i++)
         {
-            if (_backpack.Cell(i) is not { } it)
-                continue;
+            var g = _backpack.Item(i);
+            var it = g.Item;
             bool worth = repair
                 ? it.Broken || (it.MaxDurability > 0 && it.Durability < it.MaxDurability)
                 : !it.Identified;
-            if (worth)
-                return i;
+            if (worth && (first < 0 || g.Key < first))
+                first = g.Key;
         }
-        return -1;
+        return first;
     }
 
     public override void Describe(ref UiFrame ui)
@@ -281,9 +297,9 @@ public sealed class Vendor : UiScreen, IUiWindowed
     {
         if (narrow)
         {
-            using (ui.Column(Space.M, Align.Stretch).Size(Size.Fill, Size.Fill))
+            using (ui.Scroll("shop-scroll", Space.M).Size(Size.Fill, Size.Fill))
             {
-                WarePane(ref ui);
+                WarePane(ref ui, narrow);
                 GridPane(ref ui, narrow);
             }
         }
@@ -291,7 +307,7 @@ public sealed class Vendor : UiScreen, IUiWindowed
         {
             using (ui.Row(Space.L, Align.Stretch).Size(Size.Fill, Size.Fill))
             {
-                WarePane(ref ui);
+                WarePane(ref ui, narrow);
                 GridPane(ref ui, narrow);
             }
         }
@@ -349,37 +365,45 @@ public sealed class Vendor : UiScreen, IUiWindowed
 
     // ---- panes -----------------------------------------------------------------
 
-    /// <summary>Wares: the column header and the list (or its empty state). Fill in both axes.</summary>
-    private void WarePane(ref UiFrame ui)
+    /// <summary>
+    /// Wares: the vendor's grid (or its empty state), and under it the chosen ware's row with its
+    /// price. Buy-back shows the sold items the same way.
+    /// </summary>
+    private void WarePane(ref UiFrame ui, bool narrow)
     {
-        // Buy-back shows the sold list; every other shop tab the stock.
         bool back = _tab == 2;
         int count = back ? _vendor.SellCount : _vendor.BuyCount;
-        using (ui.Column(Space.None, Align.Stretch).Size(Size.Fill, Size.Fill))
+        using (ui.Column(Space.S, Align.Start).Width(Size.Fill).Height(narrow ? Size.Auto : Size.Fill))
         {
-            Span<UiSize> header = stackalloc UiSize[4];
-            WareColumns(header);
-            using (ui.Grid(header, Space.S).Width(Size.Fill).Height(Size.Du(32))
-                       .Fill(Tone.SurfaceRaised).Round(Radius.S).Pad(Space.S, Space.M))
-            {
-                ui.Spacer(Size.Du(1), Size.Du(1));                 // the chip column
-                ui.Text("#Descent_Vendor_Col_Wares", Text.Body, Tone.TextMuted).Elide();
-                ui.Text("#Descent_Vendor_Col_Level", Text.Body, Tone.TextMuted).Elide().TextAlign(Align.End);
-                ui.Text("#Descent_Vendor_Col_Price", Text.Body, Tone.TextMuted).Elide().TextAlign(Align.End);
-            }
+            ui.Text(back ? "#Descent_Vendor_Tab_BuyBack" : "#Descent_Vendor_Col_Wares", Text.Body, Tone.TextMuted);
             if (count == 0)
             {
-                using (ui.Box().Size(Size.Fill, Size.Fill))
+                using (ui.Box().Width(Size.Fill).Height(narrow ? Size.Du(160) : Size.Fill))
                     ui.EmptyState(UiShape.Dot, "#Descent_Vendor_Empty_Wares_Title", "#Descent_Vendor_Empty_Wares_Body")
                       .At(UiAnchor.Centre);
+                return;
             }
-            else
+            var grid = back ? _soldGrid : _stockGrid;
+            int chosen = back ? _sold : _ware;
+            var box = ui.Sub(back ? "sold" : "wares", _wareGridPart,
+                             new ItemGridProps(grid, back ? null : _hoverWare, back ? _pickSold : _pickWare,
+                                               CellDu: GridCell(narrow, grid.Columns, ui.DesignWidth), Selected: grid.KeyOf(chosen)));
+            if (!back && _wareHover is { WareIndex: >= 0 })
             {
-                ui.VirtualList(back ? "sold" : "wares", count, RowDu, back ? _soldRow : _wareRow)
-                  .Size(Size.Fill, Size.Fill);
+                _wareAnchor = box;
+                _hasWareAnchor = true;
             }
+            if (chosen >= 0 && chosen < count)
+                using (ui.Box().Width(Size.Fill).Height(Size.Du(RowDu)))
+                    ui.Sub(back ? "sold-row" : "ware-row", back ? _soldRow : _wareRow, chosen);
+            else
+                ui.Text("#Descent_Vendor_Hint_Pick", Text.Body, Tone.TextMuted).Elide().Width(Size.Fill);
         }
     }
+
+    /// <summary>A grid's cell side: <see cref="CellDu"/> beside the other grid, or what the stacked window's width holds.</summary>
+    private static float GridCell(bool narrow, int columns, float designWidth) =>
+        narrow ? ItemGrid.CellFor(columns, designWidth - 2 * UiWindowWidget.Ring - 2 * (float)Space.L) : CellDu;
 
     /// <summary>The player's grid with its caption; the Sell and service postures pick with it.</summary>
     private void GridPane(ref UiFrame ui, bool narrow)
@@ -389,15 +413,16 @@ public sealed class Vendor : UiScreen, IUiWindowed
             using (ui.Row(Space.S, Align.Centre))
             {
                 ui.Text("#Descent_Vendor_Caption_YourItems", Text.Body, Tone.TextMuted);
-                ui.Text($"{_backpack.CellCount} / {_backpack.Capacity}", Text.Body, Tone.TextMuted);
+                ui.Text($"{_backpack.UsedCells} / {_backpack.Capacity}", Text.Body, Tone.TextMuted);
             }
             bool service = _vendor.Kind is DescentVendorKind.Identify or DescentVendorKind.Repair;
             // The grid box is the item tooltip's anchor (the part owns its
             // cells; the Inventory hangs its bag tooltip the same way). The
             // cells report the pointer; the host answers with the item.
             _gridAnchor = ui.Sub(service ? "svc-grid" : "sell-grid", _grid,
-                                 new ItemGridProps(_backpack, narrow ? 6 : 8, _hoverCell,
-                                                   service ? _pickService : _pickSell, _inspectActions));
+                                 new ItemGridProps(_backpack, _hoverCell, service ? _pickService : _pickSell, _inspectActions,
+                                                   CellDu: GridCell(narrow, _backpack.Columns, ui.DesignWidth),
+                                                   Selected: service ? _svcCell : _sellCell));
         }
     }
 
@@ -590,6 +615,71 @@ public sealed class Vendor : UiScreen, IUiWindowed
                 else owner._ware = i;
             }
         }
+    }
+
+    /// <summary>
+    /// A vendor list (the stock, or the sold items for buy-back) as an item grid: each ware at the
+    /// cell the server laid it out at, the grid as tall as its lowest ware. Keys are cells; the
+    /// screen picks by ware index (<see cref="IndexOf"/>, <see cref="KeyOf"/>).
+    /// </summary>
+    private sealed class WareGrid(IDescentVendor vendor, bool sold) : IDescentItemGridSource
+    {
+        private int Count => sold ? vendor.SellCount : vendor.BuyCount;
+
+        private DescentWare Ware(int i) => sold ? vendor.Sell(i) : vendor.Buy(i);
+
+        public int Columns => Math.Max(1, vendor.WareColumns);
+
+        public int Capacity
+        {
+            get
+            {
+                int rows = 1;
+                for (int i = 0; i < Count; i++)
+                {
+                    var w = Ware(i);
+                    rows = Math.Max(rows, w.Key / Columns + w.Height);
+                }
+                return rows * Columns;
+            }
+        }
+
+        public int ItemCount => Count;
+
+        public DescentGridItem Item(int i)
+        {
+            var w = Ware(i);
+            return new DescentGridItem(w.Key, w.Width, w.Height, w.Item, false);
+        }
+
+        public int UsedCells
+        {
+            get
+            {
+                int used = 0;
+                for (int i = 0; i < Count; i++)
+                    used += Ware(i).Width * Ware(i).Height;
+                return used;
+            }
+        }
+
+        public int KeySpan => Capacity;
+
+        public bool Overflow => false;
+
+        public DescentItemView? Cell(int key) => IndexOf(key) is var i and >= 0 ? Ware(i).Item : null;
+
+        /// <summary>The index of the ware keyed <paramref name="key"/>; -1 for none.</summary>
+        public int IndexOf(int key)
+        {
+            for (int i = 0; i < Count; i++)
+                if (Ware(i).Key == key)
+                    return i;
+            return -1;
+        }
+
+        /// <summary>The key of the ware at <paramref name="index"/>; -1 outside the list.</summary>
+        public int KeyOf(int index) => index >= 0 && index < Count ? Ware(index).Key : -1;
     }
 
     /// <summary>

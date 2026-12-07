@@ -444,4 +444,18 @@ public sealed class AutomapClientTests
         Assert.True(new Prefs(on).ShowLabelsByDefault);
         Assert.False(new Prefs(off).ShowLabelsByDefault);
     }
+
+    /// <summary>
+    /// Every mark the server sends is drawn as its own kind (the town's eight stalls included): a
+    /// kind falling to the default would draw as stairs, a second way down on the town's map.
+    /// </summary>
+    [Fact]
+    public void Every_server_mark_kind_is_its_own_canvas_kind()
+    {
+        var kinds = Enum.GetValues<ClientMark>().Select(Source.KindOf).ToList();
+
+        Assert.Equal(kinds.Count, kinds.Distinct().Count());
+        Assert.Equal(DescentMapMarker.Stairs, Source.KindOf(ClientMark.Stairs));
+        Assert.Equal(DescentMapMarker.Bench, Source.KindOf(ClientMark.Bench));
+    }
 }

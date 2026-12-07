@@ -461,10 +461,10 @@ public sealed class HudSourcesTests
     }
 
     [Fact]
-    public void The_spellbook_and_the_inspect_modal_have_nothing_to_show()
+    public void The_spellbook_has_nothing_to_show()
     {
-        // The town's windows are live since UI4 (TownSourcesTests).
+        // The town's windows are live since UI4 (TownSourcesTests); the inspect modal since
+        // the item view (ItemModelViewTests).
         Assert.Equal(0, new Src.SpellsSource().SpellCount);
-        Assert.False(new Src.InspectSource().Showing);
     }
 }

@@ -965,6 +965,9 @@ public enum CrossingOp
 
     /// <summary>IManagedClients::ServerShouldTransmit, CheckTransmit's per-edict ask for a FL_EDICT_FULLCHECK entity's fate (the managed transmit rule, F06).</summary>
     ServerShouldTransmit = 388,
+
+    /// <summary>IManagedUiClient::UiToggle, the engine's IBaseClientDLL::HandleUiToggle (an Escape press, asked before the GameUI toggles). CLIENT ONLY.</summary>
+    ClientUiToggle = 389,
 }
 
 /// <summary>

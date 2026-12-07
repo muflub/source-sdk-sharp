@@ -136,6 +136,7 @@ public unsafe interface IManagedUiClient
     int KeyInput(int a0, int a1, byte* a2, int a3, int a4);
     int VoiceIsBlocked(int a0);
     void VoiceToggleBlocked(int a0);
+    int UiToggle();
 }
 
 [ManagedVtable(typeof(ManagedWorldTextClientTable))]

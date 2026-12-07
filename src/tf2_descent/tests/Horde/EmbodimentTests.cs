@@ -24,7 +24,7 @@ public sealed class EmbodimentTests
     {
         var rig = new HordeRig(Row(8));
         rig.HeroIn(0);
-        int[] room2 = rig.In(3);   // the wake distance, 3 since L27 (2026-12-06)
+        int[] room2 = rig.In(3);   // the wake distance, 3 since L28 (2026-12-06)
 
         var orders = rig.Decide();
 

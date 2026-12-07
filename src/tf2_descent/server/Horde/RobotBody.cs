@@ -391,8 +391,12 @@ public sealed class RobotBody(IEngineEntityRender render, IServerSkins skins) : 
 [Precache(PrecacheKind.Model, RobotLooks.SyringeGun)]
 [Precache(PrecacheKind.Model, RobotLooks.SniperRifle)]
 [Precache(PrecacheKind.Model, RobotLooks.Knife)]
+[Precache(PrecacheKind.ParticleSystem, FlameParticle)]
 public sealed class RobotWeapon(IEngineEntityRender render, IServerSkins skins) : ScriptedEntity
 {
+    /// <summary>The flame the client draws at a burning gun's muzzle (ClientRobotWeapon's), precached for it.</summary>
+    public const string FlameParticle = "flamethrower";
+
     [NetState] public RobotWeaponNetState State = new();
 
     private string _model = "";
@@ -443,5 +447,13 @@ public sealed class RobotWeapon(IEngineEntityRender render, IServerSkins skins) 
     {
         SetVisible(false);
         Shown = false;
+        State.Flame = false;
+    }
+
+    /// <summary>The flame at the muzzle on or off (<see cref="RobotWeaponNetState.Flame"/>); a write only when it changes.</summary>
+    internal void SetFlame(bool on)
+    {
+        if (State.Flame != on)
+            State.Flame = on;
     }
 }

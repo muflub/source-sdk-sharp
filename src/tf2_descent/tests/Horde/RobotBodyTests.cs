@@ -199,6 +199,6 @@ public sealed class RobotBodyTests
         Assert.Equal(14, body.Fields.Count);
         Assert.Equal(56, body.Fields.Sum(f => f.Bytes));   // a word a field
         Assert.Equal(520, body.Size);
-        Assert.Equal(4, weapon.Fields.Sum(f => f.Bytes));
+        Assert.Equal(8, weapon.Fields.Sum(f => f.Bytes));   // the owner and the flame
     }
 }

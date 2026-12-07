@@ -40,7 +40,7 @@ public sealed class TradeTests
     {
         var a = With(2, 100, australium: 50);
         var b = With(1, 200);
-        var t = Agreed(new TradeOffer([0, 1], 30), new TradeOffer([0], 0));
+        var t = Agreed(new TradeOffer([.. a.Backpack.Keys], 30), new TradeOffer([.. b.Backpack.Keys], 0));
 
         var first = T.Confirm(t, TradeSide.A, a, Sheet(), b, Sheet());
         Assert.True(first.Ok);
@@ -82,8 +82,9 @@ public sealed class TradeTests
     public void A_side_without_room_refuses_the_swap_and_nothing_moves()
     {
         var a = With(3, 100);
-        var b = With(11, 200);                                        // 12 slots, 11 used: room for 1, gives 1
-        var t = Agreed(new TradeOffer([0, 1, 2], 0), new TradeOffer([0], 0));
+        var b = With(19, 200);                                        // room for 20 shovels, 19 held: gives 1, room for 2
+        Assert.Equal(19, b.Backpack.Count);
+        var t = Agreed(new TradeOffer([.. a.Backpack.Keys], 0), new TradeOffer([b.Backpack.Keys.First()], 0));
         t = T.Confirm(t, TradeSide.A, a, Sheet(), b, Sheet()).Trade;
 
         var r = T.Confirm(t, TradeSide.B, a, Sheet(), b, Sheet());

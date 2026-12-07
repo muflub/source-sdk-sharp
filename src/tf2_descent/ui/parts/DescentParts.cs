@@ -25,10 +25,11 @@ public readonly record struct ItemSlotProps(
     bool Inspectable = false,     // the corner button opens the inspect modal
     int InspectCell = -1,         // the owner screen's cell key for the button
     IDescentInspectActions? InspectActions = null,
-    float WidthDu = ItemSlot.SizeDu);  // a wide cell (the doll's) runs the name over two lines
+    float WidthDu = ItemSlot.SizeDu,   // a wide cell (the doll's, a grid item two cells wide) runs the name over two lines
+    float HeightDu = ItemSlot.SizeDu); // a grid item's height: its rows of cells and the gaps between them
 
 /// <summary>
-/// One item cell (D4's one-cell slots): a recessed well, the item's base name
+/// One item's well (a doll slot, or a grid item spanning its size's cells): a recessed well, the item's base name
 /// along the top in a rarity-coloured edge (D5), a durability hairline along
 /// the bottom, and chips — Star for Unusual/Australium,
 /// <see cref="UiShape.Cross45"/> for broken, Lock for withdraw-only, "?" for
@@ -41,13 +42,15 @@ public sealed class ItemSlot : UiPanel<ItemSlotProps>
     /// <summary>A bottom-row chip: three fill the cell between the rail and the corner inset.</summary>
     private const float ChipDu = 14;
 
+    /// <summary>The inspect button's drawn chip, in the bottom-left corner of its 32-du target.</summary>
+    private const float InspectChipDu = 20;
+
     public override void Describe(ref UiFrame ui, in ItemSlotProps p)
     {
         var frame = p.Hovered ? ((UiPaint)Tone.Accent).WithOpacity(0.9f)
                   : p.Equipped ? (UiPaint)Tone.Accent
                   : (UiPaint)Tone.Line;
-        bool wide = p.WidthDu > SizeDu;
-        var box = ui.Box().Size(Size.Du(p.WidthDu), Size.Du(SizeDu)).Round(Radius.M)
+        var box = ui.Box().Size(Size.Du(p.WidthDu), Size.Du(p.HeightDu)).Round(Radius.M)
                     .Fill(Tone.SurfaceRaised).Border(frame, p.Hovered ? 2 : 1);
         using (box)
         {
@@ -59,35 +62,33 @@ public sealed class ItemSlot : UiPanel<ItemSlotProps>
             if (p.Item is not { } item)
                 return;
 
-            // The inspect button: a bordered mini-box at the well's right
-            // edge, keyed, answering its own ui.Interact (the SkillCard's +
-            // badge's language). Only for inspectable cells, and only when
-            // the host wired the inspect subject: a screen without it draws
-            // no button.
+            // The inspect button: a 32-du click target at the well's bottom-left,
+            // drawn as a small opaque chip in that corner, under the name's band:
+            // the name along the top stays clear on every cell, the one-cell
+            // 40-du vendor cells included (a 32-du chip at the top-right covered
+            // "Shovel" and "Knife"), and the chips keep the bottom-right. The
+            // target is transparent: it only answers the pointer. Layered: an
+            // intended badge over the well (the SkillCard's + badge's language).
+            // Only for inspectable cells, and only when the host wired the
+            // inspect subject: a screen without it draws no button.
             if (p.Inspectable && p.InspectActions is { } inspect)
             {
-                // The button sits at the well's right edge, below the name's
-                // band: a 32-du chip cannot fit the corner above it, and a
-                // chip whose quads ran under the name's pixels would read as
-                // the label's own background (the contrast lint composites
-                // the ops drawn before the text). Layered: an intended badge
-                // over the corner (the cell's rail/meter/chips precede it),
-                // as the SkillCard's + badge is.
-                var btn = ui.Box("inspect").Size(Size.Du(32), Size.Du(32)).Round(Radius.M)
-                            .At(UiAnchor.TopRight).Inset(Space.XS, Space.S).Layered();
+                var btn = ui.Box("inspect").Size(Size.Du(32), Size.Du(32)).At(UiAnchor.BottomLeft).Layered();
                 var btnHit = ui.Interact(btn);
                 float btnHover = ui.Animate(btn, btnHit.Hovered ? 1f : 0f, Motion.Quick);
-                // Opaque Surface at rest (an opaque base under any name text
-                // that runs across the corner: a translucent wash over the
-                // busy world reads 1.9:1, the lint says); the accent wash and
-                // frame are the hover state, seen only with a pointer there.
-                btn.Border(btnHit.Hovered ? Tone.Accent : Tone.Line, 1)
-                   .Fill(btnHover > 0.5f
-                         ? ((UiPaint)Tone.Accent).WithOpacity(0.14f + 0.21f * btnHover)
-                         : (UiPaint)Tone.Window);
                 using (btn)
-                    ui.Shape(UiShape.Crosshair, btnHit.Hovered ? Tone.Text : Tone.TextMuted, 16)
-                      .At(UiAnchor.Centre);
+                {
+                    // Opaque Window at rest (a translucent wash over the busy world reads
+                    // 1.9:1, the lint says); the accent wash and frame are the hover state.
+                    using (ui.Box().Size(Size.Du(InspectChipDu), Size.Du(InspectChipDu)).Round(Radius.S)
+                             .At(UiAnchor.BottomLeft).Inset(Space.XS, Space.XS)
+                             .Border(btnHit.Hovered ? Tone.Accent : Tone.Line, 1)
+                             .Fill(btnHover > 0.5f
+                                   ? ((UiPaint)Tone.Accent).WithOpacity(0.14f + 0.21f * btnHover)
+                                   : (UiPaint)Tone.Window))
+                        ui.Shape(UiShape.Crosshair, btnHit.Hovered ? Tone.Text : Tone.TextMuted, 12)
+                          .At(UiAnchor.Centre);
+                }
                 if (btnHit.Clicked) inspect.OpenInspect(p.InspectCell);
             }
 
@@ -118,12 +119,14 @@ public sealed class ItemSlot : UiPanel<ItemSlotProps>
             // 42 du between the rail (x 2) and the corner inset (x 44) exactly.
             // A wide cell (the doll's) wraps the name over its two lines: the
             // one-word cut of a 48-du cell read "Rock..." and "Shotg..." live.
-            if (item.BaseName.Length > 0 && wide)
-                ui.Data(item.BaseName, Text.Caption, Tone.Text).Wrap(p.WidthDu - (float)Space.L).Elide().Width(Size.Fill)
+            // A name of one word stays on one line, elided: wrapped, a word wider than the
+            // well broke mid-word ("Flamethrowe r" in a two-cell grid item).
+            if (item.BaseName.Length > 0 && p.WidthDu > SizeDu && item.BaseName.Contains(' '))
+                ui.Data(item.BaseName, Text.Caption, Tone.Text).Wrap(p.WidthDu - (float)Space.M).Elide().Width(Size.Fill)
                   .At(UiAnchor.Top).Inset(Space.S, Space.XS);
             else if (item.BaseName.Length > 0)
                 ui.Data(item.BaseName, Text.Caption, Tone.Text).Width(Size.Fill).Elide()
-                  .At(UiAnchor.Top).Inset(Space.XS, Space.XS);
+                  .At(UiAnchor.Top).Inset(p.WidthDu > SizeDu ? Space.S : Space.XS, Space.XS);
             if (p.WithdrawOnly || item.Broken || item.HasUnusual)
                 using (ui.Row(Space.None, Align.Centre).At(UiAnchor.BottomRight).Inset(Space.XS, Space.XS))
                 {
@@ -606,60 +609,246 @@ public sealed class LevelUpBanner(IDescentLevelUp levelUp) : UiPanel
     }
 }
 
-/// <summary>What an <see cref="ItemGrid"/> shows: whose cells, how many columns, and the owner's callbacks.</summary>
+/// <summary>
+/// What an <see cref="ItemGrid"/> shows: whose items, how big a cell is, and the owner's
+/// callbacks. Every index the grid reports is a key in the source's keying: an item's top-left
+/// cell, or with <see cref="UseEmpty"/> a free cell (or, an item being moved, the cell its
+/// top-left would go to).
+/// </summary>
 public readonly record struct ItemGridProps(
-    IDescentItemGridSource? Grid,                 // the backpack or the stash, by shape
-    int Columns,
-    Action<int>? OnHover,                         // cell index, when the pointer lands on one
-    Action<int>? OnUse,                           // cell index, on click
+    IDescentItemGridSource? Grid,                 // the backpack, the stash or a vendor's wares, by shape
+    Action<int>? OnHover,                         // the item's key, when the pointer rests on it
+    Action<int>? OnUse,                           // the item's key on a click (see UseEmpty)
     IDescentInspectActions? InspectActions = null,   // the slot's button opens the modal
-    int Picked = -1,                              // a cell picked up for a move: framed in the accent
-    bool UseEmpty = false);                       // an empty cell's click reaches OnUse too (a move's target)
+    int Picked = -1,                              // an item picked up for a move: framed in the accent, its drop previewed
+    bool UseEmpty = false,                        // an empty cell's click reaches OnUse too (a move's target)
+    float CellDu = ItemSlot.SizeDu,               // a cell's side; at least 36 du keeps a cell a click target
+    int Selected = -1);                           // an item chosen for the owner's action: framed in the accent
 
 /// <summary>
-/// The one-cell-item grid (D4): a grid of <see cref="ItemSlot"/> cells,
-/// empty wells to the rolled capacity, and the withdraw-only tail (2d) past
-/// it. One panel instance serves both grids of the stash screen: the two
-/// <c>ui.Sub</c> keys keep their hover ids apart.
+/// The item grid (plan_descent_logic, 2026-12-06; Diablo's backpack): a fixed-width grid of
+/// wells where each item is drawn once, an <see cref="ItemSlot"/> spanning its size's cells.
+/// Free cells are empty wells; the rows past the source's capacity are the withdraw-only tail
+/// (2d), dimmed, where an item keyed off the grid is shown on a strip of its own. The pointer
+/// is read over the whole grid (one target: the cell under it), so a hovered item is its whole
+/// footprint, framed. With an item picked up, the cells it would cover at the pointer are
+/// tinted: the accent where it fits (free cells, or one item that fits back where the picked
+/// one came from: a swap), danger where it is refused; the server decides either way. One panel
+/// instance can serve two grids (the stash screen's): each <c>ui.Sub</c> key keeps its ids apart.
 /// </summary>
 public sealed class ItemGrid : UiPanel<ItemGridProps>
 {
+    /// <summary>The smallest cell a screen may ask for: still a 32 du click target with its gaps.</summary>
+    public const float MinCellDu = 36;
+
+    /// <summary>The gap between two cells.</summary>
+    public const float GapDu = (float)Space.XS;
+
     private readonly ItemSlot _slot = new();
-    private UiSize[] _cols = [];
-    private int _colsFor = -1;
+    private int[] _owner = [];                     // item index per shown cell, -1 for a free one
+    private int[] _shown = [];                     // each item's shown key (an off-grid item's strip place)
+    private int _rows;                             // the grid's rows (capacity / columns)
+    private int _shownRows;                        // the rows drawn: the grid, what reaches past it, the strip
+    private int _forced = -1;                      // a cell the pointer is held on (a sample's drop preview)
+
+    /// <summary>A grid's width in du for <paramref name="columns"/> cells of <paramref name="cellDu"/>.</summary>
+    public static float WidthOf(int columns, float cellDu = ItemSlot.SizeDu) => columns * cellDu + (columns - 1) * GapDu;
+
+    /// <summary>The cell side that fits <paramref name="columns"/> into <paramref name="widthDu"/>, between <see cref="MinCellDu"/> and <see cref="ItemSlot.SizeDu"/>.</summary>
+    public static float CellFor(int columns, float widthDu) =>
+        Math.Clamp(MathF.Floor((widthDu - (columns - 1) * GapDu) / Math.Max(1, columns)), MinCellDu, ItemSlot.SizeDu);
+
+    /// <summary>Holds the pointer on <paramref name="cell"/> while none is over the grid (the samples' drop preview); -1 lets go.</summary>
+    public void Point(int cell) => _forced = cell;
 
     public override void Describe(ref UiFrame ui, in ItemGridProps p)
     {
-        if (p.Grid is not { } grid)
+        if (p.Grid is not { } grid || grid.Columns < 1)
             return;
-        int cells = Math.Max(grid.CellCount, grid.Capacity);
-        if (_colsFor != p.Columns)
-            SetColumns(p.Columns);
-        using (ui.Grid(_cols, Space.XS, Space.XS).Key("grid"))
+        int cols = grid.Columns;
+        Layout(grid);
+        float cell = p.CellDu, pitch = cell + GapDu;
+        var area = ui.Box().Key("grid").Size(Size.Du(WidthOf(cols, cell)), Size.Du(_shownRows * pitch - GapDu));
+        var hit = p.OnUse is null && p.OnHover is null ? default : ui.Interact(area);
+        int at = _forced;
+        if (hit.Hovered && ui.TryLastRect(area, out var rect))
         {
-            for (int i = 0; i < cells; i++)
+            float px = pitch * ui.PixelScale;
+            int col = (int)MathF.Floor((ui.MouseX - rect.X) / px);
+            int row = (int)MathF.Floor((ui.MouseDu.Y * ui.PixelScale - rect.Y) / px);
+            at = col >= 0 && col < cols && row >= 0 && row < _shownRows ? row * cols + col : -1;
+        }
+        int hovered = at >= 0 ? _owner[at] : -1;
+        int picked = IndexOf(grid, p.Picked);
+        int target = picked >= 0 && at >= 0 ? Target(grid, picked, at) : -1;
+
+        using (area)
+        {
+            // The free wells first, then each item once over its cells (they never share a cell).
+            for (int c = 0; c < _shownRows * cols; c++)
             {
-                bool past = i >= grid.Capacity;                    // the 2d overflow tail
-                var item = grid.Cell(i);
-                var cell = ui.Box().Size(Size.Du(ItemSlot.SizeDu), Size.Du(ItemSlot.SizeDu)).Key(i);
-                var hit = p.OnUse is null && p.OnHover is null ? default : ui.Interact(cell);
-                if (p.OnHover is { } hv && hit.Hovered && item is not null) hv(i);
-                using (cell)
+                if (_owner[c] >= 0)
+                    continue;
+                // Past the grid (2d's withdraw-only tail) a well is hollow, its edge in the warning tone.
+                bool tail = c / cols >= _rows;
+                ui.Rect(tail ? (UiPaint)Tone.None : (UiPaint)Tone.Surface, Size.Du(cell), Size.Du(cell))
+                  .Key(c).Round(Radius.M).Border(tail ? ((UiPaint)Tone.Warning).WithOpacity(0.4f) : (UiPaint)Tone.Line, 1).At(UiAnchor.TopLeft)
+                  .Inset(new UiLength(c % cols * pitch, false), new UiLength(c / cols * pitch, false));
+            }
+            for (int i = 0; i < grid.ItemCount; i++)
+            {
+                var it = grid.Item(i);
+                int key = _shown[i];
+                float w = it.Width * pitch - GapDu, h = it.Height * pitch - GapDu;
+                using (ui.Box().Key(-100_000 - i).Size(Size.Du(w), Size.Du(h)).At(UiAnchor.TopLeft)
+                         .Inset(new UiLength(key % cols * pitch, false), new UiLength(key / cols * pitch, false)))
                     ui.Sub(-1 - i, _slot,
-                           new ItemSlotProps(item, false, past, i == p.Picked, hit.Hovered,
-                                             item is not null && p.InspectActions is not null, i,
-                                             p.InspectActions));
-                if (p.OnUse is { } use && hit.Clicked && (item is not null || p.UseEmpty)) use(i);
+                           new ItemSlotProps(it.Item, false, it.WithdrawOnly, it.Key == p.Picked || it.Key == p.Selected,
+                                             i == hovered && picked < 0, p.InspectActions is not null, it.Key,
+                                             p.InspectActions, w, h));
+            }
+            // The drop preview: the picked item's footprint where it would go, over what is there.
+            if (target >= 0)
+            {
+                var size = grid.Item(picked);
+                bool fits = Fits(grid, picked, target);
+                ui.Rect(((UiPaint)(fits ? Tone.Accent : Tone.Danger)).WithOpacity(0.3f),
+                        Size.Du(size.Width * pitch - GapDu), Size.Du(size.Height * pitch - GapDu))
+                  .Key("drop").Round(Radius.M).Border(fits ? Tone.Accent : Tone.Danger, 2).At(UiAnchor.TopLeft)
+                  .Inset(new UiLength(target % cols * pitch, false), new UiLength(target / cols * pitch, false))
+                  .Layered();
             }
         }
+
+        if (hovered >= 0 && picked < 0 && p.OnHover is { } hv)
+            hv(grid.Item(hovered).Key);
+        if (!hit.Clicked || p.OnUse is not { } use || at < 0)
+            return;
+        if (picked >= 0)
+        {
+            if (target >= 0)
+                use(target);
+        }
+        else if (hovered >= 0)
+            use(grid.Item(hovered).Key);
+        else if (p.UseEmpty && at / cols < _rows)
+            use(at);
     }
-    /// <summary>Outside a Describe method: the analyzer's rule is per-frame allocation,
-    /// and the column array is built once when the column count changes, not per frame.</summary>
-    private void SetColumns(int columns)
+
+    /// <summary>
+    /// Where each item is shown and which shown cell it covers: an item keyed on the grid at its
+    /// key; an item keyed off it on a strip below the grid and whatever reaches past it, packed
+    /// left to right a shelf at a time. Not a describe method: the buffers grow here, never per frame.
+    /// </summary>
+    private void Layout(IDescentItemGridSource grid)
     {
-        _cols = new UiSize[columns];
-        for (int c = 0; c < columns; c++) _cols[c] = Size.Du(ItemSlot.SizeDu);
-        _colsFor = columns;
+        int cols = grid.Columns, n = grid.ItemCount;
+        _rows = Math.Max(0, grid.Capacity / cols);
+        int tail = _rows;
+        for (int i = 0; i < n; i++)
+        {
+            var it = grid.Item(i);
+            if (it.Key >= 0 && it.Key < _rows * cols)
+                tail = Math.Max(tail, it.Key / cols + it.Height);
+        }
+        if (_shown.Length < n)
+            _shown = new int[n];
+        int x = 0, shelf = tail, shelfH = 0;
+        for (int i = 0; i < n; i++)
+        {
+            var it = grid.Item(i);
+            if (it.Key >= 0 && it.Key < _rows * cols)
+            {
+                _shown[i] = it.Key;
+                continue;
+            }
+            int w = Math.Min(it.Width, cols);
+            if (x + w > cols)
+            {
+                shelf += shelfH;
+                x = 0;
+                shelfH = 0;
+            }
+            _shown[i] = shelf * cols + x;
+            x += w;
+            shelfH = Math.Max(shelfH, it.Height);
+        }
+        _shownRows = Math.Max(1, Math.Max(tail, shelf + shelfH));
+        int cells = _shownRows * cols;
+        if (_owner.Length < cells)
+            _owner = new int[cells];
+        Array.Fill(_owner, -1, 0, cells);
+        for (int i = 0; i < n; i++)
+        {
+            var it = grid.Item(i);
+            int key = _shown[i], row = key / cols, col = key % cols;
+            for (int r = row; r < Math.Min(_shownRows, row + it.Height); r++)
+                for (int c = col; c < Math.Min(cols, col + it.Width); c++)
+                    if (_owner[r * cols + c] < 0)
+                        _owner[r * cols + c] = i;
+        }
+    }
+
+    /// <summary>The index of the item keyed <paramref name="key"/>; -1 for none.</summary>
+    private static int IndexOf(IDescentItemGridSource grid, int key)
+    {
+        if (key < 0)
+            return -1;
+        for (int i = 0; i < grid.ItemCount; i++)
+            if (grid.Item(i).Key == key)
+                return i;
+        return -1;
+    }
+
+    /// <summary>Where the picked item's top-left goes with the pointer on <paramref name="cell"/>: the cell, moved in so the footprint stays on the grid; -1 off it.</summary>
+    private int Target(IDescentItemGridSource grid, int picked, int cell)
+    {
+        int cols = grid.Columns;
+        var it = grid.Item(picked);
+        if (it.Width > cols || it.Height > _rows || cell / cols >= _rows)
+            return -1;
+        int col = Math.Min(cell % cols, cols - it.Width), row = Math.Min(cell / cols, _rows - it.Height);
+        return row * cols + col;
+    }
+
+    /// <summary>
+    /// Whether the server would take the move (the rules' <c>Move</c>, previewed): onto free cells,
+    /// or onto one item that then fits where the picked one came from. Only a preview: the server
+    /// decides.
+    /// </summary>
+    private bool Fits(IDescentItemGridSource grid, int picked, int target)
+    {
+        int cols = grid.Columns;
+        var it = grid.Item(picked);
+        int other = -1;
+        for (int r = target / cols; r < target / cols + it.Height; r++)
+            for (int c = target % cols; c < target % cols + it.Width; c++)
+            {
+                int o = _owner[r * cols + c];
+                if (o < 0 || o == picked || o == other)
+                    continue;
+                if (other >= 0)
+                    return false;
+                other = o;
+            }
+        if (other < 0)
+            return true;
+        if (it.WithdrawOnly)
+            return false;
+        // The other item at the picked one's key, beside the picked one at the target.
+        var o2 = grid.Item(other);
+        int from = it.Key, fr = from / cols, fc = from % cols;
+        if (fc + o2.Width > cols || fr + o2.Height > _rows)
+            return false;
+        for (int r = fr; r < fr + o2.Height; r++)
+            for (int c = fc; c < fc + o2.Width; c++)
+            {
+                int o = _owner[r * cols + c];
+                bool underTarget = r >= target / cols && r < target / cols + it.Height && c >= target % cols && c < target % cols + it.Width;
+                if (underTarget || (o >= 0 && o != picked && o != other))
+                    return false;
+            }
+        return true;
     }
 }
 
@@ -667,15 +856,29 @@ public sealed class ItemGrid : UiPanel<ItemGridProps>
 /// The item tooltip (R17/D22): the name in its rarity colour, ilvl and family,
 /// the affix rows with right-aligned numbers (a curse reads red, R28), the
 /// durability line, the requirement, the broken/inactive banners, and the
-/// compare block against the equipped item — deltas positive/red. The parent
-/// places it in a <c>ui.Overlay</c> anchored like a dropdown.
+/// compare block against the equipped item — deltas positive/red. With the
+/// item preview wired (<see cref="IDescentItemPreview"/>), the item's model
+/// turns in the engine's view under the name, and what equipping it would do
+/// to the hero's own sheet closes the tooltip (<see cref="StatChanges"/>), in
+/// place of the affix-by-affix compare block.
+/// The parent places it in a <c>ui.Overlay</c> anchored like a dropdown.
 /// </summary>
 public sealed class ItemTooltip : UiPanel
 {
     private readonly IDescentItemHover _hover;
     private readonly RarityChip _chip = new();
+    private readonly ItemModelViewport? _view;
+    private readonly StatChanges? _changes;
 
-    public ItemTooltip(IDescentItemHover hover) => _hover = hover;
+    public ItemTooltip(IDescentItemHover hover, IDescentItemPreview? preview = null)
+    {
+        _hover = hover;
+        if (preview is not null)
+        {
+            _view = new ItemModelViewport(preview);
+            _changes = new StatChanges(preview);
+        }
+    }
 
     public override void Describe(ref UiFrame ui)
     {
@@ -699,6 +902,8 @@ public sealed class ItemTooltip : UiPanel
                 if (item.HasUnusual && item.Identified && _hover.UnusualEffect.Length > 0)
                     ui.Data(_hover.UnusualEffect, Text.Caption).Color(DescentPaints.Unusual).Elide();
                 ui.Text($"ilvl {_hover.Item.ItemLevel} {_hover.Family}", Text.Caption, Tone.TextMuted).Elide();
+                if (_view is not null)
+                    ui.Sub("view", _view);
                 if (!item.Identified)
                 {
                     // D22: the view carries no affixes; "?" and the caption are all it may say.
@@ -733,7 +938,9 @@ public sealed class ItemTooltip : UiPanel
                 if (_hover.RequirementToken.Length > 0)
                     ui.Text(_hover.RequirementToken, Text.Caption,
                         _hover.RequirementMet ? Tone.TextMuted : Tone.Danger);
-                if (_hover.CompareHas)
+                // The hero's own sheet before and after says what the affix-by-affix
+                // compare said, and more: with the preview showing, it takes its place.
+                if (_hover.CompareHas && _changes is null)
                 {
                     ui.Divider();
                     // Name the compare target: the delta rows below read as a
@@ -759,6 +966,8 @@ public sealed class ItemTooltip : UiPanel
                         }
                     }
                 }
+                if (_changes is not null)
+                    ui.Sub("changes", _changes);
             }
         }
     }
@@ -1004,8 +1213,21 @@ public sealed class CoinLabel : UiPanel<CoinLabelProps>
 public sealed class HintTip : UiPanel
 {
     private readonly IDescentHintTip _tip;
+    private readonly IDescentItemPreview? _preview;
+    private readonly ItemModelViewport? _view;
+    private readonly StatChanges? _changes;
 
-    public HintTip(IDescentHintTip tip) => _tip = tip;
+    /// <summary>The tip, and the item preview a vendor's ware wears in it (null: none).</summary>
+    public HintTip(IDescentHintTip tip, IDescentItemPreview? preview = null)
+    {
+        _tip = tip;
+        _preview = preview;
+        if (preview is not null)
+        {
+            _view = new ItemModelViewport(preview);
+            _changes = new StatChanges(preview);
+        }
+    }
 
     public override void Describe(ref UiFrame ui)
     {
@@ -1044,6 +1266,11 @@ public sealed class HintTip : UiPanel
                     if (_tip.SubtitleData is { Length: > 0 } sub)
                         ui.Data(sub, Text.Caption, Tone.TextMuted);
                 }
+                // A vendor's ware is an item: its model and what equipping it would
+                // do ride the hint as they ride the ItemTooltip.
+                bool ware = _preview is { OfWare: true };
+                if (ware && _view is not null)
+                    ui.Sub("view", _view);
                 // Copy wraps, like the ItemTooltip's unidentified caption:
                 // the hint exists to explain, so eliding its line would
                 // lose the message. 284 = the 300 panel minus the Space.S
@@ -1068,9 +1295,10 @@ public sealed class HintTip : UiPanel
                     // than the panel and the clip cut the value (the lint's
                     // clipped rule), and the figure reads better big and
                     // centred under its sentence than pinned at the edge.
+                    // Green better, red worse: the house rule every change reads by.
                     if (_tip.LineGood(i) is { Length: > 0 } v)
                         ui.Data(v, Text.Number).Width(Size.Fill).TextAlign(Align.Centre)
-                          .Color(_tip.LineGoodNegative(i) ? DescentPaints.Lowered : DescentPaints.Raised);
+                          .Color(_tip.LineGoodNegative(i) ? DescentPaints.Lowered : (UiPaint)Tone.Positive);
                 }
                 bool valueLine = _tip.ValueToken(0) is { Length: > 0 } || _tip.ValueData(0) is { Length: > 0 };
                 if (valueLine)
@@ -1084,6 +1312,8 @@ public sealed class HintTip : UiPanel
                         ui.Data(_tip.ValueData(0), Text.Number).Color(_tip.ValueGood(0) ? Tone.Positive : (UiPaint)Tone.Text)
                           .Width(Size.Fill).TextAlign(Align.Centre).Elide();
                 }
+                if (ware && _changes is not null)
+                    ui.Sub("changes", _changes);
             }
         }
     }

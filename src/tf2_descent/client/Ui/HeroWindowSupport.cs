@@ -48,6 +48,9 @@ public abstract class PointerReport(IGameClock clock)
 
     public bool Active => clock.Now - _at <= HoldSeconds && clock.Now >= _at;
 
+    /// <summary>When the last report was made: of two pointers, the later one is under the mouse.</summary>
+    public float ReportedAt => _at;
+
     public void Report(int row, int other = -1)
     {
         Row = row;

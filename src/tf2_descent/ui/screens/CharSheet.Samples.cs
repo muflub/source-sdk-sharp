@@ -12,8 +12,11 @@ namespace TF2.Descent.Client.Ui.Screens;
 public static class CharSheetSamples
 {
     private static UiScreen Build(UiSampleServices s, FakeSheet sheet, MemoryWindowStore? store = null,
-                                  FakeSheetHover? hover = null, FakeWindowStatus? status = null)
+                                  FakeSheetHover? hover = null, FakeWindowStatus? status = null,
+                                  FakeSheetPreview? preview = null)
     {
+        if (preview is not null)
+            s.Add<IDescentSheetPreview>(preview);
         if (!s.Has<IUiWindowStore>())
             s.Add<IUiWindowStore>(store ?? new MemoryWindowStore());
         s.Add<IDescentSheet>(sheet);
@@ -173,6 +176,44 @@ public static class CharSheetSamples
     private static UiScreen Wide(UiSampleServices s)
         => Build(s, MidSheet(), new MemoryWindowStore().With("charsheet", new UiWindowPlacement(140, 80, 1_400, 760)));
 
+    /// <summary>The staged sheet once the server has answered for the plan: each value
+    /// the plan moves reads now and after ("44 - 58 → 47 - 62"), after in green; the
+    /// unmoved ones read as they are.</summary>
+    [UiSample("staged plan previewed")]
+    private static UiScreen StagedPlanPreviewed(UiSampleServices s)
+        => Build(s, StagedSheet(), preview: FakeSheetPreview.Plan());
+
+    /// <summary>The previewed plan with the pointer on Aim: the hint reads each stat
+    /// the plan moves as its total now and after the whole plan, not per point.</summary>
+    [UiSample("staged plan previewed, aim hovered")]
+    private static UiScreen StagedPlanAimHovered(UiSampleServices s)
+        => Build(s, StagedSheet(), hover: new FakeSheetHover { HoverAttribute = 2, StagedGain = "+28 \u2192 +30" },
+                 preview: FakeSheetPreview.Plan());
+
+    private static FakeSheet StagedSheet() => new()
+    {
+        Level = 18,
+        Xp = 41_300,
+        XpToNext = 8_200,
+        Australium = 12,
+        AttributePoints = 5,
+        Attrs =
+        [
+            new("#Descent_Attr_Brawn", 45, 62, 62, 1),
+            new("#Descent_Attr_Smarts", 30, 30, 62, 2),
+            new("#Descent_Attr_Aim", 28, 41, 62, 2),
+            new("#Descent_Attr_Grit", 62, 62, 62, 0),
+        ],
+        Life = 96,
+        LifeMax = 140,
+        Mana = 88,
+        ManaMax = 88,
+        Armour = 118,
+        CritPercent = 17,
+        DamageMin = 44,
+        DamageMax = 58,
+    };
+
     /// <summary>The pointer on the Brawn row (the fake names the row and
     /// forces its content; a real pointer reports it through
     /// <see cref="IDescentSheetActions.Hover"/>, and the view-model answers
@@ -320,5 +361,32 @@ public sealed class FakeSheetHover : IDescentSheetHover
         1 => "#Descent_Attr_Smarts",
         2 => "#Descent_Attr_Aim",
         _ => "#Descent_Attr_Grit",
+    };
+}
+
+/// <summary>
+/// The staged plan as the server answered it (<see cref="IDescentSheetPreview"/>): the values
+/// it moves, each with its after as the sheet prints it and whether that is the better.
+/// </summary>
+public sealed class FakeSheetPreview : IDescentSheetPreview
+{
+    public Dictionary<(DescentSheetValue, int), (string After, bool Better)> Moves { get; init; } = [];
+
+    public bool Active => Moves.Count > 0;
+    public bool Moved(DescentSheetValue value, int index = 0) => Moves.ContainsKey((value, index));
+    public string After(DescentSheetValue value, int index = 0) => Moves.TryGetValue((value, index), out var m) ? m.After : "";
+    public bool Better(DescentSheetValue value, int index = 0) => Moves.TryGetValue((value, index), out var m) && m.Better;
+
+    /// <summary>One Brawn, two Smarts and two Aim: life and mana up, a little crit, more damage, one resistance up.</summary>
+    public static FakeSheetPreview Plan() => new()
+    {
+        Moves = new()
+        {
+            [(DescentSheetValue.Life, 0)] = ("142", true),
+            [(DescentSheetValue.Mana, 0)] = ("100", true),
+            [(DescentSheetValue.Crit, 0)] = ("18 %", true),
+            [(DescentSheetValue.Damage, 0)] = ("47 - 62", true),
+            [(DescentSheetValue.Resist, 1)] = ("14 %", true),
+        },
     };
 }

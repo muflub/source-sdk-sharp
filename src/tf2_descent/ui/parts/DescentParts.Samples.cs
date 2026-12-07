@@ -99,12 +99,13 @@ internal static class DescentPartGallery
         });
         s.Add<IDescentItemGridSource>(new FakeWareGrid
         {
-            Capacity = 8,
+            Capacity = 40,
             Items =
             [
                 new DescentItemView("Unidentified Revolver", DescentRarity.Vintage, 17,
                                     false, 6, 10, 0, false, false, false, false),
             ],
+            Sizes = [(2, 2)],
         });
         s.Add<IDescentVendorActions>(new FakeWareActions());
         var hover = new FakeWareHover();
@@ -232,6 +233,12 @@ internal static class DescentPartGallery
     [UiGallery("AutomapCanvas", "one storey")]
     private static UiScreen MapFlat(UiSampleServices s)
         => new UiPanelPreview<AutomapProps>("AutomapCanvas", new AutomapCanvas(new FakeAutomapFlat()), new AutomapProps(240, 240));
+
+    [UiGallery("AutomapCanvas", "the town, the corner minimap's size")]
+    private static UiScreen MapTown(UiSampleServices s)
+        => new UiPanelPreview<AutomapProps>("AutomapCanvas", new AutomapCanvas(TF2.Descent.Client.Ui.Screens.FakeBigMap.Town()),
+                                            new AutomapProps(240, 180, HeroHeading: true));
+
     [UiGallery("RarityChip", "the ladder")]
     private static UiScreen Ladder(UiSampleServices s)
         => new UiPartPreview("RarityChip", (ref UiFrame ui) =>
@@ -242,10 +249,32 @@ internal static class DescentPartGallery
                     ui.Sub($"chip{(int)r}", chip, r);
         });
 
-    [UiGallery("ItemGrid", "items, one row of overflow")]
+    [UiGallery("ItemGrid", "items of every size, two on the withdraw-only strip")]
     private static UiScreen Grid(UiSampleServices s)
         => new UiPanelPreview<ItemGridProps>("ItemGrid", new ItemGrid(),
-            new ItemGridProps(new FakeGrid(), 6, null, null));
+            new ItemGridProps(new FakeGrid(), null, null));
+
+    /// <summary>A picked item's drop previewed where it fits: the accent footprint over free cells.</summary>
+    [UiGallery("ItemGrid", "drop preview: fits")]
+    private static UiScreen GridDropFits(UiSampleServices s)
+    {
+        var part = new ItemGrid();
+        part.Point(38);
+        var grid = new FakeGrid();
+        return new UiPanelPreview<ItemGridProps>("ItemGrid", part,
+            new ItemGridProps(grid, null, i => { }, Picked: grid.Item(0).Key, UseEmpty: true));
+    }
+
+    /// <summary>A picked item's drop previewed over two items: the danger footprint (the server would refuse).</summary>
+    [UiGallery("ItemGrid", "drop preview: refused")]
+    private static UiScreen GridDropRefused(UiSampleServices s)
+    {
+        var part = new ItemGrid();
+        part.Point(11);
+        var grid = new FakeGrid();
+        return new UiPanelPreview<ItemGridProps>("ItemGrid", part,
+            new ItemGridProps(grid, null, i => { }, Picked: grid.Item(11).Key, UseEmpty: true));
+    }
 
     [UiGallery("ItemTooltip", "hovered, unidentified")]
     private static UiScreen TipHidden(UiSampleServices s)
@@ -255,6 +284,19 @@ internal static class DescentPartGallery
     [UiGallery("ItemTooltip", "identified, durability, compare")]
     private static UiScreen TipFull(UiSampleServices s)
         => new UiPanelPreview("ItemTooltip", new ItemTooltip(new FakeHover()), layer: UiLayerKind.Menu);
+
+    [UiGallery("ItemTooltip", "the model turning, stat changes up and down")]
+    private static UiScreen TipPreview(UiSampleServices s)
+        => new UiPanelPreview("ItemTooltip", new ItemTooltip(new FakeHover(), FakeItemPreview.Changes()), layer: UiLayerKind.Menu);
+
+    [UiGallery("ItemTooltip", "the rules refuse the equip")]
+    private static UiScreen TipRefused(UiSampleServices s)
+        => new UiPanelPreview("ItemTooltip", new ItemTooltip(new FakeHover(), FakeItemPreview.Refused()), layer: UiLayerKind.Menu);
+
+    [UiGallery("ItemTooltip", "waiting on the server, no model")]
+    private static UiScreen TipWaiting(UiSampleServices s)
+        => new UiPanelPreview("ItemTooltip", new ItemTooltip(new FakeHover(), new FakeItemPreview { Waiting = true }),
+                              layer: UiLayerKind.Menu);
 
     [UiGallery("AttributeRow", "base, raised, cursed, capped, plus")]
     private static UiScreen AttrRows(UiSampleServices s)
@@ -403,31 +445,135 @@ file sealed class FakeInspectActions : IDescentInspectActions
     public void ShowMounted(bool mounted) => LastMounted = mounted;
 }
 
-/// <summary>A backpack for the grid gallery: rarity ladder, an unidentified, a broken
-/// weapon, and two cells past capacity (the 2d withdraw-only tail).</summary>
-file sealed class FakeGrid : IDescentItemGridSource
+/// <summary>
+/// A grid for the samples (plan_descent_logic, 2026-12-06): <see cref="Items"/> packed in order
+/// at the first fit the rules use (the columns left to right, each top to bottom), each its
+/// <see cref="Sizes"/> entry's cells (one cell when it has none); an item that fits nowhere goes
+/// to the next withdraw-only key past <see cref="Capacity"/>. A null item leaves no item. With
+/// <see cref="Keys"/>, an item goes at its key instead (a key of -1 still packs).
+/// </summary>
+public class FakeItemGrid : IDescentItemGridSource
 {
-    private readonly DescentItemView?[] _items =
-    [
-        new DescentItemView("Force-A-Nature", DescentRarity.Vintage, 21, true, 65, 65, 3, false, false, false, false),
-        new DescentItemView("The Back Scatter", DescentRarity.Stock, 14, true, 40, 82, 2, false, false, false, false),
-        new DescentItemView("The Equalizer", DescentRarity.Stock, 24, true, 90, 90, 1, false, false, false, false),
-        new DescentItemView("The Disciplinary Action", DescentRarity.Stock, 9, true, 0, 100, 1, false, true, false, false),
-        new DescentItemView("Strange Resistance Band", DescentRarity.Strange, 15, true, 25, 25, 2, false, false, false, false),
-        new DescentItemView("Unusual Taunt Hat", DescentRarity.Unusual, 7, true, 11, 11, 1, true, false, false, false),
-        new DescentItemView("Australium Butterfly Knife", DescentRarity.Australium, 22, true, 30, 30, 4, false, false, false, false),
-        new DescentItemView("The Crossup Contract", DescentRarity.Stock, 5, false, 10, 10, 0, false, false, false, false),
-        new DescentItemView("The Sandman", DescentRarity.Vintage, 11, true, 33, 55, 3, false, false, true, false),
-        new DescentItemView("DeMatterializer", DescentRarity.Stock, 18, true, 55, 55, 2, false, false, false, true),
-        new DescentItemView("Aged Bonk Hat", DescentRarity.Vintage, 4, true, 8, 8, 1, false, false, false, false),
-        null,
-        new DescentItemView("The Catted Pilot", DescentRarity.Strange, 19, true, 45, 45, 3, false, false, false, false),
-    ];
+    private DescentGridItem[]? _packed;
 
-    public int CellCount => _items.Length;
-    public int Capacity => 11;
-    public bool Overflow => true;
-    public DescentItemView? Cell(int i) => _items[i];
+    public DescentItemView?[] Items { get; init; } = [];
+    public (int W, int H)[] Sizes { get; init; } = [];
+    public int[] Keys { get; init; } = [];
+    public int Columns { get; init; } = 10;
+    public int Capacity { get; init; } = 60;
+
+    /// <summary>An item's cells when <see cref="Sizes"/> has none for it; one cell without it.</summary>
+    public Func<DescentItemView, (int W, int H)>? SizeBy { get; init; }
+
+    private DescentGridItem[] Packed => _packed ??= Pack();
+
+    public int ItemCount => Packed.Length;
+    public DescentGridItem Item(int i) => Packed[i];
+    public int UsedCells
+    {
+        get
+        {
+            int used = 0;
+            foreach (var it in Packed)
+                if (!it.WithdrawOnly)
+                    used += it.Width * it.Height;
+            return used;
+        }
+    }
+    public int KeySpan
+    {
+        get
+        {
+            int span = Capacity;
+            foreach (var it in Packed)
+                span = Math.Max(span, it.Key + 1);
+            return span;
+        }
+    }
+    public bool Overflow
+    {
+        get
+        {
+            foreach (var it in Packed)
+                if (it.WithdrawOnly)
+                    return true;
+            return false;
+        }
+    }
+    public DescentItemView? Cell(int key)
+    {
+        foreach (var it in Packed)
+            if (it.Key == key)
+                return it.Item;
+        return null;
+    }
+
+    private DescentGridItem[] Pack()
+    {
+        int cols = Columns, rows = Capacity / cols;
+        var taken = new bool[rows * cols];
+        var packed = new List<DescentGridItem>();
+        int next = rows * cols;
+        for (int i = 0; i < Items.Length; i++)
+        {
+            if (Items[i] is not { } view)
+                continue;
+            var (w, h) = i < Sizes.Length ? Sizes[i] : SizeBy?.Invoke(view) ?? (1, 1);
+            int key = i < Keys.Length && Keys[i] >= 0 ? Keys[i] : Fit(taken, cols, rows, w, h);
+            if (key < 0)
+                key = next++;
+            int row = key / cols, col = key % cols;
+            bool inside = key < rows * cols && col + w <= cols && row + h <= rows;
+            if (key < rows * cols)
+                for (int r = row; r < Math.Min(rows, row + h); r++)
+                    for (int c = col; c < Math.Min(cols, col + w); c++)
+                        taken[r * cols + c] = true;
+            packed.Add(new DescentGridItem(key, w, h, view, !inside));
+        }
+        return [.. packed];
+    }
+
+    private static int Fit(bool[] taken, int cols, int rows, int w, int h)
+    {
+        for (int col = 0; col + w <= cols; col++)
+            for (int row = 0; row + h <= rows; row++)
+            {
+                bool free = true;
+                for (int r = row; r < row + h && free; r++)
+                    for (int c = col; c < col + w && free; c++)
+                        free = !taken[r * cols + c];
+                if (free)
+                    return row * cols + col;
+            }
+        return -1;
+    }
+}
+
+/// <summary>A backpack for the grid gallery: rarity ladder, an unidentified, a broken
+/// weapon, items of every size, and two past the capacity (the 2d withdraw-only strip).</summary>
+file sealed class FakeGrid : FakeItemGrid
+{
+    public FakeGrid()
+    {
+        Capacity = 40;
+        Items =
+        [
+            new DescentItemView("Force-A-Nature", DescentRarity.Vintage, 21, true, 65, 65, 3, false, false, false, false),
+            new DescentItemView("The Back Scatter", DescentRarity.Stock, 14, true, 40, 82, 2, false, false, false, false),
+            new DescentItemView("The Equalizer", DescentRarity.Stock, 24, true, 90, 90, 1, false, false, false, false),
+            new DescentItemView("The Disciplinary Action", DescentRarity.Stock, 9, true, 0, 100, 1, false, true, false, false),
+            new DescentItemView("Strange Resistance Band", DescentRarity.Strange, 15, true, 25, 25, 2, false, false, false, false),
+            new DescentItemView("Unusual Taunt Hat", DescentRarity.Unusual, 7, true, 11, 11, 1, true, false, false, false),
+            new DescentItemView("Australium Butterfly Knife", DescentRarity.Australium, 22, true, 30, 30, 4, false, false, false, false),
+            new DescentItemView("The Crossup Contract", DescentRarity.Stock, 5, false, 10, 10, 0, false, false, false, false),
+            new DescentItemView("The Sandman", DescentRarity.Vintage, 11, true, 33, 55, 3, false, false, true, false),
+            new DescentItemView("DeMatterializer", DescentRarity.Stock, 18, true, 55, 55, 2, false, false, false, true),
+            new DescentItemView("Aged Bonk Hat", DescentRarity.Vintage, 4, true, 8, 8, 1, false, false, false, false),
+            new DescentItemView("The Catted Pilot", DescentRarity.Strange, 19, true, 45, 45, 3, false, false, false, false),
+            new DescentItemView("Iron Bomber", DescentRarity.Vintage, 12, true, 30, 30, 1, false, false, false, false),
+        ];
+        Sizes = [(2, 3), (2, 3), (2, 3), (1, 3), (1, 1), (2, 2), (1, 3), (1, 2), (1, 3), (2, 3), (2, 2), (2, 4), (2, 3)];
+    }
 }
 
 /// <summary>A hovered item for the tooltip gallery: affix rows, a curse, durability,
@@ -517,4 +663,40 @@ public sealed class FakeWindowStatus : IDescentWindowStatus
 {
     public bool Showing { get; init; } = true;
     public string Text { get; init; } = "Requirement not met: Direct Hit";
+}
+
+/// <summary>
+/// The item preview a sample hands the tooltip (<see cref="IDescentItemPreview"/>): the
+/// engine's view as a stamped handle (the preview marks it; the pixels are the engine's), and
+/// the server's numbers before and after as the source would print them.
+/// </summary>
+public sealed class FakeItemPreview : IDescentItemPreview
+{
+    public bool Showing { get; init; } = true;
+    public bool OfWare { get; init; }
+    public bool HasView => ViewTexture != 0;
+    public int ViewTexture { get; init; }
+    public bool Waiting { get; init; }
+    public string RefusalToken { get; init; } = "";
+    public DescentStatDelta[] Lines { get; init; } = [];
+    public int DeltaCount => Lines.Length;
+    public DescentStatDelta Delta(int i) => Lines[i];
+
+    /// <summary>A launcher over the hero's own: more damage and crit, less armour (the old one's affix goes).</summary>
+    public static FakeItemPreview Changes(bool ware = false) => new()
+    {
+        OfWare = ware,
+        ViewTexture = 31,
+        Lines =
+        [
+            new("#Descent_Attr_Aim", "41", "47", true),
+            new("#Descent_Sheet_Armour", "118", "104", false),
+            new("#Descent_Sheet_Crit", "17 %", "18.5 %", true),
+            new("#Descent_Sheet_Damage", "59 - 146", "64 - 158", true),
+            new("#Descent_Type_Fire", "12 %", "8 %", false),
+        ],
+    };
+
+    /// <summary>An item the hero's Now does not meet: the rules' refusal, no change.</summary>
+    public static FakeItemPreview Refused() => new() { ViewTexture = 31, RefusalToken = "#Descent_Tip_Cannot_requirement" };
 }

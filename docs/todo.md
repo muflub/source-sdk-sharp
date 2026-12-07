@@ -35,7 +35,7 @@ Entries by owner (the file keeps its order; this is the index):
 - **TF2**: Pyro vision's facts; the convar callbacks and waiting-for-players default.
 - **descent and the host**: the hosted-reload hazard; descent-death's k3s run and gate 2x; the horde's smoothing cost; the horde never hears a rocket burst; the motion worker's Windows CI timeout.
 - **Unowned infrastructure**: the vtable trap's re-entry; -assertstack per
-  DLL; sdk-links/windows.txt.
+  DLL; sdk-links/windows.txt; the ai leg's 10 s waits under load.
 - **The perf pass** (after the port, user ruling 2026-10-12): the ViewEffects
   fold; the render budget and trace cost rows inside the client and T4f
   entries.
@@ -54,6 +54,22 @@ Entries by owner (the file keeps its order; this is the index):
   its reviews and hand-backs listed, one row each.
 - **Not open work**: the rulings and divergences kept only here, and the
   closed entries still cited, in the last two sections.
+
+## The ai leg's 10 s waits fail under load (2026-12-06)
+
+On 2026-12-06, with six lanes building and running games (load average 60-85),
+`make test`'s ai leg failed waits that pass alone, in four runs of three
+branches:
+- LatestWorkTests.StopJoinsTheJobInFlightAndTakesItsCancellationAsAnEnd ("the job started");
+- ChatUnloadTests.TheServersContextUnloadsWithARequestInFlight ("the second request is in flight");
+- JumpDeskTests.SettleWaitsForAWorkerAlreadyAtIt;
+- HordeBrainsTests (the lighting lane's run, at load about 67).
+
+Each hit its 10 s timeout, and each passed at once when rerun alone (the two
+above: 5 of 5 in 142 ms at 76ad234934). None of the branches touched src/ai.
+CLAUDE.md counts a hanging run as a bug in the tests. **Next:** find what each
+fact waits on. A worker thread starved by the load should be signalled, not
+polled against the wall clock. **Owner:** unowned (the ai tests).
 
 ## Bot games faster than real time (lane r4fast, 2026-11-28)
 
@@ -243,10 +259,21 @@ so `HordeHearingTap` never sees a `SoundKind.Explosion` from a hero and horde.js
 `senses.hearing.explosion` (5120) reaches only blasts a server sound names. Live at e4edfead4f on
 tf2_descent-1-s1 (debug): each rocket queued one sound (the launch, Gunfire) and its burst none,
 while the console logged `tf_projectile_rocket exploded at (2912.0, 4400.0, 22.0)`. The launch is
-heard two rooms off, so a shot still draws robots (L27). Next step: a blast hook on
+heard two rooms off, so a shot still draws robots (L28). Next step: a blast hook on
 `TFBlastApplier.Apply` (an `IHooks<ITFBlastHook>` as `ITFSelfBlastHook` is) and a Descent tap that
 queues an Explosion at the blast's origin for its owner's seat. Owner: the TF port (the hook),
 then Descent's horde (src/tf2_descent/server/Horde/Senses).
+
+## Descent prints TF2's "no SteamID: inventory lasts this session" line (2026-12-06)
+
+An unhosted Descent listen server logs `[TF2/Inventory] client 1 has no
+SteamID: its inventory lasts this session and is not saved`
+(src/tf2/server/Econ/LocalInventory.cs:44). It is TF2's local econ
+inventory, which `HeroInventoryGate` (src/tf2_descent/server/Mode/HeroRules.cs)
+closes to heroes: a hero's items are the ledger's, saved by the unhosted save
+since L29 (src/tf2_descent/server/Save). Nothing of Descent's is lost; the
+line misled the user. Next step: say nothing in a game whose inventory gate
+closes it (ask `ITFLocalInventoryGate` before the line). Owner: the TF2 port.
 
 ## A straight line through a cell's corner is no walk (2026-12-06)
 

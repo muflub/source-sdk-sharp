@@ -789,7 +789,8 @@ public sealed class RobotAttacks(IHordeRules rules, IRobotAttackWorld world, IHo
     }
 
     /// <summary>
-    /// The flamethrower's roar (stock's <c>StartFlame</c>, tf_weapon_flamethrower.cpp:2332-2426): a
+    /// The flamethrower's roar and its flame (stock's <c>StartFlame</c>, tf_weapon_flamethrower.cpp:2332-2426):
+    /// the gun's flame flag set for the client's particle (<see cref="RobotWeaponNetState.Flame"/>), and a
     /// flame that fires holds <see cref="RobotAttackLooks.FlameLoop"/> on the body until no flame has
     /// come for three of the attack's intervals (a tenth of a second at least each); the loop starts
     /// once a run. Stock crossfades its start sound into the loop over 3.5 s on the client; the
@@ -800,6 +801,7 @@ public sealed class RobotAttacks(IHordeRules rules, IRobotAttackWorld world, IHo
         if (_flameUntil[body] == 0)
         {
             world.Sound(b.Handle, RobotAttackLooks.FlameLoop);
+            b.Weapon?.SetFlame(true);
             _flameOn[body] = b.Handle;
             FlameRoars++;
         }
@@ -829,6 +831,8 @@ public sealed class RobotAttacks(IHordeRules rules, IRobotAttackWorld world, IHo
         world.StopSound(_flameOn[body], RobotAttackLooks.FlameLoop);
         if (!abrupt)
             world.Sound(_flameOn[body], RobotAttackLooks.FlameWindDown);
+        if (_horde?.Bodies is { } bodies && body <= bodies.LastBody)
+            bodies.Body(body).Weapon?.SetFlame(false);
         _flameUntil[body] = 0;
         _flameOn[body] = EntityHandle.None;
         FlameStops++;

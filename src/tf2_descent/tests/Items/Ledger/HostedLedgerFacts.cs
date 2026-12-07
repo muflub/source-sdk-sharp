@@ -127,8 +127,8 @@ public sealed class HostedLedgerFacts : LedgerFacts
 
         long id = await Put(A, Roll("rocket_launcher", tier: 1, itemLevel: 5) with { Identified = false });
         await _ledger.Identify(A, SlotOf(A, id));
-        await _ledger.Move(A, SlotOf(A, id), 9);
-        await _ledger.Deposit(A, 9);
+        await _ledger.Move(A, SlotOf(A, id), 8);   // a launcher is two wide: column 8 is the last it fits
+        await _ledger.Deposit(A, 8);
         await _ledger.Withdraw(A, 0);
         await _ledger.Sell(A, "saxton", SlotOf(A, id));
 

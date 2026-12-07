@@ -66,6 +66,7 @@ public sealed class TF2DescentRules : IGameRules
         Crafting = new Crafting(Content, ItemRules.Roller, ItemRules.Codec, Repairs, Pricing);
         Inventory = new InventoryRules(Content, ItemRules);
         Trades = new Trades(Inventory);
+        Previews = new SheetPreviews(Content, Heroes, ItemRules, Inventory);
         Vendors = new Vendors(Content, ItemRules.Roller, ItemRules.Codec);
         Loot = new LootRules(Content, Robots, ItemRules);
         Experience = new ExperienceRules(Content, Robots);
@@ -155,6 +156,9 @@ public sealed class TF2DescentRules : IGameRules
 
     /// <summary>The backpack, equipment, belt, stash and vendors' buy, sell and buy-back (RU5).</summary>
     public InventoryRules Inventory { get; }
+
+    /// <summary>The sheet with a change applied: an equip's or staged points' stats before and after.</summary>
+    public SheetPreviews Previews { get; }
 
     /// <summary>The two-phase trade (RU5).</summary>
     public Trades Trades { get; }
@@ -249,11 +253,17 @@ public sealed class TF2DescentRules : IGameRules
     public IReadOnlyList<RolledItem> BossDrops(ItemRollContext ctx, string robotTemplate, ulong seed) =>
         Loot.BossDrops(ctx, robotTemplate, seed);
 
-    /// <summary>Backpack capacity, derived from the sheet's skill ranks and never stored (RU5, R13, D4).</summary>
-    public int BackpackSlots(CharacterSheet sheet) => Inventory.BackpackSlots(SheetCodec.Read(sheet));
+    /// <summary>
+    /// The backpack slots the host may key an item by (RU5, R13, D4): the grid's cells, derived from
+    /// the sheet's skill ranks and never stored, and the withdraw-only keys past them
+    /// (<see cref="InventoryRules.BackpackKeys"/>). An item is keyed by its top-left cell; which
+    /// cells it covers is the rules' to say (plan_descent_logic, 2026-12-06), so the host sees one
+    /// item a slot as before.
+    /// </summary>
+    public int BackpackSlots(CharacterSheet sheet) => Inventory.BackpackKeys(SheetCodec.Read(sheet));
 
-    /// <summary>Stash capacity: the highest storage rank among the account's living characters (RU5, D4).</summary>
-    public int StashSlots(IReadOnlyList<CharacterSheet> living) => Inventory.StashSlots(living.Select(SheetCodec.Read));
+    /// <summary>The stash slots the host may key an item by: the grid's cells by the highest storage rank among the account's living characters, and the withdraw-only keys past them (RU5, D4).</summary>
+    public int StashSlots(IReadOnlyList<CharacterSheet> living) => Inventory.StashKeys(living.Select(SheetCodec.Read));
 
     /// <summary>A level 1 hero of the class at its class starts (schema 3). An unknown class throws, naming the nine.</summary>
     public CharacterSheet NewCharacter(string className, string name, bool hardcore) =>
@@ -357,7 +367,7 @@ public sealed class TF2DescentRules : IGameRules
     /// <summary>The equipment slots in inventory.json's order (contract 1.1): an equipped item's slot is its index here.</summary>
     public IReadOnlyList<string> EquipSlots { get; }
 
-    /// <summary>The backpack's capacity by the sheet, the nine equipment slots, the belt's four (contract 1.1).</summary>
+    /// <summary>The backpack's keys by the sheet (<see cref="BackpackSlots"/>), the nine equipment slots, the belt's four (contract 1.1).</summary>
     public int ContainerSlots(CharacterSheet sheet, ItemContainer container) => container switch
     {
         ItemContainer.Backpack => BackpackSlots(sheet),

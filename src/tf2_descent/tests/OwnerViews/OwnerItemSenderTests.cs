@@ -215,7 +215,7 @@ public sealed class OwnerItemSenderTests
 
         var state = rig.Of<OwnerItems>().Last(s => s.Phase == (byte)OwnerItemsPhase.State);
 
-        Assert.Equal(rig.Rules.Inventory.BackpackSlots(rig.Hero.Sheet!), state.BackpackCapacity);
+        Assert.Equal(rig.Rules.Inventory.BackpackCells(rig.Hero.Sheet!), state.BackpackCapacity);
         Assert.Equal(rig.Gear.Held.Inventory.Australium, state.Australium);
         Assert.Equal(ContentKeys.Fingerprint(rig.Rules.Content), state.Fingerprint);
     }

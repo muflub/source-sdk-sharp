@@ -430,3 +430,32 @@ public sealed class StickyJumpEvent : IGameEvent<BlastJumpArgs>
     public void Dispatch(GameEventReader reader)
         => Raise(new BlastJumpArgs(reader.GetInt("userid")));
 }
+
+/// <summary>
+/// A non-player was hurt: <c>npc_hurt</c> (modevents.res), which stock's
+/// bosses, buildings and NPCs fire from their <c>OnTakeDamage_Alive</c>
+/// (tf_base_boss.cpp:494-524, tf_obj.cpp:2054) so the attacker's combat text
+/// and hit sound answer a hit on something that is not a player
+/// (tf_hud_account.cpp:700-710). The victim is an entity index; the attacker
+/// a user id, 0 when no player dealt it.
+/// </summary>
+public readonly record struct NpcHurtArgs(
+    int EntIndex, int Health, int AttackerUserId, int WeaponId = 0, int DamageAmount = 0, bool Crit = false);
+
+[GameEvent("npc_hurt")]
+public sealed class NpcHurtEvent : IGameEvent<NpcHurtArgs>
+{
+    public event Action<NpcHurtArgs>? Fired;
+
+    /// <inheritdoc/>
+    public void Raise(NpcHurtArgs args) => Fired?.Invoke(args);
+
+    public void Dispatch(GameEventReader reader)
+        => Raise(new NpcHurtArgs(
+            reader.GetInt("entindex"),
+            reader.GetInt("health"),
+            reader.GetInt("attacker_player"),
+            reader.GetInt("weaponid"),
+            reader.GetInt("damageamount"),
+            reader.GetBool("crit")));
+}

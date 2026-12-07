@@ -213,6 +213,25 @@ public sealed class RobotAttacksTests
         Assert.Contains(rig.World.Sounds, s => s == (body.Handle, RobotAttackLooks.FlameWindDown));
     }
 
+    /// <summary>
+    /// A Pyro robot's flame is seen as well as heard (it showed no flames, only sound): the gun's flame
+    /// flag is set for the run, for the client's particle, and cleared when the run ends.
+    /// </summary>
+    [Fact]
+    public void A_flame_run_lights_the_guns_flame_and_its_end_puts_it_out()
+    {
+        var rig = new AttackRig();
+        var (_, body) = rig.Robot("pyro");
+        Assert.NotNull(body.Weapon);
+        Assert.False(body.Weapon!.State.Flame);
+
+        rig.Fire(body);
+        Assert.True(body.Weapon.State.Flame);
+
+        rig.Tick((int)RobotAttackRules.Ticks(Math.Max(0.1, AttackOf("flamethrower").IntervalSeconds) * 3, Tps, least: 1) + 1);
+        Assert.False(body.Weapon.State.Flame);
+    }
+
     [Fact]
     public void A_pyro_killed_while_flaming_stops_its_loop_without_the_wind_down()
     {

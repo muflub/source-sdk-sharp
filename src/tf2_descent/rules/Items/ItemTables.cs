@@ -195,6 +195,9 @@ public sealed record ItemBaseRow(
     /// <summary>Weapons and armour: rolled with affixes, worn and repaired, equipped.</summary>
     public bool IsGear => Kind is ItemKinds.Weapon or ItemKinds.Armour;
 
+    /// <summary>The cells it takes in a grid when its own row says (<c>size</c>); null to take its family's, then its kind's (<see cref="Inventory.InventoryRules.SizeOf(string)"/>).</summary>
+    public Inventory.ItemSize? Size { get; init; }
+
     /// <summary>True when a hero of <paramref name="classId"/> may use it (no restriction, or the class is listed).</summary>
     public bool AllowsClass(string classId) =>
         Classes.Count == 0 || Classes.Contains(classId, StringComparer.OrdinalIgnoreCase);
@@ -218,7 +221,8 @@ public sealed class ItemBaseTable : RowTable<ItemBaseRow>
             f.Str("id"), f.Str("name"), f.Str("kind"), f.StrOr("tfItem", null), f.StrOr("family", null), f.Str("slot"),
             ItemTables.Strings(f, "classes", required: false), f.Int("level"), requires, implicits,
             f.IntOr("durability", 0), f.IntOr("dropWeight", 0), f.IntOr("stack", 1), f.Long("value"),
-            f.NumOr("restore", 0), f.StrOr("next", null), f.IntOr("metal", 0), ItemTables.Strings(f, "contains", required: false));
+            f.NumOr("restore", 0), f.StrOr("next", null), f.IntOr("metal", 0), ItemTables.Strings(f, "contains", required: false))
+        { Size = Inventory.ItemSize.Read(f) };
     }
 
     protected override void ValidateRow(DescentContent content, ItemBaseRow row, ContentErrors errors)

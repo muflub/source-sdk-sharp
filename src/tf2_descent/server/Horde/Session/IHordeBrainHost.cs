@@ -25,7 +25,7 @@ public interface IHordeBrainHost
 
     /// <summary>
     /// The heroes as this tick's brains were told of them (their veil, sight scale and lamp: the far
-    /// simulation's sight reads them, L27); empty before the first tick of a level. Valid until the next tick.
+    /// simulation's sight reads them, L28); empty before the first tick of a level. Valid until the next tick.
     /// </summary>
     ReadOnlySpan<TF2.Descent.Ai.Brains.HeroPose> HeroPoses { get; }
 

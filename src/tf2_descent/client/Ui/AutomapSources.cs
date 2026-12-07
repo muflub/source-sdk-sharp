@@ -256,6 +256,14 @@ public sealed class AutomapSource(IAutomapRooms rooms, IAutomapWorld world, IGam
         AutomapMarkKind.Portal => DescentMapMarker.Portal,
         AutomapMarkKind.Corpse => DescentMapMarker.Corpse,
         AutomapMarkKind.Boss => DescentMapMarker.Boss,
+        AutomapMarkKind.Shop => DescentMapMarker.Shop,
+        AutomapMarkKind.Identify => DescentMapMarker.Identify,
+        AutomapMarkKind.Healer => DescentMapMarker.Healer,
+        AutomapMarkKind.Gambler => DescentMapMarker.Gambler,
+        AutomapMarkKind.Stash => DescentMapMarker.Stash,
+        AutomapMarkKind.Repair => DescentMapMarker.Repair,
+        AutomapMarkKind.Armourer => DescentMapMarker.Armourer,
+        AutomapMarkKind.Bench => DescentMapMarker.Bench,
         _ => DescentMapMarker.Stairs,
     };
 

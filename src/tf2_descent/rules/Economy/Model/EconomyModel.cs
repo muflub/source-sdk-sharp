@@ -57,7 +57,8 @@ public sealed record RunReport(IReadOnlyList<string> Builds, ulong Seed, IReadOn
 /// split (<see cref="LootRules.Split"/>, each share raised by the member's Australium find); a
 /// champion's table and a boss's are rolled per member (<see cref="LootRules.BossDrops"/>).
 /// An item is rolled with <see cref="ItemRoller.Roll"/> in the kill's context and kept while the
-/// backpack (<see cref="Inventory.InventoryRules.BackpackSlots"/>) has room; potions are carried
+/// backpack's grid (<see cref="Inventory.InventoryRules.BackpackCells"/>) has a place for it beside
+/// what it already holds, each packed at the first fit in the order kept; potions are carried
 /// without limit.</item>
 /// <item><b>Town</b>, after each depth: identify what the class can use, by tier, while the
 /// Spy's fee is affordable; equip by the gear score (<see cref="ModelHeroes.Power"/>), slot by
@@ -320,6 +321,21 @@ public sealed class EconomyModel
         }
     }
 
+    /// <summary>Whether <paramref name="item"/> has a place in the hero's backpack grid beside what it holds, each at the first fit in the order kept.</summary>
+    private bool Fits(ModelHero h, ItemInstance item)
+    {
+        var grid = new Inventory.InventoryGrid(_r.Inventory.BackpackColumns, _r.Inventory.BackpackCells(h.Sheet));
+        for (int i = 0; i < h.Backpack.Count; i++)
+        {
+            var size = _r.Inventory.SizeOf(h.Backpack[i]);
+            int at = grid.FirstFit(size);
+            if (at < 0)
+                return false;
+            grid.Add(at, size, i);
+        }
+        return grid.FirstFit(_r.Inventory.SizeOf(item)) >= 0;
+    }
+
     /// <summary>One kill's loot for the party: each seat's roll, the Australium split, a champion's or boss's own table. Returns (Australium paid, sell value found, Unusuals found).</summary>
     private (long, long, int) Reward(IReadOnlyList<ModelHero> party, ModelRobot robot, int depth, ulong levelSeed, uint kill, int unusual)
     {
@@ -333,7 +349,7 @@ public sealed class EconomyModel
             if (!b.IsGear) return;
             if (item.Rarity == unusual) found++;
             value += _r.Pricing.Price(item with { Identified = true }, PriceKind.Sell);
-            if (h.Backpack.Count < _r.Inventory.BackpackSlots(h.Sheet)) h.Backpack.Add(item);
+            if (Fits(h, item)) h.Backpack.Add(item);
         }
 
         bool bossKill = _r.Content.Robots[robot.Template].Boss;

@@ -10,6 +10,11 @@ using Clock = client::SourceSharp.Abi.IGameClock;
 using Engine = client::SourceSharp.Abi.RecordingEngine;
 using EventLink = client::TF2.Client.EventLink;
 using HurtEvent = client::SourceSharp.Shared.PlayerHurtEvent;
+using NpcHurtEvent = client::SourceSharp.Shared.NpcHurtEvent;
+using NpcArgs = client::SourceSharp.Shared.NpcHurtArgs;
+using HitSounds = client::TF2.Client.Ui.TFHitSounds;
+using GameSounds = client::SourceSharp.Client.Interop.IFxGameSounds;
+using GameSoundParams = client::SourceSharp.Client.Interop.GameSoundParams;
 using DeathEvent = client::SourceSharp.Shared.PlayerDeathEvent;
 using StartTouch = client::SourceSharp.Shared.ControlPointStartTouchEvent;
 using EndTouch = client::SourceSharp.Shared.ControlPointEndTouchEvent;
@@ -154,11 +159,14 @@ public sealed class TFCombatTextTests
         public readonly RigBeams Beamer = new();
         public readonly RigFx Fx = new();
         public readonly HurtEvent Hurts = new();
+        public readonly NpcHurtEvent NpcHurts = new();
+        public readonly SoundSpy Sounds = new();
+        public readonly HitSounds Dings;
         public readonly Adapter Source;
 
         public readonly client::TF2.Client.HudCombatTextConVar Enabled = DeclaredClientConVars.Holding<client::TF2.Client.HudCombatTextConVar>("1");
 
-        public Rig(int localUserId = 7)
+        public Rig(int localUserId = 7, string ding = "1")
         {
             Engine.Returns("Hud.LocalPlayerIndex", 2);
             Engine.Returns("Hud.LocalPlayerOrigin", new Vector(0f, 0f, 0f));
@@ -170,10 +178,16 @@ public sealed class TFCombatTextTests
             Core.State.BindLocal();
             Core.State.SetRow(2, 0, 0, 100, localUserId, (int)TFTeam.Red, connected: true, alive: true, valid: true);
             St.All.Add(Core);
+            Dings = new HitSounds(TFHitSoundRig.ConVars(new() { ["tf_dingalingaling"] = ding }), Sounds, Engine, Clock);
             Source = new Adapter(Clock, Engine, St, Enabled, Players, Beamer, Engine, Engine, Fx,
                 new EventLink(new DeathEvent(), Hurts, new StartTouch(), new EndTouch(),
-                              new WinPanel(), new RoundStart()));
+                              new WinPanel(), new RoundStart(), npcHurts: NpcHurts),
+                Dings);
         }
+
+        /// <summary>One npc_hurt the way the engine dispatches it.</summary>
+        public void NpcHurt(int attacker, int entIndex = 30, int amount = 25, int health = 50, bool crit = false)
+            => NpcHurts.Raise(new NpcArgs(entIndex, health, attacker, 0, amount, crit));
 
         /// <summary>A connected row, and the carrier the client has decoded
         /// for it when there is one.</summary>
@@ -196,6 +210,91 @@ public sealed class TFCombatTextTests
         public IReadOnlyList<Standalone.ClientStandaloneEntity> Live() => All;
 
         public Standalone.ClientStandaloneEntity? GetByIndex(int entityIndex) => null;
+    }
+
+    /// <summary>The waves the hit sound played, with their volume and pitch.</summary>
+    internal sealed class SoundSpy : GameSounds
+    {
+        public readonly List<(string Wave, float Volume, int Pitch)> Played = [];
+
+        public bool Parameters(string script, out GameSoundParams parameters)
+        {
+            parameters = new GameSoundParams(script + ".wav", 1f, 100, 100, 100, 0, 0);
+            return true;
+        }
+
+        public void EmitAtPosition(in GameSoundParams parameters, float volume, int pitch, in Vector origin)
+            => Played.Add((parameters.Wave, volume, pitch));
+
+        public void EmitScript(string script, in Vector origin) { }
+    }
+
+    // =====================================================================
+    // npc_hurt: the robots' and the bosses' hits (tf_hud_account.cpp:700-710).
+    // =====================================================================
+
+    [Fact]
+    public void A_non_player_hurt_by_the_local_player_records_its_number_over_the_victim()
+    {
+        var r = new Rig();
+        r.NpcHurt(7, entIndex: 30, amount: 33);
+
+        var n = Assert.Single(Enumerable.Range(0, r.Source.Count).Select(r.Source.Number));
+        Assert.Equal((33, false), (n.Amount, n.Crit));
+        Assert.True(r.Source.Screen(0, 0f, out var hud), "the number has an anchor to project");
+        // The client entity's origin (100, 200, 0) crowned by the hull's 82
+        // and the 16 units of its distance past 200.
+        Assert.Equal(new System.Numerics.Vector2(98f, 200f), hud);
+    }
+
+    [Fact]
+    public void A_non_player_hurt_by_someone_else_records_nothing_and_plays_nothing()
+    {
+        var r = new Rig();
+        r.NpcHurt(3);
+
+        Assert.Equal(0, r.Source.Count);
+        Assert.Empty(r.Sounds.Played);
+    }
+
+    [Fact]
+    public void A_hit_on_a_non_player_plays_the_hit_sound()
+    {
+        var r = new Rig();
+        r.NpcHurt(7);
+
+        Assert.Equal(("Player.HitSoundDefaultDing.wav", 0.75f, 100), Assert.Single(r.Sounds.Played));
+    }
+
+    [Fact]
+    public void A_hit_on_a_player_plays_the_hit_sound()
+    {
+        var r = new Rig();
+        r.Hurt(7);
+
+        Assert.Equal("Player.HitSoundDefaultDing.wav", Assert.Single(r.Sounds.Played).Wave);
+    }
+
+    [Fact]
+    public void The_hit_sound_off_plays_nothing_but_the_number_still_shows()
+    {
+        var r = new Rig(ding: "0");
+        r.NpcHurt(7);
+
+        Assert.Empty(r.Sounds.Played);
+        Assert.Equal(1, r.Source.Count);
+    }
+
+    [Fact]
+    public void Combattext_off_still_plays_the_hit_sound()
+    {
+        var r = new Rig();
+        DeclaredClientConVars.Hold(r.Enabled, "0");
+
+        r.NpcHurt(7);
+
+        Assert.Equal(0, r.Source.Count);
+        Assert.Single(r.Sounds.Played);
     }
 
     [Fact]

@@ -37,7 +37,7 @@ internal static class HordeFixtures
     /// <summary>The middle of room <paramref name="id"/> of a row.</summary>
     public static AiVector Centre(int id) => At(id * RoomSize + RoomSize / 2, RoomSize / 2);
 
-    /// <summary>A generated level's room: one 1024-unit cell (L27's "two typical rooms").</summary>
+    /// <summary>A generated level's room: one 1024-unit cell (L28's "two typical rooms").</summary>
     public const float Cell = 1024;
 
     /// <summary><paramref name="rooms"/> one-cell rooms in a row along X, a 208-unit doorway in the middle of each shared wall, as a generated level's.</summary>

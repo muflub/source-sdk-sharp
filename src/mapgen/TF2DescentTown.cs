@@ -1,5 +1,6 @@
 using System.Globalization;
 using SourceSharp.MapGen.Descent;
+using TF2.Descent.Rules.Town;
 
 namespace SourceSharp.MapGen;
 
@@ -140,13 +141,15 @@ public sealed class TF2DescentTown(TownPalette palette)
     // only the east cliff behind it rises to it: cliffs that tall all round
     // put the square, where players arrive, in shade the whole afternoon.
     // Above the lower cliffs is sky.
-    private const float HalfX = 1536f, HalfY = 1024f, Height = 1152f, CliffHeight = 768f, Wall = 64f, Slab = 16f;
+    // The plan (the valley, the street, the shops, the shaft) is the rules' TownLayout, which the
+    // server's town map draws from too.
+    private const float HalfX = TownLayout.HalfX, HalfY = TownLayout.HalfY, Height = 1152f, CliffHeight = 768f, Wall = 64f, Slab = 16f;
 
     /// <summary>Where the clip above the lower cliffs starts, a player's height below their tops, and how thick it is.</summary>
     private const float CliffTop = CliffHeight - 72f, ClipThickness = 8f;
 
     // The shaft: an opening in the ground at the east end (MineShaft's size), and how deep it goes.
-    public const float ShaftX = 1300f, ShaftHalf = MineShaft.Half, ShaftDepth = 384f;
+    public const float ShaftX = TownLayout.ShaftX, ShaftHalf = MineShaft.Half, ShaftDepth = 384f;
 
     // The cage beside it: MineShaft's square floor and height.
     private const float CageSide = MineShaft.CageSize, CageHalf = MineShaft.CageSize / 2f, CageTop = MineShaft.CageHeight;
@@ -256,7 +259,8 @@ public sealed class TF2DescentTown(TownPalette palette)
 
     private void Street(VmfMap map)
     {
-        Add(map, new(-HalfX, -192f, 0f), new(ShaftX - ShaftHalf - 128f, 192f, 2f), palette.Street);
+        var street = TownLayout.Street;
+        Add(map, new(street.MinX, street.MinY, 0f), new(street.MaxX, street.MaxY, 2f), palette.Street);
         Add(map, new(-1100f, 192f, 0f), new(800f, 256f, 8f), palette.Floor);
         Add(map, new(-1100f, -256f, 0f), new(800f, -192f, 8f), palette.Floor);
     }
@@ -272,10 +276,7 @@ public sealed class TF2DescentTown(TownPalette palette)
     //-------------------------------------------------------------------------
 
     public static IReadOnlyList<(string Name, float X, int Side)> Shops =>
-    [
-        ("general_store", -800f, 1), ("assay_office", -150f, 1), ("saloon", 500f, 1),
-        ("bunkhouse_1", -800f, -1), ("bunkhouse_2", -150f, -1), ("smithy", 500f, -1),
-    ];
+        [.. TownLayout.Shops.Select(b => (b.Name, b.X, b.Side))];
 
     /// <summary>What sets a shop apart: its wall height, its planking, a false front, a chimney.</summary>
     public enum ShopChimney { None, Small, Tall }
@@ -293,7 +294,7 @@ public sealed class TF2DescentTown(TownPalette palette)
     };
 
     /// <summary>A building's street face, y; its back wall is 384 further from the street.</summary>
-    public const float ShopFront = 288f;
+    public const float ShopFront = TownLayout.ShopFront;
 
     /// <summary>The porch's depth in front of the street face, and its top.</summary>
     public const float PorchDepth = 32f, PorchTop = 12f;
@@ -344,10 +345,11 @@ public sealed class TF2DescentTown(TownPalette palette)
         foreach (var (name, x, side) in Shops)
         {
             var (height, wall, falseFront, chimney) = StyleOf(name);
-            float near = ShopFront * side, far = (ShopFront + 384f) * side;
-            float y0 = Math.Min(near, far), y1 = Math.Max(near, far);
+            float near = ShopFront * side;
+            var footprint = new TownBuilding(name, x, side).Footprint;
+            float y0 = footprint.MinY, y1 = footprint.MaxY;
 
-            Add(map, new(x - 224f, y0, 0f), new(x + 224f, y1, height), wall);
+            Add(map, new(footprint.MinX, y0, 0f), new(footprint.MaxX, y1, height), wall);
             // The roof: a slab with an overhang, and a ridge along it.
             Add(map, new(x - 240f, y0 - 16f, height), new(x + 240f, y1 + 16f, height + 16f), palette.Roof);
             Add(map, new(x - 240f, (y0 + y1) / 2f - 64f, height + 16f), new(x + 240f, (y0 + y1) / 2f + 64f, height + 48f), palette.Roof);
@@ -360,7 +362,7 @@ public sealed class TF2DescentTown(TownPalette palette)
             if (falseFront)
             {
                 float f0 = side > 0 ? y0 - 16f : y1, f1 = side > 0 ? y0 : y1 + 16f;
-                Add(map, new(x - 224f, f0, height), new(x + 224f, f1, height + 16f + FalseFrontRise), wall);
+                Add(map, new(footprint.MinX, f0, height), new(footprint.MaxX, f1, height + 16f + FalseFrontRise), wall);
             }
 
             // The street face: a door left of the lantern, a window right of

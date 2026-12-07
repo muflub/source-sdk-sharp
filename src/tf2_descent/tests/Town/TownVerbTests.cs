@@ -84,7 +84,7 @@ public sealed class TownVerbTests
         var rig = new TownRig();
         rig.SetPurse(100_000);
         ulong seed = 50;
-        while (rig.Rules.Inventory.FreeSlot(rig.Held.Inventory, rig.Held.Sheet) >= 0)
+        while (rig.Rules.Inventory.BackpackGrid(rig.Held.Inventory, rig.Held.Sheet).FirstFit(rig.Rules.Inventory.SizeOf("cap")) >= 0)
             rig.Give(rig.Roll("cap", seed: seed++));
         int mark = rig.Mark;
         rig.Use("saxton");
@@ -472,7 +472,7 @@ public sealed class TownVerbTests
         rig.Use("stash");
 
         var window = rig.Of<TownWindow>(mark).Last().View();
-        Assert.Equal(rig.Rules.Inventory.StashSlots([rig.Held.Sheet]), window.StashCapacity);
-        Assert.Equal(20, window.StashCapacity);
+        Assert.Equal(rig.Rules.Inventory.StashCells([rig.Held.Sheet]), window.StashCapacity);
+        Assert.Equal(120, window.StashCapacity);
     }
 }

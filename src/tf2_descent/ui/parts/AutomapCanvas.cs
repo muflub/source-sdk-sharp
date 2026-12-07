@@ -99,6 +99,9 @@ public sealed class AutomapCanvas : UiPanel<AutomapProps>
                 for (int r = 0; r < _map.RoomCount; r++)
                 {
                     if ((_map.StoreyCount > 1 && _map.RoomStorey(r) != focus) || _map.RoomDiscovered(r)) continue;
+                    // A place with no name (the town's ground and street) has no plate.
+                    string label = labels.RoomLabel(r);
+                    if (label.Length == 0) continue;
                     bool bottom = BottomClearer(r, focus, heroShown);
                     float cx = (_map.RoomX(r) + _map.RoomW(r) / 2f) * sx;
                     float y = bottom
@@ -108,7 +111,13 @@ public sealed class AutomapCanvas : UiPanel<AutomapProps>
                              .Inset(new UiLength(cx, false), new UiLength(y, false)))
                         using (ui.Box().Size(Size.Auto, Size.Auto).At(bottom ? UiAnchor.Bottom : UiAnchor.Top)
                                  .Fill(Tone.Surface).Round(Radius.S).Pad(Space.S, Space.XS))
-                            ui.Data(labels.RoomLabel(r), Text.Caption);
+                        {
+                            // The town's names are the stalls' own tokens; a depth room's is game copy.
+                            if (label[0] == '#')
+                                ui.Text(label, Text.Caption);
+                            else
+                                ui.Data(label, Text.Caption);
+                        }
                 }
 
             // Each glyph sits in its own zero-size wrapper box centred on its grid
@@ -121,7 +130,7 @@ public sealed class AutomapCanvas : UiPanel<AutomapProps>
                 if (_map.StoreyCount > 1 && m.Storey != focus) continue;
                 using (ui.Box().Size(Size.Du(0), Size.Du(0)).At(UiAnchor.TopLeft)
                          .Inset(new UiLength(m.X * sx, false), new UiLength(m.Y * sy, false)))
-                    ui.Shape(ShapeOf(m.Kind), ToneOf(m.Kind), markerDu).At(UiAnchor.Centre);
+                    Glyph(ref ui, m.Kind, markerDu).At(UiAnchor.Centre);
             }
 
             // The hero (plan §2.2): an accent triangle pointing along the
@@ -225,8 +234,36 @@ public sealed class AutomapCanvas : UiPanel<AutomapProps>
         DescentMapMarker.ContainerLocked => UiShape.Lock,
         DescentMapMarker.Portal => UiShape.Check,
         DescentMapMarker.Fountain => UiShape.Cross,
+        // The town's stalls: the Vendor's weapons a cartridge, the Spy's
+        // identify a sight, the stash locker's shelves, the bench's pencil;
+        // the art's kinds draw their art (ArtOf), and Art is their shape.
+        DescentMapMarker.Shop => UiShape.Bullet,
+        DescentMapMarker.Identify => UiShape.Crosshair,
+        DescentMapMarker.Stash => UiShape.Grip,
+        DescentMapMarker.Bench => UiShape.Pencil,
+        DescentMapMarker.Healer or DescentMapMarker.Repair or DescentMapMarker.Armourer or DescentMapMarker.Gambler => UiShape.Art,
         _ => UiShape.Dot,
     };
+
+    /// <summary>The town's stalls that draw the icon set's art, where it names
+    /// what the stall does: the Medic's kit, the Engineer's crowbar and armour
+    /// battery, the Scout's barrel; null for a kind drawn as its shape. Its
+    /// height is a share of the mark's: the crowbar is long, and at the mark's
+    /// height it would cover the Engineer's other two.</summary>
+    public static (string Name, float Height)? ArtOf(DescentMapMarker kind) => kind switch
+    {
+        DescentMapMarker.Healer => ("item_healthkit", 1f),
+        DescentMapMarker.Repair => ("crowbar", 0.5f),
+        DescentMapMarker.Gambler => ("physics", 1f),
+        DescentMapMarker.Armourer => ("item_battery", 1f),
+        _ => null,
+    };
+
+    /// <summary>The kind's mark, <paramref name="sizeDu"/> tall: its art
+    /// (<see cref="ArtOf"/>) or its shape, in its tone. The map and the map
+    /// window's legend draw through this, so the two never disagree.</summary>
+    public static UiBox Glyph(ref UiFrame ui, DescentMapMarker kind, float sizeDu) =>
+        ArtOf(kind) is { } art ? ui.Icon(art.Name, ToneOf(kind), sizeDu * art.Height) : ui.Shape(ShapeOf(kind), ToneOf(kind), sizeDu);
 
     public static UiPaint ToneOf(DescentMapMarker kind) => kind switch
     {

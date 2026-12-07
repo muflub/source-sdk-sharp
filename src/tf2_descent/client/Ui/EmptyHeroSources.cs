@@ -1,14 +1,16 @@
 using SourceSharp.Abi;
 using SourceSharp.Client.Vgui;
+using TF2.Descent.Client.Items;
+using TF2.Descent.Shared;
 
 namespace TF2.Descent.Client.Ui;
 
 //=============================================================================
 // What of the hero's own windows is still empty (plan_descent_logic UI3 made
 // the sheet, the inventory and the skill tree live: HeroSources.cs): the
-// item inspect modal (the engine's item render surfaces) and the spellbook
-// (its scrolls and tomes are the belt package's). Each answers "nothing to
-// show". Never sample data.
+// spellbook (its scrolls and tomes are the belt package's), answering
+// "nothing to show"; and the item inspect modal, live over the engine's item
+// view (ItemModelView.cs). Never sample data.
 //=============================================================================
 
 /// <summary>A hover popup with nothing under the pointer: the shape the screens' hover sources share until UI3.</summary>
@@ -39,36 +41,57 @@ public abstract class InactiveHint : IDescentHintTip
     public bool ValueGood(int i) => false;
 }
 
-/// <summary>The inspect modal (<see cref="IDescentInspect"/>): closed. Live with item views and the engine's item render surfaces (UI3).</summary>
-[SideService(Side.Client, As = [typeof(IDescentInspect)])]
-public sealed class InspectSource : IDescentInspect
+/// <summary>The item the inspect modal shows, by the owner screen's key (<see cref="StashKeys.ItemAt"/>), and which view; -1: closed.</summary>
+[SideService(Side.Client)]
+public sealed class InspectSubject
 {
-    public bool Showing => false;
+    public int Key { get; set; } = int.MinValue;
 
-    public DescentItemView? Item => null;
+    public bool Mounted { get; set; }
+}
 
-    public bool ShowsMounted => false;
+/// <summary>
+/// The inspect modal (<see cref="IDescentInspect"/>): the item a slot's inspect button opened,
+/// while it is still where it was; the weapon view is the engine's turning view of its model
+/// (<see cref="IItemModelView"/>, Has false until a frame of it is drawn, and for an item with
+/// no model). The mounted view (the weapon on the hero) is not drawn: it stays waiting.
+/// </summary>
+[SideService(Side.Client, As = [typeof(IDescentInspect)])]
+public sealed class InspectSource(InspectSubject subject, IItemViews items, ItemViewNames names, IItemModelView views,
+                                  IHeroStates heroes, IPlayerNames players) : IDescentInspect
+{
+    private OwnerItemView? Subject => subject.Key == int.MinValue ? null : StashKeys.ItemAt(items, subject.Key);
 
-    public bool HasWeaponSurface => false;
+    public bool Showing => Subject is not null;
 
-    public int WeaponTexture => 0;
+    public DescentItemView? Item => Subject is { } s ? names.View(s) : null;
+
+    public bool ShowsMounted => subject.Mounted;
+
+    public bool HasWeaponSurface => WeaponTexture != 0;
+
+    public int WeaponTexture => Subject is { } s ? views.Show(s.Base) : 0;
 
     public bool HasMountedSurface => false;
 
     public int MountedTexture => 0;
 
-    public string CharacterName => "";
+    public string CharacterName => heroes.Local() is { } h && players.TryGet(h.PlayerIndex, out var info) ? info.Name : "";
 }
 
-/// <summary>The inspect modal's buttons (<see cref="IDescentInspectActions"/>): nothing opens.</summary>
+/// <summary>The inspect modal's buttons (<see cref="IDescentInspectActions"/>): a slot's button opens it on that item, the close and Esc close it, the tabs pick the view.</summary>
 [SideService(Side.Client, As = [typeof(IDescentInspectActions)])]
-public sealed class InspectActions : IDescentInspectActions
+public sealed class InspectActions(InspectSubject subject) : IDescentInspectActions
 {
-    public void OpenInspect(int slotOrCell) { }
+    public void OpenInspect(int slotOrCell)
+    {
+        subject.Key = slotOrCell;
+        subject.Mounted = false;
+    }
 
-    public void Close() { }
+    public void Close() => subject.Key = int.MinValue;
 
-    public void ShowMounted(bool mounted) { }
+    public void ShowMounted(bool mounted) => subject.Mounted = mounted;
 }
 
 /// <summary>The spellbook (<see cref="IDescentSpells"/>), empty. Live with the hero's spell ranks and scrolls (UI3 over HE8, RU6).</summary>

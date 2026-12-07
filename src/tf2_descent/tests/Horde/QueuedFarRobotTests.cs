@@ -15,7 +15,7 @@ namespace TF2.Descent.Tests.Horde;
 /// and the pack waited out its alert and went home. A queued robot takes a body where it stands,
 /// unseen, whatever its distance; one on its way that is not queued keeps the wake distance.
 /// <para>The leash (plan L25, 2026-11-22) keeps a pack within three doors of its room, which since
-/// L27 (2026-12-06) is the wake distance too, so no queue on the shipped leash stands beyond the wake
+/// L28 (2026-12-06) is the wake distance too, so no queue on the shipped leash stands beyond the wake
 /// distance of the hero it was sent to: these facts lengthen the far simulation's leash to four doors
 /// and send the pack to a hero four doors off. The pack is sent by a sound no hero made (no seat), so
 /// it is not drawn to a hero, which would take its body in view (<see cref="FarWakeTests"/>).</para>

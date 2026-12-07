@@ -26,7 +26,7 @@ public enum AlertCause : byte
     /// <summary>A brain started from a carried alert (a body lent to a robot that had been alerted far).</summary>
     Carried,
 
-    /// <summary>The far simulation's sight (L27): a far robot a hero could see saw him in turn.</summary>
+    /// <summary>The far simulation's sight (L28): a far robot a hero could see saw him in turn.</summary>
     FarSight,
 }
 

@@ -160,10 +160,12 @@ internal sealed class Launcher(
     /// (DebugApiClientLoader), -debuguiserve and -debuguipublic
     /// (DebugChannelListener), -assertlog and -assertstack (native
     /// shell_diagnostics.cpp), -unhosted (tf2_descent HostLink), -toolgame
-    /// (the AI's ExperienceService).
+    /// (the AI's ExperienceService, tf2_descent HeroSaveFiles),
+    /// -descent_fresh and -descent_save (tf2_descent HeroSaveFiles).
     /// </summary>
     internal static readonly string[] OurSwitches =
-        ["-debugapi", "-debugapisocket", "-debugui", "-debuguiserve", "-debuguipublic", "-assertlog", "-assertstack", "-unhosted", ToolGameFlag];
+        ["-debugapi", "-debugapisocket", "-debugui", "-debuguiserve", "-debuguipublic", "-assertlog", "-assertstack", "-unhosted", ToolGameFlag,
+         "-descent_fresh", "-descent_save"];
 
     /// <summary>
     /// SourceSharp's options, each with the value after it: -debugapiport

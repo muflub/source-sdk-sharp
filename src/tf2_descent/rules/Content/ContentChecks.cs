@@ -11,6 +11,17 @@ public static class ContentChecks
         return false;
     }
 
+    /// <summary>
+    /// An item's grid size (plan_descent_logic, 2026-12-06): 1 to <paramref name="maxW"/> cells wide
+    /// and 1 to <paramref name="maxH"/> tall, so it fits every grid; else <see cref="ContentRule.OutOfRange"/>.
+    /// </summary>
+    public static bool Size(ContentErrors errors, string table, string? row, string field, Inventory.ItemSize size, int maxW, int maxH)
+    {
+        if (size.W >= 1 && size.W <= maxW && size.H >= 1 && size.H <= maxH) return true;
+        errors.Add(table, row, ContentRule.OutOfRange, $"'{field}' is {size}, outside 1x1 to {maxW}x{maxH}");
+        return false;
+    }
+
     /// <summary>A roll range: low must not exceed high; else <see cref="ContentRule.OutOfRange"/>.</summary>
     public static bool Roll(ContentErrors errors, string table, string? row, string field, double low, double high)
     {

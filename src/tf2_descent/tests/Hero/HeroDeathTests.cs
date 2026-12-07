@@ -445,9 +445,10 @@ public sealed class HeroDeathTests
         int corpse = rig.Ledger.Corpse(rig.Key(A))!.Items.Count;
         // While he walked back he took up a shovel and filled his backpack: the corpse's
         // shovel can go neither to its old slot nor to the backpack; the rest goes back.
-        int room = rig.Heroes.Rules.Inventory.BackpackSlots(rig.Hero(A).Sheet!);
-        for (int i = 0; i < room; i++)
-            Assert.True((await rig.Ledger.Give(rig.Key(A), "shovel", 0, 1)).Ok);
+        int given = 0;
+        while ((await rig.Ledger.Give(rig.Key(A), "shovel", 0, 1)).Ok)
+            given++;
+        Assert.True(given > 0, "the stimulus: shovels went into the backpack");
         Assert.True((await rig.Ledger.Equip(rig.Key(A), 0, "melee")).Ok);
         Assert.True((await rig.Ledger.Give(rig.Key(A), "shovel", 0, 1)).Ok);
 

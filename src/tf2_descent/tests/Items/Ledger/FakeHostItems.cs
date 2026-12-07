@@ -76,7 +76,8 @@ internal sealed class FakeHostItems(TF2DescentRules r) : IHostItems
     public IEnumerable<HostItem> Owned(HostOwnerKind kind, string ownerId) =>
         Items.Values.Where(i => i.Owner == kind && i.OwnerId == ownerId);
 
-    private int Capacity(string hero) => r.Inventory.BackpackSlots(Sheets[hero]);
+    /// <summary>The host's slot range (the rules' <c>BackpackSlots</c>: the grid's cells and the withdraw-only keys).</summary>
+    private int Capacity(string hero) => r.Inventory.BackpackKeys(Sheets[hero]);
 
     private int FreeSlot(string hero)
     {
@@ -315,11 +316,14 @@ internal sealed class FakeHostItems(TF2DescentRules r) : IHostItems
         {
             if (OwnedBy(steamId, itemId) is not { } item)
                 return Task.FromResult(No<HostItem>("wrong_owner", HostError.WrongOwner));
-            int cap = r.Inventory.StashSlots([Sheets[steamId]]);
+            // DescentLedger.StashMove: the slot named, or the first free one for -1.
+            int cap = r.Inventory.StashKeys([Sheets[steamId]]);
             var used = Owned(HostOwnerKind.Stash, stash).Select(i => i.Slot).ToHashSet();
-            int free = Enumerable.Range(0, cap).FirstOrDefault(s => !used.Contains(s), -1);
-            if (free < 0)
+            int free = slot >= 0 ? slot : Enumerable.Range(0, cap).FirstOrDefault(s => !used.Contains(s), -1);
+            if (free < 0 || free >= cap)
                 return Task.FromResult(No<HostItem>("no_capacity", HostError.NoCapacity));
+            if (used.Contains(free))
+                return Task.FromResult(No<HostItem>("slot_taken"));
             return Task.FromResult(HostResult<HostItem>.Success(Store(item with { Owner = HostOwnerKind.Stash, OwnerId = stash, Slot = free })));
         }
         if (!Items.TryGetValue(itemId, out var stashed) || stashed.Owner != HostOwnerKind.Stash || stashed.OwnerId != stash)

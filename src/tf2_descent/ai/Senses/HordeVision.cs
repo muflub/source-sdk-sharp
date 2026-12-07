@@ -79,7 +79,7 @@ public readonly record struct SightProbe(float Distance, float Range, bool InRan
 /// The horde's sight (plan_descent_logic HO5; plan_tf2_rpg B.3), the one sense
 /// that needs the engine, on the game thread: every robot-hero pair, in pair
 /// order (body, then hero), through range, the room cap (no more than
-/// <see cref="MaxRooms"/> doors between their rooms, L27), the robot's view cone, the hero's
+/// <see cref="MaxRooms"/> doors between their rooms, L28), the robot's view cone, the hero's
 /// PVS, then a line to the hero's eye and, if that is blocked, one to its
 /// chest. The cheap stages cost no trace. The lines come from a FIXED budget a
 /// tick (<see cref="Budget"/>), served round-robin: each tick starts where the
@@ -162,7 +162,7 @@ public sealed class HordeVision
                                new AiVector[pairs], new AiVector[pairs], new float[pairs], new bool[pairs], level, maxRooms);
     }
 
-    /// <summary>The most doors between a robot's room and a hero's that it sees him across (L27: 2); unlimited with no level.</summary>
+    /// <summary>The most doors between a robot's room and a hero's that it sees him across (L28: 2); unlimited with no level.</summary>
     public int MaxRooms { get; }
 
     public int Budget { get; }

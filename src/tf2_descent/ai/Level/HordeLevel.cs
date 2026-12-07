@@ -72,7 +72,7 @@ public sealed record HordeBoss(string Template, int ArenaRoom, PackMarker Spot, 
 /// The level as the horde sees it (plan_descent_logic 3.3 to 3.5): rooms, doors, the room
 /// graph and its distances, the seed and depth the roster is rolled from, and the boss. A
 /// later package (WO1) fills it from what the level ships. Immutable but for which doors are
-/// closed (<see cref="SetDoorClosed"/>: a sound's walk through a closed door is longer, L27; the game
+/// closed (<see cref="SetDoorClosed"/>: a sound's walk through a closed door is longer, L28; the game
 /// thread's, as every hearing is); every query after <see cref="Create"/> reads precomputed tables
 /// and allocates nothing.
 /// </summary>

@@ -56,7 +56,7 @@ public sealed class AutoMap : UiScreen, IUiWindowed
                     using (ui.Row(Space.S, Align.Centre))
                     {
                         var marker = (DescentMapMarker)kind;
-                        ui.Shape(AutomapCanvas.ShapeOf(marker), AutomapCanvas.ToneOf(marker), 12f);
+                        AutomapCanvas.Glyph(ref ui, marker, 12f);
                         ui.Text(owner._legendTokens[kind], Text.Caption);
                     }
                 }
@@ -70,8 +70,8 @@ public sealed class AutoMap : UiScreen, IUiWindowed
     private readonly IAutomapRoomLabels? _labels;
     private readonly LegendPanel _legend;
 
-    // Which marker kinds the map holds (kinds are 0..10), least first.
-    private readonly byte[] _legendKinds = new byte[11];
+    // Which marker kinds the map holds (kinds are 0..18: the depth's eleven, the town's eight), least first.
+    private readonly byte[] _legendKinds = new byte[19];
     private int _legendCount;
 
     private int _pickedStorey = NoPick;
@@ -228,7 +228,7 @@ public sealed class AutoMap : UiScreen, IUiWindowed
         return rows * 24f + (rows - 1) * 4f + (float)Space.S * 2;
     }
 
-    // The 11 marker kinds' legend copy, in enum order. The marks themselves
+    // The 19 marker kinds' legend copy, in enum order. The marks themselves
     // come from the canvas (AutomapCanvas.ShapeOf/ToneOf): a second table here
     // had drifted (the used shrine Warning in the legend, TextMuted on the map).
     // Instance table: a screen's statics survive a UI reload (SSUI005).
@@ -237,5 +237,7 @@ public sealed class AutoMap : UiScreen, IUiWindowed
         "#Descent_Map_MStairs", "#Descent_Map_MBoss", "#Descent_Map_MCorpse", "#Descent_Map_MParty",
         "#Descent_Map_MShrine", "#Descent_Map_MShrineUsed", "#Descent_Map_MLoot", "#Descent_Map_MLockedLoot",
         "#Descent_Map_MPortal", "#Descent_Map_MTrap", "#Descent_Map_MFountain",
+        "#Descent_Map_MShop", "#Descent_Map_MIdentify", "#Descent_Map_MHealer", "#Descent_Map_MGambler",
+        "#Descent_Map_MStash", "#Descent_Map_MRepair", "#Descent_Map_MArmourer", "#Descent_Map_MBench",
     ];
 }

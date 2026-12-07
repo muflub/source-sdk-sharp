@@ -26,7 +26,7 @@ public readonly record struct SoundEvent(int Room, AiVector Position, float Loud
 /// <see cref="HearingSenses.RoomsFor"/> doors of the sound's. A robot that hears
 /// remembers where and when; its pack is alerted to the sound, and the pack's sleepers wake.
 /// Bodied robots hear through the server's senses, not here.</item>
-/// <item><b>Sight</b> (L27, 2026-12-06): a far robot whose pack is not yet alerted to a hero sees one who
+/// <item><b>Sight</b> (L28, 2026-12-06): a far robot whose pack is not yet alerted to a hero sees one who
 /// is not veiled (<see cref="HeroPose.Veil"/>: his respawn's grace), stands no more than
 /// <see cref="SightSenses.Rooms"/> doors from its room, within horde.json's sight range times his
 /// <see cref="HeroPose.SightScale"/> and his room's light (<see cref="SightSenses.LightScale"/>), or his lit

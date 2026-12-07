@@ -43,7 +43,7 @@ public sealed class InventoryPropertyTests
         return held;
     }
 
-    private static int StashCap(World w) => Inv.StashSlots([w.Sheet with { SkillRanks = w.Sheet.SkillRanks.SetItem("storage_plan", w.StorageRank) }]);
+    private static int StashCap(World w) => Inv.StashCells([w.Sheet with { SkillRanks = w.Sheet.SkillRanks.SetItem("storage_plan", w.StorageRank) }]);
 
     private static T Pick<T>(SeededRandom r, IReadOnlyList<T> list) => list[r.Below(list.Count)];
 
@@ -58,7 +58,7 @@ public sealed class InventoryPropertyTests
     private static void Step(World w, SeededRandom r)
     {
         var backpack = w.Hero.Backpack.Keys.ToList();
-        int cap = Inv.BackpackSlots(w.Sheet);
+        int cap = Inv.BackpackCells(w.Sheet);
         switch (r.Below(15))
         {
             case 0:
@@ -203,6 +203,21 @@ public sealed class InventoryPropertyTests
         long units = live.Sum(h => (long)Units(h.Item));
         if (units != w.Units)
             Assert.Fail($"seed {seed} step {step}: {units} units of metal held, {w.Units} expected");
+        // The grids (decision 2 of 2026-12-06): no two items keyed on a grid cover one cell.
+        Overlap(seed, step, "backpack", Inv.BackpackColumns, Inv.BackpackCells(w.Sheet), w.Hero.Backpack);
+        Overlap(seed, step, "stash", Inv.StashColumns, StashCap(w), w.Stash.Slots);
+    }
+
+    private static void Overlap(ulong seed, int step, string what, int cols, int cells, IEnumerable<KeyValuePair<int, Held>> slots)
+    {
+        var grid = new InventoryGrid(cols, cells);
+        foreach (var (key, held) in slots)
+        {
+            var size = Inv.SizeOf(held.Item);
+            if (grid.Under(key, size).Count > 0)
+                Assert.Fail($"seed {seed} step {step}: {what} key {key} ({held.Item.BaseId} {size}) covers another item's cell");
+            grid.Add(key, size, held.Id);
+        }
     }
 
     [Fact]

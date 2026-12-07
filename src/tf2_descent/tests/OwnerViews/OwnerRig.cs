@@ -28,6 +28,8 @@ internal sealed class OwnerRig
     public readonly OwnerSheetSender Sheet;
     public readonly OwnerSkillSender Skills;
     public readonly OwnerClientCommands Commands;
+    public readonly FakeWares Wares = new();
+    public readonly OwnerSheetPreviews Previews;
 
     public OwnerRig(bool join = true)
     {
@@ -42,6 +44,9 @@ internal sealed class OwnerRig
         Gear.Hero.Watchers.Add(Skills);
         Commands = new OwnerClientCommands(Gear.Hero.Heroes, Gear.Keys, Gear.Equipment, Gear.Ledger, Gear.Hero.Engine,
                                            new ClientMessages(Notices), Rules, Gear.Log);
+        Previews = new OwnerSheetPreviews(Wire, Gear.Hero.Heroes, Gear.Equipment, Gear.Ledger,
+                                          new HeroRig.ListHooks<IHeroContributionSource>(Gear.Hero.Contributions),
+                                          Damage, Wares, Gear.Hero.Engine, Rules);
         if (join)
             Gear.Join();
     }
@@ -86,11 +91,40 @@ internal sealed class OwnerRig
     /// <summary>A client command from the hero.</summary>
     public bool Command(string verb, params string[] args) => Commands.Handle(Player, verb, args);
 
+    /// <summary>A preview asked as the hero's client asks it.</summary>
+    public bool Preview(uint serial, string staged, string item) =>
+        Previews.Handle(Player, PreviewRows.Command, [serial.ToString(System.Globalization.CultureInfo.InvariantCulture), staged, item]);
+
+    /// <summary>Wares the fact stocks, by stock id.</summary>
+    internal sealed class FakeWares : TF2.Descent.Server.Town.IWareItems
+    {
+        public Dictionary<long, TF2.Descent.Rules.Items.ItemInstance> Stock { get; } = new();
+
+        public Task<TF2.Descent.Rules.Items.ItemInstance?> WareOf(int player, long stockId) =>
+            Task.FromResult(Stock.GetValueOrDefault(stockId));
+    }
+
     /// <summary>A damage range the fact sets.</summary>
     internal sealed class FixedDamage : IHeroWeaponDamage
     {
         public (int Min, int Max)? Range { get; set; } = (40, 120);
 
         public (int Min, int Max)? RangeOf(HeroComponent hero) => Range;
+
+        /// <summary>The range scaled by the stats' damage multiplier for a rocket, so a previewed change shows in it.</summary>
+        public (int Min, int Max)? RangeOf(HeroComponent hero, TF2.Descent.Rules.Hero.HeroStats stats) =>
+            Range is { } r ? Scaled(r, stats) : null;
+
+        /// <summary>An item's range: <see cref="ItemRange"/>, scaled the same way.</summary>
+        public (int Min, int Max)? RangeOf(HeroComponent hero, TF2.Server.Econ.ItemInstance item, TF2.Descent.Rules.Hero.HeroStats stats) =>
+            ItemRange is { } r ? Scaled(r, stats) : null;
+
+        public (int Min, int Max)? ItemRange { get; set; } = (60, 150);
+
+        private static (int, int) Scaled((int Min, int Max) r, TF2.Descent.Rules.Hero.HeroStats stats)
+        {
+            double m = stats.DamageMultiplier("blast", "projectile");
+            return ((int)Math.Round(r.Min * m), (int)Math.Round(r.Max * m));
+        }
     }
 }

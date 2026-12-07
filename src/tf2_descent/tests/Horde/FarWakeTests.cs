@@ -11,7 +11,7 @@ using static TF2.Descent.Tests.Horde.HordeFixtures;
 namespace TF2.Descent.Tests.Horde;
 
 /// <summary>
-/// The robots a hero meets a room or two off that hold no body (plan_descent_logic L27, 2026-12-06):
+/// The robots a hero meets a room or two off that hold no body (plan_descent_logic L28, 2026-12-06):
 /// a far robot sees a hero who could see it, within two rooms, in its cone, in his light; a far robot
 /// drawn to a hero takes its body where it stands even in view, unless he stands in its room; a room
 /// wakes three rooms from a hero, one before the senses reach it. Live at 87da5e9965 on

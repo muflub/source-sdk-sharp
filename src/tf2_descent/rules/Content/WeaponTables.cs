@@ -43,6 +43,9 @@ public sealed record FamilyRow(
     /// the weapon kinds (a flamethrower) names the plain weapon kind. Never empty, never "action".
     /// </summary>
     public IReadOnlyList<string> Kinds { get; init; } = [];
+
+    /// <summary>The cells a base of the family takes in a grid when the base's own row does not say; null for its kind's.</summary>
+    public Inventory.ItemSize? Size { get; init; }
 }
 
 public sealed class FamilyTable : RowTable<FamilyRow>
@@ -54,7 +57,7 @@ public sealed class FamilyTable : RowTable<FamilyRow>
 
     protected override FamilyRow ReadRow(JsonFields f) =>
         new(f.Str("id"), f.Str("name"), Strings(f, "slots"), f.Str("damageType"), Strings(f, "itemClasses"))
-        { Kinds = Strings(f, "kinds") };
+        { Kinds = Strings(f, "kinds"), Size = Inventory.ItemSize.Read(f) };
 
     private static IReadOnlyList<string> Strings(JsonFields f, string field)
     {

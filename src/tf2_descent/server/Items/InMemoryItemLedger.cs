@@ -1,3 +1,5 @@
+using System.Collections.Immutable;
+
 using SourceSharp.Abi;
 using SourceSharp.Host.Contracts;
 using TF2.Descent.Rules;
@@ -5,6 +7,7 @@ using TF2.Descent.Rules.Economy;
 using TF2.Descent.Rules.Hero;
 using TF2.Descent.Rules.Inventory;
 using TF2.Descent.Rules.Items;
+using TF2.Descent.Server.Save;
 
 namespace TF2.Descent.Server.Items;
 
@@ -16,9 +19,11 @@ namespace TF2.Descent.Server.Items;
 /// class's <see cref="StartingKit"/>, and a death gives it again (plan L26).
 /// </summary>
 [SideService(Side.Server)]
-public sealed class InMemoryItemLedger(IGameRules rules, IHooks<IItemLedgerHook> hooks, StartingKit kit)
+public sealed class InMemoryItemLedger(IGameRules rules, IHooks<IItemLedgerHook> hooks, StartingKit kit, IHeroSaves? saves = null)
     : ItemLedgerBase(rules as TF2DescentRules ?? throw new ArgumentException("the in-memory ledger needs TF2.Descent's own rules", nameof(rules)), hooks)
 {
+    private readonly IHeroSaves _saves = saves ?? new NoHeroSaves();
+
     // Each corpse's items with where the hero carried them, so a loot puts them back (InventoryRules.Recover).
     // A corpse holds no Australium: it stays with the hero (the user, 2026-11-22, plan L26).
     private readonly Dictionary<string, List<CorpseItem>> _corpses = new(StringComparer.Ordinal);
@@ -39,14 +44,66 @@ public sealed class InMemoryItemLedger(IGameRules rules, IHooks<IItemLedgerHook>
 
     protected override Task<LedgerHero?> LoadHero(string hero)
     {
+        if (_saves.Saved(hero) is { } saved)
+            return Task.FromResult<LedgerHero?>(FromSave(saved));
         var sheet = Rules.Heroes.New(NewHeroClass, hero);
-        var inventory = new HeroInventory();
-        foreach (var b in kit.WeaponsOf(sheet.ClassId))
-            inventory = inventory with { Backpack = inventory.Backpack.Add(inventory.Backpack.Count, KitItem(sheet, b)) };
+        // The kit's gear goes to the backpack's first fits, one after another (decision 3 of 2026-12-06).
+        var inventory = Rules.Inventory.Packed(new HeroInventory(), sheet, [.. kit.WeaponsOf(sheet.ClassId).Select(b => KitItem(sheet, b))])
+                        ?? new HeroInventory();
         var potions = kit.PotionsOf(sheet.ClassId);
         for (int i = 0; i < potions.Count; i++)
             inventory = inventory with { Belt = inventory.Belt.Add(i, KitItem(sheet, potions[i])) };
         return Task.FromResult<LedgerHero?>(new LedgerHero(hero, sheet, inventory, new StashState()));
+    }
+
+    /// <summary>
+    /// A hero as his local save kept him (the user's ruling, 2026-12-06): every item under a fresh
+    /// id (ids are this process's), each sold item's buy-back price, and what the Lost &amp; Found
+    /// held of his back in it.
+    /// </summary>
+    private LedgerHero FromSave(SavedHero saved)
+    {
+        Held New(ItemInstance item) => new(NextId(), item);
+        var buyBack = saved.BuyBack.Select(s => (Held: New(s.Item), s.SoldFor)).ToList();
+        foreach (var (held, soldFor) in buyBack)
+            RememberSoldFor(held.Id, soldFor);
+        var inventory = new HeroInventory
+        {
+            Australium = saved.Australium,
+            Backpack = saved.Backpack.ToImmutableSortedDictionary(p => p.Key, p => New(p.Value)),
+            Equipped = saved.Equipped.ToImmutableSortedDictionary(p => p.Key, p => New(p.Value), StringComparer.Ordinal),
+            Belt = saved.Belt.ToImmutableSortedDictionary(p => p.Key, p => New(p.Value)),
+            BuyBack = [.. buyBack.Select(b => b.Held)],
+        };
+        var stash = new StashState { Slots = saved.Stash.ToImmutableSortedDictionary(p => p.Key, p => New(p.Value)) };
+        if (saved.LostAndFound.Count > 0)
+            _lost[saved.Key] = [.. saved.LostAndFound.Select(l => new CorpseItem(New(l.Item), l.Equipped, l.Belt))];
+        return new LedgerHero(saved.Key, saved.Sheet, inventory, stash);
+    }
+
+    /// <summary>
+    /// What the local save keeps of <paramref name="hero"/>, with <paramref name="sheet"/> (the live
+    /// one, <see cref="Hero.HeroSheets"/>'s): his inventory and stash, each sold item's buy-back
+    /// price, and what the Lost &amp; Found holds of his with his corpse's items after it (a restart
+    /// loses the corpse's level, as a level change does: <see cref="CorpsesLost"/>). Null for a hero
+    /// not loaded.
+    /// </summary>
+    public SavedHero? SaveOf(string hero, HeroSheet sheet)
+    {
+        if (Find(hero) is not { } h)
+            return null;
+        var inv = h.Inventory;
+        var lost = (_lost.GetValueOrDefault(hero) ?? []).Concat(_corpses.GetValueOrDefault(hero) ?? []);
+        return new SavedHero(hero, sheet)
+        {
+            Australium = inv.Australium,
+            Backpack = inv.Backpack.ToImmutableSortedDictionary(p => p.Key, p => p.Value.Item),
+            Equipped = inv.Equipped.ToImmutableSortedDictionary(p => p.Key, p => p.Value.Item, StringComparer.Ordinal),
+            Belt = inv.Belt.ToImmutableSortedDictionary(p => p.Key, p => p.Value.Item),
+            Stash = h.Stash.Slots.ToImmutableSortedDictionary(p => p.Key, p => p.Value.Item),
+            BuyBack = [.. inv.BuyBack.Select((held, i) => new SavedSale(held.Item, BuyBackPrice(hero, i) ?? 0))],
+            LostAndFound = [.. lost.Select(c => new SavedLost(c.Item.Item, c.Equipped, c.Belt))],
+        };
     }
 
     /// <summary>

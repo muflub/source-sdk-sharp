@@ -13,7 +13,7 @@ namespace TF2.Descent.Tests.Horde;
 
 /// <summary>
 /// How near the horde notices a hero (the aggro lane, 2026-11-15: "the ai seems to trigger from too
-/// far away and ambush the player all at once"; widened to two rooms by L27, 2026-12-06: "enemies
+/// far away and ambush the player all at once"; widened to two rooms by L28, 2026-12-06: "enemies
 /// should activate if they can see or hear you even from a room or two away"): sight within two
 /// rooms, in its cone or very close behind, never through a wall, shortened by a dark room unless
 /// his lamp lights him; hearing that stops two rooms from the sound; a robot that sees him calls

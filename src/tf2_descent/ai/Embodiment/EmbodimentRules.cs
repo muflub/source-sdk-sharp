@@ -25,7 +25,7 @@ namespace TF2.Descent.Ai.Embodiment;
 /// ruling of 2026-12-05, R3), then a hero's summoned ally (8.6), then same room as a hero, then a pack
 /// alerted to a hero, then nearer by room-graph distance; at the same rung and distance a champion first,
 /// then the lower row. A summoned ally takes its body in view (it is seen arriving) and is never demoted.</item>
-/// <item><b>Drawn</b> (L27, 2026-12-06): a far robot whose pack is alerted to a hero (it heard or saw him, or a
+/// <item><b>Drawn</b> (L28, 2026-12-06): a far robot whose pack is alerted to a hero (it heard or saw him, or a
 /// pack-mate did) takes its body where it stands even in view, if no hero stands in its room: it is
 /// coming for him, a room or two off, and bodiless it could neither be seen coming nor fight. An
 /// unalerted robot still never takes a body in view.</item>
@@ -186,7 +186,7 @@ public sealed class EmbodimentRules
         for (int c = 0; c < claims; c++)
         {
             int i = _claimRow[c];
-            // Never in view: an ally is seen arriving (8.6), and a robot drawn to a hero comes from a room off (L27).
+            // Never in view: an ally is seen arriving (8.6), and a robot drawn to a hero comes from a room off (L28).
             if (!roster.AllyAt(i) && !Drawn(roster, i) && sight.CanSee(roster.PositionRef(i))) continue;
             while (nextFree <= pool.PoolBodies && !_free[nextFree]) nextFree++;
             if (nextFree <= pool.PoolBodies)

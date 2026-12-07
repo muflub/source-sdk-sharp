@@ -61,73 +61,92 @@ public static class StashSamples
                      Family = "shotgun",
                  });
 
+    /// <summary>Big items at the locker's edges: a 2x4 down the right edge, a 2x3 in the bottom-left
+    /// corner, a 1x3 down the last column of the bottom rows, a 1x1 in the top-right cell.</summary>
+    [UiSample("big-at-edges")]
+    private static UiScreen BigAtEdges(UiSampleServices s)
+        => Build(s, new FakeStashBag(),
+                 new FakeStashLocker
+                 {
+                     Items =
+                     [
+                         Item("Rocket Launcher", DescentRarity.Vintage, 8),
+                         Item("Plate Carrier", DescentRarity.Strange, 14),
+                         Item("Kukri", DescentRarity.Stock, 3),
+                         Item("Lucky Coin", DescentRarity.Unusual, 11),
+                     ],
+                     Sizes = [(2, 4), (2, 3), (1, 3), (1, 1)],
+                     Keys = [18, 90, 89, 9],
+                 },
+                 new FakeStashActions());
+
+    /// <summary>A locker filled to the brim with weapons and armour of every size (D4).</summary>
+    [UiSample("full stash")]
+    private static UiScreen FullStash(UiSampleServices s)
+    {
+        var items = new DescentItemView?[24];
+        var sizes = new (int W, int H)[24];
+        for (int i = 0; i < items.Length; i++)
+        {
+            items[i] = Item(i % 3 == 0 ? "Rocket Launcher" : i % 3 == 1 ? "Riveted Vest" : "War Helm", (DescentRarity)(i % 4), 5 + i);
+            sizes[i] = i % 3 == 0 ? (2, 4) : i % 3 == 1 ? (2, 3) : (2, 2);
+        }
+        return Build(s, new FakeStashBag(), new FakeStashLocker { Items = items, Sizes = sizes }, new FakeStashActions());
+    }
+
     [UiSample("empty stash")]
     private static UiScreen EmptyStash(UiSampleServices s)
         => Build(s, new FakeStashBag(),
-                 new FakeStashLocker { Cells = [], CellTotal = 0, RolledCapacity = 40 },
+                 new FakeStashLocker { Items = [], Capacity = 120 },
                  new FakeStashActions());
 }
 
-/// <summary>The backpack (2d): filled past its rolled capacity of 24 — the tail is withdraw-only.</summary>
-public sealed class FakeStashBag : IDescentItemGridSource
+/// <summary>The backpack (2d): filled past its rolled grid of 40 cells; what fits nowhere is withdraw-only.</summary>
+public sealed class FakeStashBag : FakeItemGrid
 {
-    public DescentItemView[] Cells =
-    [
-        StashSamples.Item("Force-A-Nature", DescentRarity.Vintage, 1, dur: 47, durMax: 100),
-        StashSamples.Item("The Soul Catcher", DescentRarity.Strange, 2),
-        StashSamples.Item("Chargin' Tee", DescentRarity.Stock),
-        StashSamples.Item("Deadhead", DescentRarity.Vintage, 3, dur: 0, durMax: 120, broken: true),
-        StashSamples.Item("Scottish Resistance", DescentRarity.Stock),
-        StashSamples.Item("Consifer Concocter", DescentRarity.Vintage, 1),
-        StashSamples.Item("Clad Killer", DescentRarity.Strange, 2),
-        StashSamples.Item("Winger", DescentRarity.Stock, dur: 88, durMax: 120),
-        StashSamples.Item("Blast Cannon", DescentRarity.Unusual, 3),
-        StashSamples.Item("Splendid Screen", DescentRarity.Vintage, 1),
-        StashSamples.Item("Reserve Shooter", DescentRarity.Stock),
-        StashSamples.Item("Beggars Bullets", DescentRarity.Vintage, 2),
-        StashSamples.Item("Airdrier", DescentRarity.Strange, 1),
-        StashSamples.Item("Back Scatter", DescentRarity.Stock),
-        StashSamples.Item("Lady Killer", DescentRarity.Vintage, 4),
-        StashSamples.Item("Sharp Dresser", DescentRarity.Vintage, 2),
-        StashSamples.Item("Wears Your Tights", DescentRarity.Stock),
-        StashSamples.Item("Hitman's Heatmaker", DescentRarity.Strange, 3),
-        StashSamples.Item("Quickieboot Loop", DescentRarity.Vintage, 1),
-        StashSamples.Item("Fixer's Chamber", DescentRarity.Stock),
-        StashSamples.Item("Lounge Fighter", DescentRarity.Vintage, 2),
-        StashSamples.Item("Cammera Chauger", DescentRarity.Strange, 1),
-        // Past the rolled 24 (2d): these may only leave towards the game.
-        StashSamples.Item("Sapper's Spyball", DescentRarity.Vintage, 2),
-        StashSamples.Item("Shota's Boot", DescentRarity.Stock),
-        StashSamples.Item("Escape Assist", DescentRarity.Vintage, 1),
-        StashSamples.Item("Crossing Guard", DescentRarity.Strange, 3),
-    ];
-
-    public int CellCount => Cells.Length;
-    public int Capacity => 24;
-    public bool Overflow => true;
-    public DescentItemView? Cell(int i) => i < Cells.Length ? Cells[i] : null;
+    public FakeStashBag()
+    {
+        Capacity = 40;
+        Items =
+        [
+            StashSamples.Item("Force-A-Nature", DescentRarity.Vintage, 1, dur: 47, durMax: 100),
+            StashSamples.Item("The Soul Catcher", DescentRarity.Strange, 2),
+            StashSamples.Item("Chargin' Tee", DescentRarity.Stock),
+            StashSamples.Item("Deadhead", DescentRarity.Vintage, 3, dur: 0, durMax: 120, broken: true),
+            StashSamples.Item("Scottish Resistance", DescentRarity.Stock),
+            StashSamples.Item("Consifer Concocter", DescentRarity.Vintage, 1),
+            StashSamples.Item("Clad Killer", DescentRarity.Strange, 2),
+            StashSamples.Item("Winger", DescentRarity.Stock, dur: 88, durMax: 120),
+            StashSamples.Item("Blast Cannon", DescentRarity.Unusual, 3),
+            StashSamples.Item("Splendid Screen", DescentRarity.Vintage, 1),
+            StashSamples.Item("Reserve Shooter", DescentRarity.Stock),
+            // Past the rolled grid (2d): these may only leave towards the game.
+            StashSamples.Item("Sapper's Spyball", DescentRarity.Vintage, 2),
+            StashSamples.Item("Crossing Guard", DescentRarity.Strange, 3),
+        ];
+        Sizes = [(2, 3), (2, 2), (1, 1), (2, 2), (2, 3), (1, 1), (1, 3), (2, 2), (2, 4), (2, 3), (2, 3), (2, 3), (2, 2)];
+    }
 }
 
 /// <summary>The account's shared locker (D4): sparse, capacity = the highest Storage Plan rank.</summary>
-public sealed class FakeStashLocker : IDescentStash
+public sealed class FakeStashLocker : FakeItemGrid, IDescentStash
 {
-    public DescentItemView[] Cells =
-    [
-        StashSamples.Item("Golden Frying Pan", DescentRarity.Australium, 5),
-        StashSamples.Item("A Fun Times", DescentRarity.Unusual, 3),
-        StashSamples.Item("Third Degree", DescentRarity.Vintage, 2),
-        StashSamples.Item("The Apoco Fists", DescentRarity.Strange, 1),
-        StashSamples.Item("Targardite", DescentRarity.Stock),
-        StashSamples.Item("Bolted Blasters", DescentRarity.Vintage, 1, identified: false),
-    ];
-    public int CellTotal = 6;
-    public int RolledCapacity = 40;
+    public FakeStashLocker()
+    {
+        Capacity = 120;
+        Items =
+        [
+            StashSamples.Item("Golden Frying Pan", DescentRarity.Australium, 5),
+            StashSamples.Item("A Fun Times", DescentRarity.Unusual, 3),
+            StashSamples.Item("Third Degree", DescentRarity.Vintage, 2),
+            StashSamples.Item("The Apoco Fists", DescentRarity.Strange, 1),
+            StashSamples.Item("Targardite", DescentRarity.Stock),
+            StashSamples.Item("Bolted Blasters", DescentRarity.Vintage, 1, identified: false),
+        ];
+        Sizes = [(1, 3), (2, 2), (2, 3), (2, 3), (1, 1), (2, 2)];
+    }
 
-    public int CellCount => CellTotal;
-    public int Capacity => RolledCapacity;
-    public bool Overflow => false;
-    public int StoragePlanRankShown => 3;
-    public DescentItemView? Cell(int i) => i < Cells.Length ? Cells[i] : null;
+    public int StoragePlanRankShown { get; init; } = 3;
 }
 
 /// <summary>Records the moves the screen asks for; hover/use belong to the inventory's clicks.</summary>

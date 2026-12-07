@@ -1418,7 +1418,8 @@ public sealed class LauncherTests : IDisposable
     [Fact]
     public void Each_of_our_switches_moves()
     {
-        string[] switches = ["-debugapi", "-debugapisocket", "-debugui", "-debuguiserve", "-debuguipublic", "-assertlog", "-assertstack", "-unhosted"];
+        string[] switches = ["-debugapi", "-debugapisocket", "-debugui", "-debuguiserve", "-debuguipublic", "-assertlog", "-assertstack", "-unhosted",
+                             "-descent_fresh", "-descent_save"];
         var runner = new FakeRunner(0);
         Run(Found(), runner, TmpEnv(), switches);
         Assert.Equal(string.Join("\n", switches), LaunchArgs(runner));

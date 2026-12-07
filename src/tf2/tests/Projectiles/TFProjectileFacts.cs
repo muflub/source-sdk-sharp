@@ -57,6 +57,9 @@ internal sealed class ProjectileRig
     /// <summary>The temp-entity sink the rocket's effects dispatch through.</summary>
     public RecordingEffectDispatch Temps { get; } = new();
 
+    /// <summary>The TF temp entities the projectiles sent (their explosions).</summary>
+    public TF2.Tests.TempEnts.TFTempEntsSpy TFTemps { get; } = new();
+
     /// <summary>The players the stun stack's condition asks read.</summary>
     public readonly FakeMapPlayers StunPlayers = new();
 
@@ -203,7 +206,7 @@ internal sealed class ProjectileRig
         Engine.Returns("Clock.Now", 10f)
               .Returns("Entities.GetParent", EntityHandle.None);
         var sticky = new TFStickybomb(Engine, Blast, Engine, StickyVars, Engine, Engine, Directory, Engine,
-                                      postSimulation ?? Queue);
+                                      postSimulation ?? Queue, TFTemps, Owners);
         sticky.RegisteredKind = ScriptedEntityKind.Prop; // TakesDamage, as the registration says
         sticky.BindAreas(TestServices.Areas(Engine));
         return BindStates(sticky);
@@ -213,7 +216,7 @@ internal sealed class ProjectileRig
     public TFRocket Rocket()
     {
         var rocket = new TFRocket(Engine, Motion, Blast, Owners, Engine, Hooks, Carriers, Temps, Engine,
-                                  RocketConds);
+                                  RocketConds, TFTemps);
         rocket.BindAreas(TestServices.Areas(Engine));
         return BindStates(rocket);
     }
@@ -239,7 +242,7 @@ internal sealed class ProjectileRig
     public TFPipebomb Pipebomb()
     {
         var pipe = new TFPipebomb(Engine, Blast, Engine, Directory, Owners, Hooks, Engine, Skins, Engine, Engine,
-                                  Engine, Scopes, HitGroups, Carriers, Conditions);
+                                  Engine, Scopes, HitGroups, Carriers, Conditions, TFTemps);
         pipe.BindAreas(TestServices.Areas(Engine));
         return BindStates(pipe);
     }
@@ -2495,14 +2498,14 @@ public class TFProjectileEffectsFacts
         Assert.Equal(800f, TFProjectileDefs.Speed(800f, TFProjectileDefs.RocketSpeed));
     }
 
-    private static TFWeaponScript Script(string name)
+    internal static TFWeaponScript Script(string name)
     {
         var files = WeaponFixtures.ShippedWithClasses();
         return new TFWeaponScripts(new RecordingLog(), files).Get(name)
             ?? throw new InvalidOperationException($"no script {name}");
     }
 
-    private static WeaponAttackContext Attack(int owner) => new(default!, null!, null!, 1f, true,
+    internal static WeaponAttackContext Attack(int owner) => new(default!, null!, null!, 1f, true,
         null!, new WeaponCommand(1, 5, owner));
 
     [Fact]

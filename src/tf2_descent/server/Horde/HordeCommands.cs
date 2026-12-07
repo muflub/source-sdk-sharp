@@ -123,7 +123,7 @@ public sealed class HordeWakeCommand(HordeService horde, ILog log)
 
 /// <summary>
 /// <c>tf2_descent_horde_door &lt;door&gt; &lt;0|1&gt;</c>: closes a door of the level to the horde's hearing (1), a
-/// sound's walk through it then longer by horde.json's <c>senses.hearing.closedDoor</c>, or opens it (0) (L27,
+/// sound's walk through it then longer by horde.json's <c>senses.hearing.closedDoor</c>, or opens it (0) (L28,
 /// 2026-12-06). No generated level's doorway closes yet: this is how a closed one is tried live.
 /// </summary>
 [ConCommand("tf2_descent_horde_door", Flags = ConVarFlags.Cheat,

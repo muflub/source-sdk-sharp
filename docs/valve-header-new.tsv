@@ -1293,3 +1293,6 @@ src/tf2/server/Player/TFPlayerImpulse.cs	ports CTFPlayer::ApplyAbsVelocityImpuls
 src/tf2/server/Weapons/TFLateTosses.cs	ports CTFJar::FireJar/TossJarThink timing for a toss whose jar has left the hands: launched 0.1 s after the press from the eye then, across a switch or a death (tf_weapon_jar.cpp:133-137, 163-196)
 src/tf2/server/Combat/TFPunchImpulse.cs	ports CTFPlayer::ApplyPunchImpulseX (tf_player.cpp)
 src/server/managed/SpawnEyeHeight.cs	ports CTFPlayer::Spawn's SetViewOffset( GetClassEyeHeight() ) after the class write (tf_player.cpp:3733)
+src/tf2/shared/TempEnts/TeTFExplosion.cs	ports DT_TETFExplosion's send table (tf_fx.cpp:122-131)
+src/tf2/client/TempEnts/ClientTeTFExplosion.cs	ports TFExplosionCallback and C_TETFExplosion::PostDataUpdate (tf_fx_explosions.cpp:43-226)
+src/tf2/client/Ui/TFHitSounds.cs	ports the tf_dingalingaling arm of CAccountPanel::DisplayDamageFeedback and its convars (tf_hud_account.cpp:88-174, 569-617)

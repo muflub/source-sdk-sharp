@@ -48,7 +48,7 @@ public sealed record ShoveSettings(
     double Lift);
 
 /// <summary>
-/// How a robot sees a hero (the aggro lane, 2026-11-15; plan_tf2_rpg B.3; two rooms, L27
+/// How a robot sees a hero (the aggro lane, 2026-11-15; plan_tf2_rpg B.3; two rooms, L28
 /// 2026-12-06): within <see cref="Range"/> units times its Alertness (the curve's
 /// <c>sightRangeScale</c>; a robot's size does not lengthen it) and no more than
 /// <see cref="Rooms"/> doors from its room, inside a cone of <see cref="HalfConeDeg"/> either side of
@@ -85,7 +85,7 @@ public sealed record SightSenses(double Range, double HalfConeDeg, double Around
 }
 
 /// <summary>
-/// How far a robot hears a sound (the aggro lane, 2026-11-15; plan_tf2_rpg B.3; two rooms, L27
+/// How far a robot hears a sound (the aggro lane, 2026-11-15; plan_tf2_rpg B.3; two rooms, L28
 /// 2026-12-06): the walk from it through doors, never through a wall, within its kind's reach
 /// (units, before the hearer's <c>hearingScale</c>), and no more than <see cref="Rooms"/> doors
 /// from the robot's room (0: its own room only). Each closed door on the walk adds
@@ -198,7 +198,7 @@ public sealed class HordeTable : SingleTable<HordeSettings>
         ContentChecks.Range(errors, t, null, "farTickHz", s.FarTickHz, 0.1, 10);
         ContentChecks.Range(errors, t, null, "patrolDwellSeconds", s.PatrolDwellSeconds, 0, 600);
         ContentChecks.Range(errors, t, null, "alertMemorySeconds", s.AlertMemorySeconds, 0, 3600);
-        // A robot a sense draws from its farthest room is never past its leash at once (L27, 2026-12-06).
+        // A robot a sense draws from its farthest room is never past its leash at once (L28, 2026-12-06).
         ContentChecks.Range(errors, t, null, "leashDoors", s.LeashDoors, Math.Max(1, Math.Max(s.Senses.Sight.Rooms, s.Senses.Hearing.Rooms) + 1), 32);
         ContentChecks.Range(errors, t, null, "arriveRadius", s.ArriveRadius, 1, 1024);
         ContentChecks.Range(errors, t, null, "doorQueue.backoff", s.DoorQueue.Backoff, 0, 1024);

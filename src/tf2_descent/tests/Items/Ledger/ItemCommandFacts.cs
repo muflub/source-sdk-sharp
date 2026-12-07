@@ -39,7 +39,8 @@ public sealed class ItemCommandFacts
 
         string text = new ItemReport(R).Inventory(ledger.Kind, ledger.Find("h")!);
 
-        Assert.Contains($"backpack 3: #{floor.Id} {{\"base\":\"rocket_launcher\",\"rarity\":2,\"itemLevel\":10}}\n", text);
+        int slot = ledger.Find("h")!.Inventory.Backpack.Single(p => p.Value.Id == floor.Id).Key;
+        Assert.Contains($"backpack {slot}: #{floor.Id} {{\"base\":\"rocket_launcher\",\"rarity\":2,\"itemLevel\":10}}\n", text);
         Assert.Contains("backpack 0: #1 {\"base\":\"rocket_launcher\",\"rarity\":0,\"itemLevel\":1,\"identified\":true,", text);
         Assert.Contains("belt 2: ", text);
         Assert.StartsWith("[TF2Descent/Items] h (InMemory): soldier level 1, Australium 0, backpack 4, equipped 0, belt 3, stash 0\n", text);

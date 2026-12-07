@@ -13,7 +13,7 @@ using static TF2.Descent.Tests.Horde.HordeFixtures;
 namespace TF2.Descent.Tests.Horde;
 
 /// <summary>
-/// A robot notices a hero a room or two away (plan_descent_logic L27, 2026-12-06: "enemies should
+/// A robot notices a hero a room or two away (plan_descent_logic L28, 2026-12-06: "enemies should
 /// activate if they can see or hear you even from a room or two away"), on rooms the size a
 /// generated level's are (one 1024-unit cell, a doorway in the middle of each shared wall): it sees
 /// him two rooms off down a clear line through open doors, never three; it hears his gunfire two

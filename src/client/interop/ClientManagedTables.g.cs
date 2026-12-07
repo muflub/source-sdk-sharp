@@ -529,6 +529,10 @@ public unsafe struct ManagedUiClientTable
     // 12: void VoiceToggleBlocked( int32_t nClient )
     [SlotHash(0xc83e311d)]
     public delegate* unmanaged<void*, int, void> VoiceToggleBlocked;
+
+    // 13: int32_t UiToggle( void )
+    [SlotHash(0x9d8d9245)]
+    public delegate* unmanaged<void*, int> UiToggle;
 }
 
 /// <summary>The table managed writes for <c>IManagedWorldTextClient</c> (<c>SSManagedWorldTextClientTable</c> native-side).</summary>

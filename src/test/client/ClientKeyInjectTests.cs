@@ -50,6 +50,8 @@ public class ClientKeyInjectTests
         public void Input(int kind, int x, int y, int code, int character, float delta) => Keys.Add((kind, code));
 
         public bool ViewportPanel(string name, bool show) => false;
+
+        public bool UiToggle() => false;
     }
 
     [Fact]
