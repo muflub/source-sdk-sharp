@@ -7,6 +7,7 @@ using SourceSharp.Shared;
 using TF2.Descent.Rules.Skills;
 using TF2.Descent.Server.Hero;
 using TF2.Server.Projectiles;
+using TF2.Descent.Shared;
 
 namespace TF2.Descent.Server.Skills;
 
@@ -34,6 +35,7 @@ public interface ISkillBinder
 /// runtime carries them (contributions, the held key, the drain, the
 /// triggers).
 /// </summary>
+[HotReload(HotReload.Transient, "a constant table or a cache filled again on first ask")]
 [SideService(Side.Server)]
 public sealed class SkillBinders
 {

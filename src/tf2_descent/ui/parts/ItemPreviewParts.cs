@@ -14,6 +14,13 @@ public sealed class ItemModelViewport : UiPanel
     /// <summary>The view's side, du.</summary>
     public const float SideDu = 128;
 
+    /// <summary>The side on a screen shorter than <see cref="CompactBelowDu"/> (a large UI scale): the
+    /// last resort that keeps the longest tooltip (about 520 du with the full view) on screen.</summary>
+    public const float CompactSideDu = 64;
+
+    /// <summary>The screen height, du, under which the view takes <see cref="CompactSideDu"/>.</summary>
+    public const float CompactBelowDu = 640;
+
     /// <summary>The tooltip's inner width: its 300 du less the padding (the unidentified caption's wrap).</summary>
     public const float InnerDu = 268;
 
@@ -25,8 +32,9 @@ public sealed class ItemModelViewport : UiPanel
     {
         if (!_preview.Showing || !_preview.HasView)
             return;
+        float side = UiScale.DesignHeight(ui.Screen) < CompactBelowDu ? CompactSideDu : SideDu;
         using (ui.Column(Space.None, Align.Centre).Width(Size.Du(InnerDu)).Fill(Tone.Surface).Round(Radius.M).Pad(Space.XS, Space.XS))
-            ui.Texture(_preview.ViewTexture, Size.Du(SideDu), Size.Du(SideDu)).Name("item view");
+            ui.Texture(_preview.ViewTexture, Size.Du(side), Size.Du(side)).Name("item view");
     }
 }
 
@@ -53,7 +61,7 @@ public sealed class StatChanges : UiPanel
         using (ui.Column(Space.XS, Align.Stretch).Width(Size.Du(ItemModelViewport.InnerDu)))
         {
             ui.Divider();
-            ui.Text("#Descent_Tip_If_Equipped", Text.Caption, Tone.TextMuted).Elide();
+            ui.Text(_preview.Removing ? "#Descent_Tip_If_Removed" : "#Descent_Tip_If_Equipped", Text.Caption, Tone.TextMuted).Elide();
             if (refused)
             {
                 ui.Text(_preview.RefusalToken, Text.Caption, Tone.Danger).Wrap(268).Elide();

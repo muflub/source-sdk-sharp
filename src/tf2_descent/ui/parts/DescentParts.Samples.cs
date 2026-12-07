@@ -13,24 +13,53 @@ internal static class DescentPartGallery
 {
     private static DescentItemView Item(string name, DescentRarity r, int dur = 0, int durMax = 0,
         bool id = true, bool broken = false, bool unusual = false)
-        => new(name, r, 24, id, dur, durMax, 3, unusual, broken, false, false);
+        => new(name, r, 24, id, dur, durMax, 3, unusual, broken, false, false, SampleArt.Of(name));
 
     [UiGallery("ItemSlot", "stock, empty, locked, damaged, unusual, unidentified")]
     private static UiScreen Slots(UiSampleServices s)
-        => new UiPartPreview("ItemSlot", (ref UiFrame ui) =>
+    {
+        var slot = new ItemSlot(SampleArt.Library(s));
+        return new UiPartPreview("ItemSlot", (ref UiFrame ui) =>
         {
             using (ui.Panel().Pad(Space.S, Space.S).Fill(Tone.Surface))
                 using (ui.Row(Space.S, Align.Centre))
                 {
-                    ui.Sub("stock", s.Create<ItemSlot>(), new ItemSlotProps(Item("Force-A-Bonk", DescentRarity.Stock, 18, 40), false, false, false, false));
-                    ui.Sub("empty", s.Create<ItemSlot>(), new ItemSlotProps(null, false, false, false, false));
-                    ui.Sub("locked", s.Create<ItemSlot>(), new ItemSlotProps(null, true, false, false, false));
-                    ui.Sub("vintage", s.Create<ItemSlot>(), new ItemSlotProps(Item("Gunboats", DescentRarity.Vintage, 3, 40), false, false, true, false));
-                    ui.Sub("broken", s.Create<ItemSlot>(), new ItemSlotProps(Item("Deadhead", DescentRarity.Strange, 0, 40, true, true), false, false, false, false));
-                    ui.Sub("unusual", s.Create<ItemSlot>(), new ItemSlotProps(Item("Axe", DescentRarity.Unusual, unusual: true), false, false, false, true));
-                    ui.Sub("unknown", s.Create<ItemSlot>(), new ItemSlotProps(Item("Charged USP", DescentRarity.Australium, id: false), false, true, false, false));
+                    ui.Sub("stock", slot, new ItemSlotProps(Item("Force-A-Bonk", DescentRarity.Stock, 18, 40), false, false, false, false));
+                    ui.Sub("empty", slot, new ItemSlotProps(null, false, false, false, false));
+                    ui.Sub("locked", slot, new ItemSlotProps(null, true, false, false, false));
+                    ui.Sub("vintage", slot, new ItemSlotProps(Item("Gunboats", DescentRarity.Vintage, 3, 40), false, false, true, false));
+                    ui.Sub("broken", slot, new ItemSlotProps(Item("Deadhead", DescentRarity.Strange, 0, 40, true, true), false, false, false, false));
+                    ui.Sub("unusual", slot, new ItemSlotProps(Item("Axe", DescentRarity.Unusual, unusual: true), false, false, false, true));
+                    ui.Sub("unknown", slot, new ItemSlotProps(Item("Charged USP", DescentRarity.Australium, id: false), false, true, false, false));
                 }
         });
+    }
+
+    /// <summary>Pictures in wells of every shape (L31): the doll's short wide cell, a 2x2, a 2x3 and a
+    /// 1x2 grid item, and an item whose picture binds nothing, which draws its name.</summary>
+    [UiGallery("ItemSlot", "pictures: doll, 2x2, 2x3, 1x2, no picture")]
+    private static UiScreen SlotPictures(UiSampleServices s)
+    {
+        var slot = new ItemSlot(SampleArt.Library(s));
+        const float Two = 2 * ItemSlot.SizeDu + ItemGrid.GapDu, Three = 3 * ItemSlot.SizeDu + 2 * ItemGrid.GapDu;
+        return new UiPartPreview("ItemSlot", (ref UiFrame ui) =>
+        {
+            using (ui.Panel().Pad(Space.S, Space.S).Fill(Tone.Surface))
+                using (ui.Row(Space.S, Align.Start))
+                {
+                    ui.Sub("doll", slot, new ItemSlotProps(Item("Rocket Launcher", DescentRarity.Vintage, 40, 60), false, false, true, false,
+                                                           WidthDu: BeltStrip.SlotDu, HeightDu: ItemSlot.SizeDu));
+                    ui.Sub("helm", slot, new ItemSlotProps(Item("War Helm", DescentRarity.Stock, 30, 40), false, false, false, false,
+                                                           WidthDu: Two, HeightDu: Two));
+                    ui.Sub("shotgun", slot, new ItemSlotProps(Item("Shotgun", DescentRarity.Strange, 22, 40, unusual: true), false, false, false, false,
+                                                              WidthDu: Two, HeightDu: Three));
+                    ui.Sub("tome", slot, new ItemSlotProps(Item("Tome of Fireball", DescentRarity.Stock), false, false, false, false,
+                                                           HeightDu: Two));
+                    ui.Sub("bare", slot, new ItemSlotProps(Item("Vacillator", DescentRarity.Stock, 20, 40), false, false, false, false,
+                                                           WidthDu: Two, HeightDu: Two));
+                }
+        });
+    }
 
     [UiGallery("TownStatusLine", "refused, done, done with data")]
     private static UiScreen TownStatus(UiSampleServices s)
@@ -49,19 +78,22 @@ internal static class DescentPartGallery
 
     [UiGallery("ItemSlot", "inspectable: the corner button")]
     private static UiScreen SlotInspectable(UiSampleServices s)
-        => new UiPartPreview("ItemSlot", (ref UiFrame ui) =>
+    {
+        var slot = new ItemSlot(SampleArt.Library(s));
+        return new UiPartPreview("ItemSlot", (ref UiFrame ui) =>
         {
             using (ui.Panel().Pad(Space.S, Space.S).Fill(Tone.Surface))
                 using (ui.Row(Space.S, Align.Centre))
                 {
-                    ui.Sub("inspecting", s.Create<ItemSlot>(),
+                    ui.Sub("inspecting", slot,
                         new ItemSlotProps(Item("Force-A-Bonk", DescentRarity.Unusual, unusual: true),
                                           false, false, false, false, true, 3, new FakeInspectActions()));
-                    ui.Sub("plain", s.Create<ItemSlot>(),
+                    ui.Sub("plain", slot,
                         new ItemSlotProps(Item("Force-A-Bonk", DescentRarity.Unusual, unusual: true),
                                           false, false, false, false));
                 }
         });
+    }
 
     // The inspect modal's two views (the plan's 7: the texture handle is the
     // engine's surface; the preview stamps it, so the picture names it). The
@@ -108,11 +140,10 @@ internal static class DescentPartGallery
             Sizes = [(2, 2)],
         });
         s.Add<IDescentVendorActions>(new FakeWareActions());
-        var hover = new FakeWareHover();
-        s.Add<IDescentVendorHover>(hover);
-        s.Add<IDescentHintTip>(hover);
+        s.Add<IDescentVendorHover>(new FakeWareHover());
         s.Add<IDescentItemHover>(new FakeVendorItemHover());
         s.Add<IDescentVendorPortrait>(new FakeGalleryPortrait());
+        SampleArt.Seed(s);
         return s.Create<Vendor>();
     }
 
@@ -129,11 +160,11 @@ internal static class DescentPartGallery
 
     [UiGallery("BeltStrip", "two potions, one on cooldown")]
     private static UiScreen Belt(UiSampleServices s)
-        => new UiPanelPreview<BeltStripProps>("BeltStrip", new BeltStrip(new FakeBelt { SlotReady = false, Names = ["Healing Buff", "Vitality", "", ""], Counts = [4, 1, 0, 0] }), default);
+        => new UiPanelPreview<BeltStripProps>("BeltStrip", new BeltStrip(new FakeBelt { SlotReady = false, Names = ["Healing Buff", "Vitality", "", ""], Counts = [4, 1, 0, 0] }, SampleArt.Library(s)), default);
 
     [UiGallery("BeltStrip", "armed to move a potion, slot 2 picked")]
     private static UiScreen BeltArmed(UiSampleServices s)
-        => new UiPanelPreview<BeltStripProps>("BeltStrip", new BeltStrip(new FakeBelt { Names = ["Sandvich Bite", "Bonk! Shot", "", ""], Counts = [2, 1, 0, 0] }),
+        => new UiPanelPreview<BeltStripProps>("BeltStrip", new BeltStrip(new FakeBelt { Names = ["Sandvich Bite", "Bonk! Shot", "", ""], Counts = [2, 1, 0, 0], Icons = [SampleArt.Sandvich, SampleArt.Bonk, "", ""] }, SampleArt.Library(s)),
                                               new BeltStripProps(OnSlot: _ => { }, Picked: 1), layer: UiLayerKind.Menu);
 
     [UiGallery("SkillSlotsStrip", "cooling down, one charging")]
@@ -251,14 +282,14 @@ internal static class DescentPartGallery
 
     [UiGallery("ItemGrid", "items of every size, two on the withdraw-only strip")]
     private static UiScreen Grid(UiSampleServices s)
-        => new UiPanelPreview<ItemGridProps>("ItemGrid", new ItemGrid(),
+        => new UiPanelPreview<ItemGridProps>("ItemGrid", new ItemGrid(new ItemSlot(SampleArt.Library(s))),
             new ItemGridProps(new FakeGrid(), null, null));
 
     /// <summary>A picked item's drop previewed where it fits: the accent footprint over free cells.</summary>
     [UiGallery("ItemGrid", "drop preview: fits")]
     private static UiScreen GridDropFits(UiSampleServices s)
     {
-        var part = new ItemGrid();
+        var part = new ItemGrid(new ItemSlot(SampleArt.Library(s)));
         part.Point(38);
         var grid = new FakeGrid();
         return new UiPanelPreview<ItemGridProps>("ItemGrid", part,
@@ -269,7 +300,7 @@ internal static class DescentPartGallery
     [UiGallery("ItemGrid", "drop preview: refused")]
     private static UiScreen GridDropRefused(UiSampleServices s)
     {
-        var part = new ItemGrid();
+        var part = new ItemGrid(new ItemSlot(SampleArt.Library(s)));
         part.Point(11);
         var grid = new FakeGrid();
         return new UiPanelPreview<ItemGridProps>("ItemGrid", part,
@@ -558,19 +589,19 @@ file sealed class FakeGrid : FakeItemGrid
         Capacity = 40;
         Items =
         [
-            new DescentItemView("Force-A-Nature", DescentRarity.Vintage, 21, true, 65, 65, 3, false, false, false, false),
-            new DescentItemView("The Back Scatter", DescentRarity.Stock, 14, true, 40, 82, 2, false, false, false, false),
-            new DescentItemView("The Equalizer", DescentRarity.Stock, 24, true, 90, 90, 1, false, false, false, false),
-            new DescentItemView("The Disciplinary Action", DescentRarity.Stock, 9, true, 0, 100, 1, false, true, false, false),
-            new DescentItemView("Strange Resistance Band", DescentRarity.Strange, 15, true, 25, 25, 2, false, false, false, false),
-            new DescentItemView("Unusual Taunt Hat", DescentRarity.Unusual, 7, true, 11, 11, 1, true, false, false, false),
-            new DescentItemView("Australium Butterfly Knife", DescentRarity.Australium, 22, true, 30, 30, 4, false, false, false, false),
-            new DescentItemView("The Crossup Contract", DescentRarity.Stock, 5, false, 10, 10, 0, false, false, false, false),
-            new DescentItemView("The Sandman", DescentRarity.Vintage, 11, true, 33, 55, 3, false, false, true, false),
-            new DescentItemView("DeMatterializer", DescentRarity.Stock, 18, true, 55, 55, 2, false, false, false, true),
-            new DescentItemView("Aged Bonk Hat", DescentRarity.Vintage, 4, true, 8, 8, 1, false, false, false, false),
-            new DescentItemView("The Catted Pilot", DescentRarity.Strange, 19, true, 45, 45, 3, false, false, false, false),
-            new DescentItemView("Iron Bomber", DescentRarity.Vintage, 12, true, 30, 30, 1, false, false, false, false),
+            new DescentItemView("Force-A-Nature", DescentRarity.Vintage, 21, true, 65, 65, 3, false, false, false, false, SampleArt.Of("Force-A-Nature")),
+            new DescentItemView("The Back Scatter", DescentRarity.Stock, 14, true, 40, 82, 2, false, false, false, false, SampleArt.Of("The Back Scatter")),
+            new DescentItemView("The Equalizer", DescentRarity.Stock, 24, true, 90, 90, 1, false, false, false, false, SampleArt.Of("The Equalizer")),
+            new DescentItemView("The Disciplinary Action", DescentRarity.Stock, 9, true, 0, 100, 1, false, true, false, false, SampleArt.Of("The Disciplinary Action")),
+            new DescentItemView("Strange Resistance Band", DescentRarity.Strange, 15, true, 25, 25, 2, false, false, false, false, SampleArt.Of("Strange Resistance Band")),
+            new DescentItemView("Unusual Taunt Hat", DescentRarity.Unusual, 7, true, 11, 11, 1, true, false, false, false, SampleArt.Of("Unusual Taunt Hat")),
+            new DescentItemView("Australium Butterfly Knife", DescentRarity.Australium, 22, true, 30, 30, 4, false, false, false, false, SampleArt.Of("Australium Butterfly Knife")),
+            new DescentItemView("The Crossup Contract", DescentRarity.Stock, 5, false, 10, 10, 0, false, false, false, false, SampleArt.Of("The Crossup Contract")),
+            new DescentItemView("The Sandman", DescentRarity.Vintage, 11, true, 33, 55, 3, false, false, true, false, SampleArt.Of("The Sandman")),
+            new DescentItemView("DeMatterializer", DescentRarity.Stock, 18, true, 55, 55, 2, false, false, false, true, SampleArt.Of("DeMatterializer")),
+            new DescentItemView("Aged Bonk Hat", DescentRarity.Vintage, 4, true, 8, 8, 1, false, false, false, false, SampleArt.Of("Aged Bonk Hat")),
+            new DescentItemView("The Catted Pilot", DescentRarity.Strange, 19, true, 45, 45, 3, false, false, false, false, SampleArt.Of("The Catted Pilot")),
+            new DescentItemView("Iron Bomber", DescentRarity.Vintage, 12, true, 30, 30, 1, false, false, false, false, SampleArt.Of("Iron Bomber")),
         ];
         Sizes = [(2, 3), (2, 3), (2, 3), (1, 3), (1, 1), (2, 2), (1, 3), (1, 2), (1, 3), (2, 3), (2, 2), (2, 4), (2, 3)];
     }
@@ -590,9 +621,9 @@ file sealed class FakeHover : IDescentItemHover
     public int AffixLineCount => Unid ? 0 : 3;
     public DescentAffixLine AffixLine(int i) => Unid ? default : i switch
     {
-        0 => new DescentAffixLine("Critical Hit Chance", 12),
-        1 => new DescentAffixLine("Reload Speed", 8),
-        _ => new DescentAffixLine("Spread", -4),
+        0 => new DescentAffixLine("of Precision", 4, "#Descent_AffixStat_crit_chance_pct", "+4%"),
+        1 => new DescentAffixLine("of Reloading", 14, "#Descent_AffixStat_mult_reload_time", "+14%"),
+        _ => new DescentAffixLine("Exposed", -20, "#Descent_AffixStat_resist_bullet_pct", "-20%", Cursed: true),
     };
     public string Family => "shotgun";
     public string UnusualEffect => "";
@@ -605,10 +636,12 @@ file sealed class FakeHover : IDescentItemHover
     public int CompareAffixCount => Unid ? 0 : 3;
     public DescentAffixLine CompareAffix(int i) => Unid ? default : i switch
     {
-        0 => new DescentAffixLine("Critical Hit Chance", 5),
-        1 => new DescentAffixLine("Reload Speed", 11),
-        _ => new DescentAffixLine("Spread", -4),
+        0 => new DescentAffixLine("of Precision", 2, "#Descent_AffixStat_crit_chance_pct", "+2%"),
+        1 => new DescentAffixLine("of Reloading", 8, "#Descent_AffixStat_mult_reload_time", "+8%"),
+        _ => new DescentAffixLine("Exposed", -20, "#Descent_AffixStat_resist_bullet_pct", "-20%", Cursed: true),
     };
+    public long Price => 0;
+    public bool PriceCovered => true;
 }
 
 /// <summary>A single-storey reveal: the level's whole known world at once.</summary>
@@ -673,7 +706,7 @@ public sealed class FakeWindowStatus : IDescentWindowStatus
 public sealed class FakeItemPreview : IDescentItemPreview
 {
     public bool Showing { get; init; } = true;
-    public bool OfWare { get; init; }
+    public bool Removing { get; init; }
     public bool HasView => ViewTexture != 0;
     public int ViewTexture { get; init; }
     public bool Waiting { get; init; }
@@ -683,9 +716,8 @@ public sealed class FakeItemPreview : IDescentItemPreview
     public DescentStatDelta Delta(int i) => Lines[i];
 
     /// <summary>A launcher over the hero's own: more damage and crit, less armour (the old one's affix goes).</summary>
-    public static FakeItemPreview Changes(bool ware = false) => new()
+    public static FakeItemPreview Changes() => new()
     {
-        OfWare = ware,
         ViewTexture = 31,
         Lines =
         [
@@ -699,4 +731,17 @@ public sealed class FakeItemPreview : IDescentItemPreview
 
     /// <summary>An item the hero's Now does not meet: the rules' refusal, no change.</summary>
     public static FakeItemPreview Refused() => new() { ViewTexture = 31, RefusalToken = "#Descent_Tip_Cannot_requirement" };
+
+    /// <summary>Worn boots taken off: what they grant goes (every after lower, so red).</summary>
+    public static FakeItemPreview Removal() => new()
+    {
+        Removing = true,
+        ViewTexture = 31,
+        Lines =
+        [
+            new("#Descent_Attr_Grit", "52", "45", false),
+            new("#Descent_Hud_Life", "509", "481", false),
+            new("#Descent_Sheet_Armour", "118", "100", false),
+        ],
+    };
 }

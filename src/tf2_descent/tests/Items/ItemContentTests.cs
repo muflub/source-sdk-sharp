@@ -172,6 +172,51 @@ public sealed class ItemContentTests
     }
 
     [Fact]
+    public void Every_shipped_base_names_a_picture_its_own_or_its_tf_items()
+    {
+        var bases = Shipped().ItemBases.Rows;
+
+        Assert.All(bases, b => Assert.True(b.Icon is not null || b.TFItem is not null, $"{b.Id} names no picture"));
+        Assert.Contains(bases, b => b.Icon is not null && b.TFItem is null);   // both arms are shipped
+        Assert.Contains(bases, b => b.Icon is null && b.TFItem is not null);
+    }
+
+    [Fact]
+    public void An_item_with_neither_a_tf_item_nor_an_icon_is_malformed()
+    {
+        Assert.NotNull(Shipped().ItemBases["cap"].Icon);   // the planted removal takes the only picture it has
+
+        var e = Single(Planted(ItemTables.Bases, t => Row(t, "cap").Remove("icon")), ItemTables.Bases, "cap", ContentRule.Malformed);
+        Assert.Contains("'icon'", e.Message);
+    }
+
+    [Fact]
+    public void A_potion_keeps_its_picture_through_its_tf_item_alone()
+    {
+        Assert.Null(Shipped().ItemBases["health_small"].Icon);
+
+        var e = Single(Planted(ItemTables.Bases, t => Row(t, "health_small").Remove("tfItem")), ItemTables.Bases, "health_small", ContentRule.Malformed);
+        Assert.Contains("picture", e.Message);
+    }
+
+    [Theory]
+    [InlineData("hud/cap")]
+    [InlineData("backpack/player/items/soldier/soldier_pot.vmt")]
+    [InlineData("backpack\\player\\items\\soldier\\soldier_pot")]
+    [InlineData("backpack/")]
+    public void An_icon_not_in_image_inventorys_form_is_malformed(string icon)
+    {
+        var e = Single(Planted(ItemTables.Bases, t => Row(t, "cap")["icon"] = icon), ItemTables.Bases, "cap", ContentRule.Malformed);
+        Assert.Contains(icon, e.Message);
+    }
+
+    [Fact]
+    public void An_icon_in_image_inventorys_form_loads_clean()
+    {
+        Assert.Empty(Errors(Planted(ItemTables.Bases, t => Row(t, "cap")["icon"] = "backpack/player/items/soldier/soldier_viking")));
+    }
+
+    [Fact]
     public void A_weapon_in_a_slot_its_family_is_not_held_in_is_out_of_range()
     {
         var e = Single(Planted(ItemTables.Bases, t => Row(t, "black_box")["slot"] = "secondary"), ItemTables.Bases, "black_box", ContentRule.OutOfRange);

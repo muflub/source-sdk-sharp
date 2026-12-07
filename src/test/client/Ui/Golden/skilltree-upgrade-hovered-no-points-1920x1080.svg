@@ -1,0 +1,171 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1920" height="1080" viewBox="0 0 1920 1080" data-scale="1">
+<rect x="428" y="194" width="1064" height="704" rx="20" fill="#000000" fill-opacity="0.17" data-e="2"/>
+<rect x="434" y="200" width="1052" height="692" rx="14" fill="#000000" fill-opacity="0.43" data-e="2"/>
+<rect x="440" y="200" width="1040" height="680" rx="8" fill="#111317" data-e="2"/>
+<rect x="440.5" y="200.5" width="1039" height="679" rx="7.5" fill="none" stroke="#ffb52e" stroke-opacity="0.6" stroke-width="1" data-e="2"/>
+<rect x="1473" y="866" width="2" height="2" fill="#b2aea4" data-e="11"/>
+<rect x="1470" y="870" width="2" height="2" fill="#b2aea4" data-e="11"/>
+<rect x="1473" y="870" width="2" height="2" fill="#b2aea4" data-e="11"/>
+<rect x="1466" y="873" width="2" height="2" fill="#b2aea4" data-e="11"/>
+<rect x="1470" y="873" width="2" height="2" fill="#b2aea4" data-e="11"/>
+<rect x="1473" y="873" width="2" height="2" fill="#b2aea4" data-e="11"/>
+<rect x="456" y="206" width="1008" height="40" rx="4" fill="#2c3038" fill-opacity="0.82" data-e="14"/>
+<rect x="468" y="216" width="4" height="20" rx="2" fill="#ffb52e" data-e="15"/>
+<text x="484" y="234.55" font-family="IBM Plex Sans Condensed" font-size="22" font-weight="600" fill="#f2eee6" xml:space="preserve" data-e="16">SKILLS</text>
+<polygon points="1439.4,220 1450,230.6 1448.6,232 1438,221.4" fill="#b2aea4" data-e="19"/>
+<polygon points="1448.6,220 1450,221.4 1439.4,232 1438,230.6" fill="#b2aea4" data-e="19"/>
+<clipPath id="c0"><rect x="446" y="246" width="1028" height="628"/></clipPath><g clip-path="url(#c0)" data-e="20">
+<text x="462" y="307.55" font-family="IBM Plex Sans Condensed" font-size="22" font-weight="600" fill="#f2eee6" xml:space="preserve" data-e="24">ORDNANCE</text>
+<rect x="462" y="318" width="108" height="4" fill="#ffb52e" data-e="25"/>
+<text x="594" y="307.55" font-family="IBM Plex Sans Condensed" font-size="22" font-weight="600" fill="#b2aea4" xml:space="preserve" data-e="27">AIRBORNE</text>
+<text x="720" y="307.55" font-family="IBM Plex Sans Condensed" font-size="22" font-weight="600" fill="#b2aea4" xml:space="preserve" data-e="30">COMMAND</text>
+<text x="845" y="307.55" font-family="IBM Plex Sans Condensed" font-size="22" font-weight="600" fill="#b2aea4" xml:space="preserve" data-e="33">MERCENARY</text>
+<text x="1321" y="296.35" font-family="IBM Plex Sans" font-size="14" font-weight="400" fill="#f2eee6" xml:space="preserve" data-e="37">Soldier</text>
+<text x="1370" y="296.35" font-family="IBM Plex Sans" font-size="14" font-weight="400" fill="#b2aea4" xml:space="preserve" data-e="38">Level</text>
+<text x="1409" y="310.15" font-family="IBM Plex Sans Condensed" font-size="46" font-weight="700" fill="#000000" fill-opacity="0.6" xml:space="preserve" data-e="39">24</text>
+<text x="1408" y="309.15" font-family="IBM Plex Sans Condensed" font-size="46" font-weight="700" fill="#f2eee6" xml:space="preserve" data-e="39">24</text>
+<text x="462" y="383.35" font-family="IBM Plex Sans" font-size="14" font-weight="400" fill="#b2aea4" xml:space="preserve" data-e="42">Skill Bar</text>
+<text x="462" y="406.35" font-family="IBM Plex Sans" font-size="14" font-weight="400" fill="#b2aea4" xml:space="preserve" data-e="43">Click a learned skill, then a slot, to put it on a key</text>
+<rect x="1106" y="338" width="112" height="48" rx="4" fill="#2c3038" fill-opacity="0.82" data-e="46"/>
+<rect x="1106.5" y="338.5" width="111" height="47" rx="3.5" fill="none" stroke="#ffffff" stroke-opacity="0.1" stroke-width="1" data-e="46"/>
+<rect x="1110" y="354" width="16" height="16" rx="2" fill="#0d0f13" fill-opacity="0.84" data-e="48"/>
+<text x="1114" y="366.35" font-family="IBM Plex Sans" font-size="14" font-weight="400" fill="#b2aea4" xml:space="preserve" data-e="49">4</text>
+<text x="1130" y="357.35" font-family="IBM Plex Sans" font-size="14" font-weight="400" fill="#f2eee6" xml:space="preserve" data-e="50">Patriot</text>
+<text x="1130" y="376.35" font-family="IBM Plex Sans" font-size="14" font-weight="400" fill="#f2eee6" xml:space="preserve" data-e="50">Missile</text>
+<rect x="1226" y="338" width="112" height="48" rx="4" fill="#2c3038" fill-opacity="0.82" data-e="51"/>
+<rect x="1226.5" y="338.5" width="111" height="47" rx="3.5" fill="none" stroke="#ffffff" stroke-opacity="0.1" stroke-width="1" data-e="51"/>
+<rect x="1230" y="354" width="16" height="16" rx="2" fill="#0d0f13" fill-opacity="0.84" data-e="53"/>
+<text x="1234" y="366.35" font-family="IBM Plex Sans" font-size="14" font-weight="400" fill="#b2aea4" xml:space="preserve" data-e="54">5</text>
+<text x="1250" y="366.35" font-family="IBM Plex Sans" font-size="14" font-weight="400" fill="#f2eee6" xml:space="preserve" data-e="55">Rocket Leap</text>
+<rect x="1346" y="338" width="112" height="48" rx="4" fill="#2c3038" fill-opacity="0.82" data-e="56"/>
+<rect x="1346.5" y="338.5" width="111" height="47" rx="3.5" fill="none" stroke="#ffffff" stroke-opacity="0.1" stroke-width="1" data-e="56"/>
+<rect x="1350" y="354" width="16" height="16" rx="2" fill="#0d0f13" fill-opacity="0.84" data-e="58"/>
+<text x="1354" y="366.35" font-family="IBM Plex Sans" font-size="14" font-weight="400" fill="#b2aea4" xml:space="preserve" data-e="59">6</text>
+<rect x="1106" y="394" width="112" height="48" rx="4" fill="#2c3038" fill-opacity="0.82" data-e="60"/>
+<rect x="1106.5" y="394.5" width="111" height="47" rx="3.5" fill="none" stroke="#ffffff" stroke-opacity="0.1" stroke-width="1" data-e="60"/>
+<rect x="1110" y="410" width="16" height="16" rx="2" fill="#0d0f13" fill-opacity="0.84" data-e="62"/>
+<text x="1114" y="422.35" font-family="IBM Plex Sans" font-size="14" font-weight="400" fill="#b2aea4" xml:space="preserve" data-e="63">7</text>
+<rect x="1226" y="394" width="112" height="48" rx="4" fill="#2c3038" fill-opacity="0.82" data-e="64"/>
+<rect x="1226.5" y="394.5" width="111" height="47" rx="3.5" fill="none" stroke="#ffffff" stroke-opacity="0.1" stroke-width="1" data-e="64"/>
+<rect x="1230" y="410" width="16" height="16" rx="2" fill="#0d0f13" fill-opacity="0.84" data-e="66"/>
+<text x="1234" y="422.35" font-family="IBM Plex Sans" font-size="14" font-weight="400" fill="#b2aea4" xml:space="preserve" data-e="67">8</text>
+<rect x="1346" y="394" width="112" height="48" rx="4" fill="#2c3038" fill-opacity="0.82" data-e="68"/>
+<rect x="1346.5" y="394.5" width="111" height="47" rx="3.5" fill="none" stroke="#ffffff" stroke-opacity="0.1" stroke-width="1" data-e="68"/>
+<rect x="1350" y="410" width="16" height="16" rx="2" fill="#0d0f13" fill-opacity="0.84" data-e="70"/>
+<text x="1354" y="422.35" font-family="IBM Plex Sans" font-size="14" font-weight="400" fill="#b2aea4" xml:space="preserve" data-e="71">9</text>
+<clipPath id="c1"><rect x="462" y="458" width="996" height="360"/></clipPath><g clip-path="url(#c1)" data-e="73">
+<rect x="645" y="594" width="2" height="30" fill="#ffb52e" data-e="76"/>
+<rect x="645" y="624" width="2" height="30" fill="#ffb52e" data-e="78"/>
+<rect x="645" y="594" width="2" height="30" fill="#ffffff" fill-opacity="0.1" data-e="80"/>
+<rect x="646" y="623" width="212" height="2" fill="#ffffff" fill-opacity="0.1" data-e="82"/>
+<rect x="857" y="624" width="2" height="30" fill="#ffffff" fill-opacity="0.1" data-e="84"/>
+<rect x="645" y="778" width="2" height="30" fill="#ffb52e" data-e="86"/>
+<rect x="645" y="808" width="2" height="30" fill="#ffb52e" data-e="88"/>
+<rect x="857" y="778" width="2" height="122" fill="#ffffff" fill-opacity="0.1" data-e="90"/>
+<rect x="462" y="458" width="992" height="172" rx="4" fill="#0d0f13" fill-opacity="0.84" data-e="99"/>
+<rect x="462.5" y="458.5" width="991" height="171" rx="3.5" fill="none" stroke="#ffffff" stroke-opacity="0.1" stroke-width="1" data-e="99"/>
+<rect x="546" y="470" width="200" height="124" rx="4" fill="#0d0f13" fill-opacity="0.84" data-e="102"/>
+<rect x="547" y="471" width="198" height="122" rx="3" fill="none" stroke="#ffb52e" stroke-width="2" data-e="102"/>
+<text x="554" y="500.55" font-family="IBM Plex Sans Condensed" font-size="22" font-weight="600" fill="#f2eee6" xml:space="preserve" data-e="104">ROCKET JUMP</text>
+<polygon points="556.4,520 559.6,520 562,522.4 562,525.6 559.6,528 556.4,528 554,525.6 554,522.4" fill="#ffb52e" data-e="108"/>
+<polygon points="572.4,520 575.6,520 578,522.4 578,525.6 575.6,528 572.4,528 570,525.6 570,522.4" fill="#ffb52e" data-e="109"/>
+<polygon points="588.4,520 591.6,520 594,522.4 594,525.6 591.6,528 588.4,528 586,525.6 586,522.4" fill="#ffb52e" data-e="110"/>
+<polygon points="604.4,520 607.6,520 610,522.4 610,525.6 607.6,528 604.4,528 602,525.6 602,522.4" fill="#ff8a3d" data-e="111"/>
+<polygon points="620.4,520 623.6,520 626,522.4 626,525.6 623.6,528 620.4,528 618,525.6 618,522.4" fill="#ffffff" fill-opacity="0.1" data-e="112"/>
+<text x="634" y="529.35" font-family="IBM Plex Sans" font-size="14" font-weight="400" fill="#b2aea4" xml:space="preserve" data-e="113">4 / 5</text>
+<text x="554" y="556.35" font-family="IBM Plex Sans" font-size="14" font-weight="400" fill="#b2aea4" xml:space="preserve" data-e="115">Action</text>
+<rect x="702" y="550" width="32" height="32" rx="4" fill="#ffb52e" data-e="116"/>
+<rect x="710" y="564" width="16" height="4" fill="#f2eee6" data-e="117"/>
+<rect x="716" y="558" width="4" height="6" fill="#f2eee6" data-e="117"/>
+<rect x="716" y="568" width="4" height="6" fill="#f2eee6" data-e="117"/>
+<text x="546" y="610.35" font-family="IBM Plex Sans" font-size="14" font-weight="400" fill="#b2aea4" xml:space="preserve" data-e="119">Rocket Jump carries farther at speed</text>
+<rect x="462" y="470" width="84" height="148" rx="4" fill="#2c3038" fill-opacity="0.82" data-e="120"/>
+<text x="462" y="484.35" font-family="IBM Plex Sans" font-size="14" font-weight="400" fill="#b2aea4" xml:space="preserve" data-e="122">Tier</text>
+<text x="493" y="541.15" font-family="IBM Plex Sans Condensed" font-size="46" font-weight="700" fill="#000000" fill-opacity="0.6" xml:space="preserve" data-e="123">1</text>
+<text x="492" y="540.15" font-family="IBM Plex Sans Condensed" font-size="46" font-weight="700" fill="#f2eee6" xml:space="preserve" data-e="123">1</text>
+<rect x="462" y="642" width="992" height="172" rx="4" fill="#0d0f13" fill-opacity="0.84" data-e="124"/>
+<rect x="462.5" y="642.5" width="991" height="171" rx="3.5" fill="none" stroke="#ffffff" stroke-opacity="0.1" stroke-width="1" data-e="124"/>
+<rect x="546" y="654" width="200" height="124" rx="4" fill="#0d0f13" fill-opacity="0.84" data-e="127"/>
+<rect x="547" y="655" width="198" height="122" rx="3" fill="none" stroke="#ffb52e" stroke-width="2" data-e="127"/>
+<text x="554" y="684.55" font-family="IBM Plex Sans Condensed" font-size="22" font-weight="600" fill="#f2eee6" xml:space="preserve" data-e="129">FRAG OUT</text>
+<polygon points="556.4,704 559.6,704 562,706.4 562,709.6 559.6,712 556.4,712 554,709.6 554,706.4" fill="#ffb52e" data-e="133"/>
+<polygon points="572.4,704 575.6,704 578,706.4 578,709.6 575.6,712 572.4,712 570,709.6 570,706.4" fill="#ffffff" fill-opacity="0.1" data-e="134"/>
+<polygon points="588.4,704 591.6,704 594,706.4 594,709.6 591.6,712 588.4,712 586,709.6 586,706.4" fill="#ffffff" fill-opacity="0.1" data-e="135"/>
+<polygon points="604.4,704 607.6,704 610,706.4 610,709.6 607.6,712 604.4,712 602,709.6 602,706.4" fill="#ffffff" fill-opacity="0.1" data-e="136"/>
+<text x="618" y="713.35" font-family="IBM Plex Sans" font-size="14" font-weight="400" fill="#b2aea4" xml:space="preserve" data-e="137">1 / 4</text>
+<text x="554" y="740.35" font-family="IBM Plex Sans" font-size="14" font-weight="400" fill="#b2aea4" xml:space="preserve" data-e="139">Upgrade</text>
+<rect x="702" y="734" width="32" height="32" rx="4" fill="#ffb52e" data-e="140"/>
+<rect x="710" y="748" width="16" height="4" fill="#f2eee6" data-e="141"/>
+<rect x="716" y="742" width="4" height="6" fill="#f2eee6" data-e="141"/>
+<rect x="716" y="752" width="4" height="6" fill="#f2eee6" data-e="141"/>
+<text x="546" y="794.35" font-family="IBM Plex Sans" font-size="14" font-weight="400" fill="#7ed66e" xml:space="preserve" data-e="143">Prerequisites met</text>
+<rect x="758" y="654" width="200" height="124" rx="4" fill="#0d0f13" fill-opacity="0.84" data-e="146"/>
+<rect x="758.5" y="654.5" width="199" height="123" rx="3.5" fill="none" stroke="#ffffff" stroke-opacity="0.1" stroke-width="1" data-e="146"/>
+<text x="766" y="684.55" font-family="IBM Plex Sans Condensed" font-size="22" font-weight="600" fill="#f2eee6" xml:space="preserve" data-e="148">SPLASH DAMAGE</text>
+<polygon points="768.4,704 771.6,704 774,706.4 774,709.6 771.6,712 768.4,712 766,709.6 766,706.4" fill="#ffffff" fill-opacity="0.1" data-e="152"/>
+<text x="782" y="713.35" font-family="IBM Plex Sans" font-size="14" font-weight="400" fill="#b2aea4" xml:space="preserve" data-e="153">0 / 1</text>
+<text x="766" y="740.35" font-family="IBM Plex Sans" font-size="14" font-weight="400" fill="#b2aea4" xml:space="preserve" data-e="155">Upgrade</text>
+<rect x="769" y="760" width="10" height="8" fill="#b2aea4" data-e="156"/>
+<rect x="770" y="756" width="2" height="4" fill="#b2aea4" data-e="156"/>
+<rect x="776" y="756" width="2" height="4" fill="#b2aea4" data-e="156"/>
+<polygon points="770.2,756.2 771.8,754 776.2,754 777.8,756.2 775.9,756.2 772.1,756.2" fill="#b2aea4" data-e="156"/>
+<text x="758" y="794.35" font-family="IBM Plex Sans" font-size="14" font-weight="400" fill="#b2aea4" xml:space="preserve" data-e="158">Prerequisites missing</text>
+<rect x="462" y="654" width="84" height="148" rx="4" fill="#2c3038" fill-opacity="0.82" data-e="159"/>
+<text x="462" y="668.35" font-family="IBM Plex Sans" font-size="14" font-weight="400" fill="#b2aea4" xml:space="preserve" data-e="161">Tier</text>
+<text x="493" y="725.15" font-family="IBM Plex Sans Condensed" font-size="46" font-weight="700" fill="#000000" fill-opacity="0.6" xml:space="preserve" data-e="162">2</text>
+<text x="492" y="724.15" font-family="IBM Plex Sans Condensed" font-size="46" font-weight="700" fill="#f2eee6" xml:space="preserve" data-e="162">2</text>
+</g>
+<rect x="1450" y="458" width="6" height="360" rx="3" fill="#ffffff" fill-opacity="0.1" data-e="206"/>
+<rect x="1450" y="458" width="6" height="179" rx="3" fill="#b2aea4" fill-opacity="0.7" data-e="207"/>
+</g>
+<rect x="1158" y="111" width="300" height="343" rx="4" fill="#111317" data-e="212"/>
+<rect x="1158.5" y="111.5" width="299" height="342" rx="3.5" fill="none" stroke="#ffb52e" stroke-width="1" data-e="212"/>
+<clipPath id="c2"><rect x="1158" y="111" width="300" height="343"/></clipPath><g clip-path="url(#c2)" data-e="212">
+<text x="1166" y="145.55" font-family="IBM Plex Sans Condensed" font-size="22" font-weight="600" fill="#f2eee6" xml:space="preserve" data-e="215">MARKSMANSHIP</text>
+<text x="1421" y="142.35" font-family="IBM Plex Sans" font-size="14" font-weight="400" fill="#b2aea4" xml:space="preserve" data-e="216">1 / 5</text>
+<text x="1166" y="170.35" font-family="IBM Plex Sans" font-size="14" font-weight="400" fill="#b2aea4" xml:space="preserve" data-e="217">Upgrade</text>
+<text x="1167" y="198.45" font-family="IBM Plex Sans" font-size="18" font-weight="400" fill="#000000" fill-opacity="0.6" xml:space="preserve" data-e="218">Every weapon hits harder, flies</text>
+<text x="1166" y="197.45" font-family="IBM Plex Sans" font-size="18" font-weight="400" fill="#f2eee6" xml:space="preserve" data-e="218">Every weapon hits harder, flies</text>
+<text x="1167" y="222.45" font-family="IBM Plex Sans" font-size="18" font-weight="400" fill="#000000" fill-opacity="0.6" xml:space="preserve" data-e="218">straighter and its shots travel</text>
+<text x="1166" y="221.45" font-family="IBM Plex Sans" font-size="18" font-weight="400" fill="#f2eee6" xml:space="preserve" data-e="218">straighter and its shots travel</text>
+<text x="1167" y="246.45" font-family="IBM Plex Sans" font-size="18" font-weight="400" fill="#000000" fill-opacity="0.6" xml:space="preserve" data-e="218">faster.</text>
+<text x="1166" y="245.45" font-family="IBM Plex Sans" font-size="18" font-weight="400" fill="#f2eee6" xml:space="preserve" data-e="218">faster.</text>
+<rect x="1166" y="255" width="284" height="1" fill="#ffffff" fill-opacity="0.1" data-e="219"/>
+<text x="1166" y="274.35" font-family="IBM Plex Sans" font-size="14" font-weight="400" fill="#b2aea4" xml:space="preserve" data-e="220">This rank, then the next</text>
+<text x="1167" y="302.45" font-family="IBM Plex Sans" font-size="18" font-weight="400" fill="#000000" fill-opacity="0.6" xml:space="preserve" data-e="222">Weapon damage %</text>
+<text x="1166" y="301.45" font-family="IBM Plex Sans" font-size="18" font-weight="400" fill="#f2eee6" xml:space="preserve" data-e="222">Weapon damage %</text>
+<text x="1373" y="302.45" font-family="IBM Plex Sans" font-size="18" font-weight="400" fill="#000000" fill-opacity="0.6" xml:space="preserve" data-e="223">+5</text>
+<text x="1372" y="301.45" font-family="IBM Plex Sans" font-size="18" font-weight="400" fill="#b2aea4" xml:space="preserve" data-e="223">+5</text>
+<text x="1399" y="302.45" font-family="IBM Plex Sans" font-size="18" font-weight="400" fill="#000000" fill-opacity="0.6" xml:space="preserve" data-e="224">→</text>
+<text x="1398" y="301.45" font-family="IBM Plex Sans" font-size="18" font-weight="400" fill="#b2aea4" xml:space="preserve" data-e="224">→</text>
+<text x="1418" y="302.45" font-family="IBM Plex Sans" font-size="18" font-weight="400" fill="#000000" fill-opacity="0.6" xml:space="preserve" data-e="225">+10</text>
+<text x="1417" y="301.45" font-family="IBM Plex Sans" font-size="18" font-weight="400" fill="#7ed66e" xml:space="preserve" data-e="225">+10</text>
+<text x="1167" y="330.45" font-family="IBM Plex Sans" font-size="18" font-weight="400" fill="#000000" fill-opacity="0.6" xml:space="preserve" data-e="227">Spread %</text>
+<text x="1166" y="329.45" font-family="IBM Plex Sans" font-size="18" font-weight="400" fill="#f2eee6" xml:space="preserve" data-e="227">Spread %</text>
+<text x="1392" y="330.45" font-family="IBM Plex Sans" font-size="18" font-weight="400" fill="#000000" fill-opacity="0.6" xml:space="preserve" data-e="228">-4</text>
+<text x="1391" y="329.45" font-family="IBM Plex Sans" font-size="18" font-weight="400" fill="#b2aea4" xml:space="preserve" data-e="228">-4</text>
+<text x="1414" y="330.45" font-family="IBM Plex Sans" font-size="18" font-weight="400" fill="#000000" fill-opacity="0.6" xml:space="preserve" data-e="229">→</text>
+<text x="1413" y="329.45" font-family="IBM Plex Sans" font-size="18" font-weight="400" fill="#b2aea4" xml:space="preserve" data-e="229">→</text>
+<text x="1433" y="330.45" font-family="IBM Plex Sans" font-size="18" font-weight="400" fill="#000000" fill-opacity="0.6" xml:space="preserve" data-e="230">-8</text>
+<text x="1432" y="329.45" font-family="IBM Plex Sans" font-size="18" font-weight="400" fill="#7ed66e" xml:space="preserve" data-e="230">-8</text>
+<text x="1167" y="358.45" font-family="IBM Plex Sans" font-size="18" font-weight="400" fill="#000000" fill-opacity="0.6" xml:space="preserve" data-e="232">Projectile speed %</text>
+<text x="1166" y="357.45" font-family="IBM Plex Sans" font-size="18" font-weight="400" fill="#f2eee6" xml:space="preserve" data-e="232">Projectile speed %</text>
+<text x="1384" y="358.45" font-family="IBM Plex Sans" font-size="18" font-weight="400" fill="#000000" fill-opacity="0.6" xml:space="preserve" data-e="233">+3</text>
+<text x="1383" y="357.45" font-family="IBM Plex Sans" font-size="18" font-weight="400" fill="#b2aea4" xml:space="preserve" data-e="233">+3</text>
+<text x="1410" y="358.45" font-family="IBM Plex Sans" font-size="18" font-weight="400" fill="#000000" fill-opacity="0.6" xml:space="preserve" data-e="234">→</text>
+<text x="1409" y="357.45" font-family="IBM Plex Sans" font-size="18" font-weight="400" fill="#b2aea4" xml:space="preserve" data-e="234">→</text>
+<text x="1429" y="358.45" font-family="IBM Plex Sans" font-size="18" font-weight="400" fill="#000000" fill-opacity="0.6" xml:space="preserve" data-e="235">+6</text>
+<text x="1428" y="357.45" font-family="IBM Plex Sans" font-size="18" font-weight="400" fill="#7ed66e" xml:space="preserve" data-e="235">+6</text>
+<rect x="1166" y="367" width="284" height="1" fill="#ffffff" fill-opacity="0.1" data-e="236"/>
+<text x="1166" y="386.35" font-family="IBM Plex Sans" font-size="14" font-weight="400" fill="#b2aea4" xml:space="preserve" data-e="237">With the next rank</text>
+<text x="1167" y="414.45" font-family="IBM Plex Sans" font-size="18" font-weight="400" fill="#000000" fill-opacity="0.6" xml:space="preserve" data-e="239">Damage</text>
+<text x="1166" y="413.45" font-family="IBM Plex Sans" font-size="18" font-weight="400" fill="#f2eee6" xml:space="preserve" data-e="239">Damage</text>
+<text x="1288" y="414.45" font-family="IBM Plex Sans" font-size="18" font-weight="400" fill="#000000" fill-opacity="0.6" xml:space="preserve" data-e="240">59 - 146</text>
+<text x="1287" y="413.45" font-family="IBM Plex Sans" font-size="18" font-weight="400" fill="#b2aea4" xml:space="preserve" data-e="240">59 - 146</text>
+<text x="1362" y="414.45" font-family="IBM Plex Sans" font-size="18" font-weight="400" fill="#000000" fill-opacity="0.6" xml:space="preserve" data-e="241">→</text>
+<text x="1361" y="413.45" font-family="IBM Plex Sans" font-size="18" font-weight="400" fill="#b2aea4" xml:space="preserve" data-e="241">→</text>
+<text x="1381" y="414.45" font-family="IBM Plex Sans" font-size="18" font-weight="400" fill="#000000" fill-opacity="0.6" xml:space="preserve" data-e="242">62 - 153</text>
+<text x="1380" y="413.45" font-family="IBM Plex Sans" font-size="18" font-weight="400" fill="#7ed66e" xml:space="preserve" data-e="242">62 - 153</text>
+<text x="1166" y="437.35" font-family="IBM Plex Sans" font-size="14" font-weight="400" fill="#b2aea4" xml:space="preserve" data-e="244">No skill points to spend</text>
+</g>
+</svg>

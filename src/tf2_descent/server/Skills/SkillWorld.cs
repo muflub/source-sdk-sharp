@@ -8,6 +8,7 @@ using TF2.Shared;
 using TF2.Shared.Combat;
 using TF2.Shared.Conditions;
 using TF2.Shared.Econ;
+using TF2.Descent.Shared;
 
 namespace TF2.Descent.Server.Skills;
 
@@ -103,6 +104,7 @@ public interface ISkillWorld
 }
 
 /// <summary>The engine's <see cref="ISkillWorld"/>: TF2's spawner, blast applier, conditions and resupply.</summary>
+[HotReload(HotReload.Transient, "a frame's scratch")]
 [SideService(Side.Server, As = [typeof(ISkillWorld)])]
 public sealed class EngineSkillWorld(IEngineEnvironment environment, IEngineEntities entities, IEnginePlayers players,
                                      IEngineWorldQuery world, IEngineDamage damage, IEntityDirectory directory,

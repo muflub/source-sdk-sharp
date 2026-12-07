@@ -48,6 +48,7 @@ public static class HeroClassIds
 /// &lt;count&gt;</c>. Staging never passes the points held or an attribute's
 /// cap (the server's numbers); the server decides the spend itself.
 /// </summary>
+[HotReload(HotReload.Transient, "the screen's own state, built again from the caches as it draws; a reload closes nothing the core's windows keep")]
 [SideService(Side.Client)]
 public sealed class SheetPlan(IHeroStates heroes, IHeroSheetNumbers numbers, DescentCatalog catalog, IDescentCommandLine line)
 {
@@ -180,6 +181,7 @@ public sealed class SheetActions(SheetPlan plan, SheetPointer pointer) : IDescen
 /// the life and mana a point adds by the server's numbers); for a derived
 /// plate, what it is and its value.
 /// </summary>
+[HotReload(HotReload.Transient, "the screen's own state, built again from the caches as it draws; a reload closes nothing the core's windows keep")]
 [SideService(Side.Client, As = [typeof(IDescentSheetHover)])]
 public sealed class SheetHoverSource(SheetPointer pointer, IHeroSheetNumbers numbers, DescentCatalog catalog, IDescentSheet sheet,
                                      SheetPreviewSource preview)
@@ -341,6 +343,7 @@ public sealed class EquipmentSource(IHeroStates heroes, IItemViews items, ItemVi
 /// the server keyed them by, each its size's cells wide and tall (the embedded content's), the
 /// grid's width (inventory.json) and the capacity the server derives, and what is withdraw-only.
 /// </summary>
+[HotReload(HotReload.Transient, "the screen's own state, built again from the caches as it draws; a reload closes nothing the core's windows keep")]
 [SideService(Side.Client, As = [typeof(IDescentItemGridSource)])]
 public sealed class BackpackSource(IItemViews items, ItemViewNames names, DescentCatalog catalog) : IDescentItemGridSource
 {
@@ -486,6 +489,10 @@ public sealed class ItemHoverSource(ItemPointer pointer, IItemViews items, ItemV
 
     public DescentAffixLine CompareAffix(int i) =>
         Compared is { } c && i >= 0 && i < c.Affixes.Count ? names.Line(c.Affixes[i].Affix, c.Affixes[i].Value) : default;
+
+    public long Price => 0;            // the hero's own items: no price line
+
+    public bool PriceCovered => true;
 }
 
 /// <summary>
@@ -529,6 +536,7 @@ public sealed class PurseSource(IItemViews items) : IDescentInvPurse
 //-----------------------------------------------------------------------------
 
 /// <summary>Which skill tab the window shows: the one the player last picked.</summary>
+[HotReload(HotReload.Transient, "the screen's own state, built again from the caches as it draws; a reload closes nothing the core's windows keep")]
 [SideService(Side.Client, As = [typeof(IDescentSkillTabSelection), typeof(IDescentSkillTabActions)])]
 public sealed class SkillTabSelectionSource : IDescentSkillTabSelection, IDescentSkillTabActions
 {
@@ -545,6 +553,7 @@ public sealed class SkillTabSelectionSource : IDescentSkillTabSelection, IDescen
 /// and why not, the level it asks). The tab shown is the selection's. With no
 /// hero, or before the ranks arrive, one empty tab.
 /// </summary>
+[HotReload(HotReload.Transient, "the screen's own state, built again from the caches as it draws; a reload closes nothing the core's windows keep")]
 [SideService(Side.Client, As = [typeof(IDescentSkills)])]
 public sealed class SkillsSource(IHeroStates heroes, IHeroSkillRanks ranks, DescentCatalog catalog, SkillTabSelectionSource selection)
     : IDescentSkills, IDescentSkillTabSelection
@@ -659,69 +668,139 @@ public sealed class SkillActions(DescentCatalog catalog, IDescentCommandLine lin
 }
 
 /// <summary>
-/// The skill card's hover hint (<see cref="IDescentSkillHover"/>): the
-/// skill's name and rank, its kind, mana cost and cooldown as the content
-/// writes them, and the server's word on its next rank (learnable, or why not).
+/// The skill tooltip's content (<see cref="IDescentSkillHover"/>): the card the pointer is on,
+/// its name, rank, kind and description; the server's preview of one more rank of it
+/// (<c>skill:&lt;id&gt;</c>, whether a point is free or not) gives the skill's own numbers at
+/// this rank and the next and the hero's sheet now and with it; why the next rank cannot be
+/// bought is the ranks' word. Nothing is derived here: every number is the server's.
 /// </summary>
+[HotReload(HotReload.Transient, "the screen's own state, built again from the caches as it draws; a reload closes nothing the core's windows keep")]
 [SideService(Side.Client, As = [typeof(IDescentSkillHover)])]
-public sealed class SkillHoverSource(SkillPointer pointer, IHeroSkillRanks ranks, DescentCatalog catalog) : IDescentSkillHover
+public sealed class SkillHoverSource(SkillPointer pointer, IHeroSkillRanks ranks, DescentCatalog catalog, SheetPreviewCache previews)
+    : IDescentSkillHover
 {
-    private readonly List<(string Token, string Good)> _lines = [];
-    private (int Skill, int Rank, SkillWhy Why, int Level) _built = (-2, 0, SkillWhy.UnknownSkill, 0);
+    private readonly List<DescentStatDelta> _effects = [];
+    private readonly List<DescentStatDelta> _deltas = [];
+    private SheetPreviewView? _built;
+    private int _builtSkill = -1;
+    private (int Skill, int Rank) _rankFor = (-1, -1);
+    private string _rank = "";
+    private int _wordsFor = -1;
+    private string _words = PreviewRows.None;
 
     public int HoveredSkill => pointer.Active && DescentCatalog.At(catalog.Skills, pointer.Row) is not null ? pointer.Row : -1;
 
     public bool Active => HoveredSkill >= 0;
 
-    public string TitleToken => HoveredSkill >= 0 ? catalog.Skills[HoveredSkill].NameToken : "";
+    private CatalogSkill? Skill => HoveredSkill >= 0 ? catalog.Skills[HoveredSkill] : null;
 
-    public string TitleData => "";
+    public string NameToken => Skill?.NameToken ?? "";
 
-    public string SubtitleData => HoveredSkill >= 0
-        ? string.Create(CultureInfo.InvariantCulture, $"{ranks.RankOf(HoveredSkill)} / {catalog.Skills[HoveredSkill].MaxRank}")
-        : "";
-
-    public int LineCount => Lines().Count;
-
-    public string LineToken(int i) => i >= 0 && i < Lines().Count ? Lines()[i].Token : "";
-
-    public string LineData(int i) => "";
-
-    public string LineGood(int i) => i >= 0 && i < Lines().Count ? Lines()[i].Good : "";
-
-    public bool LineGoodNegative(int i) => false;
-
-    public string ValueToken(int i) => "";
-
-    public string ValueData(int i) => "";
-
-    public bool ValueGood(int i) => false;
-
-    private List<(string Token, string Good)> Lines()
+    public string RankData
     {
-        int skill = HoveredSkill;
-        var key = (skill, skill >= 0 ? ranks.RankOf(skill) : 0, skill >= 0 ? ranks.WhyOf(skill) : SkillWhy.UnknownSkill,
-                   skill >= 0 ? ranks.NextLevelOf(skill) : 0);
-        if (key == _built)
-            return _lines;
-        _built = key;
-        _lines.Clear();
-        if (skill < 0)
-            return _lines;
-        var s = catalog.Skills[skill];
-        _lines.Add((KindToken(LiveSkillTab.KindOf(s)), ""));
-        if (s.ManaCost.Length > 0)
-            _lines.Add(("#Descent_Hint_Mana", s.ManaCost));
-        if (s.Cooldown.Length > 0)
-            _lines.Add(("#Descent_Hint_Cooldown", s.Cooldown + " s"));
-        var why = ranks.WhyOf(skill);
-        _lines.Add(("#Descent_SkillWhy_" + why, why == SkillWhy.BelowLevel
-            ? ranks.NextLevelOf(skill).ToString(CultureInfo.InvariantCulture)
-            : ""));
-        return _lines;
+        get
+        {
+            int skill = HoveredSkill;
+            if (skill < 0)
+                return "";
+            var key = (skill, ranks.RankOf(skill));
+            if (key != _rankFor)
+            {
+                _rankFor = key;
+                _rank = string.Create(CultureInfo.InvariantCulture, $"{key.Item2} / {catalog.Skills[skill].MaxRank}");
+            }
+            return _rank;
+        }
     }
 
-    private static string KindToken(DescentSkillKind kind) => kind switch
+    public string KindToken => Skill is { } s ? KindTokenOf(LiveSkillTab.KindOf(s)) : "";
+
+    public string DescriptionToken => Skill?.DescriptionToken ?? "";
+
+    public bool AtMaxRank => Skill is { } s && ranks.RankOf(HoveredSkill) >= s.MaxRank;
+
+    /// <summary>The server's answer for one more rank of the skill under the pointer; null for none yet.</summary>
+    private SheetPreviewView? Answer()
+    {
+        int skill = HoveredSkill;
+        if (skill < 0)
+            return null;
+        if (_wordsFor != skill)
+        {
+            _wordsFor = skill;
+            _words = PreviewRows.Skill + ":" + catalog.Skills[skill].Id;
+        }
+        return previews.Ask(PreviewRows.None, _words);
+    }
+
+    public bool Waiting => Active && Answer() is null;
+
+    public int EffectCount => Build().Effects.Count;
+
+    public DescentStatDelta Effect(int i) => i >= 0 && i < Build().Effects.Count ? Build().Effects[i] : default;
+
+    public int DeltaCount => Build().Deltas.Count;
+
+    public DescentStatDelta Delta(int i) => i >= 0 && i < Build().Deltas.Count ? Build().Deltas[i] : default;
+
+    public string WhyToken => HoveredSkill >= 0 ? _whyTokens[(int)ranks.WhyOf(HoveredSkill)] : "";
+
+    /// <summary>Each answer's token, made once (a tooltip asks every frame).</summary>
+    private readonly string[] _whyTokens = [.. Enum.GetValues<SkillWhy>().Select(w => "#Descent_SkillWhy_" + w)];
+
+    public string WhyData => HoveredSkill >= 0 && ranks.WhyOf(HoveredSkill) == SkillWhy.BelowLevel
+        ? ranks.NextLevelOf(HoveredSkill).ToString(CultureInfo.InvariantCulture) : "";
+
+    /// <summary>The lines of the answer, made once an answer: the skill's own rows and the sheet's.</summary>
+    private (List<DescentStatDelta> Effects, List<DescentStatDelta> Deltas) Build()
+    {
+        var answer = Answer();
+        int skill = HoveredSkill;
+        if (ReferenceEquals(answer, _built) && skill == _builtSkill)
+            return (_effects, _deltas);
+        _built = answer;
+        _builtSkill = skill;
+        _effects.Clear();
+        _deltas.Clear();
+        if (answer is null || skill < 0)
+            return (_effects, _deltas);
+        Effects(catalog.Skills[skill], answer.SkillBefore, answer.SkillAfter, _effects);
+        if (answer.Refusal.Length == 0)
+            PreviewNumbers.Lines(answer, catalog, _deltas);
+        return (_effects, _deltas);
+    }
+
+    /// <summary>
+    /// The skill's own lines, from its rows now and at the next rank (<see cref="PreviewRows.SkillMana"/>):
+    /// mana and cooldown (lower is better) and damage when either rank has one, then each stat it
+    /// grants (every rank of a skill is a gain, so a stat that moves reads green).
+    /// </summary>
+    public static void Effects(CatalogSkill skill, IReadOnlyList<int> now, IReadOnlyList<int> next, List<DescentStatDelta> into)
+    {
+        into.Clear();
+        int At(IReadOnlyList<int> rows, int row) => row < rows.Count ? rows[row] : 0;
+        void Cost(string token, int row, string unit)
+        {
+            int a = At(now, row), b = At(next, row);
+            if (a != 0 || b != 0)
+                into.Add(new DescentStatDelta(token, PreviewNumbers.Tenths(a) + unit, PreviewNumbers.Tenths(b) + unit, b <= a));
+        }
+        Cost("#Descent_Hint_Mana", PreviewRows.SkillMana, "");
+        Cost("#Descent_Hint_Cooldown", PreviewRows.SkillCooldown, " s");
+        int dNow = At(now, PreviewRows.SkillDamage), dNext = At(next, PreviewRows.SkillDamage);
+        if (dNow != 0 || dNext != 0)
+            into.Add(new DescentStatDelta("#Descent_Sheet_Damage", Whole(dNow), Whole(dNext), dNext >= dNow));
+        for (int i = 0; i < skill.Stats.Count; i++)
+        {
+            int a = At(now, PreviewRows.SkillStats + i), b = At(next, PreviewRows.SkillStats + i);
+            if (a != 0 || b != 0)
+                into.Add(new DescentStatDelta(DescentCatalog.StatToken(skill.Stats[i]), PreviewNumbers.Signed(a), PreviewNumbers.Signed(b), true));
+        }
+    }
+
+    private static string Whole(int tenths) => ((int)Math.Round(tenths / 10.0, MidpointRounding.AwayFromZero)).ToString(CultureInfo.InvariantCulture);
+
+    private static string KindTokenOf(DescentSkillKind kind) => kind switch
     {
         DescentSkillKind.Action => "#Descent_Kind_Action",
         DescentSkillKind.Upgrade => "#Descent_Kind_Upgrade",
@@ -741,13 +820,15 @@ public sealed class SkillGroupsSource : IDescentSkillGroups
 
 /// <summary>
 /// The hover popup's content (<see cref="IDescentHintTip"/>, what every
-/// screen's HintTip part reads): the subject whose pointer is on a row, the
-/// sheet's, the skill tree's or the vendor's wares (UI4); inactive when none is.
+/// screen's HintTip part reads): the sheet's row the pointer is on; inactive when
+/// none is. (A vendor's ware is an item: it wears the ItemTooltip,
+/// <see cref="IDescentVendorHover"/>; a skill card wears the SkillTooltip,
+/// <see cref="IDescentSkillHover"/>.)
 /// </summary>
 [SideService(Side.Client, As = [typeof(IDescentHintTip)])]
-public sealed class HintTipSource(IDescentSheetHover sheet, IDescentSkillHover skill, IDescentVendorHover vendor) : IDescentHintTip
+public sealed class HintTipSource(IDescentSheetHover sheet) : IDescentHintTip
 {
-    private IDescentHintTip? Live => sheet.Active ? sheet : skill.Active ? skill : vendor.Active ? vendor : null;
+    private IDescentHintTip? Live => sheet.Active ? sheet : null;
 
     public bool Active => Live is not null;
 

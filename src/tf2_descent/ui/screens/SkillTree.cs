@@ -37,7 +37,7 @@ public sealed class SkillTree : UiScreen, IUiWindowed
     private readonly UiWindows _windows;
     private readonly IDescentSkills _skills;
     private readonly IDescentSkillHover? _hover;
-    private readonly HintTip? _hint;
+    private readonly SkillTooltip? _tip;
     private readonly IDescentSkillTabActions? _tabActions;
     private readonly SkillTreeBody _body;
     private readonly SkillSlotsStrip? _bar;
@@ -52,7 +52,7 @@ public sealed class SkillTree : UiScreen, IUiWindowed
 
     public SkillTree(UiWindows windows, IDescentSkills skills,
                      IDescentSkillActions? actions = null,
-                     IDescentSkillHover? hover = null, HintTip? hint = null,
+                     IDescentSkillHover? hover = null, SkillTooltip? tip = null,
                      IDescentSkillTabActions? tabActions = null,
                      SkillSlotsStrip? bar = null, IDescentSkillSlotActions? slotActions = null,
                      StatusRow? status = null)
@@ -60,7 +60,7 @@ public sealed class SkillTree : UiScreen, IUiWindowed
         _windows = windows;
         _skills = skills;
         _hover = hover;
-        _hint = hint;
+        _tip = tip;
         _tabActions = tabActions;
         _bar = bar;
         _slotActions = slotActions;
@@ -165,18 +165,17 @@ public sealed class SkillTree : UiScreen, IUiWindowed
             if (_status is not null)
                 ui.Sub("status", _status);
 
-            // The card hint last: the overlay draws above the ladder, anchored
-            // to the hovered card the body captured during its draw (the
-            // Inventory's tooltip pattern). The content is the host's
-            // view-model through IDescentSkillHover.
-            if (_hover is { Active: true } && _hint is not null)
+            // The skill tooltip last: the overlay draws above the ladder, at the
+            // pointer (with none, at the hovered card the body captured during its
+            // draw). The content is the host's view-model through IDescentSkillHover.
+            if (_hover is { Active: true } && _tip is not null)
             {
                 var (at, self) = _body.HasAnchor
                     ? (UiAnchor.BottomRight, UiAnchor.TopLeft)
                     : (UiAnchor.BottomRight, UiAnchor.TopRight);
-                using (ui.Overlay("hint").AnchorTo(_body.HasAnchor ? _body.Anchor : bodyBox, at, self)
+                using (ui.Overlay("hint").AnchorToPointer(_body.HasAnchor ? _body.Anchor : bodyBox, at, self)
                            .Inset(Space.None, Space.XS))
-                    ui.Sub("hint", _hint);
+                    ui.Sub("hint", _tip);
             }
         }
     }

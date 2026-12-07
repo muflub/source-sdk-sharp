@@ -2,6 +2,7 @@ using SourceSharp.Abi;
 using SourceSharp.Server;
 using SourceSharp.Shared;
 using TF2.Descent.Server.Party;
+using TF2.Descent.Shared;
 
 namespace TF2.Descent.Server;
 
@@ -14,6 +15,7 @@ namespace TF2.Descent.Server;
 /// <see cref="DeathTimeout"/> the player is disconnected instead. Unhosted,
 /// none of this runs: the stock respawn cycle stands (decision 6.1).
 /// </summary>
+[HotReload(HotReload.Transient, "hosted only: the hosting link starts again with the reloaded build, and a hosted reload is out of scope (L35)")]
 [SideService(Side.Server)]
 public sealed class DeathService(
     IHostLink link,

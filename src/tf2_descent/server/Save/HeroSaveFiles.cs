@@ -3,6 +3,7 @@ using System.Text;
 
 using SourceSharp.Abi;
 using SourceSharp.Shared;
+using TF2.Descent.Shared;
 
 namespace TF2.Descent.Server.Save;
 
@@ -28,6 +29,7 @@ namespace TF2.Descent.Server.Save;
 /// <see cref="Retire"/> (the <c>tf2_descent_save_fresh</c> command) retires one now.</item>
 /// </list>
 /// </summary>
+[HotReload(HotReload.Transient, "the files read and written; the sheets and ledger are carried, so nothing is read again, and the next write compares the content")]
 [SideService(Side.Server, As = [typeof(IHeroSaves)])]
 public sealed class HeroSaveFiles(IModInfo mod, ILocalCommandLine commandLine, HeroSaveCodec codec, ILog log) : IHeroSaves
 {

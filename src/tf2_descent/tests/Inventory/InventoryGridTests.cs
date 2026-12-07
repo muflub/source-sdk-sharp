@@ -199,6 +199,44 @@ public sealed class InventoryGridTests
     //-------------------------------------------------------------------------
 
     [Fact]
+    public void A_ware_bought_at_a_cell_it_fits_lands_there()
+    {
+        var hero = Holds((Key(0, 0), "shotgun")) with { Australium = 1000 };
+
+        var r = Inv.Buy(hero, NoStash, Sheet(), Of("rocket_launcher"), 10, Key(1, 6));
+
+        Assert.True(r.Ok, r.Refusal);
+        Assert.Contains(Key(1, 6), r.Hero.Backpack.Keys);
+    }
+
+    [Fact]
+    public void A_ware_bought_at_a_cell_it_does_not_fit_takes_the_first_fit()
+    {
+        var hero = Holds((Key(0, 0), "shotgun")) with { Australium = 1000 };
+        var bought = Of("rocket_launcher");
+        int first = Inv.FreeSlot(hero, Sheet(), bought.Item);
+
+        // On the shotgun's own cells: no room there.
+        var r = Inv.Buy(hero, NoStash, Sheet(), bought, 10, Key(0, 0));
+
+        Assert.True(r.Ok, r.Refusal);
+        Assert.Equal(first, r.Hero.Backpack.Single(p => p.Value.Id == bought.Id).Key);
+        Assert.NotEqual(Key(0, 0), first);
+    }
+
+    [Fact]
+    public void A_ware_bought_at_a_cell_with_no_room_anywhere_is_refused_as_full()
+    {
+        var full = Holds() with { Australium = 1000 };
+        while (Inv.FreeSlot(full, Sheet(), Of("rocket_launcher").Item) is int at and >= 0)
+            full = full with { Backpack = full.Backpack.Add(at, Of("rocket_launcher")) };
+
+        var r = Inv.Buy(full, NoStash, Sheet(), Of("rocket_launcher"), 10, Key(0, 0));
+
+        Assert.Equal(InventoryRefusals.BackpackFull, r.Refusal);
+    }
+
+    [Fact]
     public void A_move_onto_free_cells_places_the_item_with_its_top_left_there()
     {
         var hero = Holds((Key(0, 0), "rocket_launcher"));
@@ -333,21 +371,5 @@ public sealed class InventoryGridTests
         var packed = Inv.RepackStash(stash, Inv.StashCells([Sheet()]));
 
         Assert.Equal([0, Key(4, 0)], packed.Slots.Keys);
-    }
-
-    //-------------------------------------------------------------------------
-    // A vendor's wares (decision 2)
-    //-------------------------------------------------------------------------
-
-    [Fact]
-    public void A_vendors_wares_are_laid_out_at_the_first_fit_in_the_shortest_grid()
-    {
-        var wares = new[] { "rocket_launcher", "shotgun", "dog_tags", "minigun" }.Select(b => Of(b).Item).ToList();
-
-        var cells = Inv.VendorCells(wares);
-
-        // Four rows (the tallest ware) hold them all: the launcher, the shotgun beside it, the tag under the shotgun.
-        Assert.Equal([Key(0, 0), Key(0, 2), Key(3, 2), Key(0, 4)], cells);
-        Assert.Empty(Inv.VendorCells([]));
     }
 }

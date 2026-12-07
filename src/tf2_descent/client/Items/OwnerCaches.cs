@@ -41,6 +41,7 @@ public interface IItemViews
 }
 
 /// <summary>The item-view cache over the owner's item messages.</summary>
+[HotReload(HotReload.Rebuilt, "the server sends the whole inventory again when the reloaded client asks", By = typeof(TF2.Descent.Client.Reload.ResyncOnReload))]
 [SideService(Side.Client, As = [typeof(IItemViews)])]
 public sealed class OwnerItemCache(DescentCatalog catalog, ILog log) : IItemViews, IOwnerItemsHook, IClientLevelHook, IOrderedHook
 {
@@ -143,6 +144,7 @@ public interface IHeroSheetNumbers
 }
 
 /// <summary>The sheet cache over <c>hero_sheet</c>.</summary>
+[HotReload(HotReload.Rebuilt, "the server sends the sheet again when the reloaded client asks", By = typeof(TF2.Descent.Client.Reload.ResyncOnReload))]
 [SideService(Side.Client, As = [typeof(IHeroSheetNumbers)])]
 public sealed class OwnerSheetCache(DescentCatalog catalog) : IHeroSheetNumbers, ISheetNumbersHook, IClientLevelHook, IOrderedHook
 {
@@ -175,6 +177,7 @@ public interface IHeroSkillRanks
 }
 
 /// <summary>The rank cache over <c>skill_ranks</c>.</summary>
+[HotReload(HotReload.Rebuilt, "the server sends the skill ranks again when the reloaded client asks", By = typeof(TF2.Descent.Client.Reload.ResyncOnReload))]
 [SideService(Side.Client, As = [typeof(IHeroSkillRanks)])]
 public sealed class OwnerSkillRanksCache(DescentCatalog catalog) : IHeroSkillRanks, ISkillRanksHook, IClientLevelHook, IOrderedHook
 {

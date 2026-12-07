@@ -98,6 +98,18 @@ public sealed class HazardServiceTests
     }
 
     [Fact]
+    public void A_hot_reload_reads_the_levels_volumes_again()
+    {
+        var after = new HazardService(new ModeOn(), _rig.Rig.Heroes, _rig.Rig.Rules, _world,
+                                      new HeroRig.ListHooks<IHazardBiteListener>([_bites]), _stage, _rig.Rig.Log);
+        Assert.Empty(after.Volumes);   // the stimulus: the reloaded build begins with none
+
+        after.OnLevelCarried("hand_made_lava");
+
+        Assert.Equal(_hazards.Volumes.Select(v => (v.Kind, v.Min, v.Max)), after.Volumes.Select(v => (v.Kind, v.Min, v.Max)));
+    }
+
+    [Fact]
     public void The_levels_named_volume_is_read_at_level_ready()
     {
         var v = Assert.Single(_hazards.Volumes);

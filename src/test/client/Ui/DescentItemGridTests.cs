@@ -58,7 +58,7 @@ public class DescentItemGridTests
     private static (UiContext Ctx, ItemGrid Part, ItemGridProps Props, Clicks Got) Rig(int picked = -1, bool useEmpty = false)
     {
         var got = new Clicks();
-        var part = new ItemGrid();
+        var part = new ItemGrid(new ItemSlot(new SampleItemArt()));
         var props = new ItemGridProps(Bag(), got.Hovered.Add, got.Used.Add, Picked: picked, UseEmpty: useEmpty);
         var ctx = Draw(Context(), part, props);
         return (ctx, part, props, got);

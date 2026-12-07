@@ -48,11 +48,31 @@ public interface IAutomapReveal
 /// again behind an <see cref="TF2.Descent.Shared.AutomapSync"/> (the client forgets its map when a level ends); a
 /// level change starts every map empty.
 /// </summary>
+[HotReload(HotReload.Carried, "each hero's map of the level")]
 [SideService(Side.Server, As = [typeof(IAutomapReveal)])]
 public sealed class AutomapService(ILevelData levels, Heroes heroes, HeroSheets sheets, IEngineEntities entities, IUserMessageSender sender,
                                    IPartyRoster roster, IParties parties, IPartySlots slots, LevelMemory memory, ILog log)
-    : IAutomapReveal, IFrameLifecycle, IPlayerSpawnHook, IGameLifecycle, IPartyHook, IOrderedHook
+    : IAutomapReveal, IFrameLifecycle, IPlayerSpawnHook, IGameLifecycle, IPartyHook, IOrderedHook, ISaveCustom, TF2.Descent.Server.Reload.IClientResync
 {
+    /// <summary>A hot reload (plan_descent_logic L35): each hero's map of the level, which nothing else holds while he is on it.</summary>
+    private Dictionary<string, AutomapModel>? _carried;
+
+    void ISaveCustom.OnSave(ISaveWriter writer) => AutomapRows.Write(writer, "map", _maps);
+
+    void ISaveCustom.OnRestore(ISaveReader reader) => _carried = AutomapRows.Read(reader.Rows, "map");
+
+    /// <summary>The reloaded build under the level: each hero's map as the build before held it.</summary>
+    public void OnLevelCarried(string mapName)
+    {
+        var carried = _carried;
+        _carried = null;
+        if (carried is null || !Refresh())
+            return;
+        foreach (var (hero, map) in carried)
+            _maps[hero] = map;
+        log.Msg($"[TF2Descent/Automap] {mapName}: {carried.Count} hero map(s) carried across the reload ({string.Join(", ", carried.Select(m => $"{m.Key} {m.Value.RoomsSeen.Count} rooms"))})\n");
+    }
+
     /// <summary>TF2 Descent's automap block (UI5), after the robot views (1200).</summary>
     public const int Order = ModStages.First + 1210;
 
@@ -206,6 +226,13 @@ public sealed class AutomapService(ILevelData levels, Heroes heroes, HeroSheets 
     public void OnSpawning(EntityHandle player, float now) { }
 
     /// <summary>A spawn sends the hero's whole map again, behind a sync that has his client forget the one it held.</summary>
+    /// <summary>A hot reload (plan_descent_logic L35): what his spawn sends, sent again.</summary>
+    public void Resync(int playerIndex)
+    {
+        if (heroes.Of(playerIndex) is { } hero && hero.Player != EntityHandle.None)
+            OnSpawned(hero.Player, 0f);
+    }
+
     public void OnSpawned(EntityHandle player, float now)
     {
         if (heroes.All.FirstOrDefault(h => h.Player == player) is not { PlayerIndex: > 0 } hero || !Refresh())

@@ -56,6 +56,10 @@ public class UiGoldenTests
         { "inventory", "big-at-edges" },
         { "inventory", "move-preview-fits" },
         { "inventory", "move-preview-refused" },
+        // The hero's character view framed by the doll (the user's ask of 2026-12-06): a
+        // surface drawn among every slot worn, and the empty plate before the first frame.
+        { "inventory", "full-kit" },
+        { "inventory", "character-waiting" },
         { "stash", "empty-stash" },
         { "stash", "full-stash" },
         { "stash", "two-grids-populated" },
@@ -116,9 +120,22 @@ public class UiGoldenTests
         // The item tooltip with the model's view and what equipping it would do to
         // the hero's sheet, in the backpack and on a vendor's ware (user 2026-12-06).
         { "inventory", "tooltip-model-and-stat-changes" },
+        // The pointer on the bag's bottom-right item: its long tooltip opens above and to
+        // its left, on screen and clear of it (the toolkit's flip, 2026-12-06).
+        { "inventory", "tooltip-bottom-right-cell" },
+        // A worn item's tooltip: the stats taking it off would move, "If removed" (2026-12-06).
+        { "inventory", "tooltip-worn-item-if-removed" },
+        // The skill tooltip: what it does, its numbers this rank and the next, the hero with
+        // the next rank (the user's ask of 2026-12-06).
+        { "skilltree", "upgrade-hovered-no-points" },
+        { "skilltree", "action-hovered" },
         { "vendor", "hale-ware-previewed" },
         // The inspect chips at the vendor's 40-du cells, clear of one-cell-wide names.
         { "vendor", "hale-shop-inspect-buttons" },
+        // The vendor's wares as a list again, and a ware dragged over the player's grid:
+        // its footprint where it would be bought into, or in danger (user 2026-12-06).
+        { "vendor", "hale-ware-dragged-fits" },
+        { "vendor", "hale-ware-dragged-refused" },
         // The TF2 scoreboard (docs/plans/tf2/): the clock between the two
         // bands is its reference picture — bands, both lists, the spectator
         // line's absence, the shaded bar.
@@ -261,6 +278,21 @@ public class UiGoldenTests
             svg.Draw(Render(group, slug, w, h).List.AsDrawList());
             UiGolden.Text($"{group}-{slug}-{w}x{h}.svg", svg.Svg);
         }
+    }
+
+    /// <summary>Samples whose layout is about the smallest screens: also golden at 1024x768.</summary>
+    public static TheoryData<string, string> SmallScreenExemplars() => new()
+    {
+        { "inventory", "tooltip-bottom-right-cell" },
+    };
+
+    [Theory]
+    [MemberData(nameof(SmallScreenExemplars))]
+    public void The_small_screen_svg_is_its_golden(string group, string slug)
+    {
+        var svg = new SvgBackend(Fonts);
+        svg.Draw(Render(group, slug, 1024, 768).List.AsDrawList());
+        UiGolden.Text($"{group}-{slug}-1024x768.svg", svg.Svg);
     }
 
     /// <summary>Pixels within this per-channel difference are the same pixel (antialiasing across Skia builds).</summary>

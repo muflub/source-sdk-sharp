@@ -2,6 +2,7 @@ using SourceSharp.Abi;
 using SourceSharp.Server;
 
 using TF2.Descent.Rules.Hero;
+using TF2.Descent.Shared;
 
 namespace TF2.Descent.Server.Hero;
 
@@ -11,6 +12,7 @@ namespace TF2.Descent.Server.Hero;
 /// adds and <c>tf2_descent_contrib_clear</c> removes, per player slot. Kept
 /// across a level change, as a hero's gear would be.
 /// </summary>
+[HotReload(HotReload.Transient, "a dev command's planted stats")]
 [SideService(Side.Server)]
 public sealed class DevContributions : IHeroContributionSource, IOrderedHook
 {

@@ -25,6 +25,8 @@ internal sealed class RigBreakablesSpawner(ScriptedEntityRegistry registry) : IB
         registry.Spawn(h, BreakablesNetState.ClassName);
         return registry.Get(h) as BreakablesEntity;
     }
+
+    public BreakablesEntity? At(EntityHandle handle) => registry.Get(handle) as BreakablesEntity;
 }
 
 /// <summary>

@@ -29,7 +29,6 @@ public sealed record EquipmentSlot(string Id, string Accepts);
 public sealed record InventorySettings(
     SkillCapacity Backpack,
     SkillCapacity Stash,
-    int VendorColumns,
     int OverflowSlots,
     IReadOnlyDictionary<string, ItemSize> KindSizes,
     IReadOnlyList<EquipmentSlot> Equipment,
@@ -40,7 +39,7 @@ public sealed record InventorySettings(
     public EquipmentSlot? Slot(string id) => Equipment.FirstOrDefault(e => e.Id == id);
 
     /// <summary>The widest an item may be: the narrowest grid's width.</summary>
-    public int MaxItemWidth => Math.Min(Math.Min(Backpack.Columns, Stash.Columns), VendorColumns);
+    public int MaxItemWidth => Math.Min(Backpack.Columns, Stash.Columns);
 
     /// <summary>The tallest an item may be: the shortest grid's height at rank 0.</summary>
     public int MaxItemHeight => Math.Min(Backpack.Rows, Stash.Rows);
@@ -73,11 +72,9 @@ public sealed class InventoryTable : SingleTable<InventorySettings>
             if (ItemSize.Of(value, f.Errors, f.Table, f.Row, "sizes." + kind) is { } size)
                 sizes[kind] = size;
         var belt = f.Obj("belt");
-        var vendor = f.Obj("vendor");
-        var settings = new InventorySettings(Capacity(f.Obj("backpack")), Capacity(f.Obj("stash")), vendor.Int("columns"),
+        var settings = new InventorySettings(Capacity(f.Obj("backpack")), Capacity(f.Obj("stash")),
             f.Int("overflowSlots"), sizes, slots, belt.Int("slots"), belt.Str("accepts"), f.Int("buyBack"));
         belt.End();
-        vendor.End();
         return settings;
     }
 
@@ -93,7 +90,6 @@ public sealed class InventoryTable : SingleTable<InventorySettings>
             if (c.Skill.Length == 0)
                 errors.Add(t, null, ContentRule.Malformed, $"'{field}.skill' is empty");
         }
-        ContentChecks.Range(errors, t, null, "vendor.columns", s.VendorColumns, 1, 64);
         ContentChecks.Range(errors, t, null, "overflowSlots", s.OverflowSlots, 0, 10_000);
         var ids = new HashSet<string>(StringComparer.Ordinal);
         foreach (var e in s.Equipment)

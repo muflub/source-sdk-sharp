@@ -139,7 +139,7 @@ public sealed class CharSheet : UiScreen, IUiWindowed
                 var (at, self) = _hasAnchor
                     ? (UiAnchor.BottomRight, UiAnchor.TopLeft)
                     : (UiAnchor.BottomRight, UiAnchor.TopRight);
-                using (ui.Overlay("hint").AnchorTo(_hasAnchor ? _anchor : bodyBox, at, self)
+                using (ui.Overlay("hint").AnchorToPointer(_hasAnchor ? _anchor : bodyBox, at, self)
                            .Inset(Space.None, Space.XS))
                     ui.Sub("hint", _hint);
             }

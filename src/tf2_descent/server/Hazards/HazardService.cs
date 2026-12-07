@@ -15,6 +15,7 @@ using TF2.Descent.Server.Mode;
 using TF2.Server.Combat;
 using TF2.Shared;
 using TF2.Shared.Combat;
+using TF2.Descent.Shared;
 
 namespace TF2.Descent.Server.Hazards;
 
@@ -66,6 +67,7 @@ public interface IHazardWorld
 }
 
 /// <summary>The engine's clock, the level the server read, its named brush entities, players, damage and the horde's bodies.</summary>
+[HotReload(HotReload.Transient, "a frame's scratch")]
 [SideService(Side.Server, As = [typeof(IHazardWorld)])]
 public sealed class EngineHazardWorld(IHordeClock clock, ILevelData level, IEngineEntities entities, IEnginePlayers players,
                                       IEngineDamage damage, TFDamageScopes scopes, IEngineWorldQuery world, IEntityDirectory directory)
@@ -167,6 +169,7 @@ public interface IHazardBiteListener
 /// until the fight enters their phase (<see cref="IArenaPhase"/>, the arena stage's), then on like
 /// any other. A level's end forgets every volume and every bite.
 /// </summary>
+[HotReload(HotReload.Rebuilt, "the level's volumes read again from its map (OnLevelCarried); a dev's volume is not kept")]
 [SideService(Side.Server)]
 public sealed class HazardService(IDescentModeState mode, Heroes heroes, TF2DescentRules rules, IHazardWorld world,
                                   IHooks<IHazardBiteListener> listeners, IArenaPhase stage, ILog log)
@@ -221,6 +224,9 @@ public sealed class HazardService(IDescentModeState mode, Heroes heroes, TF2Desc
     }
 
     public void OnLevelShutdown() => Forget();
+
+    /// <summary>A hot reload (plan_descent_logic L35): the level's volumes read again from its map, as its level ready read them; a dev's volume is not kept.</summary>
+    public void OnLevelCarried(string mapName) => OnLevelReady(mapName);
 
     private void Forget()
     {
@@ -364,6 +370,7 @@ public sealed class HazardRegistrar : ISideServiceRegistrar
 /// after the robots' namer (<see cref="RobotKillerNames"/>), so a hero a robot put down stays the
 /// robot's.
 /// </summary>
+[HotReload(HotReload.Transient, "who a hazard bit, for a death's name; a death after the reload names the hazard generically")]
 [SideService(Side.Server)]
 public sealed class HazardKillerNames(IDescentModeState mode, IHazardWorld world, IEngineEntities entities, ILog log)
     : ITFKillerNames, IHazardBiteListener, Hero.IHeroDownedListener, IGameLifecycle, IOrderedHook

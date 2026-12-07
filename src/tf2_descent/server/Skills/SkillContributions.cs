@@ -5,6 +5,7 @@ using TF2.Descent.Rules;
 using TF2.Descent.Rules.Hero;
 using TF2.Descent.Rules.Skills;
 using TF2.Descent.Server.Hero;
+using TF2.Descent.Shared;
 
 namespace TF2.Descent.Server.Skills;
 
@@ -16,6 +17,7 @@ public sealed record HeroBuff(string SourceId, int FromIndex, IReadOnlyList<Cont
 /// duration): one a source on a hero, a recast replacing it, gone at its end
 /// tick. What <see cref="SkillContributions"/> adds to the hero's stats.
 /// </summary>
+[HotReload(HotReload.Transient, "a skill's buff in flight ends at the reload (not carried yet)")]
 [SideService(Side.Server)]
 public sealed class SkillBuffs
 {

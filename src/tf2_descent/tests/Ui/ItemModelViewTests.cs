@@ -384,7 +384,7 @@ public sealed class ItemModelViewTests
                                          50, 60, 1, -1, -1, 0, []));
         var subject = new Src.InspectSubject();
         var views = new Views();
-        var inspect = new Src.InspectSource(subject, items, new Src.ItemViewNames(Content), views, new Heroes(), new Names());
+        var inspect = new Src.InspectSource(subject, items, new Src.ItemViewNames(Content, ItemIconFixtures.Icons(Content)), views, new Heroes(), new Names(), new Mounted());
         var actions = new Src.InspectActions(subject);
         Assert.False(inspect.Showing);
         Assert.Empty(views.Asked);
@@ -406,6 +406,37 @@ public sealed class ItemModelViewTests
         Assert.False(inspect.Showing);
     }
 
+    /// <summary>The hero holding an item: nothing drawn until <see cref="Texture"/> is set.</summary>
+    private sealed class Mounted : Src.IMountedViews
+    {
+        public int Texture { get; set; }
+        public List<int> Asked { get; } = [];
+        public int Show(int baseIndex)
+        {
+            Asked.Add(baseIndex);
+            return Texture;
+        }
+    }
+
+    [Fact]
+    public void The_mounted_view_is_the_hero_holding_the_inspected_item()
+    {
+        var items = new FakeItems();
+        items.Held.Add(new OwnerItemView(5, ItemContainer.Backpack, 4, Base("rocket_launcher"), 1, 7, ItemViewFlags.Identified,
+                                         50, 60, 1, -1, -1, 0, []));
+        var subject = new Src.InspectSubject();
+        var mounted = new Mounted();
+        var inspect = new Src.InspectSource(subject, items, new Src.ItemViewNames(Content, ItemIconFixtures.Icons(Content)), new Views(), new Heroes(), new Names(), mounted);
+        new Src.InspectActions(subject).OpenInspect(4);
+        Assert.False(inspect.HasMountedSurface);   // none drawn yet
+
+        mounted.Texture = 77;
+
+        Assert.True(inspect.HasMountedSurface);
+        Assert.Equal(77, inspect.MountedTexture);
+        Assert.Equal(Base("rocket_launcher"), mounted.Asked.Last());
+    }
+
     [Fact]
     public void The_modal_closes_when_its_item_is_gone()
     {
@@ -413,7 +444,7 @@ public sealed class ItemModelViewTests
         items.Held.Add(new OwnerItemView(5, ItemContainer.Backpack, 4, Base("rocket_launcher"), 1, 7, ItemViewFlags.Identified,
                                          50, 60, 1, -1, -1, 0, []));
         var subject = new Src.InspectSubject();
-        var inspect = new Src.InspectSource(subject, items, new Src.ItemViewNames(Content), new Views(), new Heroes(), new Names());
+        var inspect = new Src.InspectSource(subject, items, new Src.ItemViewNames(Content, ItemIconFixtures.Icons(Content)), new Views(), new Heroes(), new Names(), new Mounted());
         new Src.InspectActions(subject).OpenInspect(4);
         Assert.True(inspect.Showing);
 

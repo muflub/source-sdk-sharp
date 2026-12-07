@@ -10,6 +10,7 @@ using TF2.Descent.Server.Items;
 using TF2.Descent.Server.Mode;
 using TF2.Shared;
 using TF2.Shared.Econ;
+using TF2.Descent.Shared;
 
 namespace TF2.Descent.Server.Gear;
 
@@ -36,6 +37,7 @@ namespace TF2.Descent.Server.Gear;
 /// is dropped (said once).</item>
 /// </list>
 /// </summary>
+[HotReload(HotReload.Transient, "wear not yet written is lost (at most a few shots of durability); the items' wear is the ledger's, carried")]
 [SideService(Side.Server)]
 public sealed class HeroWear(IItemLedger ledger, HeroKeys keys, TF2DescentRules rules, ItemSchema schema, ILog log)
 {

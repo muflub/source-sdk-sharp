@@ -375,7 +375,7 @@ public sealed class HudSourcesTests
     [Fact]
     public void Before_a_belt_arrives_it_is_four_empty_slots_ready()
     {
-        var belt = new Src.BeltSource(new BeltState(), new Ticks(500));
+        var belt = new Src.BeltSource(new BeltState(), new Ticks(500), ItemIconFixtures.Icons(new client::TF2.Descent.Client.Content.DescentCatalog()));
 
         Assert.Equal(4, belt.SlotCount);
         Assert.All(Enumerable.Range(0, 4), i => Assert.Equal(("", 0), (belt.SlotName(i), belt.SlotCountOf(i))));
@@ -393,7 +393,7 @@ public sealed class HudSourcesTests
     [Fact]
     public void The_belt_shows_each_slots_potion_and_count_as_the_server_sent_them()
     {
-        var belt = new Src.BeltSource(Belt(readyTick: 0), new Ticks(500));
+        var belt = new Src.BeltSource(Belt(readyTick: 0), new Ticks(500), ItemIconFixtures.Icons(new client::TF2.Descent.Client.Content.DescentCatalog()));
 
         Assert.Equal(("Sandvich Bite", 3), (belt.SlotName(0), belt.SlotCountOf(0)));
         Assert.Equal(("", 0), (belt.SlotName(1), belt.SlotCountOf(1)));
@@ -406,14 +406,14 @@ public sealed class HudSourcesTests
     [InlineData(600, true)]
     [InlineData(900, true)]
     public void The_belt_is_ready_once_the_clients_tick_reaches_the_cooldowns_end(int now, bool ready) =>
-        Assert.Equal(ready, new Src.BeltSource(Belt(readyTick: 600), new Ticks(now)).SlotReady);
+        Assert.Equal(ready, new Src.BeltSource(Belt(readyTick: 600), new Ticks(now), ItemIconFixtures.Icons(new client::TF2.Descent.Client.Content.DescentCatalog())).SlotReady);
 
     [Fact]
     public void A_belt_cleared_at_level_end_is_empty_and_ready_again()
     {
         var state = Belt(readyTick: 600);
         state.OnLevelShutdown();
-        var belt = new Src.BeltSource(state, new Ticks(10));
+        var belt = new Src.BeltSource(state, new Ticks(10), ItemIconFixtures.Icons(new client::TF2.Descent.Client.Content.DescentCatalog()));
 
         Assert.Equal(("", 0), (belt.SlotName(0), belt.SlotCountOf(0)));
         Assert.True(belt.SlotReady);

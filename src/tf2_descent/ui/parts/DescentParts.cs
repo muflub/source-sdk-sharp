@@ -33,7 +33,12 @@ public readonly record struct ItemSlotProps(
 /// along the top in a rarity-coloured edge (D5), a durability hairline along
 /// the bottom, and chips — Star for Unusual/Australium,
 /// <see cref="UiShape.Cross45"/> for broken, Lock for withdraw-only, "?" for
-/// unidentified (D22: the view carries no affixes at all).
+/// unidentified (D22: the view carries no affixes at all). An item with a picture
+/// (plan_descent_logic L31: TF2's own backpack icon) draws it fitted into the
+/// well, its aspect kept and centred: a cell two wide and two tall names it
+/// small above the picture, a smaller one (a one-wide cell, the doll's) shows
+/// the picture alone and the hover tooltip names it. An item whose
+/// picture binds nothing draws its name as before.
 /// </summary>
 public sealed class ItemSlot : UiPanel<ItemSlotProps>
 {
@@ -44,6 +49,16 @@ public sealed class ItemSlot : UiPanel<ItemSlotProps>
 
     /// <summary>The inspect button's drawn chip, in the bottom-left corner of its 32-du target.</summary>
     private const float InspectChipDu = 20;
+
+    /// <summary>The picture's inset from the well's edge.</summary>
+    private const float ArtInsetDu = (float)Space.XS;
+
+    /// <summary>The name's band over a tall cell's picture: one caption line and its inset.</summary>
+    private const float NameBandDu = 24;
+
+    private readonly IUiTextureLibrary _textures;
+
+    public ItemSlot(IUiTextureLibrary textures) => _textures = textures;
 
     public override void Describe(ref UiFrame ui, in ItemSlotProps p)
     {
@@ -62,36 +77,6 @@ public sealed class ItemSlot : UiPanel<ItemSlotProps>
             if (p.Item is not { } item)
                 return;
 
-            // The inspect button: a 32-du click target at the well's bottom-left,
-            // drawn as a small opaque chip in that corner, under the name's band:
-            // the name along the top stays clear on every cell, the one-cell
-            // 40-du vendor cells included (a 32-du chip at the top-right covered
-            // "Shovel" and "Knife"), and the chips keep the bottom-right. The
-            // target is transparent: it only answers the pointer. Layered: an
-            // intended badge over the well (the SkillCard's + badge's language).
-            // Only for inspectable cells, and only when the host wired the
-            // inspect subject: a screen without it draws no button.
-            if (p.Inspectable && p.InspectActions is { } inspect)
-            {
-                var btn = ui.Box("inspect").Size(Size.Du(32), Size.Du(32)).At(UiAnchor.BottomLeft).Layered();
-                var btnHit = ui.Interact(btn);
-                float btnHover = ui.Animate(btn, btnHit.Hovered ? 1f : 0f, Motion.Quick);
-                using (btn)
-                {
-                    // Opaque Window at rest (a translucent wash over the busy world reads
-                    // 1.9:1, the lint says); the accent wash and frame are the hover state.
-                    using (ui.Box().Size(Size.Du(InspectChipDu), Size.Du(InspectChipDu)).Round(Radius.S)
-                             .At(UiAnchor.BottomLeft).Inset(Space.XS, Space.XS)
-                             .Border(btnHit.Hovered ? Tone.Accent : Tone.Line, 1)
-                             .Fill(btnHover > 0.5f
-                                   ? ((UiPaint)Tone.Accent).WithOpacity(0.14f + 0.21f * btnHover)
-                                   : (UiPaint)Tone.Window))
-                        ui.Shape(UiShape.Crosshair, btnHit.Hovered ? Tone.Text : Tone.TextMuted, 12)
-                          .At(UiAnchor.Centre);
-                }
-                if (btnHit.Clicked) inspect.OpenInspect(p.InspectCell);
-            }
-
             var paint = DescentPaints.Of(item.Rarity);
             // The rail is an accent under the cell's content, so it is an
             // intended layer (the durability meter's precedent): the alignment
@@ -101,6 +86,12 @@ public sealed class ItemSlot : UiPanel<ItemSlotProps>
             // reads as near-misaligned. Inset the rail instead and it overlaps
             // the name row: 435 findings. Layered is the honest state.
             ui.Rect(paint, Size.Du(2), Size.Fill).At(UiAnchor.Left).Layered();
+            if (item.Icon.Length > 0 && _textures.About(item.Icon) is { } art)
+            {
+                Pictured(ref ui, p, item, art, paint);
+                InspectButton(ref ui, p);
+                return;
+            }
             if (!item.Identified)
             {
                 // D22: an unidentified item carries no affixes, so it shows as "?" only
@@ -108,6 +99,7 @@ public sealed class ItemSlot : UiPanel<ItemSlotProps>
                 ui.Data("?", Text.Caption, Tone.Text).At(UiAnchor.Centre).Layered();
                 if (p.WithdrawOnly)
                     ui.Shape(UiShape.Lock, Tone.Warning, 16).At(UiAnchor.TopRight).Inset(Space.XS, Space.XS).Layered();
+                InspectButton(ref ui, p);
                 return;
             }
             // The name runs the cell's full label width (the plan's Elide
@@ -127,22 +119,102 @@ public sealed class ItemSlot : UiPanel<ItemSlotProps>
             else if (item.BaseName.Length > 0)
                 ui.Data(item.BaseName, Text.Caption, Tone.Text).Width(Size.Fill).Elide()
                   .At(UiAnchor.Top).Inset(p.WidthDu > SizeDu ? Space.S : Space.XS, Space.XS);
-            if (p.WithdrawOnly || item.Broken || item.HasUnusual)
-                using (ui.Row(Space.None, Align.Centre).At(UiAnchor.BottomRight).Inset(Space.XS, Space.XS))
-                {
-                    if (p.WithdrawOnly)
-                        ui.Shape(UiShape.Lock, Tone.Warning, ChipDu);
-                    if (item.Broken)
-                        ui.Shape(UiShape.Cross45, Tone.Danger, ChipDu);
-                    if (item.HasUnusual)
-                        ui.Shape(UiShape.Star, paint, ChipDu);
-                }
-            if (item.MaxDurability > 0)
+            Chips(ref ui, p, item, paint);
+            InspectButton(ref ui, p);
+        }
+    }
+
+    /// <summary>
+    /// The inspect button: a 32-du click target at the well's bottom-left,
+    /// drawn as a small opaque chip in that corner, under the name's band:
+    /// the name along the top stays clear on every cell, the one-cell
+    /// 40-du vendor cells included (a 32-du chip at the top-right covered
+    /// "Shovel" and "Knife"), and the chips keep the bottom-right. The
+    /// target is transparent: it only answers the pointer. Layered: an
+    /// intended badge over the well (the SkillCard's + badge's language),
+    /// drawn last so it sits over the item's picture (L31).
+    /// Only for inspectable cells, and only when the host wired the
+    /// inspect subject: a screen without it draws no button.
+    /// </summary>
+    private static void InspectButton(ref UiFrame ui, in ItemSlotProps p)
+    {
+        if (!p.Inspectable || p.InspectActions is not { } inspect)
+            return;
+        var btn = ui.Box("inspect").Size(Size.Du(32), Size.Du(32)).At(UiAnchor.BottomLeft).Layered();
+        var btnHit = ui.Interact(btn);
+        float btnHover = ui.Animate(btn, btnHit.Hovered ? 1f : 0f, Motion.Quick);
+        using (btn)
+        {
+            // Opaque Window at rest (a translucent wash over the busy world reads
+            // 1.9:1, the lint says); the accent wash and frame are the hover state.
+            using (ui.Box().Size(Size.Du(InspectChipDu), Size.Du(InspectChipDu)).Round(Radius.S)
+                     .At(UiAnchor.BottomLeft).Inset(Space.XS, Space.XS)
+                     .Border(btnHit.Hovered ? Tone.Accent : Tone.Line, 1)
+                     .Fill(btnHover > 0.5f
+                           ? ((UiPaint)Tone.Accent).WithOpacity(0.14f + 0.21f * btnHover)
+                           : (UiPaint)Tone.Window))
+                ui.Shape(UiShape.Crosshair, btnHit.Hovered ? Tone.Text : Tone.TextMuted, 12)
+                  .At(UiAnchor.Centre);
+        }
+        if (btnHit.Clicked) inspect.OpenInspect(p.InspectCell);
+    }
+
+    /// <summary>
+    /// The item's picture fitted into the well, its aspect kept and centred (stock's item panel
+    /// fits its inventory image whole the same way, item_model_panel.cpp:792-799). A cell wider
+    /// than one and two tall names its item in one small line above the picture; a smaller cell
+    /// (one wide, or the doll's short one) shows the picture alone.
+    /// An unidentified item (D22) keeps its picture and wears the "?" in the top-left corner.
+    /// </summary>
+    private void Pictured(ref UiFrame ui, in ItemSlotProps p, in DescentItemView item, UiTextureInfo art, UiPaint paint)
+    {
+        // Named only where the name has a line of its own over a picture still worth seeing: a cell
+        // two wide and two tall. The doll's short wide cell beside its picture left the name 56 du,
+        // which broke "Launcher" mid-word; it shows the picture alone, as a one-wide cell does.
+        bool named = item.Identified && item.BaseName.Length > 0 && p.WidthDu > SizeDu && p.HeightDu >= 2 * SizeDu;
+        float boxX = ArtInsetDu, boxY = ArtInsetDu;
+        float boxW = p.WidthDu - 2 * ArtInsetDu, boxH = p.HeightDu - 2 * ArtInsetDu;
+        if (named)
+        {
+            boxY = NameBandDu;
+            boxH = p.HeightDu - NameBandDu - ArtInsetDu;
+            ui.Data(item.BaseName, Text.Caption, Tone.Text).Width(Size.Fill).Elide()
+              .At(UiAnchor.Top).Inset(Space.S, Space.XS);
+        }
+
+        float wide = art.Wide > 0 ? art.Wide : 1f, tall = art.Tall > 0 ? art.Tall : 1f;
+        float fit = MathF.Min(boxW / wide, boxH / tall);
+        float w = wide * fit, h = tall * fit;
+        // The picture is the well's backdrop: the rail, the chips and the meter sit over it.
+        ui.Texture(art.Handle, Size.Du(w), Size.Du(h)).At(UiAnchor.TopLeft)
+          .Inset(new UiLength(boxX + (boxW - w) / 2, false), new UiLength(boxY + (boxH - h) / 2, false))
+          .Layered().Opacity(item.Identified ? 1f : 0.6f);
+
+        if (!item.Identified)
+            using (ui.Box().Fill(Tone.Window).Round(Radius.S).Pad(Space.XS, Space.None)
+                     .At(UiAnchor.TopLeft).Inset(Space.XS, Space.XS).Layered())
+                ui.Data("?", Text.Caption, Tone.Text);
+        Chips(ref ui, p, item, paint);
+    }
+
+    /// <summary>The bottom row's chips (withdraw-only, broken, Unusual) and the durability hairline.</summary>
+    private static void Chips(ref UiFrame ui, in ItemSlotProps p, in DescentItemView item, UiPaint paint)
+    {
+        if (p.WithdrawOnly || item.Broken || item.HasUnusual)
+            using (ui.Row(Space.None, Align.Centre).At(UiAnchor.BottomRight).Inset(Space.XS, Space.XS))
             {
-                float f = System.Math.Clamp(item.Durability / (float)item.MaxDurability, 0f, 1f);
-                // The hairline rides over the rarity rail's corner: an intended layer.
-                ui.Meter(f, f <= 0.25f ? Tone.Danger : Tone.Line, Size.Fill, 2).At(UiAnchor.Bottom).Layered();
+                if (p.WithdrawOnly)
+                    ui.Shape(UiShape.Lock, Tone.Warning, ChipDu);
+                if (item.Broken)
+                    ui.Shape(UiShape.Cross45, Tone.Danger, ChipDu);
+                if (item.HasUnusual)
+                    ui.Shape(UiShape.Star, paint, ChipDu);
             }
+        if (item.MaxDurability > 0)
+        {
+            float f = System.Math.Clamp(item.Durability / (float)item.MaxDurability, 0f, 1f);
+            // The hairline rides over the rarity rail's corner: an intended layer.
+            ui.Meter(f, f <= 0.25f ? Tone.Danger : Tone.Line, Size.Fill, 2).At(UiAnchor.Bottom).Layered();
         }
     }
 }
@@ -239,7 +311,8 @@ public sealed class OrbPair : UiPanel
 /// number row aligns across slots; the name takes the rest of the top row.
 /// Two columns of two (2 x 112 + 8 du): beside the orbs in the HUD's corner,
 /// as tall as they are, and inside the narrow column's fixed width, where one
-/// row of four hung 224 du past the panel. With <see cref="BeltStripProps.OnSlot"/> (the
+/// row of four hung 224 du past the panel. A potion with a picture (L31) draws it at the slot's
+/// left, keycap and count on its corners (<see cref="Pictured"/>). With <see cref="BeltStripProps.OnSlot"/> (the
 /// inventory's move mode) every slot is a click target wearing the accent, and the picked one
 /// a heavier frame.
 /// </summary>
@@ -247,10 +320,14 @@ public sealed class BeltStrip : UiPanel<BeltStripProps>
 {
     public const float SlotDu = 112;
 
+    /// <summary>The potion's picture, square at the slot's left (its 48 du less the slot's padding).</summary>
+    private const float ArtDu = 40;
+
     private readonly IDescentBelt _belt;
+    private readonly IUiTextureLibrary _textures;
     private readonly UiSize[] _pair = [Size.Du(SlotDu), Size.Du(SlotDu)];
 
-    public BeltStrip(IDescentBelt belt) => _belt = belt;
+    public BeltStrip(IDescentBelt belt, IUiTextureLibrary textures) => (_belt, _textures) = (belt, textures);
 
     public override void Describe(ref UiFrame ui, in BeltStripProps p)
     {
@@ -261,30 +338,73 @@ public sealed class BeltStrip : UiPanel<BeltStripProps>
                 bool armed = p.OnSlot is not null;
                 var cell = ui.Box().Size(Size.Du(SlotDu), Size.Du(48)).Fill(Tone.SurfaceRaised).Round(Radius.M)
                              .Border(armed || _belt.SlotReady ? Tone.Accent : Tone.Line, armed && p.Picked == i ? 2 : 1).Key(i);
+                // Dragging (the inventory's): a filled slot drags off to the bag, a bag potion drops on a slot.
+                if (p.DragKind != 0 && _belt.SlotName(i).Length > 0)
+                    ui.DragSource(cell, p.DragKind, i);
+                var slotDrop = p.OnDrop is null ? default : ui.DropTarget(cell);
+                if (slotDrop.Over && slotDrop.Payload.Kind != p.DragKind)
+                    cell.Border(Tone.Accent, 2);
                 var hit = armed ? ui.Interact(cell) : default;
                 using (cell)
                 {
                     if (!_belt.SlotReady)
                         ui.Rect(Tone.Scrim, Size.Fill, Size.Fill).Layered();   // the shared-cooldown wipe
                     string name = _belt.SlotName(i);
-                    using (ui.Column(Space.None, Align.Start).Size(Size.Fill, Size.Fill).Pad(Space.XS, Space.XS))
-                    {
-                        using (ui.Row(Space.XS, Align.Centre))
+                    string icon = _belt.SlotIcon(i);
+                    int art = name.Length > 0 && icon.Length > 0 ? _textures.Find(icon) : 0;
+                    if (art != 0)
+                        Pictured(ref ui, i, art, name);
+                    else
+                        using (ui.Column(Space.None, Align.Start).Size(Size.Fill, Size.Fill).Pad(Space.XS, Space.XS))
                         {
-                            using (ui.Box().Size(Size.Du(16), Size.Du(16)).Fill(Tone.Surface).Round(Radius.S))
-                                ui.Text($"{i + 1}", Text.Caption, Tone.TextMuted).Size(Size.Fill, Size.Fill).TextAlign(Align.Centre);
+                            using (ui.Row(Space.XS, Align.Centre))
+                            {
+                                Keycap(ref ui, i);
+                                if (name.Length > 0)
+                                    ui.Data(name, Text.Caption, Tone.Text).Elide().Width(Size.Fill);
+                            }
                             if (name.Length > 0)
-                                ui.Data(name, Text.Caption, Tone.Text).Elide().Width(Size.Fill);
+                                using (ui.Row(Space.None, Align.End))
+                                    ui.Number(_belt.SlotCountOf(i), Text.Label);
                         }
-                        if (name.Length > 0)
-                            using (ui.Row(Space.None, Align.End))
-                                ui.Number(_belt.SlotCountOf(i), Text.Label);
-                    }
                 }
                 if (hit.Clicked)
                     p.OnSlot?.Invoke(i);
+                if (slotDrop.Dropped && slotDrop.Payload.Kind != p.DragKind)
+                    p.OnDrop?.Invoke(slotDrop.Payload.Kind, slotDrop.Payload.Value, i);
             }
         }
+    }
+
+    /// <summary>
+    /// A slot with its potion's picture (L31), the way an ARPG belt reads: the picture at the left
+    /// with the keycap on its top-left corner and the count on its bottom-right, the name beside
+    /// it over two lines (the sizes of one potion share a picture, so the name tells them apart).
+    /// </summary>
+    private void Pictured(ref UiFrame ui, int i, int art, string name)
+    {
+        using (ui.Row(Space.XS, Align.Centre).Size(Size.Fill, Size.Fill).Pad(Space.XS, Space.XS))
+        {
+            using (ui.Box().Size(Size.Du(ArtDu), Size.Du(ArtDu)))
+            {
+                ui.Texture(art, Size.Du(ArtDu), Size.Du(ArtDu)).At(UiAnchor.Centre).Layered();
+                Keycap(ref ui, i, layered: true);
+                using (ui.Box().Fill(Tone.Window).Round(Radius.S).Pad(Space.XS, Space.None)
+                         .At(UiAnchor.BottomRight).Layered())
+                    ui.Number(_belt.SlotCountOf(i), Text.Caption);
+            }
+            ui.Data(name, Text.Caption, Tone.Text).Wrap(SlotDu - ArtDu - 3 * (float)Space.XS).Elide().Width(Size.Fill);
+        }
+    }
+
+    /// <summary>The slot's key (1 to 4) in its fixed chip.</summary>
+    private static void Keycap(ref UiFrame ui, int i, bool layered = false)
+    {
+        var chip = ui.Box().Size(Size.Du(16), Size.Du(16)).Fill(Tone.Surface).Round(Radius.S);
+        if (layered)
+            chip = chip.At(UiAnchor.TopLeft).Layered();
+        using (chip)
+            ui.Text($"{i + 1}", Text.Caption, Tone.TextMuted).Size(Size.Fill, Size.Fill).TextAlign(Align.Centre);
     }
 }
 
@@ -293,7 +413,9 @@ public sealed class BeltStrip : UiPanel<BeltStripProps>
 /// (0-based) and <see cref="Picked"/> is framed; without, it only shows (the HUD; a
 /// <c>default</c> props reads Picked 0, which only an armed strip frames).
 /// </summary>
-public readonly record struct BeltStripProps(Action<int>? OnSlot = null, int Picked = -1);
+public readonly record struct BeltStripProps(Action<int>? OnSlot = null, int Picked = -1,
+                                             int DragKind = 0,                      // non-zero: a filled slot drags off carrying (DragKind, slot)
+                                             Action<int, int, int>? OnDrop = null); // a drag dropped on a slot: (kind, value, slot)
 
 /// <summary>
 /// What a <see cref="SkillSlotsStrip"/> does: when <see cref="Armed"/> (a learned skill is
@@ -623,7 +745,18 @@ public readonly record struct ItemGridProps(
     int Picked = -1,                              // an item picked up for a move: framed in the accent, its drop previewed
     bool UseEmpty = false,                        // an empty cell's click reaches OnUse too (a move's target)
     float CellDu = ItemSlot.SizeDu,               // a cell's side; at least 36 du keeps a cell a click target
-    int Selected = -1);                           // an item chosen for the owner's action: framed in the accent
+    int Selected = -1,                            // an item chosen for the owner's action: framed in the accent
+    int DragKind = 0,                             // non-zero: an item dragged off this grid carries (DragKind, its key)
+    Func<int, int, GridDropSize>? DropSize = null,    // what a drag of another kind (kind, value) would put here; Width 0: not taken
+    Action<int, int, int>? OnDrop = null,         // a drag dropped here: (kind, value, the top-left cell it goes to)
+    bool MoveByDrag = true);                      // an item of this grid dropped back on it moves (false: no such move; the stash's)
+
+/// <summary>
+/// What a drag of another kind would put on an <see cref="ItemGrid"/>: the footprint it takes in
+/// cells (0 wide: this grid takes no such drag), whether the owner allows it (a ware the purse
+/// covers), and the item, drawn under the pointer while it is dragged (null: nothing drawn).
+/// </summary>
+public readonly record struct GridDropSize(int Width, int Height, bool Allowed, DescentItemView? Item = null);
 
 /// <summary>
 /// The item grid (plan_descent_logic, 2026-12-06; Diablo's backpack): a fixed-width grid of
@@ -635,6 +768,14 @@ public readonly record struct ItemGridProps(
 /// tinted: the accent where it fits (free cells, or one item that fits back where the picked
 /// one came from: a swap), danger where it is refused; the server decides either way. One panel
 /// instance can serve two grids (the stash screen's): each <c>ui.Sub</c> key keeps its ids apart.
+///
+/// <para>Dragging (the vendor's buy and sell by drag, 2026-12-06): with a <see cref="ItemGridProps.DragKind"/>
+/// an item can be dragged off the grid, drawn under the pointer; dropped back on its grid it is a
+/// move to where its footprint is previewed (as a pick and place by clicks, which still works);
+/// dropped elsewhere it is that target's. A drag of another kind the owner sizes
+/// (<see cref="ItemGridProps.DropSize"/>) is previewed at the cell under the pointer, or where it
+/// would land at the first fit when it does not fit there: the accent when it would be taken,
+/// danger when not; its drop reports the cell, and the server decides.</para>
 /// </summary>
 public sealed class ItemGrid : UiPanel<ItemGridProps>
 {
@@ -644,12 +785,17 @@ public sealed class ItemGrid : UiPanel<ItemGridProps>
     /// <summary>The gap between two cells.</summary>
     public const float GapDu = (float)Space.XS;
 
-    private readonly ItemSlot _slot = new();
+    private readonly ItemSlot _slot;
     private int[] _owner = [];                     // item index per shown cell, -1 for a free one
     private int[] _shown = [];                     // each item's shown key (an off-grid item's strip place)
     private int _rows;                             // the grid's rows (capacity / columns)
     private int _shownRows;                        // the rows drawn: the grid, what reaches past it, the strip
     private int _forced = -1;                      // a cell the pointer is held on (a sample's drop preview)
+    private UiDragPayload _previewDrag;            // a drag held over that cell (a sample's drag in flight)
+    private UiBox _hoveredBox;                     // the item under the pointer, drawn this frame
+    private long _hoveredFrame = -1;               // the frame it was drawn in
+
+    public ItemGrid(ItemSlot slot) => _slot = slot;
 
     /// <summary>A grid's width in du for <paramref name="columns"/> cells of <paramref name="cellDu"/>.</summary>
     public static float WidthOf(int columns, float cellDu = ItemSlot.SizeDu) => columns * cellDu + (columns - 1) * GapDu;
@@ -660,6 +806,20 @@ public sealed class ItemGrid : UiPanel<ItemGridProps>
 
     /// <summary>Holds the pointer on <paramref name="cell"/> while none is over the grid (the samples' drop preview); -1 lets go.</summary>
     public void Point(int cell) => _forced = cell;
+
+    /// <summary>Holds a drag of (<paramref name="kind"/>, <paramref name="value"/>) over the <see cref="Point"/> cell while no real drag is under way (the samples' drag in flight); kind 0 lets go.</summary>
+    public void PreviewDrag(int kind, int value) => _previewDrag = new UiDragPayload(kind, value);
+
+    /// <summary>
+    /// The box of the item under the pointer as this frame drew it: what an item tooltip hangs
+    /// from (flipping to its other side at the screen's edge, so it never slides over the item);
+    /// false when none was drawn this frame. Named <c>hovered-item</c> for the tooltip facts.
+    /// </summary>
+    public bool TryHovered(ref UiFrame ui, out UiBox box)
+    {
+        box = _hoveredBox;
+        return _hoveredFrame == ui.FrameNumber;
+    }
 
     public override void Describe(ref UiFrame ui, in ItemGridProps p)
     {
@@ -678,9 +838,54 @@ public sealed class ItemGrid : UiPanel<ItemGridProps>
             int row = (int)MathF.Floor((ui.MouseDu.Y * ui.PixelScale - rect.Y) / px);
             at = col >= 0 && col < cols && row >= 0 && row < _shownRows ? row * cols + col : -1;
         }
-        int hovered = at >= 0 ? _owner[at] : -1;
-        int picked = IndexOf(grid, p.Picked);
+        // A drag over the grid or released on it: the cell its ghost's top-left is nearest, read
+        // from where the drag is and how the hand holds it (the user's ruling of 2026-12-06: the
+        // item keeps the spot it was grabbed by), whatever slot part sits under it.
+        var drop = p.OnDrop is null && p.DragKind == 0 ? default : ui.DropTarget(area);
+        if ((drop.Over || drop.Dropped) && ui.TryLastRect(area, out var dropRect))
+        {
+            float ppx = pitch * ui.PixelScale;
+            var (gx, gy) = GhostCorner(drop.Payload, drop.X, drop.Y, ppx);
+            int col = Math.Clamp((int)MathF.Floor((gx + ppx / 2 - dropRect.X) / ppx), 0, cols - 1);
+            int row = Math.Clamp((int)MathF.Floor((gy + ppx / 2 - dropRect.Y) / ppx), 0, _shownRows - 1);
+            at = row * cols + col;
+        }
+        bool previewing = !ui.Dragging && !drop.Dropped && _previewDrag.Kind != 0 && _forced >= 0;
+        if (previewing)
+            drop = new UiDropState(true, false, _previewDrag, 0f, 0f);
+        bool dragging = ui.Dragging || previewing;
+        int hovered = at >= 0 && !dragging && !drop.Dropped ? _owner[at] : -1;
+        if (p.DragKind != 0 && hovered >= 0 && !dragging)
+        {
+            // The item under the pointer, as last laid out: the drag's grab is measured from its top-left.
+            if (ui.TryLastRect(area, out var heldIn))
+            {
+                float ppx = pitch * ui.PixelScale;
+                var it = grid.Item(hovered);
+                int k = _shown[hovered];
+                ui.DragSource(area, p.DragKind, it.Key,
+                              new UiRect(heldIn.X + k % cols * ppx, heldIn.Y + k / cols * ppx,
+                                         it.Width * ppx - GapDu * ui.PixelScale, it.Height * ppx - GapDu * ui.PixelScale));
+            }
+            else
+                ui.DragSource(area, p.DragKind, grid.Item(hovered).Key);
+        }
+
+        // What is moving: an item picked up by a click, or one of this grid's being dragged.
+        var dragged = drop.Dropped || previewing ? drop.Payload : ui.DragPayload;
+        bool mine = p.DragKind != 0 && (dragging || drop.Dropped) && dragged.Kind == p.DragKind;
+        bool ownDrag = mine && p.MoveByDrag;
+        int picked = ownDrag ? IndexOf(grid, dragged.Value) : IndexOf(grid, p.Picked);
         int target = picked >= 0 && at >= 0 ? Target(grid, picked, at) : -1;
+        if (ownDrag && !drop.Over && !drop.Dropped)
+            target = -1;   // dragged off the grid: nothing to preview here
+
+        // A drag of another kind the owner sizes: where it would land, and whether it is taken.
+        var foreign = !ownDrag && (drop.Over || drop.Dropped) && p.DropSize is { } sizeOf
+            ? sizeOf(dragged.Kind, dragged.Value) : default;
+        int foreignAt = foreign.Width > 0 && at >= 0 ? Place(cols, foreign.Width, foreign.Height, at) : -1;
+        bool foreignHere = foreignAt >= 0 && Free(cols, foreignAt, foreign.Width, foreign.Height);
+        int foreignShown = foreignHere ? foreignAt : foreign.Width > 0 && foreignAt >= 0 ? FirstFree(cols, foreign.Width, foreign.Height) : -1;
 
         using (area)
         {
@@ -700,12 +905,30 @@ public sealed class ItemGrid : UiPanel<ItemGridProps>
                 var it = grid.Item(i);
                 int key = _shown[i];
                 float w = it.Width * pitch - GapDu, h = it.Height * pitch - GapDu;
-                using (ui.Box().Key(-100_000 - i).Size(Size.Du(w), Size.Du(h)).At(UiAnchor.TopLeft)
-                         .Inset(new UiLength(key % cols * pitch, false), new UiLength(key / cols * pitch, false)))
+                var itemBox = ui.Box().Key(-100_000 - i).Size(Size.Du(w), Size.Du(h)).At(UiAnchor.TopLeft)
+                                .Inset(new UiLength(key % cols * pitch, false), new UiLength(key / cols * pitch, false));
+                if (i == hovered)
+                {
+                    _hoveredBox = itemBox.Name("hovered-item");
+                    _hoveredFrame = ui.FrameNumber;
+                }
+                using (itemBox)
                     ui.Sub(-1 - i, _slot,
                            new ItemSlotProps(it.Item, false, it.WithdrawOnly, it.Key == p.Picked || it.Key == p.Selected,
                                              i == hovered && picked < 0, p.InspectActions is not null, it.Key,
                                              p.InspectActions, w, h));
+            }
+            // A foreign drag's footprint: at the pointer when it fits there, else where the first fit
+            // would put it, in the accent when the owner allows it; danger at the pointer otherwise.
+            if (foreign.Width > 0 && foreignAt >= 0)
+            {
+                bool taken = foreign.Allowed && foreignShown >= 0;
+                int shownAt = taken ? foreignShown : foreignAt;
+                ui.Rect(((UiPaint)(taken ? Tone.Accent : Tone.Danger)).WithOpacity(0.3f),
+                        Size.Du(foreign.Width * pitch - GapDu), Size.Du(foreign.Height * pitch - GapDu))
+                  .Key("drop-in").Name(taken ? "drop-in" : "drop-in-refused").Round(Radius.M).Border(taken ? Tone.Accent : Tone.Danger, 2).At(UiAnchor.TopLeft)
+                  .Inset(new UiLength(shownAt % cols * pitch, false), new UiLength(shownAt / cols * pitch, false))
+                  .Layered();
             }
             // The drop preview: the picked item's footprint where it would go, over what is there.
             if (target >= 0)
@@ -720,6 +943,18 @@ public sealed class ItemGrid : UiPanel<ItemGridProps>
             }
         }
 
+        // This grid's own item, dragged: drawn under the pointer, its footprint's size.
+        if (mine && ui.Dragging && IndexOf(grid, dragged.Value) is var g and >= 0)
+            Ghost(ref ui, _slot, grid.Item(g).Item, grid.Item(g).Width, grid.Item(g).Height, cell);
+
+        if (drop.Dropped && p.OnDrop is { } dropped)
+        {
+            if (ownDrag && target >= 0)
+                dropped(dragged.Kind, dragged.Value, target);
+            else if (!ownDrag && foreign.Width > 0 && foreignAt >= 0)
+                dropped(dragged.Kind, dragged.Value, foreignAt);
+            return;
+        }
         if (hovered >= 0 && picked < 0 && p.OnHover is { } hv)
             hv(grid.Item(hovered).Key);
         if (!hit.Clicked || p.OnUse is not { } use || at < 0)
@@ -789,6 +1024,71 @@ public sealed class ItemGrid : UiPanel<ItemGridProps>
         }
     }
 
+    /// <summary>
+    /// An item being dragged, drawn under the pointer in an overlay of its own at its footprint's
+    /// size (<paramref name="width"/> x <paramref name="height"/> cells of <paramref name="cellDu"/>):
+    /// what every screen's drag draws, a grid's own items and a vendor's wares alike, in the
+    /// caller's <paramref name="slot"/> part.
+    /// </summary>
+    public static void Ghost(ref UiFrame ui, ItemSlot slot, DescentItemView item, int width, int height, float cellDu)
+    {
+        float pitch = cellDu + GapDu, w = width * pitch - GapDu, h = height * pitch - GapDu;
+        float s = ui.PixelScale;
+        var (left, top) = GhostCorner(ui.DragPayload, ui.MouseX, ui.MouseDu.Y * s, pitch * s);
+        using (ui.Overlay("drag-ghost"))
+        using (ui.Box().Size(Size.Du(w), Size.Du(h)).At(UiAnchor.TopLeft).Name("ghost")
+                 .Inset(new UiLength(left / s, false), new UiLength(top / s, false)).Opacity(0.85f))
+            ui.Sub("ghost", slot, new ItemSlotProps(item, false, false, true, false, WidthDu: w, HeightDu: h));
+    }
+
+    /// <summary>
+    /// Where a dragged thing's top-left is, px, with the pointer at (<paramref name="x"/>,
+    /// <paramref name="y"/>): the pointer less the grab, so it moves rigidly with the hand as it
+    /// was taken (the user's ruling of 2026-12-06); with no grab (a ware row: no footprint to
+    /// take it by), the pointer on its top-left cell's centre.
+    /// </summary>
+    public static (float X, float Y) GhostCorner(UiDragPayload payload, float x, float y, float pitchPx) =>
+        payload.Grabbed ? (x - payload.GrabX, y - payload.GrabY) : (x - pitchPx / 2, y - pitchPx / 2);
+
+    /// <summary>The cell under (<paramref name="x"/>, <paramref name="y"/>) pixels in a grid laid out at <paramref name="rect"/>; -1 off it.</summary>
+    private int CellAt(UiRect rect, float x, float y, float pitchPx, int cols)
+    {
+        int col = (int)MathF.Floor((x - rect.X) / pitchPx);
+        int row = (int)MathF.Floor((y - rect.Y) / pitchPx);
+        return col >= 0 && col < cols && row >= 0 && row < _shownRows ? row * cols + col : -1;
+    }
+
+    /// <summary>Where a footprint's top-left goes with the pointer on <paramref name="cell"/>: moved in so it stays on the grid; -1 when it cannot.</summary>
+    private int Place(int cols, int width, int height, int cell)
+    {
+        if (width > cols || height > _rows || cell / cols >= _rows)
+            return -1;
+        return Math.Min(cell / cols, _rows - height) * cols + Math.Min(cell % cols, cols - width);
+    }
+
+    /// <summary>Whether every cell of a footprint at <paramref name="at"/> is free and on the grid.</summary>
+    private bool Free(int cols, int at, int width, int height)
+    {
+        int row = at / cols, col = at % cols;
+        if (col + width > cols || row + height > _rows)
+            return false;
+        for (int r = row; r < row + height; r++)
+            for (int c = col; c < col + width; c++)
+                if (_owner[r * cols + c] >= 0)
+                    return false;
+        return true;
+    }
+
+    /// <summary>The first place a footprint fits, down each column then to the next (the rules' first fit); -1 for none.</summary>
+    private int FirstFree(int cols, int width, int height)
+    {
+        for (int c = 0; c + width <= cols; c++)
+            for (int r = 0; r + height <= _rows; r++)
+                if (Free(cols, r * cols + c, width, height))
+                    return r * cols + c;
+        return -1;
+    }
+
     /// <summary>The index of the item keyed <paramref name="key"/>; -1 for none.</summary>
     private static int IndexOf(IDescentItemGridSource grid, int key)
     {
@@ -853,14 +1153,14 @@ public sealed class ItemGrid : UiPanel<ItemGridProps>
 }
 
 /// <summary>
-/// The item tooltip (R17/D22): the name in its rarity colour, ilvl and family,
-/// the affix rows with right-aligned numbers (a curse reads red, R28), the
-/// durability line, the requirement, the broken/inactive banners, and the
-/// compare block against the equipped item — deltas positive/red. With the
-/// item preview wired (<see cref="IDescentItemPreview"/>), the item's model
-/// turns in the engine's view under the name, and what equipping it would do
-/// to the hero's own sheet closes the tooltip (<see cref="StatChanges"/>), in
-/// place of the affix-by-affix compare block.
+/// The item tooltip (R17/D22), one compact panel as an ARPG's: the name in its rarity
+/// colour; the item level and family small; the affix lines at body size, each "+8 Aim" on
+/// one row with the value tinted (green, a curse red, R28); the durability line; the
+/// requirement; the broken/inactive banners; the item's model turning in the engine's view
+/// (<see cref="IDescentItemPreview"/>); what equipping it would do to the hero's own sheet
+/// (<see cref="StatChanges"/>), or without the preview the compare block against the
+/// equipped item; and a vendor's price as a small footer line. Values are never drawn in
+/// <see cref="Text.Number"/>: that is a plate's figure, too big for a line of copy.
 /// The parent places it in a <c>ui.Overlay</c> anchored like a dropdown.
 /// </summary>
 public sealed class ItemTooltip : UiPanel
@@ -887,14 +1187,14 @@ public sealed class ItemTooltip : UiPanel
         var item = _hover.Item;
         // The HintTip's treatment: an Accent edge, since the tooltip also
         // floats over the world backdrop at portrait scales. Its content
-        // stays a left-aligned table — affix rows are scanned, not read as
+        // stays a left-aligned table: affix rows are scanned, not read as
         // one block.
         using (ui.Box().Fill(Tone.Window).Border(Tone.Accent, 1).Round(Radius.M)
-                 .Pad(Space.M, Space.L).Size(Size.Du(300), Size.Auto).Clip())
+                 .Pad(Space.S, Space.M).Size(Size.Du(300), Size.Auto).Clip())
         {
-            using (ui.Column(Space.XS, Align.Start))
+            using (ui.Column(Space.XS, Align.Start).Width(Size.Fill))
             {
-                using (ui.Row(Space.S, Align.Centre))
+                using (ui.Row(Space.S, Align.Centre).Width(Size.Fill))
                 {
                     ui.Sub("chip", _chip, item.Rarity);
                     ui.Data(item.BaseName, Text.Heading).Color(DescentPaints.Of(item.Rarity)).Elide().Width(Size.Fill);
@@ -902,8 +1202,6 @@ public sealed class ItemTooltip : UiPanel
                 if (item.HasUnusual && item.Identified && _hover.UnusualEffect.Length > 0)
                     ui.Data(_hover.UnusualEffect, Text.Caption).Color(DescentPaints.Unusual).Elide();
                 ui.Text($"ilvl {_hover.Item.ItemLevel} {_hover.Family}", Text.Caption, Tone.TextMuted).Elide();
-                if (_view is not null)
-                    ui.Sub("view", _view);
                 if (!item.Identified)
                 {
                     // D22: the view carries no affixes; "?" and the caption are all it may say.
@@ -912,14 +1210,7 @@ public sealed class ItemTooltip : UiPanel
                 else
                 {
                     for (int i = 0; i < _hover.AffixLineCount; i++)
-                    {
-                        var a = _hover.AffixLine(i);
-                        using (ui.Row(Space.S, Align.Centre))
-                        {
-                            ui.Data(a.Name, Text.Body).Elide().Width(Size.Fill);
-                            ui.Number(a.Value, Text.Number).Color(a.Value < 0 ? DescentPaints.Lowered : (UiPaint)Tone.Text);
-                        }
-                    }
+                        Line(ref ui, i, _hover.AffixLine(i));
                 }
                 if (item.Broken)
                     ui.Text("#Descent_Tip_Broken", Text.Caption, Tone.Danger);
@@ -938,6 +1229,8 @@ public sealed class ItemTooltip : UiPanel
                 if (_hover.RequirementToken.Length > 0)
                     ui.Text(_hover.RequirementToken, Text.Caption,
                         _hover.RequirementMet ? Tone.TextMuted : Tone.Danger);
+                if (_view is not null)
+                    ui.Sub("view", _view);
                 // The hero's own sheet before and after says what the affix-by-affix
                 // compare said, and more: with the preview showing, it takes its place.
                 if (_hover.CompareHas && _changes is null)
@@ -945,7 +1238,7 @@ public sealed class ItemTooltip : UiPanel
                     ui.Divider();
                     // Name the compare target: the delta rows below read as a
                     // diff only once you see what they are a diff against (R17).
-                    // Token and name are separate elements — one interpolated
+                    // Token and name are separate elements: one interpolated
                     // string would ask the localiser for a key that never exists.
                     using (ui.Row(Space.XS, Align.Centre))
                     {
@@ -958,18 +1251,60 @@ public sealed class ItemTooltip : UiPanel
                         var theirs = _hover.CompareAffix(i);
                         int delta = mine.Value - theirs.Value;
                         if (delta == 0) continue;
-                        using (ui.Row(Space.S, Align.Centre))
+                        using (ui.Row(Space.XS, Align.Centre).Width(Size.Fill))
                         {
-                            ui.Data(mine.Name, Text.Body).Elide().Width(Size.Fill);
-                            ui.Text($"{(delta > 0 ? "+" : "")}{delta}", Text.Number)
+                            ui.Text($"{(delta > 0 ? "+" : "")}{delta}", Text.Body)
                               .Color(delta > 0 ? (UiPaint)Tone.Positive : DescentPaints.Lowered);
+                            Name(ref ui, mine);
                         }
                     }
                 }
                 if (_changes is not null)
                     ui.Sub("changes", _changes);
+                // A vendor's price: a small footer line, the Australium dot, the figure (red when
+                // the purse is short) and the word.
+                if (_hover.Price > 0)
+                {
+                    ui.Divider();
+                    using (ui.Row(Space.XS, Align.Centre))
+                    {
+                        ui.Shape(UiShape.Dot, DescentPaints.Australium, 8);
+                        ui.Number((int)Math.Min(_hover.Price, int.MaxValue), Text.Caption,
+                                  _hover.PriceCovered ? Tone.Text : Tone.Danger);
+                        ui.Text("#Descent_Tip_Australium", Text.Caption, Tone.TextMuted);
+                    }
+                }
             }
         }
+    }
+
+    /// <summary>
+    /// One affix line, "+8 Aim": the value first, tinted (green; a curse red), then the stat it
+    /// moves, both at body size. A line with no stat (a fake's) reads its value then its name, the
+    /// value red when negative.
+    /// </summary>
+    private static void Line(ref UiFrame ui, int key, DescentAffixLine a)
+    {
+        using (ui.Row(Space.XS, Align.Centre).Width(Size.Fill).Key(key))
+        {
+            if (a.StatToken.Length > 0)
+            {
+                if (a.Shown.Length > 0)
+                    ui.Data(a.Shown, Text.Body).Color(a.Cursed ? DescentPaints.Lowered : (UiPaint)Tone.Positive);
+            }
+            else
+                ui.Number(a.Value, Text.Body).Color(a.Value < 0 ? DescentPaints.Lowered : (UiPaint)Tone.Positive);
+            Name(ref ui, a);
+        }
+    }
+
+    /// <summary>A line's name: the stat's token, else the affix's name as data.</summary>
+    private static void Name(ref UiFrame ui, DescentAffixLine a)
+    {
+        if (a.StatToken.Length > 0)
+            ui.Text(a.StatToken, Text.Body).Color(a.Cursed ? DescentPaints.Lowered : (UiPaint)Tone.Text).Elide().Width(Size.Fill);
+        else
+            ui.Data(a.Name, Text.Body).Elide().Width(Size.Fill);
     }
 }
 
@@ -1213,21 +1548,8 @@ public sealed class CoinLabel : UiPanel<CoinLabelProps>
 public sealed class HintTip : UiPanel
 {
     private readonly IDescentHintTip _tip;
-    private readonly IDescentItemPreview? _preview;
-    private readonly ItemModelViewport? _view;
-    private readonly StatChanges? _changes;
 
-    /// <summary>The tip, and the item preview a vendor's ware wears in it (null: none).</summary>
-    public HintTip(IDescentHintTip tip, IDescentItemPreview? preview = null)
-    {
-        _tip = tip;
-        _preview = preview;
-        if (preview is not null)
-        {
-            _view = new ItemModelViewport(preview);
-            _changes = new StatChanges(preview);
-        }
-    }
+    public HintTip(IDescentHintTip tip) => _tip = tip;
 
     public override void Describe(ref UiFrame ui)
     {
@@ -1266,11 +1588,6 @@ public sealed class HintTip : UiPanel
                     if (_tip.SubtitleData is { Length: > 0 } sub)
                         ui.Data(sub, Text.Caption, Tone.TextMuted);
                 }
-                // A vendor's ware is an item: its model and what equipping it would
-                // do ride the hint as they ride the ItemTooltip.
-                bool ware = _preview is { OfWare: true };
-                if (ware && _view is not null)
-                    ui.Sub("view", _view);
                 // Copy wraps, like the ItemTooltip's unidentified caption:
                 // the hint exists to explain, so eliding its line would
                 // lose the message. 284 = the 300 panel minus the Space.S
@@ -1312,8 +1629,6 @@ public sealed class HintTip : UiPanel
                         ui.Data(_tip.ValueData(0), Text.Number).Color(_tip.ValueGood(0) ? Tone.Positive : (UiPaint)Tone.Text)
                           .Width(Size.Fill).TextAlign(Align.Centre).Elide();
                 }
-                if (ware && _changes is not null)
-                    ui.Sub("changes", _changes);
             }
         }
     }

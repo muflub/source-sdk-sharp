@@ -4,6 +4,7 @@ using SourceSharp.Abi;
 namespace TF2.Descent.Server;
 
 /// <summary>Sends TF2.Descent.Shared's messages to one client (by entity index) or to all (0).</summary>
+[HotReload(HotReload.Transient, "which arrival and way-down notices this level told; a reload may tell one again")]
 [SideService(Side.Server)]
 public sealed class ClientMessages(IUserMessageSender messages)
 {

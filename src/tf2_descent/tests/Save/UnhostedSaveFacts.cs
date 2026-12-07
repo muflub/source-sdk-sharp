@@ -63,6 +63,73 @@ public sealed class UnhostedSaveFacts : IDisposable
         return s;
     }
 
+    /// <summary>The ledger's carry as the reload's participant writes it (ItemLedger.OnSave).</summary>
+    private sealed class LedgerCarrier(ItemLedgerBase ledger) : ISaveCustom
+    {
+        public void OnSave(ISaveWriter writer) => ledger.SaveImage(writer);
+        public void OnRestore(ISaveReader reader) => ledger.LoadImage(reader);
+    }
+
+    /// <summary>A hot reload of <paramref name="before"/>: a new process's services, the sheets and the ledger carried into them (plan_descent_logic L35).</summary>
+    private SaveRig.Session Reloaded(SaveRig.Session before)
+    {
+        var after = _rig.Start();
+        TF2.Descent.Tests.Reload.CarryRig.Carry(before.Sheets, after.Sheets);
+        TF2.Descent.Tests.Reload.CarryRig.Carry(new LedgerCarrier(before.Ledger), new LedgerCarrier(after.Ledger));
+        return after;
+    }
+
+    [Fact]
+    public async Task A_change_after_a_hot_reload_is_saved_for_the_carried_player()
+    {
+        var first = await Played();
+        first.Saving.SaveAll("a fact");
+        var second = Reloaded(first);
+
+        second.Saving.OnClientCarried(HeroRig.Index);
+        Assert.True((await second.Ledger.CollectAustralium(second.Key, 77)).Ok);
+        second.Saving.OnThink(UnhostedSaving.Debounce + 0.1f);
+
+        Assert.Equal(1, second.Saving.Writes);
+        var third = _rig.Start();
+        Assert.Equal(Held(second.Hero), Held(await third.Join()));
+        Assert.Equal(first.Hero.Inventory.Australium + 77, third.Hero.Inventory.Australium);
+    }
+
+    [Fact]
+    public async Task A_change_after_a_hot_reload_with_no_carried_player_is_not_saved()
+    {
+        // The negative control: the reload before the carry, which held nobody for the save.
+        var first = await Played();
+        first.Saving.SaveAll("a fact");
+        var second = Reloaded(first);
+
+        Assert.True((await second.Ledger.CollectAustralium(second.Key, 77)).Ok);
+        second.Saving.OnThink(UnhostedSaving.Debounce + 0.1f);
+
+        Assert.Equal(0, second.Saving.Writes);
+    }
+
+    [Fact]
+    public async Task A_hot_reload_leaves_the_save_as_it_was()
+    {
+        // What the reloaded build writes at its shutdown holds what the build before saved: the
+        // same sheet and every item where it was (a reload that read the hero again from his save
+        // would hold the same; one that made a new hero would not).
+        var first = await Played();
+        first.Saving.SaveAll("a fact");
+        var held = Held(first.Hero);
+        string sheet = Sheet(first.Sheets.Of(HeroRig.Index)!);
+        var second = Reloaded(first);
+        second.Saving.OnClientCarried(HeroRig.Index);
+
+        second.Saving.SaveAll("shutdown");
+
+        var third = _rig.Start();
+        Assert.Equal(held, Held(await third.Join()));
+        Assert.Equal(sheet, Sheet(third.Sheets.Of(HeroRig.Index)!));
+    }
+
     [Fact]
     public async Task A_restart_loads_the_sheet_and_every_item_where_it_was()
     {

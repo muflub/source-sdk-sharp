@@ -1,7 +1,6 @@
 {
   "backpack": { "columns": 10, "rows": 6, "rowsPerRank": 2, "skill": "deep_pockets", "maxRank": 7 },
   "stash": { "columns": 10, "rows": 12, "rowsPerRank": 9, "skill": "storage_plan", "maxRank": 5 },
-  "vendor": { "columns": 10 },
   "overflowSlots": 100,
   "sizes": { "weapon": [2, 3], "armour": [2, 2], "potion": [1, 1], "metal": [1, 1], "consumable": [1, 1], "crate": [2, 2] },
   "equipment": [

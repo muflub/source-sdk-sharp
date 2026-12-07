@@ -28,9 +28,10 @@ namespace TF2.Descent.Server.Automap;
 /// The stalls' marks are where the town stood them this level (<see cref="TownService.Placed"/>);
 /// the hero's place and facing are his client's own, as on a depth level.
 /// </summary>
+[HotReload(HotReload.Rebuilt, "the town's map sent again on a resync")]
 [SideService(Side.Server)]
 public sealed class TownMap(TownService town, ITownWorld world, Heroes heroes, IUserMessageSender sender, ILog log)
-    : IPlayerSpawnHook, IGameLifecycle, IOrderedHook
+    : IPlayerSpawnHook, IGameLifecycle, IOrderedHook, TF2.Descent.Server.Reload.IClientResync
 {
     /// <summary>In TF2 Descent's automap block, after the depth automap (1210).</summary>
     public const int Order = ModStages.First + 1211;
@@ -54,6 +55,13 @@ public sealed class TownMap(TownService town, ITownWorld world, Heroes heroes, I
     public void OnSpawning(EntityHandle player, float now) { }
 
     /// <summary>A hero who spawns in town is sent the town's map.</summary>
+    /// <summary>A hot reload (plan_descent_logic L35): what his spawn sends, sent again.</summary>
+    public void Resync(int playerIndex)
+    {
+        if (heroes.Of(playerIndex) is { } hero && hero.Player != EntityHandle.None)
+            OnSpawned(hero.Player, 0f);
+    }
+
     public void OnSpawned(EntityHandle player, float now)
     {
         if (heroes.All.FirstOrDefault(h => h.Player == player) is { PlayerIndex: > 0 } hero)

@@ -1,0 +1,34 @@
+# The item tooltip's affix lines (2026-12-06): the stat an affix moves, named after its value ("+8 Aim").
+Descent_AffixStat_aim	Aim
+Descent_AffixStat_brawn	Brawn
+Descent_AffixStat_smarts	Smarts
+Descent_AffixStat_grit	Grit
+Descent_AffixStat_armour	Armour
+Descent_AffixStat_crit_chance_pct	Crit chance
+Descent_AffixStat_indestructible	Indestructible
+Descent_AffixStat_lamp_brightness_pct	Lamp brightness
+Descent_AffixStat_lamp_radius_pct	Lamp radius
+Descent_AffixStat_life_leech_pct	Life leech
+Descent_AffixStat_life_regen_pct	Life regeneration
+Descent_AffixStat_loudness_pct	Loudness
+Descent_AffixStat_mana_cost_pct	Mana cost
+Descent_AffixStat_mana_leech_pct	Mana leech
+Descent_AffixStat_max_life	Maximum life
+Descent_AffixStat_max_life_pct	Maximum life
+Descent_AffixStat_max_mana	Maximum mana
+Descent_AffixStat_move_speed_pct	Move speed
+Descent_AffixStat_mult_clipsize	Clip size
+Descent_AffixStat_mult_dmg	Damage
+Descent_AffixStat_mult_explosion_radius	Blast radius
+Descent_AffixStat_mult_postfiredelay	Faster firing speed
+Descent_AffixStat_mult_projectile_speed	Projectile speed
+Descent_AffixStat_mult_reload_time	Faster reload time
+Descent_AffixStat_mult_spread_scale	More accurate
+Descent_AffixStat_resist_blast_pct	Blast resistance
+Descent_AffixStat_resist_bullet_pct	Bullet resistance
+Descent_AffixStat_resist_fire_pct	Fire resistance
+Descent_AffixStat_resist_shock_pct	Shock resistance
+Descent_AffixStat_skill_ranks_all	All skills
+Descent_AffixStat_wear_rate_pct	Wear rate
+Descent_Tip_Australium	Australium
+Descent_Tip_If_Removed	If removed

@@ -3,6 +3,7 @@ using SourceSharp.Ai;
 using SourceSharp.Server;
 
 using TF2.Descent.Server.Horde.Motion;
+using TF2.Descent.Shared;
 
 namespace TF2.Descent.Server.Horde;
 
@@ -38,6 +39,7 @@ namespace TF2.Descent.Server.Horde;
 /// The Tank and the sentry buster leave none (<see cref="RobotLooks.LeavesRagdoll"/>).
 /// </para>
 /// </summary>
+[HotReload(HotReload.Transient, "counters for the dev readout, which start again")]
 [SideService(Side.Server)]
 public sealed class RobotRagdolls(IHordeRules rules, IHordeCurrent horde, RobotMotion motion, Corpses corpses) : IRobotHitSink, IOrderedHook
 {

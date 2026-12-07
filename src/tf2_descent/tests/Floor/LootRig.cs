@@ -38,6 +38,8 @@ internal sealed class RigLootSpawner(ScriptedEntityRegistry registry) : ILootSpa
 
     public int Edicts() => EdictCount;
 
+    public LootEntity? At(EntityHandle handle) => registry.Get(handle) as LootEntity;
+
     /// <summary>A new level's entities have new indices: the engine removed the last level's.</summary>
     public void NewLevel() => _next = 200 + Made;
 }
@@ -99,6 +101,7 @@ internal sealed class LootRig
     {
         Engine = RecordingEngine.Default();
         Engine.Returns("Entities.IsValid", true);
+        Engine.Returns("Entities.GetOrigin", new Vector(100, 100, 0));   // where a taker stands, for his pickup sound
         Engine.ReturnsEachCall("Entities.IsPlayer", () => Engine.Calls[^1].ArgAs<EntityHandle>(0).Value is > 0 and < 64);
         Engine.ReturnsEachCall("Entities.GetIndex", () => (int)Engine.Calls[^1].ArgAs<EntityHandle>(0).EntryIndex);
 
@@ -118,12 +121,20 @@ internal sealed class LootRig
         Party.Members.Add(new LootMember(SlotA, A, new Vector(100, 100, 0)));
         Party.Members.Add(new LootMember(SlotB, B, new Vector(120, 100, 0)));
         Kept = new LevelMemory(Log);
-        Floor = new LootFloor(Mode, Spawner, Rooms, Ledger, Party, Engine, Engine, new ClientMessages(Engine), Level, Log, Kept, Engine, Engine);
+        Pickups = PickupSoundFixtures.Over(Engine, Rules);
+        Floor = NewFloor();
         if (ready)
             Floor.OnLevelReady("tf2_descent-1-s1");
     }
 
+    /// <summary>A floor over this rig's world: the rig's own, or a hot reload's new build's (plan_descent_logic L35).</summary>
+    public LootFloor NewFloor() =>
+        new(Mode, Spawner, Rooms, Ledger, Party, Engine, Engine, new ClientMessages(Engine), Level, Log, Kept, Engine, Engine, Pickups);
+
     public RecordingEngine Engine { get; }
+
+    /// <summary>The item pickup sounds over the small schema (<see cref="PickupSoundFixtures.Schema"/>).</summary>
+    public ItemPickupSounds Pickups { get; }
     public ScriptedEntityRegistry Registry { get; }
     public RecordingLog Log { get; } = new();
     public RigLootSpawner Spawner { get; }

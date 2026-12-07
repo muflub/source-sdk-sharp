@@ -3,6 +3,7 @@ using System.Globalization;
 using SourceSharp.Abi;
 using SourceSharp.Client;
 using SourceSharp.Client.Interop;
+using TF2.Descent.Shared;
 
 namespace TF2.Descent.Client.Ui;
 
@@ -12,6 +13,7 @@ namespace TF2.Descent.Client.Ui;
 /// screen's keying) or a vendor's ware row (<see cref="WarePointer"/>), reported every frame
 /// until <see cref="Until"/>. Released by a hold of nothing, the level's end, or the time.
 /// </summary>
+[HotReload(HotReload.Transient, "the screen's own state, built again from the caches as it draws; a reload closes nothing the core's windows keep")]
 [SideService(Side.Client)]
 public sealed class PointerHold(ItemPointer cells, WarePointer wares, IGameClock clock) : IClientFrameThink, IClientLevelHook, IOrderedHook
 {

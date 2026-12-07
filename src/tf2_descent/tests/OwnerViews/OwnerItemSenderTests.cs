@@ -246,6 +246,20 @@ public sealed class OwnerItemSenderTests
         Assert.Equal(ContentKeys.IndexOf(rig.Rules.Content.ItemBases, held.Item.BaseId), view.Base);
     }
 
+    [NotOnCiFact("reads the shipped TF2 schema: the Steam install under bin/<config>/content, which a runner has not")]
+    public void A_resync_sends_the_player_his_whole_inventory_again()
+    {
+        var rig = new OwnerRig();
+        int from = rig.Sent.Count;
+
+        rig.Items.Resync(OwnerRig.Index);
+
+        var phases = rig.Of<OwnerItems>(from).Select(m => (OwnerItemsPhase)m.Phase).ToList();
+        Assert.Equal(OwnerItemsPhase.Begin, phases[0]);
+        Assert.Contains(OwnerItemsPhase.End, phases);
+        Assert.Equal(rig.Gear.Held.Items.Count(i => i.Place != ItemPlace.BuyBack), rig.Of<OwnerItem>(from).Count);
+    }
+
     [Fact]
     public void The_fullest_view_fits_one_message()
     {

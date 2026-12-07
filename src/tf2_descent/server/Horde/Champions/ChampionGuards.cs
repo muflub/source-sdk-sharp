@@ -22,6 +22,7 @@ namespace TF2.Descent.Server.Horde.Champions;
 /// Nothing draws the shield: the port has no shield prop for a robot (see the hand-back).</item>
 /// </list>
 /// </summary>
+[HotReload(HotReload.Transient, "a champion's über ends at the reload")]
 [SideService(Side.Server)]
 public sealed class ChampionGuards(IHordeRules rules, IHordeCurrent horde, IHordeClock clock, IRobotAttackWorld world, IEngineEntities entities)
     : IRobotDamageGuard, IHordeTicker, IOrderedHook

@@ -13,6 +13,7 @@ using TF2.Shared;
 using TF2.Shared.Econ;
 
 using TFItem = TF2.Server.Econ.ItemInstance;
+using TF2.Descent.Shared;
 
 namespace TF2.Descent.Server.Gear;
 
@@ -53,6 +54,7 @@ public sealed record HeroGear(
 /// row, Stock quality, no rolled attribute. An empty weapon slot is empty in TF2 too.</item>
 /// </list>
 /// </summary>
+[HotReload(HotReload.Transient, "warnings said once a process; one may be said again")]
 [SideService(Side.Server)]
 public sealed class HeroEquipment(
     IItemLedger ledger,

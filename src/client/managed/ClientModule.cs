@@ -1632,6 +1632,9 @@ public sealed class ClientModule : ISideModule, IClientModule, IConVarHost, ICli
                                          entity => _weaponEffects is { } host ? host.BoneSpin(entity) : null,
                                          entity => _standalones.Get(entity) as SourceSharp.Shared.Bones.ICustomTraceTarget);
         _services.AddInstance(_skeletons);
+        // The same model cache by its interface: a mod that poses a model of its own (the
+        // Descent inventory's character view) reads the headers the skeletons already hold.
+        _services.AddInstance<SourceSharp.Shared.Bones.IBoneModels>(_skeletons.Models);
 
         // The skeletons' batch table across cs_cl_reload: native may hold its
         // address past the reload, so the next build adopts it rather than

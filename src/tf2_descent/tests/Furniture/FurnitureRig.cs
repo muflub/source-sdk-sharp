@@ -37,6 +37,8 @@ internal sealed class RigFurnitureSpawner(ScriptedEntityRegistry registry) : IFu
     public int Edicts() => EdictCount;
 
     public void NewLevel() => _next = 600 + Made;
+
+    public FurnitureEntity? At(EntityHandle handle) => registry.Get(handle) as FurnitureEntity;
 }
 
 /// <summary>The level's rooms, each awake unless a fact puts it to sleep.</summary>
@@ -229,6 +231,7 @@ internal sealed class FurnitureRig
     {
         Engine = RecordingEngine.Default();
         Engine.Returns("Entities.IsValid", true);
+        Engine.Returns("Entities.GetOrigin", new Vector(100, 100, 0));   // where a taker stands, for his pickup sound
         Engine.ReturnsEachCall("Entities.IsPlayer", () => Engine.Calls[^1].ArgAs<EntityHandle>(0).Value is > 0 and < 64);
         Engine.ReturnsEachCall("Entities.GetIndex", () => (int)Engine.Calls[^1].ArgAs<EntityHandle>(0).EntryIndex);
 
@@ -251,14 +254,22 @@ internal sealed class FurnitureRig
         Ledger = new InMemoryItemLedger(Rules, new NoLedgerHooks(), new StartingKit(Rules));
         var used = ledger?.Invoke(Ledger) ?? Ledger;   // a fact may see what the service asks of the ledger
         Memory = new LevelMemory(Log);
-        Floor = new LootFloor(Mode, LootSpawner, Rooms, used, Party, Engine, Engine, new ClientMessages(Engine), Level, Log, Memory, Engine, Engine);
-        Service = new FurnitureService(Mode, Level, Rules, Spawner, Rooms, World, Heroes, used, Floor, new RigGround(), Buffs, Parking,
-            Hazards, new ClientMessages(Engine), Log, Automap, Parties, Breaks, Memory);
+        Floor = new LootFloor(Mode, LootSpawner, Rooms, used, Party, Engine, Engine, new ClientMessages(Engine), Level, Log, Memory, Engine, Engine,
+                              TF2.Descent.Tests.Floor.PickupSoundFixtures.Over(Engine, Rules));
+        _used = used;
+        Service = NewService();
         World.IsParked = Parking.IsParked;
         Heroes.Add(SlotA, A, new Vector(-5000, -5000, 0));
         if (ready)
             LevelReady();
     }
+
+    private readonly IItemLedger _used;
+
+    /// <summary>A furniture service over this rig's world: the rig's own, or a hot reload's new build's (plan_descent_logic L35), its parking a new one.</summary>
+    public FurnitureService NewService(FurnitureParking? parking = null) =>
+        new(Mode, Level, Rules, Spawner, Rooms, World, Heroes, _used, Floor, new RigGround(), Buffs, parking ?? Parking,
+            Hazards, new ClientMessages(Engine), Log, Automap, Parties, Breaks, Memory);
 
     public RecordingEngine Engine { get; }
     public ScriptedEntityRegistry Registry { get; }

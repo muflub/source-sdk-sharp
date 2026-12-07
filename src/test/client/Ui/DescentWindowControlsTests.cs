@@ -273,17 +273,32 @@ public class DescentWindowStatusTests
         Assert.Equal("No points to spend on Aim", StatusText(sample.Create()));
     }
 
-    /// <summary>The doll's cells read "Minig..." and "Rock..." live: they are wide enough for the whole name now.</summary>
+    /// <summary>The doll's cells read "Minig..." and "Rock..." live: a cell whose item has no picture is wide enough for the whole name.</summary>
     [Fact]
-    public void The_dolls_cells_show_their_items_whole_names()
+    public void The_dolls_cells_show_their_items_whole_names_when_they_have_no_picture()
+    {
+        var sample = Assert.Single(PreviewRun.AllSamples(), s => !s.Gallery && s.Group == "inventory" && s.Slug == "full-kit");
+        var ctx = UiSamples.PreviewContext(SourceSharpTheme.Create(), Fonts, UiSamplesTests.Language());
+        // Art that binds nothing: every cell draws its name.
+        UiSamples.Render(ctx, sample.Create(new TF2.Client.Ui.FakeTextureLibrary()), UiSamples.Screen(1920, 1080), 10.0);
+        var texts = Enumerable.Range(0, UiTestKit.Elements(ctx).Length).Select(i => UiTestKit.RunText(ctx, i)).ToArray();
+
+        Assert.Contains("Minigun", texts);   // the doll's primary: the bag holds no minigun
+        Assert.DoesNotContain(texts, t => t.StartsWith("Minig", StringComparison.Ordinal) && t != "Minigun");
+    }
+
+    /// <summary>The doll's cells show their items' pictures (plan_descent_logic L31) and no cut name: the hover tooltip names them.</summary>
+    [Fact]
+    public void The_dolls_cells_show_their_items_pictures_and_cut_no_name()
     {
         var sample = Assert.Single(PreviewRun.AllSamples(), s => !s.Gallery && s.Group == "inventory" && s.Slug == "full-kit");
         var ctx = UiSamples.PreviewContext(SourceSharpTheme.Create(), Fonts, UiSamplesTests.Language());
         UiSamples.Render(ctx, sample.Create(), UiSamples.Screen(1920, 1080), 10.0);
         var texts = Enumerable.Range(0, UiTestKit.Elements(ctx).Length).Select(i => UiTestKit.RunText(ctx, i)).ToArray();
+        var drawn = ctx.List.AsDrawList().TexturedQuads.ToArray().Select(q => q.Texture).ToHashSet();
 
-        Assert.Contains("Minigun", texts);   // the doll's primary: the bag holds no minigun
-        Assert.DoesNotContain(texts, t => t.StartsWith("Minig", StringComparison.Ordinal) && t != "Minigun");
+        Assert.Contains(new SampleItemArt().Find(SampleArt.Minigun), drawn);   // the doll's primary
+        Assert.DoesNotContain(texts, t => t.StartsWith("Minig", StringComparison.Ordinal));
     }
 
     [Fact]

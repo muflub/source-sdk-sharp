@@ -62,6 +62,39 @@ public sealed class RobotKillsTests
     private static void Burn(Kit k, int row) => Assert.True(k.Rig.Roster.Hurt(row, k.Rig.Roster.Life(row)));
 
     [Fact]
+    public void A_robot_dead_before_a_hot_reload_is_not_told_again_and_the_next_kill_goes_on()
+    {
+        var k = Make();
+        Burn(k, 0);
+        Burn(k, 1);
+        Assert.Equal(2, k.Kills.Sweep());
+        var told = new Told();
+        var after = new RobotKills(k.Rosters, k.Rig.Registry, k.Rig.Engine, new OneHook(told), k.Rig.Log);
+        TF2.Descent.Tests.Reload.CarryRig.Carry(k.Kills, after);
+        k.Rosters.Roster = RosterAgain(k.Rig.Roster);   // the reloaded build's roster: another object, the same rows
+
+        Assert.Equal(0, after.Sweep());
+        var again = k.Rosters.Roster!;
+        Assert.True(again.Hurt(2, again.Life(2)));
+        Assert.Equal(1, after.Sweep());
+        Assert.Equal(2u, told.Kills.Single().Sequence);
+
+        // The negative control: with nothing carried, the dead are told again.
+        var fresh = new RobotKills(k.Rosters, k.Rig.Registry, k.Rig.Engine, new OneHook(new Told()), k.Rig.Log);
+        Assert.Equal(3, fresh.Sweep());
+    }
+
+    private static RobotRoster RosterAgain(RobotRoster roster)
+    {
+        using var bytes = new MemoryStream();
+        using (var w = new BinaryWriter(bytes, System.Text.Encoding.UTF8, leaveOpen: true))
+            roster.SaveImage(w);
+        var again = RobotRoster.Create(HordeFixtures.TheRules, roster.TicksPerSecond);
+        again.LoadImage(new BinaryReader(new MemoryStream(bytes.ToArray())), roster.Level!);
+        return again;
+    }
+
+    [Fact]
     public void A_killing_hit_is_told_once_with_its_killer_and_where_it_died()
     {
         var k = Make();

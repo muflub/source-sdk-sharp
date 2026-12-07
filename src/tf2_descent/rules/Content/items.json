@@ -3,6 +3,7 @@
   "rollScale": 10000,
   "forcedBasePrefix": "base:",
   "dropKinds": ["weapon", "armour"],
+  "otherClassSharePct": 20,
   "itemLocalStats": ["wear_rate_pct", "indestructible"],
   "power": { "affixShare": 0.6 },
   "curses": { "chance": 0.05, "chancePerDepth": 0.02, "chanceMax": 0.4, "maxCount": 2, "secondChance": 0.25 },

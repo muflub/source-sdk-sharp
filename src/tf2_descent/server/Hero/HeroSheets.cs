@@ -8,6 +8,7 @@ using TF2.Descent.Rules;
 using TF2.Descent.Rules.Hero;
 using TF2.Descent.Rules.Sheets;
 using TF2.Descent.Server.Save;
+using TF2.Descent.Shared;
 
 namespace TF2.Descent.Server.Hero;
 
@@ -39,9 +40,14 @@ public sealed record HeroCheckpoint(string SteamId, SheetCheckpoint Payload, Che
 /// Every change goes through <see cref="Apply"/>, which runs the rules' audit
 /// and refuses (and logs) a sheet that play could not have reached.
 /// </summary>
+[HotReload(HotReload.Carried, "every held sheet with what it earned since its checkpoint")]
 [SideService(Side.Server)]
 public sealed class HeroSheets(TF2DescentRules rules, HostService host, IConnectedClients clients, ILog log, IHeroSaves? saves = null)
+    : IGameLifecycle, ISaveCustom
 {
+    /// <summary>Among TF2 Descent's stages, with nothing to do at any but a hot reload's carry.</summary>
+    public int LifecycleOrder => ModStages.First + 2001;
+
     private readonly IHeroSaves _saves = saves ?? new NoHeroSaves();
 
     /// <summary>The class an unhosted hero starts as (PlayerService.NewCharacterClass's, hosted).</summary>
@@ -264,6 +270,60 @@ public sealed class HeroSheets(TF2DescentRules rules, HostService host, IConnect
         _byKey.Remove(steamId);
         foreach (var slot in _hosted.Where(e => e.Value == steamId).Select(e => e.Key).ToList())
             _hosted.Remove(slot);
+    }
+
+    //-------------------------------------------------------------------------
+    // A hot reload (plan_descent_logic L35): every held sheet, with what it
+    // earned since its last checkpoint and the host's own, and who holds each
+    // hosted slot. Unhosted, a reloaded build that read the save again would
+    // lose whatever changed since the save's last write.
+    //-------------------------------------------------------------------------
+
+    void ISaveCustom.OnSave(ISaveWriter writer)
+    {
+        writer.Write("revision", Revision.ToString(CultureInfo.InvariantCulture));
+        foreach (var (key, held) in _byKey)
+        {
+            var sheet = rules.SheetCodec.Write(held.Sheet);
+            var row = writer.AddRow().Set("key", key).Set("sheet", Convert.ToBase64String(sheet.Data)).Set("schema", sheet.SchemaVersion)
+                            .Set("xp", held.Xp.ToString(CultureInfo.InvariantCulture))
+                            .Set("kills", string.Join(";", held.Kills.Select(k => string.Create(CultureInfo.InvariantCulture, $"{k.Key}={k.Value}"))));
+            if (held.HostSheet is { } hostSheet)
+            {
+                var coded = rules.SheetCodec.Write(hostSheet);
+                row.Set("host", Convert.ToBase64String(coded.Data)).Set("hostSchema", coded.SchemaVersion);
+            }
+        }
+        foreach (var (slot, steamId) in _hosted)
+            writer.AddRow().Set("slot", slot).Set("steam", steamId);
+    }
+
+    void ISaveCustom.OnRestore(ISaveReader reader)
+    {
+        if (!reader.Has("revision"))
+            return;
+        Revision = long.Parse(reader.ReadString("revision"), CultureInfo.InvariantCulture);
+        foreach (var row in reader.Rows)
+        {
+            if (row.Has("slot"))
+            {
+                _hosted[row.GetInt("slot")] = row.GetString("steam");
+                continue;
+            }
+
+            var held = new Held(rules.SheetCodec.Read(new CharacterSheet(Convert.FromBase64String(row.GetString("sheet")), row.GetInt("schema"))))
+            {
+                Xp = long.Parse(row.GetString("xp"), CultureInfo.InvariantCulture),
+            };
+            if (row.Has("host"))
+                held.HostSheet = rules.SheetCodec.Read(new CharacterSheet(Convert.FromBase64String(row.GetString("host")), row.GetInt("hostSchema")));
+            foreach (string kill in row.GetString("kills").Split(';', StringSplitOptions.RemoveEmptyEntries))
+            {
+                int eq = kill.LastIndexOf('=');
+                held.Kills[kill[..eq]] = int.Parse(kill[(eq + 1)..], CultureInfo.InvariantCulture);
+            }
+            _byKey[row.GetString("key")] = held;
+        }
     }
 
     /// <summary>Every hosted hero is forgotten: the level's Booting answered and the hop already released them.</summary>

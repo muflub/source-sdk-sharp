@@ -51,7 +51,20 @@ public sealed partial class HordeServiceTests
             Nav = Rig.Nav(clock: Clock);
             Memory = new LevelMemory(Rig.Log);
             Service = new HordeService(new Mode(active), Levels, Rig.Spawner, Clock, Rig.Parking, Census, new HordeTickTimer(), Rig.Log,
-                new MarkerClearances(Rig.World, new RigRules()), Party, Nav, Memory);
+                new MarkerClearances(Rig.World, new RigRules()), Party, Nav, Memory, Rig.Registry);
+        }
+
+        /// <summary>A hot reload's new build over <paramref name="before"/>'s world: its entities, level source and clock; a service, census and navigation of its own.</summary>
+        public Kit(Kit before)
+        {
+            Rig = before.Rig;
+            Levels = before.Levels;
+            Clock = before.Clock;
+            Census = new HordeCensus(Rig.Spawner, Rig.Parking, Rig.Log);
+            Nav = Rig.Nav(clock: Clock);
+            Memory = before.Memory;
+            Service = new HordeService(new Mode(true), Levels, Rig.Spawner, Clock, Rig.Parking, Census, new HordeTickTimer(), Rig.Log,
+                new MarkerClearances(Rig.World, new RigRules()), Party, Nav, Memory, Rig.Registry);
         }
 
         public ServerHordeRig Rig { get; }

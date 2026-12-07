@@ -13,6 +13,7 @@ namespace TF2.Descent.Client.Portal;
 /// (<see cref="IPortalViewPartHook"/>) are put back together and the view goes on the exit pad
 /// (<see cref="IPortalViews"/>).
 /// </summary>
+[HotReload(HotReload.Transient, "chunks in flight are dropped; the next portal asks again")]
 [SideService(Side.Client)]
 public sealed class PortalViewTransport(IPortalViewCapture capture, IPortalViews views, IEngineNetworking network, ILog log)
     : IPortalCaptureHook, IPortalViewPartHook, IClientFrameThink, IClientLevelHook, IOrderedHook

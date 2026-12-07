@@ -47,6 +47,9 @@ public interface ICorpseWorld
 
     void Move(EntityHandle corpse, Vector at);
 
+    /// <summary>The corpse entity <paramref name="corpse"/> names and its state, or null: a hot reload's corpse taken up again (plan_descent_logic L35).</summary>
+    (EntityHandle Entity, CorpseNetState State)? At(EntityHandle corpse);
+
     void Remove(EntityHandle corpse);
 
     /// <summary>
@@ -88,6 +91,9 @@ public sealed class EngineCorpseWorld(IEngineEntities entities, IEntityDirectory
         if (corpse != EntityHandle.None && entities.IsValid(corpse))
             entities.Remove(corpse);
     }
+
+    public (EntityHandle Entity, CorpseNetState State)? At(EntityHandle corpse) =>
+        directory.Get(corpse) is CorpseEntity c ? (corpse, c.State) : null;
 }
 
 /// <summary>A hero's corpse as a level left keeps it (plan_descent_logic L27): the owner's slot when he fell, where it lies, and whether hardcore.</summary>
@@ -125,10 +131,59 @@ public sealed class HeroCorpse(string hero, int ownerIndex, EntityHandle entity,
 /// reaps the instance), and its owner is told so when he next stands up.</item>
 /// </list>
 /// </summary>
+[HotReload(HotReload.Carried, "each corpse by its entity, and who is to be told")]
 [SideService(Side.Server)]
 public sealed class HeroCorpses(IDescentModeState mode, Heroes heroes, HeroKeys keys, IItemLedger ledger, ICorpseWorld world,
-                                IDownedWorld players, ClientMessages messages, ILog log, Level.LevelMemory memory) : IGameLifecycle
+                                IDownedWorld players, ClientMessages messages, ILog log, Level.LevelMemory memory) : IGameLifecycle, ISaveCustom
 {
+    //-------------------------------------------------------------------------
+    // A hot reload (plan_descent_logic L35): each corpse on the level by its
+    // entity, and who is still to be told his corpse went to the Lost & Found.
+    // The reloaded build takes each corpse up over the entity the build before
+    // made; the ledger (carried too) holds what is on it.
+    //-------------------------------------------------------------------------
+
+    private List<(string Hero, int Owner, EntityHandle Entity, Vector At, bool Hardcore)>? _carried;
+
+    void ISaveCustom.OnSave(ISaveWriter writer)
+    {
+        foreach (var c in _byHero.Values)
+            writer.AddRow().Set("kind", "corpse").Set("hero", c.Hero).Set("owner", c.OwnerIndex).Set("entity", c.Entity).Set("at", c.At).Set("hardcore", c.Hardcore);
+        foreach (string hero in _toTell)
+            writer.AddRow().Set("kind", "tell").Set("hero", hero);
+    }
+
+    void ISaveCustom.OnRestore(ISaveReader reader)
+    {
+        _carried = [];
+        foreach (var row in reader.Rows)
+        {
+            if (row.GetString("kind") == "tell")
+                _toTell.Add(row.GetString("hero"));
+            else if (row.GetString("kind") == "corpse")
+                _carried.Add((row.GetString("hero"), row.GetInt("owner"), reader.Resolve(row.GetHandle("entity")), row.GetVector("at"), row.GetBool("hardcore")));
+        }
+    }
+
+    public void OnLevelCarried(string mapName)
+    {
+        var carried = _carried;
+        _carried = null;
+        if (carried is null)
+            return;
+        foreach (var (hero, owner, entity, at, hardcore) in carried)
+        {
+            if (world.At(entity) is not { } stands)
+            {
+                log.Warning($"[TF2Descent/Corpse] {hero}'s corpse entity is gone after the reload: what is on it stays in the ledger\n");
+                continue;
+            }
+            _byHero[hero] = new HeroCorpse(hero, owner, stands.Entity, stands.State, at, hardcore);
+        }
+        if (carried.Count > 0)
+            log.Msg($"[TF2Descent/Corpse] {mapName}: {_byHero.Count} corpse(s) carried across the reload ({string.Join(", ", _byHero.Keys)})\n");
+    }
+
     /// <summary>The plan's reach for the use (death plan M4).</summary>
     public const float LootRange = 96f;
 

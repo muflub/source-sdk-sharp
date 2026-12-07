@@ -114,6 +114,9 @@ public sealed record SkillDef(
     /// <summary>The scope of an upgrade that helps every weapon.</summary>
     public const string AllWeapons = "all";
 
+    /// <summary>What the skill does, in words (the skill tooltip's, as <c>#Descent_SkillDesc_&lt;id&gt;</c>).</summary>
+    public string Description { get; init; } = "";
+
     /// <summary>Cast for mana: actions, toggles and capstones (R17's "special action").</summary>
     public bool IsCast => Kind != SkillKind.Upgrade;
 

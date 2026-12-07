@@ -179,6 +179,23 @@ public sealed class BeltFacts
     }
 
     [NotOnCiFact("reads the shipped TF2 schema: the Steam install under bin/<config>/content, which a runner has not")]
+    public void A_hot_reload_carries_the_cooldown_and_sends_the_carried_players_belt_again()
+    {
+        var rig = new BeltRig();
+        rig.Drink(1);
+        rig.Frame();
+        var before = rig.Sent.Seen[^1].Belt;
+        var after = new BeltRig();
+
+        TF2.Descent.Tests.Reload.CarryRig.Carry(rig.Sync, after.Sync);
+        after.Sync.Resync(BeltRig.Index);
+        after.Frame();
+
+        Assert.Equal((before.ReadyTick, before.CooldownTicks), (after.Sent.Seen[^1].Belt.ReadyTick, after.Sent.Seen[^1].Belt.CooldownTicks));
+        Assert.NotEqual(0, before.CooldownTicks);
+    }
+
+    [NotOnCiFact("reads the shipped TF2 schema: the Steam install under bin/<config>/content, which a runner has not")]
     public void An_unchanged_belt_is_not_sent_again_but_a_level_change_sends_it_again()
     {
         var rig = new BeltRig();

@@ -18,7 +18,7 @@ namespace TF2.Descent.Client.Furniture;
 /// The client's <c>tf2_descent_breakables</c>: the one entity that stands for the level's crates and
 /// barrels. It is not drawn itself: <see cref="BreakableDrawing"/> draws each live prop as a client-only
 /// model (a temp entity slot that never dies, the way the client draws its clientside props), and takes
-/// it away when its broken bit arrives (the server's break sends the gibs). It answers prediction's
+/// it away when the server's break sends the gibs (<see cref="BreakableDrawing"/>). It answers prediction's
 /// traces against its box as the server's does (<see cref="ICustomTraceTarget"/>, the same test over the
 /// same list), so a hero's predicted step stops at a crate the server stops him at.
 /// </summary>
@@ -74,6 +74,12 @@ public interface IBreakableSlots
 
     /// <summary>The slot's model is drawn no more.</summary>
     void Erase(int slot);
+
+    /// <summary>
+    /// The slot, still facing <paramref name="yaw"/>, is drawn until the client time
+    /// <paramref name="at"/> and no more from the first frame at or past it.
+    /// </summary>
+    void Expire(int slot, float yaw, float at);
 }
 
 /// <summary>The client's temp entity pool: a high-priority, never-dying slot (FTENT_NEVERDIE), erased by clearing its die time (stock's IsActive).</summary>
@@ -95,6 +101,27 @@ public sealed class PoolBreakableSlots(ClientTempEntPool pool, IClientModelNames
             pool.WriteSpawnInto(slot, Spawn(0f, alive: false));
     }
 
+    public void Expire(int slot, float yaw, float at)
+    {
+        if (slot >= 0)
+            pool.WriteSpawnInto(slot, Expiring(yaw, at));
+    }
+
+    /// <summary>
+    /// A slot that dies at <paramref name="at"/>: no FTENT_NEVERDIE, so the pool's IsActive ends it
+    /// on the first update whose time is past its die time. The die time is the float just below
+    /// <paramref name="at"/>, so it dies on the update whose time is at or past <paramref name="at"/>:
+    /// the frame the engine fires a temp entity due then (CL_FireEvents fires one whose time is not
+    /// past the clock), and the pool's update runs after the events in the same OnRenderStart.
+    /// </summary>
+    public static TempEntSpawn Expiring(float yaw, float at)
+    {
+        var spawn = Spawn(yaw, alive: true);
+        spawn.Flags = (int)TempEntFlags.None;
+        spawn.Die = MathF.BitDecrement(at);
+        return spawn;
+    }
+
     private static TempEntSpawn Spawn(float yaw, bool alive)
     {
         var spawn = TempEntSpawn.Prepared(0f);
@@ -108,11 +135,23 @@ public sealed class PoolBreakableSlots(ClientTempEntPool pool, IClientModelNames
 }
 
 /// <summary>
-/// Each breakables entity's live props drawn, one slot each, and erased when they break. Forgotten
-/// when the level ends: the pool's slots go with it, and the service outlives a level.
+/// Each breakables entity's live props drawn, one slot each, and taken away when they break.
+/// Forgotten when the level ends: the pool's slots go with it, and the service outlives a level.
+///
+/// <para>
+/// A broken prop is drawn until its gibs appear, not until its bit arrives. The bit is entity
+/// state, applied the frame it arrives; the server's break (<c>te-&gt;PhysicsProp</c> with the
+/// break model flag) is a temp entity, which the engine fires the client's interpolation amount
+/// later (<c>CClientState::ProcessTempEntities</c>: "delay firing temp ents by cl_interp in
+/// multiplayer", fire_time = cl.GetTime() + GetClientInterpAmount()), in step with the entities
+/// drawn that far in the past. Erased on arrival, the prop left a hole for that long (0.1 s at the
+/// default cl_interp, about six frames at 60 fps) before its gibs appeared. Its slot expires when
+/// the gibs fire instead: the arrival plus the interpolation amount.
+/// </para>
 /// </summary>
+[HotReload(HotReload.Transient, "re-read from the entities and the caches every frame")]
 [SideService(Side.Client)]
-public sealed class BreakableDrawing(IBreakableSlots slots) : IClientLevelHook, IOrderedHook
+public sealed class BreakableDrawing(IBreakableSlots slots, IGameClock clock, IInterpolationAmount interp) : IClientLevelHook, IOrderedHook
 {
     /// <summary>Beside the furniture's prompt (33).</summary>
     public int HookOrder => 34;
@@ -125,7 +164,10 @@ public sealed class BreakableDrawing(IBreakableSlots slots) : IClientLevelHook, 
     /// <summary>Props drawn now, over every entity.</summary>
     public int Drawn => _drawn.Values.Sum(s => s.Count(x => x >= 0));
 
-    /// <summary>Draws each live prop not yet drawn and erases each broken one still drawn.</summary>
+    /// <summary>
+    /// Draws each live prop not yet drawn, and lets each broken one still drawn go when its break's
+    /// gibs fire (the arrival now plus the interpolation amount).
+    /// </summary>
     public void Sync(ClientBreakablesEntity e)
     {
         if (!_drawn.TryGetValue(e, out var held) || held.Length != e.Props.Count)
@@ -144,7 +186,7 @@ public sealed class BreakableDrawing(IBreakableSlots slots) : IClientLevelHook, 
                 held[p.Slot] = slots.Draw(entry.Model, new Vector(p.Foot.X, p.Foot.Y, p.Foot.Z + BreakableGeometry.Lift(p.Entry)), p.Yaw);
             else if (!live && held[p.Slot] >= 0)
             {
-                slots.Erase(held[p.Slot]);
+                slots.Expire(held[p.Slot], p.Yaw, clock.Now + interp.Amount);
                 held[p.Slot] = -1;
             }
         }

@@ -11,6 +11,7 @@ using TF2.Descent.Ai.Brains;
 using TF2.Descent.Ai.Level;
 using TF2.Descent.Server.Horde.Boss;
 using TF2.Descent.Server.Horde.Motion;
+using TF2.Descent.Shared;
 
 namespace TF2.Descent.Server.Horde.Nav;
 
@@ -70,6 +71,7 @@ public enum HordeNavState : byte
 /// every walker plan again at its next turn.
 /// </para>
 /// </summary>
+[HotReload(HotReload.Rebuilt, "the level's navigation derived again when the horde resumes", By = typeof(TF2.Descent.Server.Horde.HordeService))]
 [SideService(Side.Server, As = [typeof(IArenaObstacles)])]
 public sealed class HordeNav(IEngineFiles files, RobotMotion motion, IMotionWorld world, HordeMotionSyncConVar sync, IHordeClock clock, ILog log)
     : IArenaObstacles, IDisposable

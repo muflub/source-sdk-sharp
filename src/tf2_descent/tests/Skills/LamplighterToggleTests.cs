@@ -128,6 +128,25 @@ public sealed class LamplighterToggleTests
     }
 
     [Fact]
+    public void A_hot_reload_carries_his_toggles_and_cooldowns_into_the_reloaded_casters_and_his_skills_take_him_up()
+    {
+        var rig = Lamplighter();
+        rig.Runtime.Press(SkillRig.Index, 1);
+        var before = rig.Casters.Of(SkillRig.Index)!;
+        before.ReadyTick["a_skill"] = 4321;
+        var after = new TF2.Descent.Server.Skills.SkillCasters();
+
+        TF2.Descent.Tests.Reload.CarryRig.Carry(rig.Casters, after);
+        var caster = after.Enter(SkillRig.Index, SkillRig.PlayerOf());
+
+        Assert.Equal(["lamplighter"], caster.State.Toggles);
+        Assert.Equal(4321, caster.ReadyTick["a_skill"]);
+        Assert.Empty(new TF2.Descent.Server.Skills.SkillCasters().Enter(SkillRig.Index, SkillRig.PlayerOf()).State.Toggles);   // no carry, no toggles
+        Assert.True(((SourceSharp.Server.IPlayerComponent)new TF2.Descent.Server.Skills.SkillComponent(rig.Runtime)).AttachCarried(SkillRig.PlayerOf()));
+        Assert.NotNull(rig.Casters.Of(SkillRig.Index));
+    }
+
+    [Fact]
     public void A_player_who_leaves_the_server_takes_none_of_his_toggles_to_the_next_in_his_slot()
     {
         var rig = Lamplighter();

@@ -1,6 +1,8 @@
+using System.Globalization;
 using SourceSharp.Abi;
 using SourceSharp.Host.Sdk;
 using SourceSharp.Server;
+using TF2.Descent.Shared;
 
 namespace TF2.Descent.Server.Level;
 
@@ -55,6 +57,7 @@ public sealed class KeptLevel(string map)
 /// The memory outlives every level (a service), and nothing in it is static: a process restart starts
 /// with none.
 /// </summary>
+[HotReload(HotReload.Carried, "every level the process keeps (L27)", By = typeof(TF2.Descent.Server.Level.LevelMemoryLifecycle))]
 [SideService(Side.Server)]
 public sealed class LevelMemory(ILog log)
 {
@@ -108,6 +111,81 @@ public sealed class LevelMemory(ILog log)
     /// <summary>Whether <paramref name="map"/> is kept.</summary>
     public bool Keeps(string map) => _kept.ContainsKey(map);
 
+    /// <summary>Where the process is and every level it keeps, each part in rows tagged with its level's name (plan_descent_logic L35).</summary>
+    public void Save(ISaveWriter writer)
+    {
+        writer.Write("keeping", Keeping);
+        if (Here is { } here)
+            writer.Write("here", here);
+        foreach (var level in _kept.Values)
+        {
+            ReloadRow Tag(ReloadRow row) => row.Set("level", level.Map);
+            Tag(writer.AddRow().Set("kind", "level"));
+            if (level.Horde is { } horde)
+                Tag(writer.AddRow().Set("kind", "horde").Set("party", horde.PartySize).Set("kills", horde.KillsTold.ToString(CultureInfo.InvariantCulture))
+                                   .Set("dead", string.Join(";", horde.Dead.Select(d => string.Create(CultureInfo.InvariantCulture, $"{d.Room},{d.Marker},{d.Seed}")))));
+            if (level.Automap is { } maps)
+                TF2.Descent.Server.Automap.AutomapRows.Write(writer, "automap", maps, Tag);
+            if (level.Furniture is { } furniture)
+                TF2.Descent.Server.Furniture.KeptFurnitureRows.Write(writer, "furniture", furniture, Tag);
+            if (level.Floor is { } floor)
+                TF2.Descent.Server.Loot.KeptDropRows.Write(writer, "floor", floor, Tag);
+            if (level.LedgerFloor is { } ledger)
+            {
+                foreach (var item in ledger.Items)
+                    TF2.Descent.Server.Items.ItemRows.Floor(Tag(writer.AddRow().Set("kind", "ledger.item")), item);
+                foreach (var pile in ledger.Piles)
+                    TF2.Descent.Server.Items.ItemRows.Pile(Tag(writer.AddRow().Set("kind", "ledger.pile")), pile);
+                foreach (var (seq, hero) in ledger.Broken)
+                    Tag(writer.AddRow().Set("kind", "ledger.broken").Set("seq", seq.ToString(CultureInfo.InvariantCulture)).Set("hero", hero));
+                Tag(writer.AddRow().Set("kind", "ledger"));
+            }
+            foreach (var (hero, corpse) in level.Corpses)
+                Tag(writer.AddRow().Set("kind", "corpse").Set("hero", hero).Set("owner", corpse.OwnerIndex).Set("at", corpse.At).Set("hardcore", corpse.Hardcore));
+        }
+    }
+
+    /// <summary>What <see cref="Save"/> wrote, in place of what this memory held; nothing carried changes nothing.</summary>
+    public void Restore(ISaveReader reader)
+    {
+        if (!reader.Has("keeping"))
+            return;
+        _kept.Clear();
+        Keeping = reader.ReadBool("keeping");
+        Here = reader.Has("here") ? reader.ReadString("here") : null;
+        var rows = reader.Rows;
+        foreach (string map in rows.Where(r => r.GetString("kind") == "level").Select(r => r.GetString("level")).Distinct(StringComparer.OrdinalIgnoreCase))
+        {
+            bool Of(ReloadRow row) => string.Equals(row.GetString("level"), map, StringComparison.OrdinalIgnoreCase);
+            var level = new KeptLevel(map);
+            if (rows.FirstOrDefault(r => r.GetString("kind") == "horde" && Of(r)) is { } horde)
+            {
+                var dead = System.Collections.Immutable.ImmutableHashSet.CreateBuilder<TF2.Descent.Server.Horde.KeptRobot>();
+                foreach (string d in horde.GetString("dead").Split(';', StringSplitOptions.RemoveEmptyEntries))
+                {
+                    var p = d.Split(',');
+                    dead.Add(new TF2.Descent.Server.Horde.KeptRobot(int.Parse(p[0], CultureInfo.InvariantCulture), int.Parse(p[1], CultureInfo.InvariantCulture),
+                                                                    ulong.Parse(p[2], CultureInfo.InvariantCulture)));
+                }
+                level.Horde = new TF2.Descent.Server.Horde.KeptHorde(horde.GetInt("party"), dead.ToImmutable(),
+                                                                     uint.Parse(horde.GetString("kills"), CultureInfo.InvariantCulture));
+            }
+            level.Automap = TF2.Descent.Server.Automap.AutomapRows.Read(rows, "automap", Of);
+            level.Furniture = TF2.Descent.Server.Furniture.KeptFurnitureRows.Read(rows, "furniture", Of);
+            if (rows.Any(r => (r.GetString("kind") == "floor.drop" || r.GetString("kind") == "floor.seat") && Of(r)))
+                level.Floor = TF2.Descent.Server.Loot.KeptDropRows.Read(rows, "floor", Of);
+            if (rows.Any(r => r.GetString("kind") == "ledger" && Of(r)))
+                level.LedgerFloor = new TF2.Descent.Server.Items.LedgerFloor(
+                    [.. rows.Where(r => r.GetString("kind") == "ledger.item" && Of(r)).Select(TF2.Descent.Server.Items.ItemRows.Floor)],
+                    [.. rows.Where(r => r.GetString("kind") == "ledger.pile" && Of(r)).Select(TF2.Descent.Server.Items.ItemRows.Pile)],
+                    [.. rows.Where(r => r.GetString("kind") == "ledger.broken" && Of(r))
+                            .Select(r => (uint.Parse(r.GetString("seq"), CultureInfo.InvariantCulture), r.GetString("hero")))]);
+            foreach (var row in rows.Where(r => r.GetString("kind") == "corpse" && Of(r)))
+                level.Corpses[row.GetString("hero")] = new TF2.Descent.Server.Hero.KeptCorpse(row.GetInt("owner"), row.GetVector("at"), row.GetBool("hardcore"));
+            _kept[map] = level;
+        }
+    }
+
     /// <summary>Whether a kept level holds <paramref name="hero"/>'s corpse: it is that level's until its memory ends.</summary>
     public bool HoldsCorpse(string hero) => _kept.Values.Any(l => l.Corpses.ContainsKey(hero));
 
@@ -121,8 +199,16 @@ public sealed class LevelMemory(ILog log)
 
 /// <summary>Tells <see cref="LevelMemory"/> each level that starts, and whether this server is hosted.</summary>
 [SideService(Side.Server)]
-public sealed class LevelMemoryLifecycle(LevelMemory memory, HostService host) : IGameLifecycle
+public sealed class LevelMemoryLifecycle(LevelMemory memory, HostService host) : IGameLifecycle, ISaveCustom
 {
+    /// <summary>
+    /// A hot reload (plan_descent_logic L35) carries the levels this process keeps (L27): before it
+    /// a reload ended every level's memory, and a level left after it came back new.
+    /// </summary>
+    void ISaveCustom.OnSave(ISaveWriter writer) => memory.Save(writer);
+
+    void ISaveCustom.OnRestore(ISaveReader reader) => memory.Restore(reader);
+
     /// <summary>After the host service (First + 10) decides the mode, before the level is read (First + 50) or built.</summary>
     public const int Order = ModStages.First + 45;
 

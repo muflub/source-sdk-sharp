@@ -31,6 +31,7 @@ namespace TF2.Descent.Server.OwnerViews;
 /// <see cref="OwnerItemsPhase.State"/> when either changes.</item>
 /// </list>
 /// </summary>
+[HotReload(HotReload.Rebuilt, "the whole inventory sent again on a resync")]
 [SideService(Side.Server)]
 public sealed class OwnerItemSender(
     IUserMessageSender sender,
@@ -40,7 +41,7 @@ public sealed class OwnerItemSender(
     HeroEquipment equipment,
     OwnerItemViews views,
     TF2DescentRules rules)
-    : IItemLedgerHook, IHeroStatsWatcher, IPlayerSpawnHook, IClientLifecycle, IOrderedHook
+    : IItemLedgerHook, IHeroStatsWatcher, IPlayerSpawnHook, IClientLifecycle, IOrderedHook, TF2.Descent.Server.Reload.IClientResync
 {
     /// <summary>In TF2 Descent's owner-views block (UI3).</summary>
     public const int Order = ModStages.First + 1100;

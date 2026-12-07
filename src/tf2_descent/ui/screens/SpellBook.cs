@@ -146,7 +146,7 @@ public sealed class SpellBook : UiScreen, IUiWindowed
                 var (at, self) = _hasAnchor
                     ? (UiAnchor.BottomRight, UiAnchor.TopLeft)
                     : (UiAnchor.BottomRight, UiAnchor.TopRight);
-                using (ui.Overlay("hint").AnchorTo(_anchor, at, self)
+                using (ui.Overlay("hint").AnchorToPointer(_anchor, at, self)
                            .Inset(Space.None, Space.XS))
                     ui.Sub("hint", _hint);
             }

@@ -26,6 +26,22 @@ public sealed class TownVerbTests
     //-------------------------------------------------------------------------
 
     [NotOnCiFact("reads the shipped TF2 schema: the Steam install under bin/<config>/content, which a runner has not")]
+    public async Task A_ware_dragged_onto_a_backpack_cell_is_bought_into_that_cell()
+    {
+        var rig = new TownRig();
+        rig.SetPurse(100_000);
+        int mark = rig.Mark;
+        rig.Use("saxton");
+        var ware = Ware(rig, mark);
+        int cell = rig.Rules.Inventory.BackpackColumns + 4;   // row 1, column 4: free in the starting bag
+
+        var r = await rig.Service.Buy(TownRig.Index, ware.Item.Id, cell);
+
+        Assert.True(r!.Ok, r.Refusal);
+        Assert.Equal(ware.Item.Id, rig.Held.Inventory.Backpack[cell].Id);
+    }
+
+    [NotOnCiFact("reads the shipped TF2 schema: the Steam install under bin/<config>/content, which a runner has not")]
     public async Task Buying_pays_the_rules_price_and_the_item_is_in_the_backpack()
     {
         var rig = new TownRig();

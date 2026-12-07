@@ -5,6 +5,7 @@ using SourceSharp.Client;
 using SourceSharp.Client.Vgui;
 
 using TF2.Descent.Client.Ui;
+using TF2.Descent.Shared;
 
 namespace TF2.Descent.Client.Party;
 
@@ -16,6 +17,7 @@ namespace TF2.Descent.Client.Party;
 /// room, every other hero who is not a member, by slot. Whether such a hero is in another party
 /// is the server's to say (it refuses the invitation).
 /// </summary>
+[HotReload(HotReload.Transient, "the screen's own state, built again from the caches as it draws; a reload closes nothing the core's windows keep")]
 [SideService(Side.Client, As = [typeof(IDescentPartyRoster)])]
 public sealed class PartyRosterSource(IPartyState party, IHeroStates heroes, IEngineHud hud, IPlayerNames names) : IDescentPartyRoster
 {

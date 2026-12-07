@@ -48,6 +48,7 @@ public static class TownPadLayout
 }
 
 /// <summary>The engine's <see cref="IPortalWorld"/>: the heroes and their keys, traces, the pad entities, the effects.</summary>
+[HotReload(HotReload.Transient, "the town portals' pads end at the reload (not carried yet): an open portal is taken again from the town")]
 [SideService(Side.Server, As = [typeof(IPortalWorld)])]
 public sealed class EnginePortalWorld(HostService host, ILevelData level, HeroKeys keys, PlayerService players, Heroes heroes,
                                       IEngineEntities entities, IEnginePlayers enginePlayers, IEnginePlayerMovement movement,

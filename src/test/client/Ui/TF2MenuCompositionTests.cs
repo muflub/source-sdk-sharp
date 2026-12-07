@@ -217,6 +217,16 @@ public sealed class TF2MenuCompositionTests : IDisposable
             (IViewTargets)DispatchProxy.Create(typeof(IViewTargets), typeof(FakeClientEngineAdapters.DefaultAnswers)));
         services.AddInstance<IItemViewTargets>(
             (IItemViewTargets)DispatchProxy.Create(typeof(IItemViewTargets), typeof(FakeClientEngineAdapters.DefaultAnswers)));
+        services.AddInstance<ICharacterViewTargets>(
+            (ICharacterViewTargets)DispatchProxy.Create(typeof(ICharacterViewTargets), typeof(FakeClientEngineAdapters.DefaultAnswers)));
+        // The Descent character view's model reads (the module registers the skeletons' cache
+        // and the engine's names): every answer its default, no model.
+        services.AddInstance<SourceSharp.Shared.Bones.IBoneModels>(
+            (SourceSharp.Shared.Bones.IBoneModels)DispatchProxy.Create(typeof(SourceSharp.Shared.Bones.IBoneModels), typeof(FakeClientEngineAdapters.DefaultAnswers)));
+        services.AddInstance<IClientModelNames>(
+            (IClientModelNames)DispatchProxy.Create(typeof(IClientModelNames), typeof(FakeClientEngineAdapters.DefaultAnswers)));
+        services.AddInstance<IStudioMemory>(
+            (IStudioMemory)DispatchProxy.Create(typeof(IStudioMemory), typeof(FakeClientEngineAdapters.DefaultAnswers)));
         // The damage indicator's frame view (the module registers the engine's):
         // a still camera; the adapter only reads it at a hit.
         services.AddInstance<ICurrentView>(new StillView());

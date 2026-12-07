@@ -128,6 +128,48 @@ public sealed class OwnerSheetPreviewsTests
     }
 
     [NotOnCiFact(Schema)]
+    public void A_worn_item_previews_taking_it_off()
+    {
+        var rig = new OwnerRig();
+        int cell = rig.Gear.Give(EquipmentRig.Item("cap"));
+        Assert.True(rig.Gear.Equip(cell, "hat").Ok);
+        int hat = rig.Rules.Content.InventorySettings.Equipment.ToList().FindIndex(s => s.Id == "hat");
+
+        rig.Preview(8, PreviewRows.None, PreviewRows.Equipped + ":" + hat.ToString(CultureInfo.InvariantCulture));
+
+        var p = rig.Of<SheetPreviewNumbers>().Single().View();
+        Assert.Equal("", p.Refusal);
+        Assert.Equal(hat, p.Slot);
+        Assert.Equal(p.Before[Row(rig, PreviewRows.Armour)] - 6, p.After[Row(rig, PreviewRows.Armour)]);
+    }
+
+    [NotOnCiFact(Schema)]
+    public void An_empty_slot_taken_off_is_refused_as_no_item()
+    {
+        var rig = new OwnerRig();
+        int hat = rig.Rules.Content.InventorySettings.Equipment.ToList().FindIndex(s => s.Id == "hat");
+
+        rig.Preview(9, PreviewRows.None, PreviewRows.Equipped + ":" + hat.ToString(CultureInfo.InvariantCulture));
+
+        Assert.Equal(InventoryRefusals.NoItem, rig.Of<SheetPreviewNumbers>().Single().View().Refusal);
+    }
+
+    [NotOnCiFact(Schema)]
+    public void A_skill_previews_its_next_rank_and_its_own_numbers_now_and_then()
+    {
+        var rig = new OwnerRig();
+        var stats = rig.Rules.Skills.Skill("marksmanship");
+        int weapon = TF2.Descent.Rules.Skills.SkillRules.StatsOf(stats).ToList().IndexOf("damage_weapon_pct");
+
+        rig.Preview(10, PreviewRows.None, PreviewRows.Skill + ":marksmanship");
+
+        var p = rig.Of<SheetPreviewNumbers>().Single().View();
+        Assert.Equal("", p.Refusal);
+        Assert.Equal(0, p.SkillBefore[PreviewRows.SkillStats + weapon]);     // rank 0: nothing
+        Assert.Equal(50, p.SkillAfter[PreviewRows.SkillStats + weapon]);     // rank 1: +5 %, in tenths
+    }
+
+    [NotOnCiFact(Schema)]
     public void A_ware_is_previewed_by_its_stock_id()
     {
         var rig = new OwnerRig();
@@ -166,6 +208,8 @@ public sealed class OwnerSheetPreviewsTests
             After = new short[PreviewRows.MaxRows],
             StatsBefore = new short[PreviewRows.MaxStats],
             StatsAfter = new short[PreviewRows.MaxStats],
+            SkillBefore = new short[PreviewRows.MaxSkillRows],
+            SkillAfter = new short[PreviewRows.MaxSkillRows],
         };
         Span<byte> buffer = stackalloc byte[512];
         int n = full.Write(buffer);

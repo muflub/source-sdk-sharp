@@ -34,6 +34,23 @@ public sealed class ArrivalSpawnsTests
     private IEnumerable<EngineCall> Calls(string member) => _engine.Calls.Where(c => c.Member == member);
 
     [Fact]
+    public void A_hot_reload_keeps_the_spots_and_who_holds_which_and_makes_none_again()
+    {
+        _level.OnLevelInit("tf2_descent-1-s1");
+        var before = Spawns();
+        var spot = before.SelectSpawn(Hero(1));
+        int made = Calls("Entities.Create").Count();
+        var after = Spawns();
+
+        TF2.Descent.Tests.Reload.CarryRig.Carry(before, after);
+
+        Assert.Equal(spot, after.SelectSpawn(Hero(1)));
+        Assert.Equal(made, Calls("Entities.Create").Count());
+        Spawns().SelectSpawn(Hero(1));   // the negative control: no carry makes the spots again
+        Assert.Equal(2 * made, Calls("Entities.Create").Count());
+    }
+
+    [Fact]
     public void A_party_of_four_arrives_at_four_spots_made_on_the_levels_arrival_points()
     {
         _level.OnLevelInit("tf2_descent-1-s1");

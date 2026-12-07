@@ -2,6 +2,7 @@ using SourceSharp.Abi;
 
 using TF2.Descent.Server.Hero;
 using TF2.Descent.Server.Items;
+using TF2.Descent.Shared;
 
 namespace TF2.Descent.Server.Party;
 
@@ -14,6 +15,7 @@ namespace TF2.Descent.Server.Party;
 /// hosted, asks the host for each hero's party when he is first seen and every
 /// <see cref="RefreshFrames"/> frames after (the host tells no change made elsewhere).
 /// </summary>
+[HotReload(HotReload.Transient, "who was seen and who is departing; read again from the parties")]
 [SideService(Side.Server, As = [typeof(IParties)])]
 public sealed class Parties(HostService host, InMemoryParties memory, HostedParties hosted, Heroes heroes, HeroKeys keys)
     : IParties, IClientLifecycle, IFrameLifecycle, IGameLifecycle

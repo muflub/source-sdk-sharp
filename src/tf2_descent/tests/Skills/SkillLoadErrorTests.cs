@@ -17,7 +17,7 @@ public sealed class SkillLoadErrorTests
     /// <summary>A shared-tab upgrade, for the rules of the tab with no tiers.</summary>
     private static JsonObject SharedRow(string id, int maxRank, JsonNode floor) => new()
     {
-        ["id"] = id, ["name"] = "Planted " + id, ["class"] = "mercenary", ["tab"] = "mercenary",
+        ["id"] = id, ["name"] = "Planted " + id, ["description"] = "A planted row.", ["class"] = "mercenary", ["tab"] = "mercenary",
         ["kind"] = "upgrade", ["maxRank"] = maxRank, ["scope"] = "all", ["levelFloor"] = floor,
         ["effect"] = new JsonArray(new JsonObject
         {

@@ -1,4 +1,5 @@
 using SourceSharp.Abi;
+using TF2.Descent.Shared;
 
 namespace TF2.Descent.Server.Hero;
 
@@ -20,6 +21,7 @@ public readonly record struct RespawnGrace(long From, long Until, bool Acted, bo
 /// begins a grace, an act ends it, a death marks him dead, a new level drops it); the horde's session reads it
 /// each tick (<c>Horde.Session.HordeSession</c>: a hero in his grace is not there for the robots).
 /// </summary>
+[HotReload(HotReload.Transient, "a respawn's grace ends at the reload: the robots may see him a few seconds early")]
 [SideService(Side.Server)]
 public sealed class RespawnGraces
 {

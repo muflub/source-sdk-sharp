@@ -7,6 +7,7 @@ using SourceSharp.Shared;
 using TF2.Descent.Rules;
 using TF2.Descent.Rules.Hero;
 using TF2.Descent.Rules.Inventory;
+using TF2.Descent.Rules.Skills;
 using TF2.Descent.Server.Gear;
 using TF2.Descent.Server.Hero;
 using TF2.Descent.Server.Items;
@@ -22,13 +23,18 @@ namespace TF2.Descent.Server.OwnerViews;
 /// <c>tf2_descent_sheet_preview &lt;serial&gt; &lt;staged&gt; &lt;item&gt;</c>, where
 /// <c>staged</c> is <c>-</c> or <c>attribute:count</c> pairs joined by commas (the sheet's
 /// staged points) and <c>item</c> is <c>-</c>, <c>backpack:&lt;cell&gt;</c>,
-/// <c>stash:&lt;cell&gt;</c> or <c>ware:&lt;stock id&gt;</c> (the item under the pointer).
+/// <c>stash:&lt;cell&gt;</c> or <c>ware:&lt;stock id&gt;</c> (the item under the pointer,
+/// equipped), <c>equipped:&lt;slot&gt;</c> (a worn item, taken off) or <c>skill:&lt;id&gt;</c>
+/// (one more rank of a skill, with the skill's own numbers at its rank and the next,
+/// <see cref="SkillRules.NumbersAt"/>; the stats after ask the contributions again of the sheet
+/// with the rank bought).
 /// The numbers are the rules' (<see cref="SheetPreviews.Preview"/>) over the hero's live
 /// sheet, his worn items and every non-item contribution the live sheet reads; the damage
 /// range is the weapon in hand's read with the previewed stats, or for a weapon previewed
 /// into its slot, that slot's weapon before against the previewed one after
 /// (<see cref="IHeroWeaponDamage"/>). Sent to the asker alone, as <see cref="SheetPreviewNumbers"/>.
 /// </summary>
+[HotReload(HotReload.Transient, "a constant table or a cache filled again on first ask")]
 [SideService(Side.Server)]
 public sealed class OwnerSheetPreviews(
     IUserMessageSender sender,
@@ -84,10 +90,30 @@ public sealed class OwnerSheetPreviews(
 
     private async Task Answer(HeroComponent hero, uint serial, Dictionary<string, int> staged, string itemWords)
     {
+        if (itemWords.StartsWith(PreviewRows.Skill + ":", StringComparison.Ordinal))
+        {
+            string id = itemWords[(PreviewRows.Skill.Length + 1)..];
+            if (rules.Skills.Find(id) is not null && Of(hero, serial, staged, null, skill: id) is { } learned)
+                sender.Send(learned, hero.PlayerIndex);
+            return;
+        }
+        if (Removed(itemWords) is { } slotIndex)
+        {
+            var slots = rules.Content.InventorySettings.Equipment;
+            if (slotIndex >= 0 && slotIndex < slots.Count && Of(hero, serial, staged, null, unequip: slots[slotIndex].Id) is { } removed)
+                sender.Send(removed, hero.PlayerIndex);
+            return;
+        }
         (ItemInstance? item, bool missing) = await ItemOf(hero.PlayerIndex, itemWords);
         if (Of(hero, serial, staged, item, missing) is { } numbers)
             sender.Send(numbers, hero.PlayerIndex);
     }
+
+    /// <summary>The slot index <c>equipped:&lt;slot&gt;</c> names; null for other words.</summary>
+    public static int? Removed(string words) =>
+        words.StartsWith(PreviewRows.Equipped + ":", StringComparison.Ordinal)
+        && int.TryParse(words.AsSpan(PreviewRows.Equipped.Length + 1), NumberStyles.Integer, CultureInfo.InvariantCulture, out int slot)
+            ? slot : null;
 
     /// <summary>The item the words name; missing when they name one that is not there.</summary>
     private async Task<(ItemInstance? Item, bool Missing)> ItemOf(int player, string words)
@@ -110,10 +136,11 @@ public sealed class OwnerSheetPreviews(
 
     /// <summary>
     /// The preview of <paramref name="hero"/> with <paramref name="staged"/> spent and <paramref name="item"/>
-    /// equipped; null with no sheet or stats. A missing item is refused as <see cref="InventoryRefusals.NoItem"/>.
+    /// equipped, or the item worn in <paramref name="unequip"/> taken off; null with no sheet or
+    /// stats. A missing item is refused as <see cref="InventoryRefusals.NoItem"/>.
     /// </summary>
     public SheetPreviewNumbers? Of(HeroComponent hero, uint serial, IReadOnlyDictionary<string, int> staged,
-                                   ItemInstance? item, bool missing = false)
+                                   ItemInstance? item, bool missing = false, string? unequip = null, string? skill = null)
     {
         if (hero.Sheet is not { } sheet || hero.Stats is null)
             return null;
@@ -125,7 +152,11 @@ public sealed class OwnerSheetPreviews(
             ? contributions.All.SelectMany(c => c.ContributionsOf(hero.PlayerIndex, sheet)).ToList()
             : [];
 
-        var p = rules.Previews.Preview(sheet, worn, others, new SheetChange { Staged = staged, Equip = missing ? null : item });
+        Func<HeroSheet, IReadOnlyList<Contribution>>? othersAfter = skill is null || hero.PlayerIndex <= 0 ? null
+            : s => [.. contributions.All.SelectMany(c => c.ContributionsOf(hero.PlayerIndex, s))];
+        var p = rules.Previews.Preview(sheet, worn, others,
+                                       new SheetChange { Staged = staged, Equip = missing ? null : item, Unequip = unequip, Skill = skill },
+                                       othersAfter);
         string refusal = missing ? InventoryRefusals.NoItem : p.Refusal ?? "";
 
         var (beforeRange, afterRange) = Ranges(hero, p, worn, item);
@@ -141,7 +172,27 @@ public sealed class OwnerSheetPreviews(
             After = Rows(refusal.Length > 0 ? p.Before : p.After, refusal.Length > 0 ? beforeRange : afterRange),
             StatsBefore = Totals(p.Before),
             StatsAfter = Totals(refusal.Length > 0 ? p.Before : p.After),
+            SkillBefore = skill is null ? [] : SkillRows(sheet, p.Before, skill, 0),
+            SkillAfter = skill is null ? [] : SkillRows(sheet, p.Before, skill, 1),
         };
+    }
+
+    /// <summary>
+    /// A skill's own rows (<see cref="PreviewRows.SkillMana"/>) at the hero's real rank plus
+    /// <paramref name="more"/>, never past its max rank: the rules' numbers for that rank, read
+    /// with the hero's stats now (a rank's numbers do not move with the rank's own passives).
+    /// </summary>
+    private short[] SkillRows(HeroSheet sheet, HeroStats stats, string skill, int more)
+    {
+        var def = rules.Skills.Skill(skill);
+        int rank = Math.Min(SkillRules.RealRank(sheet, skill) + more, def.MaxRank);
+        var n = rules.Skills.NumbersAt(sheet, stats, skill, rank);
+        var rows = new List<short>
+        {
+            SheetNumbers.Short(n.ManaCost * 10), SheetNumbers.Short(n.Cooldown * 10), SheetNumbers.Short(n.Damage * 10),
+        };
+        rows.AddRange(n.Stats.Select(v => SheetNumbers.Short(v * 10)));
+        return [.. rows.Take(PreviewRows.MaxSkillRows)];
     }
 
     /// <summary>The damage range before and after: the slot's weapons for a weapon equipped, else the weapon in hand's.</summary>

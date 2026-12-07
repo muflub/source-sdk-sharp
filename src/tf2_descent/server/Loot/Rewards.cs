@@ -9,6 +9,7 @@ using TF2.Descent.Rules.Loot;
 using TF2.Descent.Server.Hero;
 using TF2.Descent.Server.Items;
 using TF2.Descent.Server.Level;
+using TF2.Descent.Shared;
 
 namespace TF2.Descent.Server.Loot;
 
@@ -54,6 +55,7 @@ public sealed record LootReward(uint Sequence, IReadOnlyList<LootMember> Members
 /// never thrown.</item>
 /// </list>
 /// </summary>
+[HotReload(HotReload.Transient, "the hosted instance, read again at the next ask")]
 [SideService(Side.Server)]
 public sealed class LootRewards(TF2DescentRules rules, ILevelData level, ILootParty party, IItemLedger ledger, ILootGround ground,
                                 LootFloor floor, ILog log)

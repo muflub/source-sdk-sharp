@@ -42,6 +42,7 @@ public abstract class InactiveHint : IDescentHintTip
 }
 
 /// <summary>The item the inspect modal shows, by the owner screen's key (<see cref="StashKeys.ItemAt"/>), and which view; -1: closed.</summary>
+[HotReload(HotReload.Transient, "the screen's own state, built again from the caches as it draws; a reload closes nothing the core's windows keep")]
 [SideService(Side.Client)]
 public sealed class InspectSubject
 {
@@ -54,11 +55,12 @@ public sealed class InspectSubject
 /// The inspect modal (<see cref="IDescentInspect"/>): the item a slot's inspect button opened,
 /// while it is still where it was; the weapon view is the engine's turning view of its model
 /// (<see cref="IItemModelView"/>, Has false until a frame of it is drawn, and for an item with
-/// no model). The mounted view (the weapon on the hero) is not drawn: it stays waiting.
+/// no model). The mounted view is the hero with the item in his hand, or on him in its slot
+/// (<see cref="IMountedViews"/>).
 /// </summary>
 [SideService(Side.Client, As = [typeof(IDescentInspect)])]
 public sealed class InspectSource(InspectSubject subject, IItemViews items, ItemViewNames names, IItemModelView views,
-                                  IHeroStates heroes, IPlayerNames players) : IDescentInspect
+                                  IHeroStates heroes, IPlayerNames players, IMountedViews mounted) : IDescentInspect
 {
     private OwnerItemView? Subject => subject.Key == int.MinValue ? null : StashKeys.ItemAt(items, subject.Key);
 
@@ -72,9 +74,10 @@ public sealed class InspectSource(InspectSubject subject, IItemViews items, Item
 
     public int WeaponTexture => Subject is { } s ? views.Show(s.Base) : 0;
 
-    public bool HasMountedSurface => false;
+    public bool HasMountedSurface => MountedTexture != 0;
 
-    public int MountedTexture => 0;
+    /// <summary>The hero holding the item (a weapon in his hand, a worn item on him in its slot), square as the modal's plate is.</summary>
+    public int MountedTexture => Subject is { } s ? mounted.Show(s.Base) : 0;
 
     public string CharacterName => heroes.Local() is { } h && players.TryGet(h.PlayerIndex, out var info) ? info.Name : "";
 }

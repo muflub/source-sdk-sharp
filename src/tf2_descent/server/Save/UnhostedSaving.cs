@@ -6,6 +6,7 @@ using SourceSharp.Server;
 using TF2.Descent.Rules.Hero;
 using TF2.Descent.Server.Hero;
 using TF2.Descent.Server.Items;
+using TF2.Descent.Shared;
 
 namespace TF2.Descent.Server.Save;
 
@@ -18,6 +19,7 @@ namespace TF2.Descent.Server.Save;
 /// A player whose save could not be read is told so <see cref="NoticeDelay"/> seconds after his
 /// client becomes active, once his HUD is up. Hosted it does nothing: the host is the record.
 /// </summary>
+[HotReload(HotReload.Rebuilt, "a carried player is held for the save again (OnClientCarried)")]
 [SideService(Side.Server)]
 public sealed class UnhostedSaving(HostService host, HeroSaveFiles files, HeroSheets sheets, InMemoryItemLedger ledger,
                                    IConnectedClients clients, IEnginePlayers players, IBotPlayers bots, ClientMessages messages, ILog log)
@@ -74,6 +76,19 @@ public sealed class UnhostedSaving(HostService host, HeroSaveFiles files, HeroSh
         // His sheet now (unhosted, the save's or a new one): what a level's end saves if it is the last seen.
         _held[entIndex] = (key, sheets.Of(entIndex));
         _noticeIn[entIndex] = NoticeDelay;
+    }
+
+    /// <summary>
+    /// A hot reload carried the player (plan_descent_logic L35): he is held for the save as he was
+    /// when his client became active, so a change after the reload is saved, and so is his
+    /// disconnect, the level's end and the shutdown. Nothing is told him again.
+    /// </summary>
+    public void OnClientCarried(int entIndex)
+    {
+        if (!On || bots.IsBot(players.GetHandle(entIndex)) || HeroKeys.Unhosted(clients, entIndex) is not { } key)
+            return;
+        _held[entIndex] = (key, sheets.Of(entIndex));
+        _sheetRevision = sheets.Revision;
     }
 
     public void OnItemsChanged(ItemsChanged change)

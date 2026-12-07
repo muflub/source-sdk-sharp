@@ -62,6 +62,7 @@ public interface IFurnitureNear
 /// place (<see cref="IEngineHud.LocalPlayerOrigin"/>). Forgotten when the
 /// level ends: the entities go with it, and the service outlives a level.
 /// </summary>
+[HotReload(HotReload.Transient, "re-read from the entities and the caches every frame")]
 [SideService(Side.Client, As = [typeof(IFurnitureNear)])]
 public sealed class FurnitureNear(IEngineHud hud) : IFurnitureNear, IClientLevelHook, IOrderedHook
 {

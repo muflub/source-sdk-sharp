@@ -5,6 +5,7 @@ using SourceSharp.Shared;
 
 using TF2.Descent.Client.Belt;
 using TF2.Descent.Client.Content;
+using TF2.Descent.Client.Items;
 using TF2.Descent.Client.Party;
 using TF2.Descent.Client.Skills;
 using TF2.Descent.Shared;
@@ -67,6 +68,7 @@ public sealed class XpSource(IHeroStates heroes) : IDescentXp
 /// forgets it: a level-up seen on one level never flourishes again on the next, and the
 /// net state's level arriving on a join or an arrival is never one.
 /// </summary>
+[HotReload(HotReload.Transient, "the screen's own state, built again from the caches as it draws; a reload closes nothing the core's windows keep")]
 [SideService(Side.Client, As = [typeof(IDescentLevelUp)])]
 public sealed class LevelUpSource(IGameClock clock) : IDescentLevelUp, ILevelUpHook, IClientLevelHook, IOrderedHook
 {
@@ -99,6 +101,7 @@ public sealed class LevelUpSource(IGameClock clock) : IDescentLevelUp, ILevelUpH
 /// level-up hint names them. Read at most once a second of the game clock (the HUD asks every
 /// frame, and a lookup crosses to the engine and makes a string); a rebind shows within it.
 /// </summary>
+[HotReload(HotReload.Transient, "the screen's own state, built again from the caches as it draws; a reload closes nothing the core's windows keep")]
 [SideService(Side.Client, As = [typeof(IDescentHeroKeys)])]
 public sealed class HeroKeysSource(IEngineHud hud, IGameClock clock) : IDescentHeroKeys
 {
@@ -153,6 +156,7 @@ public sealed class HeroKeysSource(IEngineHud hud, IGameClock clock) : IDescentH
 /// is not listed. The list is read once each time the count is asked, so a
 /// frame's rows agree with its count.
 /// </summary>
+[HotReload(HotReload.Transient, "the screen's own state, built again from the caches as it draws; a reload closes nothing the core's windows keep")]
 [SideService(Side.Client, As = [typeof(IDescentParty)])]
 public sealed class PartySource(IHeroStates heroes, IEngineHud hud, IPlayerNames names,
                                 IClientStandalones standalones, IEngineEntities entities, IPartyState party) : IDescentParty
@@ -316,16 +320,18 @@ public sealed class CastBarSource(SkillBarState bar, ISkillChargeLengths lengths
 
 /// <summary>
 /// The potion belt (<see cref="IDescentBelt"/>) from the belt the server sends
-/// its owner (HE8): each slot's potion name and count, and the shared
+/// its owner (HE8): each slot's potion name, picture and count, and the shared
 /// cooldown, ready once the client's tick reaches the tick the server said it
 /// ends. Before a belt arrives it is four empty slots, ready.
 /// </summary>
 [SideService(Side.Client, As = [typeof(IDescentBelt)])]
-public sealed class BeltSource(IBeltState belt, IClientTicks ticks) : IDescentBelt
+public sealed class BeltSource(IBeltState belt, IClientTicks ticks, ItemIcons icons) : IDescentBelt
 {
     public int SlotCount => belt.SlotCount;
 
     public string SlotName(int i) => belt.NameOf(i);
+
+    public string SlotIcon(int i) => belt.BaseOf(i) is { Length: > 0 } potion ? icons.Of(potion) : "";
 
     public int SlotCountOf(int i) => belt.CountOf(i);
 

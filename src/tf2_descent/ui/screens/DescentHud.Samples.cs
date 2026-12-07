@@ -27,6 +27,7 @@ public static class DescentHudSamples
         s.Add<IDescentSkillSlots>(skills ?? new FakeSkillSlots());
         s.Add<IDescentLevelUp>(levelUp ?? new FakeLevelUp());
         s.Add<IDescentHeroKeys>(keys ?? new FakeHeroKeys());
+        SampleArt.Seed(s);
         return s.Create<DescentHud>();
     }
 
@@ -129,10 +130,12 @@ public sealed class FakeBelt : IDescentBelt
 {
     public string[] Names { get; init; } = ["Healing Buff", "Healing Buff", "Vitality", ""];
     public int[] Counts { get; init; } = [4, 2, 1, 0];
+    public string[] Icons { get; init; } = [SampleArt.Sandvich, SampleArt.Sandvich, SampleArt.Bonk, ""];
     public bool SlotReady { get; init; } = true;
     public bool Ready { get; init; } = true;
     public int SlotCount => 4;
     public string SlotName(int i) => Names[i];
+    public string SlotIcon(int i) => Icons[i];
     public int SlotCountOf(int i) => Counts[i];
 }
 

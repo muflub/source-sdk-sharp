@@ -4,6 +4,7 @@ using SourceSharp.Client.Interop;
 using TF2.Descent.Client.Content;
 using TF2.Shared;
 using TF2.Shared.Econ;
+using TF2.Descent.Shared;
 
 namespace TF2.Descent.Client.Ui;
 
@@ -18,6 +19,7 @@ public interface IItemModels
 /// an items_game name): the item's world model, else its player model for the hero's class, else
 /// its base player model (stock's <c>CTFWeaponBase::GetWorldModel</c> order). Asked once a base.
 /// </summary>
+[HotReload(HotReload.Transient, "a constant table or a cache filled again on first ask")]
 [SideService(Side.Client, As = [typeof(IItemModels)])]
 public sealed class SchemaItemModels(ItemSchema schema, DescentCatalog catalog, IHeroStates heroes) : IItemModels
 {
@@ -48,6 +50,7 @@ public sealed class SchemaItemModels(ItemSchema schema, DescentCatalog catalog, 
 /// seen when it was first asked). A frame nobody asks draws nothing; a second ask in a frame
 /// queues nothing more.
 /// </summary>
+[HotReload(HotReload.Transient, "the screen's own state, built again from the caches as it draws; a reload closes nothing the core's windows keep")]
 [SideService(Side.Client, As = [typeof(IItemModelView)])]
 public sealed class ItemModelView(IItemModels models, IItemViewTargets items, IViewTargets targets, IGameClock clock, ILog log)
     : IItemModelView

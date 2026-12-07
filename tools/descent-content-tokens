@@ -7,6 +7,7 @@ game/mod_tf2_descent/resource/tf2_descent_english.txt. They are written from
 the tables, never by hand:
 
     #Descent_SkillName_<skill id>   the skill's "name"     (skills.json)
+    #Descent_SkillDesc_<skill id>   the skill's "description" (skills.json)
     #Descent_SkillTab_<tab id>      the tab's "name"       (skill_tabs.json)
     #Descent_SpellName_<spell id>   the spell's "name"     (spells.json)
     #Descent_SpellDesc_<spell id>   the spell's "description" (spells.json)
@@ -43,6 +44,7 @@ def rows():
         out.append((f"Descent_SkillTab_{tab['id']}", tab["name"]))
     for skill in load("skills"):
         out.append((f"Descent_SkillName_{skill['id']}", skill["name"]))
+        out.append((f"Descent_SkillDesc_{skill['id']}", skill["description"]))
     for spell in load("spells"):
         out.append((f"Descent_SpellName_{spell['id']}", spell["name"]))
         out.append((f"Descent_SpellDesc_{spell['id']}", spell["description"]))

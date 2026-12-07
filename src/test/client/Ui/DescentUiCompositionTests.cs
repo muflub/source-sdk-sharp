@@ -63,6 +63,23 @@ public sealed class DescentUiCompositionTests
             (IViewTargets)System.Reflection.DispatchProxy.Create(typeof(IViewTargets), typeof(FakeClientEngineAdapters.DefaultAnswers)));
         services.AddInstance<IItemViewTargets>(
             (IItemViewTargets)System.Reflection.DispatchProxy.Create(typeof(IItemViewTargets), typeof(FakeClientEngineAdapters.DefaultAnswers)));
+        services.AddInstance<ICharacterViewTargets>(
+            (ICharacterViewTargets)System.Reflection.DispatchProxy.Create(typeof(ICharacterViewTargets), typeof(FakeClientEngineAdapters.DefaultAnswers)));
+        // The character view's reads (the inventory's hero): the TF2 mod's class table and player
+        // resources, the arsenal, and the model cache and names the module registers, every
+        // answer its default: no hero, no model, nothing drawn.
+        services.AddInstance(new TF2.Shared.TFClassTable(new RecordingLog(), engine));
+        services.AddInstance(new TF2.Client.Player.TFClientPlayerResources());
+        services.AddInstance<SourceSharp.Client.ILocalArsenal>(new UiHostKit.NoArsenal());
+        services.AddInstance<SourceSharp.Shared.Bones.IBoneModels>(
+            (SourceSharp.Shared.Bones.IBoneModels)System.Reflection.DispatchProxy.Create(typeof(SourceSharp.Shared.Bones.IBoneModels), typeof(FakeClientEngineAdapters.DefaultAnswers)));
+        services.AddInstance<IClientModelNames>(
+            (IClientModelNames)System.Reflection.DispatchProxy.Create(typeof(IClientModelNames), typeof(FakeClientEngineAdapters.DefaultAnswers)));
+        services.AddInstance<IStudioMemory>(
+            (IStudioMemory)System.Reflection.DispatchProxy.Create(typeof(IStudioMemory), typeof(FakeClientEngineAdapters.DefaultAnswers)));
+        // The HUD art the UI's composition registers in the game (UiComposition): here one that
+        // binds nothing, so the item cells draw their names (plan_descent_logic L31).
+        services.AddInstance<IUiTextureLibrary>(new TF2.Client.Ui.FakeTextureLibrary());
         SideServices.Register(services, Side.Client, Sources.GetTypes());
         // The client's convars, declared and published as the module's registry does for a mod.
         var convars = new ConVarRegistry(new NoEngineConVars());

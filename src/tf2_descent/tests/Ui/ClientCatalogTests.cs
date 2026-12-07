@@ -160,7 +160,7 @@ public sealed class ClientCatalogTests
         var s = Rules.InventorySettings;
 
         Assert.Equal(s.Equipment.Select(r => (r.Id, r.Accepts)), client.EquipSlots.Select(c => (c.Id, c.Accepts)));
-        Assert.Equal((s.Backpack.Columns, s.Stash.Columns, s.VendorColumns), (client.BackpackColumns, client.StashColumns, client.VendorColumns));
+        Assert.Equal((s.Backpack.Columns, s.Stash.Columns), (client.BackpackColumns, client.StashColumns));
     }
 
     [Fact]

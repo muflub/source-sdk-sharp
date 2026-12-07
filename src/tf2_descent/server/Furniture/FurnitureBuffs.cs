@@ -5,6 +5,7 @@ using TF2.Descent.Rules.Furniture;
 using TF2.Descent.Rules.Hero;
 using TF2.Descent.Server.Hero;
 using TF2.Descent.Server.Mode;
+using TF2.Descent.Shared;
 
 namespace TF2.Descent.Server.Furniture;
 
@@ -14,6 +15,7 @@ namespace TF2.Descent.Server.Furniture;
 /// effect joins at its use and every one ends when the level does
 /// (<see cref="ShrineRules.LeaveLevel"/>).
 /// </summary>
+[HotReload(HotReload.Transient, "a shrine's buff ends at the reload: the TF conditions it set run out on their own")]
 [SideService(Side.Server)]
 public sealed class FurnitureBuffs
 {
@@ -58,6 +60,7 @@ public sealed class FurnitureContributions(FurnitureBuffs buffs, IFurnitureHeroe
 /// for what is not a player, so <see cref="FurnitureBlastRule"/> refuses a
 /// hero inside it (his hit is the rules' own, dealt after it).
 /// </summary>
+[HotReload(HotReload.Transient, "a blast's re-entry guard, zero between frames")]
 [SideService(Side.Server)]
 public sealed class FurnitureBlastScope
 {

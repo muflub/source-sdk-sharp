@@ -18,6 +18,7 @@ namespace TF2.Descent.Server;
 /// loading this level: a single broadcast then reaches nobody.
 /// </para>
 /// </summary>
+[HotReload(HotReload.Transient, "the next level's announcement, made again at the next level ready")]
 [SideService(Side.Server)]
 public sealed class LevelPrefetch(ClientMessages messages, ILog log)
     : IHostCommandHook, IOrderedHook, IClientLifecycle, IGameLifecycle

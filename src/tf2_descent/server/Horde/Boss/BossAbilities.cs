@@ -9,6 +9,7 @@ using TF2.Descent.Ai.Roster;
 using TF2.Descent.Rules.Bosses;
 using TF2.Descent.Rules.Robots;
 using TF2.Descent.Server.Horde.Attacks;
+using TF2.Descent.Shared;
 
 namespace TF2.Descent.Server.Horde.Boss;
 
@@ -49,6 +50,7 @@ public enum BossRefusal
 /// <c>roofDamage</c> as a blast, MvM's bomb sound over it.</item>
 /// </list>
 /// </summary>
+[HotReload(HotReload.Transient, "a boss ability in flight is dropped; the next is rolled again")]
 [SideService(Side.Server)]
 public sealed class BossAbilities(IHordeRules rules, IBossWorld world, IBossAdds adds, IHordeHeroes heroes, BossEncounter encounter, ArenaStage stage, ILog log)
     : IRobotAbility, IHordeTicker, IOrderedHook

@@ -7,6 +7,7 @@ using TF2.Descent.Ai.Motion;
 using TF2.Descent.Ai.Roster;
 using TF2.Descent.Server.Hero;
 using TF2.Descent.Server.Horde.Motion;
+using TF2.Descent.Shared;
 
 namespace TF2.Descent.Server.Horde.Doors;
 
@@ -44,6 +45,7 @@ public readonly record struct DoorShoveState(int RobotsBlocked, long BlockedTick
 /// melee intent is a shove" is carried out here, so a robot of any family clears a doorway.
 /// The heroes are gathered each tick (a few origin reads).
 /// </summary>
+[HotReload(HotReload.Transient, "the doors' shove state, read again from the level at the next tick")]
 [SideService(Side.Server)]
 public sealed class DoorShove(IRobotMotionReports reports, IHordeHeroes heroes, IEngineEntities entities, IHeroShoveTraits traits, IHordeRules rules)
 {

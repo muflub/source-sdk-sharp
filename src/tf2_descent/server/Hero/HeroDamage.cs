@@ -9,6 +9,7 @@ using TF2.Descent.Rules.Content;
 using TF2.Descent.Rules.Hero;
 using TF2.Descent.Server.Mode;
 using TF2.Shared.Combat;
+using TF2.Descent.Shared;
 
 namespace TF2.Descent.Server.Hero;
 
@@ -89,6 +90,7 @@ public sealed class HeroHitKinds(TF2DescentRules rules)
 /// weapon held when it ticks. Skill ("action") damage is not scaled here.
 /// </para>
 /// </summary>
+[HotReload(HotReload.Transient, "a constant table or a cache filled again on first ask")]
 [SideService(Side.Server)]
 public sealed class HeroDamage(IDescentModeState mode, Heroes heroes, IEngineEntities entities, IHeroWeapons weapons,
                                HeroHitKinds hitKinds, IAttackerLevel levels, TF2DescentRules rules,

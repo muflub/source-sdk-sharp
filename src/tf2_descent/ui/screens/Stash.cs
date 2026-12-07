@@ -77,6 +77,10 @@ public sealed class Stash : UiScreen, IUiWindowed
         // backpack cell reports [0, bpSpan), a stash cell [bpSpan, …).
         _useBackpack = DepositFromBackpack;
         _useStash = WithdrawFromStash;
+        _dropSizeBackpack = (kind, key) => kind == DragStash && Find(_stash, key) is { } it ? new GridDropSize(it.Width, it.Height, true, it.Item) : default;
+        _dropSizeStash = (kind, key) => kind == DragBackpack && Find(_backpack, key) is { } it ? new GridDropSize(it.Width, it.Height, true, it.Item) : default;
+        _dropBackpack = DropOnBackpack;
+        _dropStash = DropOnStash;
         _hoverBackpack = cell => { _lastHoverSide = 0; _actions.Hover(cell); };
         _hoverStash = cell => { _lastHoverSide = 1; _actions.Hover(BpSpan + cell); };
         // The slot's button hands the interface its own grid's cell; each
@@ -96,6 +100,39 @@ public sealed class Stash : UiScreen, IUiWindowed
     }
 
     public ItemGrid Grid { get; }
+
+    /// <summary>The drags' kinds: an item of the backpack's locker, an item of the stash's.</summary>
+    public const int DragBackpack = 1, DragStash = 2;
+
+    private readonly Func<int, int, GridDropSize> _dropSizeBackpack;
+    private readonly Func<int, int, GridDropSize> _dropSizeStash;
+    private readonly Action<int, int, int> _dropBackpack;
+    private readonly Action<int, int, int> _dropStash;
+
+    /// <summary>The item keyed <paramref name="key"/> in a locker; null for none.</summary>
+    private static DescentGridItem? Find(IDescentItemGridSource source, int key)
+    {
+        for (int i = 0; i < source.ItemCount; i++)
+            if (source.Item(i).Key == key)
+                return source.Item(i);
+        return null;
+    }
+
+    /// <summary>A drag dropped on the backpack's locker: a backpack item moved there, a stash item withdrawn (the server puts it at the first fit).</summary>
+    public void DropOnBackpack(int kind, int key, int cell)
+    {
+        if (kind == DragBackpack && key != cell)
+            _actions.Move(key, cell);
+        else if (kind == DragStash)
+            WithdrawFromStash(key);
+    }
+
+    /// <summary>A drag dropped on the stash's locker: a backpack item deposited (the server puts it at the first fit; the stash has no moves of its own).</summary>
+    public void DropOnStash(int kind, int key, int cell)
+    {
+        if (kind == DragBackpack)
+            DepositFromBackpack(key);
+    }
 
     public override string Name => "stash";
 
@@ -159,10 +196,14 @@ public sealed class Stash : UiScreen, IUiWindowed
             if (!ui.Narrow && _status is { } st)
                 ui.Sub("status", _statusLine, new TownStatusProps(st.StatusToken, st.StatusData, st.StatusError));
 
-            if (_hover is { Hovering: true } && _tooltip is not null)
+            if (!ui.Dragging && _hover is { Hovering: true } && _tooltip is not null)   // none while a drag is in flight
             {
-                using (ui.Overlay("tip").AnchorTo(_lastHoverSide == 0 ? _bpAnchor : _spAnchor,
-                           UiAnchor.BottomRight, UiAnchor.TopRight).Inset(Space.None, Space.XS))
+                // At the pointer (the user's ruling of 2026-12-06); with none, hung from
+                // the item under it when one is, else from the side last hovered.
+                var (target, at, self) = Grid.TryHovered(ref ui, out var item)
+                    ? (item, UiAnchor.BottomRight, UiAnchor.TopLeft)
+                    : (_lastHoverSide == 0 ? _bpAnchor : _spAnchor, UiAnchor.BottomRight, UiAnchor.TopRight);
+                using (ui.Overlay("tip").AnchorToPointer(target, at, self).Inset(Space.None, Space.XS))
                     ui.Sub("itemtip", _tooltip);
             }
 
@@ -211,7 +252,11 @@ public sealed class Stash : UiScreen, IUiWindowed
                 using (ui.Scroll(which == 0 ? "bp-scroll" : "sp-scroll", Space.None)
                          .Width(Size.Du(gridDu + (float)Space.M))
                          .Height(ui.Narrow ? Size.Du(6 * (CellDu + ItemGrid.GapDu)) : Size.Fill))
-                    gridBox = ui.Sub(which, Grid, new ItemGridProps(source, onHover, onUse, sideInspect, CellDu: CellDu));
+                    gridBox = ui.Sub(which, Grid, new ItemGridProps(source, onHover, onUse, sideInspect, CellDu: CellDu,
+                                                                    DragKind: which == 0 ? DragBackpack : DragStash,
+                                                                    DropSize: which == 0 ? _dropSizeBackpack : _dropSizeStash,
+                                                                    OnDrop: which == 0 ? _dropBackpack : _dropStash,
+                                                                    MoveByDrag: which == 0));
                 if (which == 0) _bpAnchor = gridBox; else _spAnchor = gridBox;
             }
         }

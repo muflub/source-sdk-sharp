@@ -15,7 +15,7 @@ public static class StashSamples
     public static DescentItemView Item(string name, DescentRarity rarity = DescentRarity.Stock,
                                        int level = 0, bool identified = true, int dur = 0, int durMax = 0,
                                        bool broken = false)
-        => new(name, rarity, level, identified, dur, durMax, identified ? 2 : 0, false, broken, false, false);
+        => new(name, rarity, level, identified, dur, durMax, identified ? 2 : 0, false, broken, false, false, SampleArt.Of(name));
 
     public static UiScreen Build(UiSampleServices s, IDescentItemGridSource backpack, IDescentStash stash,
                                  FakeStashActions actions, MemoryWindowStore? store = null,
@@ -31,6 +31,7 @@ public static class StashSamples
         // it inactive — an inactive tooltip draws nothing, which is the
         // pointer-less state.
         s.Add<IDescentItemHover>(hover ??= new FakeInvHover());
+        SampleArt.Seed(s);
         return s.Create<Stash>();
     }
 

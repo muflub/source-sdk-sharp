@@ -5,6 +5,7 @@ using TF2.Descent.Rules;
 using TF2.Descent.Rules.Hero;
 using TF2.Descent.Rules.Inventory;
 using TF2.Descent.Rules.Items;
+using TF2.Descent.Shared;
 
 namespace TF2.Descent.Server.Items;
 
@@ -21,6 +22,7 @@ namespace TF2.Descent.Server.Items;
 /// <c>MintDrops</c>. Operations the host has no call for are refused with
 /// <see cref="LedgerRefusals.HostUnsupported"/>, after the rules have had their say.</para>
 /// </summary>
+[HotReload(HotReload.Carried, "the hosted ledger in play", By = typeof(TF2.Descent.Server.Items.ItemLedger))]
 [SideService(Side.Server)]
 public sealed class HostedItemLedger(IGameRules rules, IHooks<IItemLedgerHook> hooks, IHostItems host, ILog log)
     : ItemLedgerBase(rules as TF2DescentRules ?? throw new ArgumentException("the hosted ledger needs TF2.Descent's own rules", nameof(rules)), hooks)
@@ -30,6 +32,36 @@ public sealed class HostedItemLedger(IGameRules rules, IHooks<IItemLedgerHook> h
     private readonly Dictionary<long, string> _soldTo = new();
 
     public override LedgerKind Kind => LedgerKind.Hosted;
+
+    /// <summary>A hot reload (plan_descent_logic L35): which host item each id names, and who each sold item went from.</summary>
+    protected override void SaveMore(ISaveWriter writer)
+    {
+        foreach (var (hostId, id) in _ids)
+            writer.AddRow().Set("kind", "hostId").Set("host", hostId).Set("id", ItemRows.Text(id));
+        foreach (var (id, hero) in _soldTo)
+            writer.AddRow().Set("kind", "soldTo").Set("id", ItemRows.Text(id)).Set("hero", hero);
+    }
+
+    protected override void LoadMore(ISaveReader reader)
+    {
+        _ids.Clear();
+        _hostIds.Clear();
+        _soldTo.Clear();
+        foreach (var row in reader.Rows)
+        {
+            string kind = row.GetString("kind");
+            if (kind == "hostId")
+            {
+                long id = ItemRows.Long(row.GetString("id"));
+                _ids[row.GetString("host")] = id;
+                _hostIds[id] = row.GetString("host");
+            }
+            else if (kind == "soldTo")
+            {
+                _soldTo[ItemRows.Long(row.GetString("id"))] = row.GetString("hero");
+            }
+        }
+    }
 
     /// <summary>The ledger's id for a host item, made the first time it is seen.</summary>
     public long IdOf(string hostId)

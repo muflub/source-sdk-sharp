@@ -8,6 +8,7 @@ using TF2.Descent.Rules.Items;
 using TF2.Descent.Server.Items;
 using TF2.Server.Player;
 using TF2.Shared;
+using TF2.Descent.Shared;
 
 namespace TF2.Descent.Server.Hero;
 
@@ -87,6 +88,7 @@ public readonly record struct BeltDrink(bool Ok, string? Refusal, string? Potion
 /// </list>
 /// Hosted, the host has no drink call: the ledger refuses, and nothing is restored.
 /// </summary>
+[HotReload(HotReload.Carried, "each hero's cooldown", By = typeof(TF2.Descent.Server.Hero.BeltSync))]
 [SideService(Side.Server)]
 public sealed class HeroBelt(TF2DescentRules rules, Heroes heroes, HeroKeys keys, IItemLedger ledger, IBeltWorld world,
                              ClientMessages messages, ILog log)
@@ -177,6 +179,12 @@ public sealed class HeroBelt(TF2DescentRules rules, Heroes heroes, HeroKeys keys
         _cooldowns.Remove(playerIndex);
         _changed.Remove(playerIndex);
     }
+
+    /// <summary>Each hero's cooldown as it stands: what a hot reload carries (plan_descent_logic L35; the tick count goes on across one).</summary>
+    public IEnumerable<(int Player, int Ready, int Length)> Cooldowns => _cooldowns.Select(c => (c.Key, c.Value.Ready, c.Value.Length));
+
+    /// <summary>A hot reload carried a hero's cooldown.</summary>
+    public void Carried(int playerIndex, int ready, int length) => _cooldowns[playerIndex] = (ready, length);
 
     /// <summary>A level change: every cooldown ends (the tick count starts again).</summary>
     public void ForgetAll()

@@ -396,7 +396,7 @@ public interface IItemLedger
     /// </summary>
     Task<VendorAnswer> Stock(string hero, string vendor, long restock = 0);
 
-    Task<LedgerResult> Buy(string hero, string vendor, long stockId);
+    Task<LedgerResult> Buy(string hero, string vendor, long stockId, int at = -1);
 
     /// <summary>Sells a backpack item at its sell price, moved by the seller's price stats; the vendor keeps it for buy-back at that price.</summary>
     Task<LedgerResult> Sell(string hero, string vendor, int slot);

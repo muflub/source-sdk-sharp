@@ -292,7 +292,7 @@ public sealed class HeroSourcesTests
     // The inventory
     //-------------------------------------------------------------------------
 
-    private static Src.ItemViewNames Names2 => new(Content);
+    private static Src.ItemViewNames Names2 => new(Content, ItemIconFixtures.Icons(Content));
 
     [Fact]
     public void The_doll_has_the_nine_equipment_slots_each_earned_holding_what_is_equipped()
@@ -382,9 +382,32 @@ public sealed class HeroSourcesTests
         pointer.Report(0);
 
         Assert.Equal(2, hover.AffixLineCount);
-        Assert.Equal(new DescentAffixLine("Heavy", 8), hover.AffixLine(0));
-        Assert.Equal(new DescentAffixLine("of Aim", 6), hover.AffixLine(1));
+        Assert.Equal(new DescentAffixLine("Heavy", 8, "#Descent_AffixStat_mult_dmg", "+8%"), hover.AffixLine(0));
+        Assert.Equal(new DescentAffixLine("of Aim", 6, "#Descent_AffixStat_aim", "+6"), hover.AffixLine(1));
     }
+
+    [Fact]
+    public void An_affix_line_names_its_stat_and_shows_its_value_signed_with_a_percent_where_the_stat_is_one()
+    {
+        var names = Names2;
+
+        Assert.Equal(("#Descent_AffixStat_mult_reload_time", "+14%", false), Parts(names.Line(Affix("of_reloading"), 0.86f)));   // stock: "14% faster reload time"
+        Assert.Equal(("#Descent_AffixStat_mult_postfiredelay", "+10%", false), Parts(names.Line(Affix("rapid"), 0.9f)));        // stock: "+10% faster firing speed"
+        Assert.Equal(("#Descent_AffixStat_mult_spread_scale", "+30%", false), Parts(names.Line(Affix("precise"), 0.7f)));      // stock: "30% more accurate"
+        Assert.Equal(("#Descent_AffixStat_life_leech_pct", "+2%", false), Parts(names.Line(Affix("vampiric"), 1.8f)));
+        Assert.Equal(("#Descent_AffixStat_armour", "+12", false), Parts(names.Line(Affix("sturdy"), 12f)));
+    }
+
+    [Fact]
+    public void A_curse_line_says_it_is_a_curse_and_a_flag_shows_no_value()
+    {
+        var names = Names2;
+
+        Assert.Equal(("#Descent_AffixStat_resist_fire_pct", "-20%", true), Parts(names.Line(Affix("flammable"), -20f)));
+        Assert.Equal(("#Descent_AffixStat_indestructible", "", false), Parts(names.Line(Affix("of_permanence"), 1f)));
+    }
+
+    private static (string Stat, string Shown, bool Cursed) Parts(DescentAffixLine line) => (line.StatToken, line.Shown, line.Cursed);
 
     [Fact]
     public void A_broken_item_reads_broken_and_an_unusable_one_inactive()
@@ -634,37 +657,14 @@ public sealed class HeroSourcesTests
     }
 
     [Fact]
-    public void A_cards_hint_reads_its_rank_and_why_the_next_rank_cannot_be_bought()
-    {
-        var ranks = new Ranks();
-        ranks.Of[Skill("salvo")] = (0, SkillWhy.BelowLevel, 6);
-        var pointer = new Src.SkillPointer(new Clock());
-        var hover = new Src.SkillHoverSource(pointer, ranks, Content);
-
-        pointer.Report(Skill("salvo"));
-
-        Assert.Equal(("#Descent_SkillName_salvo", "0 / 5"), (hover.TitleToken, hover.SubtitleData));
-        var lines = Enumerable.Range(0, hover.LineCount).Select(i => (hover.LineToken(i), hover.LineGood(i))).ToList();
-        Assert.Contains(("#Descent_SkillWhy_BelowLevel", "6"), lines);
-        Assert.Contains(("#Descent_Hint_Cooldown", "6 s"), lines);
-    }
-
-    [Fact]
-    public void The_hint_part_reads_whichever_subject_the_pointer_is_on()
+    public void The_hint_part_reads_the_sheets_row_under_the_pointer()
     {
         var w = SheetWindow(Hero());
-        var pointer = new Src.SkillPointer(w.Clock);
-        var skillHover = new Src.SkillHoverSource(pointer, new Ranks(), Content);
-        var town = new client::TF2.Descent.Client.Town.TownCache(Content);
-        var vendorHover = new Src.VendorHoverSource(new Src.WarePointer(w.Clock), town, w.Items, new Src.ItemViewNames(Content), Content);
-        var tip = new Src.HintTipSource(w.Hover, skillHover, vendorHover);
+        var tip = new Src.HintTipSource(w.Hover);
         Assert.False(tip.Active);
 
-        pointer.Report(Skill("salvo"));
-        Assert.Equal("#Descent_SkillName_salvo", tip.TitleToken);
-
-        w.Clock.Now += 1f;
         w.Actions.Hover(Attr("aim"), -1);
+
         Assert.Equal("#Descent_Attr_Aim", tip.TitleToken);
     }
 }

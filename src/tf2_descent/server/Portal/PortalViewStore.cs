@@ -1,6 +1,7 @@
 using System.Buffers.Binary;
 
 using SourceSharp.Abi;
+using TF2.Descent.Shared;
 
 namespace TF2.Descent.Server.Portal;
 
@@ -21,6 +22,7 @@ public interface IPortalViewStore
 /// count, a little-endian u16), so a reader never finds a head whose parts are not all written.
 /// Unhosted, the same contract over this process's memory: the level change keeps the process.
 /// </summary>
+[HotReload(HotReload.Transient, "the portals' pictures are captured again")]
 [SideService(Side.Server, As = [typeof(IPortalViewStore)])]
 public sealed class PortalViewStore(IPortalRoute route, IHostTownStore host, ILog log) : IPortalViewStore
 {

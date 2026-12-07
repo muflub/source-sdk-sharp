@@ -101,6 +101,7 @@ public enum AttackRefusal
 /// The damage a hero takes is the attack's, through TF's damage layer and the hero's own
 /// (armour, resistance): this class hands the rules' number and nothing else.
 /// </summary>
+[HotReload(HotReload.Transient, "each robot's attack timers start again (a shot may come a cooldown early); rockets in flight finish as TF2 projectiles")]
 [SideService(Side.Server, As = [typeof(IRobotActionSink)])]
 public sealed class RobotAttacks(IHordeRules rules, IRobotAttackWorld world, IHordeHeroes heroes, IRobotMotionReports motion,
                                  IHordeClock clock, Champions.IRobotAttackShaping shaping, IHooks<IHordeTicker> tickers,

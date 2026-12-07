@@ -16,6 +16,7 @@ using OwnerItemView = client::TF2.Descent.Shared.OwnerItemView;
 using PreviewRows = client::TF2.Descent.Shared.PreviewRows;
 using SheetNumbersView = client::TF2.Descent.Shared.SheetNumbersView;
 using SheetPreviewView = client::TF2.Descent.Shared.SheetPreviewView;
+using SkillWhy = client::TF2.Descent.Shared.SkillWhy;
 using Src = client::TF2.Descent.Client.Ui;
 using TownCache = client::TF2.Descent.Client.Town.TownCache;
 using TownList = client::TF2.Descent.Shared.TownList;
@@ -268,20 +269,35 @@ public sealed class PreviewSourcesTests
     }
 
     [Fact]
-    public void An_equipped_item_shows_its_model_and_asks_no_preview()
+    public void An_equipped_item_shows_its_model_and_asks_what_taking_it_off_would_do()
     {
+        // The user's ask of 2026-12-06: a worn item shows the same stats as a carried one, the
+        // other way round ("If removed"); a loss reads red (after below before).
         var r = NewItemRig();
-        int primary = Content.EquipSlots.ToList().FindIndex(e => e.Id == "primary");
-        r.Rig.Items.Held.Add(Item(9, ItemContainer.Equipped, primary, "rocket_launcher"));
+        int hat = Content.EquipSlots.ToList().FindIndex(e => e.Id == "hat");
+        r.Rig.Items.Held.Add(Item(9, ItemContainer.Equipped, hat, "cap"));
         r.Views.Texture = 77;
-        r.Cells.Report(-1 - primary);
+        r.Cells.Report(-1 - hat);
 
         Assert.True(r.Preview.Showing);
+        Assert.True(r.Preview.Removing);
         Assert.Equal(77, r.Preview.ViewTexture);
-        Assert.Equal(Base("rocket_launcher"), r.Views.Asked.Last());
-        Assert.False(r.Preview.Waiting);
-        Assert.Equal(0, r.Preview.DeltaCount);
-        Assert.Empty(r.Rig.Lines.Sent);
+        Assert.True(r.Preview.Waiting);
+        Assert.Equal($"tf2_descent_sheet_preview 1 - equipped:{hat}", r.Rig.Lines.Sent.Single());
+
+        r.Rig.Cache.OnSheetPreview(Answer(1, "", (Row(PreviewRows.Armour), 4)));
+
+        Assert.Equal(new DescentStatDelta("#Descent_Sheet_Armour", "10", "4", false), Assert.Single(Enumerable.Range(0, r.Preview.DeltaCount).Select(r.Preview.Delta)));
+    }
+
+    [Fact]
+    public void A_carried_item_is_no_removal()
+    {
+        var r = NewItemRig();
+        r.Rig.Items.Held.Add(Item(5, ItemContainer.Backpack, 3, "cap"));
+        r.Cells.Report(3);
+
+        Assert.False(r.Preview.Removing);
     }
 
     [Fact]
@@ -449,5 +465,82 @@ public sealed class PreviewSourcesTests
         Assert.Contains(("#Descent_Stat_damage_bullet_pct", "+1", false), lines);
         Assert.Contains(("#Descent_Stat_spread_pct", "-0.3", true), lines);
         Assert.Empty(s.Rig.Lines.Sent);
+    }
+
+    //-------------------------------------------------------------------------
+    // The skill tooltip (the user's ask of 2026-12-06)
+    //-------------------------------------------------------------------------
+
+    private sealed class SkillRanks : client::TF2.Descent.Client.Items.IHeroSkillRanks
+    {
+        public int Rank { get; set; }
+        public SkillWhy Why { get; set; } = SkillWhy.NoPoints;
+        public bool Known => true;
+        public int RankOf(int skill) => Rank;
+        public SkillWhy WhyOf(int skill) => Why;
+        public int NextLevelOf(int skill) => 6;
+        public bool PrerequisitesMetOf(int skill) => true;
+    }
+
+    private static int SkillIndex(string id) => Content.Skills.ToList().FindIndex(s => s.Id == id);
+
+    private static (Src.SkillHoverSource Hover, Rig Rig, Src.SkillPointer Pointer) SkillRig(int rank = 1)
+    {
+        var rig = NewRig();
+        var pointer = new Src.SkillPointer(rig.Clock);
+        return (new Src.SkillHoverSource(pointer, new SkillRanks { Rank = rank }, Content, rig.Cache), rig, pointer);
+    }
+
+    [Fact]
+    public void A_skill_under_the_pointer_asks_its_next_rank_and_names_what_it_does()
+    {
+        var (hover, rig, pointer) = SkillRig();
+        pointer.Report(SkillIndex("marksmanship"));
+
+        Assert.Equal(("#Descent_SkillName_marksmanship", "1 / 5", "#Descent_SkillDesc_marksmanship"),
+                     (hover.NameToken, hover.RankData, hover.DescriptionToken));
+        Assert.Equal("#Descent_SkillWhy_NoPoints", hover.WhyToken);
+        Assert.True(hover.Waiting);
+        Assert.Equal("tf2_descent_sheet_preview 1 - skill:marksmanship", rig.Lines.Sent.Single());
+    }
+
+    [Fact]
+    public void A_skills_own_numbers_read_this_rank_and_the_next_from_the_servers_rows()
+    {
+        var (hover, rig, pointer) = SkillRig();
+        pointer.Report(SkillIndex("marksmanship"));
+        _ = hover.Waiting;
+
+        // marksmanship's stats: weapon damage, spread, projectile speed (in tenths): rank 1 and rank 2.
+        rig.Cache.OnSheetPreview(Answer(1, "", (Row(PreviewRows.DamageMin), 12)) with
+        {
+            SkillBefore = [0, 0, 0, 50, -40, 30],
+            SkillAfter = [0, 0, 0, 100, -80, 60],
+        });
+
+        var effects = Enumerable.Range(0, hover.EffectCount).Select(hover.Effect).ToList();
+        Assert.Equal(
+        [
+            new DescentStatDelta("#Descent_Stat_damage_weapon_pct", "+5", "+10", true),
+            new DescentStatDelta("#Descent_Stat_spread_pct", "-4", "-8", true),
+            new DescentStatDelta("#Descent_Stat_projectile_speed_pct", "+3", "+6", true),
+        ], effects);
+        Assert.Contains(Enumerable.Range(0, hover.DeltaCount).Select(hover.Delta), d => d.NameToken == "#Descent_Sheet_Damage");
+    }
+
+    [Fact]
+    public void An_actions_numbers_are_its_mana_cooldown_and_damage_a_dearer_cast_red()
+    {
+        var into = new List<DescentStatDelta>();
+        var missile = Content.Skills[SkillIndex("patriot_missile")];
+
+        Src.SkillHoverSource.Effects(missile, [80, 40, 610], [90, 40, 790], into);
+
+        Assert.Equal(
+        [
+            new DescentStatDelta("#Descent_Hint_Mana", "8", "9", false),
+            new DescentStatDelta("#Descent_Hint_Cooldown", "4 s", "4 s", true),
+            new DescentStatDelta("#Descent_Sheet_Damage", "61", "79", true),
+        ], into);
     }
 }

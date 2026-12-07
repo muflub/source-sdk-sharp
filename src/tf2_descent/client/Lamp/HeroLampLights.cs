@@ -77,6 +77,7 @@ public sealed record LampNumbers(float Radius, float InnerAngle, float OuterAngl
 }
 
 /// <summary>The lamp's numbers from the embedded lamp.json, read once.</summary>
+[HotReload(HotReload.Transient, "a constant table or a cache filled again on first ask")]
 [SideService(Side.Client)]
 public sealed class LampContent(DescentCatalog catalog)
 {
@@ -119,6 +120,7 @@ public interface ILampHeroes
 /// eye and look are his own view's (<see cref="ViewReadout"/>), so his lamp follows his mouse and
 /// not the server's echo of it.
 /// </summary>
+[HotReload(HotReload.Transient, "re-read from the entities and the caches every frame")]
 [SideService(Side.Client, As = [typeof(ILampHeroes)])]
 public sealed class EngineLampHeroes(IClientStandalones standalones, IEngineHud hud, IEngineEntityRender render, ViewReadout view,
                                      LampContent content) : ILampHeroes
@@ -210,6 +212,7 @@ public interface IHeroLamps
 /// take only dlights (lightcache.cpp's AddDLightsForStaticProps), and the first live try with an
 /// elight left them black. A lamp at lamp.json's brightness stays one light.</para>
 /// </summary>
+[HotReload(HotReload.Transient, "re-read from the entities and the caches every frame")]
 [SideService(Side.Client, As = [typeof(IHeroLamps)])]
 public sealed class HeroLampLights(ILampHeroes heroes, ILampLightSink sink, LampContent content)
     : IHeroLamps, IClientFrameThink, IClientLevelHook, IOrderedHook

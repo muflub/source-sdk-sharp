@@ -74,6 +74,7 @@ public sealed class EngineAutomapWorld(IEngineHud hud, IMinimapWorld view, IHero
 /// the party marks, and the hero's place. Storeys are 1-based (the map screen's chips); the hero's is
 /// the storey of the revealed room he stands in.
 /// </summary>
+[HotReload(HotReload.Transient, "the screen's own state, built again from the caches as it draws; a reload closes nothing the core's windows keep")]
 [SideService(Side.Client, As = [typeof(IDescentAutomap)])]
 public sealed class AutomapSource(IAutomapRooms rooms, IAutomapWorld world, IGameClock clock, AutomapZoomConVar zoom) : IDescentAutomap
 {

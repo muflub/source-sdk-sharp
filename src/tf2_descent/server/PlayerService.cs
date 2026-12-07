@@ -2,6 +2,7 @@ using SourceSharp.Abi;
 using SourceSharp.Host.Sdk;
 
 using TF2.Descent.Server.Hero;
+using TF2.Descent.Shared;
 
 namespace TF2.Descent.Server;
 
@@ -12,6 +13,7 @@ namespace TF2.Descent.Server;
 /// Each checkpoint, the leave's included, carries the hero's sheet as
 /// <see cref="HeroSheets"/> holds it now, with the evidence it drains.
 /// </summary>
+[HotReload(HotReload.Transient, "hosted only: the hosting link starts again with the reloaded build, and a hosted reload is out of scope (L35)")]
 [SideService(Side.Server, As = [typeof(IHopArrivals)])]
 public sealed class PlayerService(
     IHostLink link,

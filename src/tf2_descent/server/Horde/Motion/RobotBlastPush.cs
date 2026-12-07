@@ -2,6 +2,7 @@ using SourceSharp.Abi;
 using SourceSharp.Ai;
 
 using TF2.Descent.Rules.Robots;
+using TF2.Descent.Shared;
 
 namespace TF2.Descent.Server.Horde.Motion;
 
@@ -22,6 +23,7 @@ namespace TF2.Descent.Server.Horde.Motion;
 /// pushes nothing: the body goes back to the pool.
 /// </para>
 /// </summary>
+[HotReload(HotReload.Transient, "counters for the dev readout, which start again")]
 [SideService(Side.Server)]
 public sealed class RobotBlastPush(IHordeRules rules, RobotMotion motion) : IRobotHitSink, IOrderedHook
 {

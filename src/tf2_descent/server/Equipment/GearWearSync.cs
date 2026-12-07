@@ -31,10 +31,11 @@ public sealed class GearWearChannel(IUserMessageSender sender) : IGearWearChanne
 /// that arrives or a hero who spawns is sent every worn slot again; a level change forgets
 /// what was sent. Other players are never sent it.
 /// </summary>
+[HotReload(HotReload.Rebuilt, "the wear sent again on a resync")]
 [SideService(Side.Server)]
 public sealed class GearWearSync(TF2DescentRules rules, Heroes heroes, HeroKeys keys, IItemLedger ledger, IGearWearChannel channel,
                                  IEngineEntities entities)
-    : IItemLedgerHook, IFrameLifecycle, IClientLifecycle, IPlayerSpawnHook, IGameLifecycle, IOrderedHook
+    : IItemLedgerHook, IFrameLifecycle, IClientLifecycle, IPlayerSpawnHook, IGameLifecycle, IOrderedHook, TF2.Descent.Server.Reload.IClientResync
 {
     /// <summary>TF2 Descent's wear block.</summary>
     public const int Order = ModStages.First + 814;
@@ -102,6 +103,13 @@ public sealed class GearWearSync(TF2DescentRules rules, Heroes heroes, HeroKeys 
     {
         _sent.Clear();
         _due.Clear();
+    }
+
+    /// <summary>A hot reload (plan_descent_logic L35): his wear goes again, as at a spawn.</summary>
+    public void Resync(int playerIndex)
+    {
+        _sent.Remove(playerIndex);
+        _due.Add(playerIndex);
     }
 
     /// <summary>The wear level of an item as the warning shows it (anything that does not wear is ok).</summary>

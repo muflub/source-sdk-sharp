@@ -16,7 +16,7 @@ namespace TF2.Descent.Server.Town;
 /// acting for the player who sent it and no other, each checked and carried out by the town
 /// (<see cref="TownService"/>) through the ledger by the rules:
 /// <list type="bullet">
-/// <item><c>tf2_descent_town_buy &lt;ware id&gt;</c>, <c>_sell &lt;backpack slot&gt;</c>, <c>_buyback &lt;index&gt;</c>: a shop.</item>
+/// <item><c>tf2_descent_town_buy &lt;ware id&gt; [backpack cell]</c> (the cell a drag dropped it on: there when it fits, else the first fit), <c>_sell &lt;backpack slot&gt;</c>, <c>_buyback &lt;index&gt;</c>: a shop.</item>
 /// <item><c>tf2_descent_town_identify &lt;backpack slot&gt;</c>: the Spy.</item>
 /// <item><c>tf2_descent_town_repair &lt;backpack slot | equipment slot&gt;</c>, <c>_repair_all</c>: the Engineer.</item>
 /// <item><c>tf2_descent_town_craft &lt;recipe&gt; [affix]</c>: the bench (<see cref="BenchRecipe"/>'s order).</item>
@@ -48,7 +48,7 @@ public sealed class TownCommands(TownService town, IEngineEntities entities) : I
         switch (command)
         {
             case Buy when Long(first) is long id:
-                _ = town.Buy(index, id);
+                _ = town.Buy(index, id, args.Length > 1 && Int(args[1]) is int cell ? cell : -1);
                 return true;
             case Sell when Int(first) is int slot:
                 _ = town.Sell(index, slot);

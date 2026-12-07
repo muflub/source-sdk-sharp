@@ -10,6 +10,7 @@ using TF2.Descent.Server.Mode;
 using TF2.Descent.Server.Party;
 using TF2.Server.Player;
 using TF2.Shared;
+using TF2.Descent.Shared;
 
 namespace TF2.Descent.Server.Hero;
 
@@ -139,6 +140,7 @@ public enum LethalAnswer
 /// and told to the <see cref="IHeroDownedListener"/>s.</item>
 /// </list>
 /// </summary>
+[HotReload(HotReload.Transient, "the downed machines start again: a hero down at the reload stays down with no bleed-out until he is revived or respawns (not carried yet)")]
 [SideService(Side.Server)]
 public sealed class HeroDowned(IDescentModeState mode, Heroes heroes, TF2DescentRules rules, IDownedWorld world,
                                IHooks<IHeroDownedListener> listeners, IPartyRoster roster, RespawnGraces graces, ILog log) : IGameLifecycle
@@ -694,6 +696,7 @@ public sealed class DownedRegistrar : ISideServiceRegistrar
 /// him again only by seeing or hearing him after it.
 /// </para>
 /// </summary>
+[HotReload(HotReload.Transient, "counters for the dev readout, which start again")]
 [SideService(Side.Server)]
 public sealed class DownedHordeTap(Horde.Session.HordeSession session) : IHeroDownedListener, IOrderedHook
 {

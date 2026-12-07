@@ -9,6 +9,7 @@ using TF2.Descent.Ai.Level;
 using TF2.Descent.Ai.Roster;
 using TF2.Descent.Server.Horde.Boss;
 using TF2.Descent.Server.Skills;
+using TF2.Descent.Shared;
 
 namespace TF2.Descent.Server.Horde;
 
@@ -23,6 +24,7 @@ namespace TF2.Descent.Server.Horde;
 /// (<see cref="OnThink"/>) the allies whose lifetime is over leave, with the sparkle where they stood: their rows die
 /// (no kill: <c>RobotKills</c>), and the embodiment rules release their bodies at the next decision.
 /// </summary>
+[HotReload(HotReload.Transient, "counters for the dev readout, which start again")]
 [SideService(Side.Server, As = [typeof(ISkillSummons)])]
 public sealed class HordeSummons(IHordeCurrent horde, IHordeClock clock, IHordeRules rules, IBossWorld world, ILog log)
     : ISkillSummons, IFrameLifecycle

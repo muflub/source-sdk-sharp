@@ -19,6 +19,7 @@ namespace TF2.Descent.Server.Gear;
 /// system at one place), as many as the wire holds; the rest of the wire is zero. A hero with
 /// no items in the ledger (or the mode off) wears none. The net state sends only what changed.
 /// </summary>
+[HotReload(HotReload.Transient, "the unusual effects are drawn again from the worn items at the next think")]
 [SideService(Side.Server)]
 public sealed class HeroUnusuals(IDescentModeState mode, Heroes heroes, HeroEquipment equipment) : IFrameLifecycle
 {

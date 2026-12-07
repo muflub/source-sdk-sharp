@@ -32,6 +32,7 @@ public interface IPortalViewer
 /// hub and level shares); unhosted, this process's, which the town reads after the level change.
 /// </para>
 /// </summary>
+[HotReload(HotReload.Transient, "a portal's picture in flight is dropped and asked again")]
 [SideService(Side.Server, As = [typeof(IPortalViewer)])]
 public sealed class PortalViewRelay(IPortalViewStore store, IPortalWorld world, IUserMessageSender messages, ILog log)
     : IPortalViewer, IClientLifecycle, IGameLifecycle, IFrameLifecycle

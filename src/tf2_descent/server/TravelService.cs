@@ -1,6 +1,7 @@
 using SourceSharp.Abi;
 using SourceSharp.Host.Sdk;
 using TF2.Descent.Rules;
+using TF2.Descent.Shared;
 
 namespace TF2.Descent.Server;
 
@@ -19,6 +20,7 @@ namespace TF2.Descent.Server;
 /// host, unless his party is on a level and he would join it.
 /// </para>
 /// </summary>
+[HotReload(HotReload.Transient, "hosted only: the hosting link starts again with the reloaded build, and a hosted reload is out of scope (L35)")]
 [SideService(Side.Server)]
 public sealed class TravelService(
     IHostLink link,

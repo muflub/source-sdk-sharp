@@ -1,6 +1,7 @@
 using SourceSharp.Abi;
 using SourceSharp.Server;
 using TF2.Descent.Server.Items;
+using TF2.Descent.Shared;
 
 namespace TF2.Descent.Server.Mode;
 
@@ -29,9 +30,20 @@ namespace TF2.Descent.Server.Mode;
 ///
 /// <para>The core's <see cref="MotdPanel"/> asks once per activation.</para>
 /// </summary>
+[HotReload(HotReload.Rebuilt, "a carried player was greeted already (OnClientCarried)")]
 [SideService(Side.Server)]
-public sealed class HeroWelcome(IDescentModeState mode, IEnginePlayers players, IItemLedger ledger, ILog log) : IMotdGate, IOrderedHook
+public sealed class HeroWelcome(IDescentModeState mode, IEnginePlayers players, IItemLedger ledger, ILog log) : IMotdGate, IOrderedHook, IClientLifecycle
 {
+    public int ClientLifecycleOrder => ModStages.First + 2101;
+
+    /// <summary>A hot reload carried the player (plan_descent_logic L35): he was greeted on this session's first level, as before.</summary>
+    public void OnClientCarried(int entIndex)
+    {
+        int user = players.GetUserId(players.GetHandle(entIndex));
+        if (user > 0)
+            _greeted.Add(user);
+    }
+
     /// <summary>The one Descent member of the chain, past TF2's band.</summary>
     public const int Order = ModStages.First + 110;
 

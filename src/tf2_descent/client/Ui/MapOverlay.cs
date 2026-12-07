@@ -1,5 +1,6 @@
 using SourceSharp.Abi;
 using SourceSharp.Client.Input;
+using TF2.Descent.Shared;
 
 namespace TF2.Descent.Client.Ui;
 
@@ -11,6 +12,7 @@ namespace TF2.Descent.Client.Ui;
 //=============================================================================
 
 /// <summary>Whether the map overlay is up: the client's own toggle, kept across levels as Diablo keeps it.</summary>
+[HotReload(HotReload.Transient, "the screen's own state, built again from the caches as it draws; a reload closes nothing the core's windows keep")]
 [SideService(Side.Client, As = [typeof(IDescentMapOverlay)])]
 public sealed class MapOverlayState : IDescentMapOverlay
 {

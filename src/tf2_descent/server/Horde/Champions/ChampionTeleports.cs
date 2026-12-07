@@ -4,6 +4,7 @@ using SourceSharp.Ai;
 using TF2.Descent.Rules.Robots;
 using TF2.Descent.Server.Horde.Attacks;
 using TF2.Descent.Server.Horde.Motion;
+using TF2.Descent.Shared;
 
 namespace TF2.Descent.Server.Horde.Champions;
 
@@ -17,6 +18,7 @@ namespace TF2.Descent.Server.Horde.Champions;
 /// (<see cref="RobotMotion.Restart"/>), as at a lend. A spot that fails any test is not used: it
 /// stays, and tries at the next hit.
 /// </summary>
+[HotReload(HotReload.Transient, "a champion's blink cooldown starts again")]
 [SideService(Side.Server)]
 public sealed class ChampionTeleports(IHordeRules rules, IHordeCurrent horde, IRobotAttackWorld world, IEngineEntities entities, IHordeClock clock,
                                       RobotMotion motion) : IRobotHitSink, IOrderedHook

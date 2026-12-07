@@ -1,5 +1,6 @@
 using SourceSharp.Abi;
 using SourceSharp.Shared;
+using TF2.Descent.Shared;
 
 namespace TF2.Descent.Server.Horde;
 
@@ -9,6 +10,7 @@ namespace TF2.Descent.Server.Horde;
 /// transmit rule's question costs one array read whatever the pool's size.
 /// The pool parks and unparks; the transmit rule reads.
 /// </summary>
+[HotReload(HotReload.Rebuilt, "the carried bodies parked again", By = typeof(TF2.Descent.Server.Horde.HordeService))]
 [SideService(Side.Server)]
 public sealed class HordeParking
 {

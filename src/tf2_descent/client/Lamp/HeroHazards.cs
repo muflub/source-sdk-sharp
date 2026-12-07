@@ -10,6 +10,7 @@ using TF2.Descent.Shared;
 namespace TF2.Descent.Client.Lamp;
 
 /// <summary>The hazard kinds' ids in hazards.json's order, from the rules' own file the client embeds: what a hero's wire number names.</summary>
+[HotReload(HotReload.Transient, "a constant table or a cache filled again on first ask")]
 [SideService(Side.Client)]
 public sealed class HazardKinds(DescentCatalog catalog)
 {

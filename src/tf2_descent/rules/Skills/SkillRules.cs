@@ -93,6 +93,14 @@ public sealed record ResolvedSkill(
 }
 
 /// <summary>
+/// A skill's own numbers at a rank, as its tooltip shows them (the skill tree's "this rank →
+/// next"): the mana a cast costs, its cooldown, the damage of its first damaging effect (0 for
+/// none), and every stat its effects grant, in <see cref="SkillRules.StatsOf"/>'s order. All
+/// zero at rank 0.
+/// </summary>
+public sealed record SkillNumbers(double ManaCost, double Cooldown, double Damage, IReadOnlyList<double> Stats);
+
+/// <summary>
 /// The skill tree's rules (plan_tf2_rpg 2e, Appendix A; plan_descent_logic RU6), pure over
 /// the content: buying ranks, bonus ranks, resolving a skill's numbers at a rank (the action
 /// damage formula, synergies), which upgrades apply to a weapon family, and the passive
@@ -322,6 +330,43 @@ public sealed class SkillRules
                     list.Add(new Contribution(s.Stat, s.Amount.At(rank), source));
         }
         return list;
+    }
+
+    /// <summary>
+    /// The stats a skill's effects grant, in order: each effect in the row's order, each of its
+    /// stats in order, each stat once. The skill tooltip's lines are these; the client lists
+    /// them from its copy of the same row in the same order.
+    /// </summary>
+    public static IReadOnlyList<string> StatsOf(SkillDef skill)
+    {
+        var stats = new List<string>();
+        foreach (var e in skill.Effect)
+            foreach (var s in e.Stats)
+                if (!stats.Contains(s.Stat))
+                    stats.Add(s.Stat);
+        return stats;
+    }
+
+    /// <summary>
+    /// <paramref name="skillId"/>'s numbers at <paramref name="rank"/> for this hero (its
+    /// tooltip's "this rank → next"): resolved as a cast resolves them (<see cref="Resolve"/>:
+    /// synergies, the action damage formula over the sheet's level and attribute, the Orders'
+    /// stats), at the rank given rather than the hero's. Zero at rank 0.
+    /// </summary>
+    public SkillNumbers NumbersAt(HeroSheet sheet, HeroStats stats, string skillId, int rank)
+    {
+        var skill = Skill(skillId);
+        var order = StatsOf(skill);
+        if (rank <= 0)
+            return new SkillNumbers(0, 0, 0, [.. order.Select(_ => 0.0)]);
+        bool orders = skill.HasTag("order");
+        var r = ResolveAt(skill.Id, skill.Effect, skill.Synergies, skill.ManaCost, skill.Cooldown, rank, rank,
+            sheet, stats, DamageAttribute(skill),
+            durationPct: orders ? stats.Total(S.OrderDurationStat) : 0,
+            radiusPct: orders ? stats.Total(S.OrderRadiusStat) : 0,
+            cooldownPct: orders ? stats.Total(S.OrderCooldownStat) : 0);
+        var amounts = order.Select(stat => r.Effects.SelectMany(e => e.Stats).Where(s => s.Stat == stat).Sum(s => s.Amount)).ToList();
+        return new SkillNumbers(r.ManaCost, r.Cooldown, r.Damaging?["damage"] ?? 0, amounts);
     }
 
     /// <summary>The hero's stats with its skills' passive contributions and any others (gear, buffs).</summary>

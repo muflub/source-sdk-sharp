@@ -63,7 +63,7 @@ namespace TF2.Descent.Server.Horde;
 [Precache(PrecacheKind.ParticleSystem, Champions.ChampionTeleports.Out)]
 [Precache(PrecacheKind.ParticleSystem, Champions.ChampionTeleports.In)]
 [Precache(PrecacheKind.Material, RobotDrawing.UberMaterial)]
-public sealed class RobotBody(IEngineEntityRender render, IServerSkins skins) : ScriptedEntity, ITFBossVictim
+public sealed class RobotBody(IEngineEntityRender render, IServerSkins skins) : ScriptedEntity, ITFBossVictim, ISaveCustom
 {
     [NetState] public RobotNetState State = new();
 
@@ -373,6 +373,56 @@ public sealed class RobotBody(IEngineEntityRender render, IServerSkins skins) : 
     public override int OnDamagedAt(EntityHandle attacker, float damage, DamageType damageType,
                                     Vector position, Vector force, HitGroup hitGroup = HitGroup.Generic)
         => _pool is { } pool && !Parked ? pool.Hit(this, attacker, damage, damageType, position, force, hitGroup) : 0;
+
+    //-------------------------------------------------------------------------
+    // A hot reload (plan_descent_logic L35): the body's own half of its lend,
+    // which no net field holds. The horde joins it to its pool again
+    // (HordeController.Resume); the pose dials are looked up again.
+    //-------------------------------------------------------------------------
+
+    void ISaveCustom.OnSave(ISaveWriter writer)
+    {
+        writer.Write("index", Index);
+        writer.Write("parked", Parked);
+        writer.Write("leaseBody", Lease.Body);
+        writer.Write("leaseSerial", Lease.Serial);
+        writer.Write("robotIndex", Robot.Index);
+        writer.Write("robotSerial", Robot.Serial);
+        writer.Write("side", (int)Side);
+        writer.Write("position", HordeVectors.ToEngine(Position));
+        writer.Write("yaw", Yaw);
+        writer.Write("scale", Scale);
+        writer.Write("skin", Skin);
+        writer.Write("clip", Clip);
+        writer.Write("health", _health);
+        writer.Write("model", _model);
+        writer.Write("running", Running);
+        writer.Write("topSpeed", _topSpeed);
+        writer.Write("weaponModel", _weaponModel);
+    }
+
+    void ISaveCustom.OnRestore(ISaveReader reader)
+    {
+        if (!reader.Has("index"))
+            return;
+        Index = reader.ReadInt("index");
+        Parked = reader.ReadBool("parked", true);
+        Lease = new BodyLease(reader.ReadInt("leaseBody"), reader.ReadInt("leaseSerial"));
+        Robot = new RobotId(reader.ReadInt("robotIndex"), reader.ReadInt("robotSerial"));
+        Side = (RobotSide)reader.ReadInt("side");
+        Position = HordeVectors.ToAi(reader.ReadVector("position"));
+        Yaw = reader.ReadFloat("yaw");
+        Scale = reader.ReadFloat("scale", 1f);
+        Skin = reader.ReadInt("skin");
+        Clip = reader.ReadInt("clip", -1);
+        _health = reader.ReadInt("health");
+        _model = reader.ReadString("model");
+        Running = reader.ReadBool("running");
+        _topSpeed = reader.ReadFloat("topSpeed");
+        string weapon = reader.ReadString("weaponModel");
+        _weaponModel = weapon.Length > 0 ? weapon : null;
+        _dials[0] = -2;
+    }
 }
 
 /// <summary>
@@ -392,7 +442,7 @@ public sealed class RobotBody(IEngineEntityRender render, IServerSkins skins) : 
 [Precache(PrecacheKind.Model, RobotLooks.SniperRifle)]
 [Precache(PrecacheKind.Model, RobotLooks.Knife)]
 [Precache(PrecacheKind.ParticleSystem, FlameParticle)]
-public sealed class RobotWeapon(IEngineEntityRender render, IServerSkins skins) : ScriptedEntity
+public sealed class RobotWeapon(IEngineEntityRender render, IServerSkins skins) : ScriptedEntity, ISaveCustom
 {
     /// <summary>The flame the client draws at a burning gun's muzzle (ClientRobotWeapon's), precached for it.</summary>
     public const string FlameParticle = "flamethrower";
@@ -455,5 +505,18 @@ public sealed class RobotWeapon(IEngineEntityRender render, IServerSkins skins) 
     {
         if (State.Flame != on)
             State.Flame = on;
+    }
+
+    /// <summary>A hot reload (plan_descent_logic L35): the model it shows and whether it shows.</summary>
+    void ISaveCustom.OnSave(ISaveWriter writer)
+    {
+        writer.Write("model", _model);
+        writer.Write("shown", Shown);
+    }
+
+    void ISaveCustom.OnRestore(ISaveReader reader)
+    {
+        _model = reader.ReadString("model");
+        Shown = reader.ReadBool("shown");
     }
 }

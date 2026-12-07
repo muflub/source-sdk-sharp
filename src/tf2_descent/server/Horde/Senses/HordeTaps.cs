@@ -5,6 +5,7 @@ using SourceSharp.Shared;
 
 using TF2.Descent.Ai.Senses;
 using TF2.Descent.Server.Horde.Session;
+using TF2.Descent.Shared;
 
 namespace TF2.Descent.Server.Horde.Senses;
 
@@ -16,6 +17,7 @@ namespace TF2.Descent.Server.Horde.Senses;
 /// <see cref="SoundKind.Explosion"/> at its point for its owner's seat, carried as far as horde.json's
 /// <c>senses.hearing.explosion</c> says.
 /// </summary>
+[HotReload(HotReload.Transient, "counters for the dev readout, which start again")]
 [SideService(Side.Server, As = [typeof(TF2.Server.Projectiles.ITFBlastHook)])]
 public sealed class HordeBlastTap(HordeSession session, IEngineEntities entities) : TF2.Server.Projectiles.ITFBlastHook
 {

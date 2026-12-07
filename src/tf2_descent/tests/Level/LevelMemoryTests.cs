@@ -24,6 +24,37 @@ public sealed class LevelMemoryTests
     }
 
     [Fact]
+    public void A_hot_reload_carries_every_kept_level_with_each_part()
+    {
+        var memory = Memory();
+        memory.Enter("tf2_descent-1-s1", hosted: false);
+        var kept = memory.Leaving()!;
+        kept.Horde = new TF2.Descent.Server.Horde.KeptHorde(2, [new TF2.Descent.Server.Horde.KeptRobot(3, 1, 99)], 7);
+        kept.Automap = new Dictionary<string, TF2.Descent.Rules.Automap.Automap>
+        {
+            ["slot1"] = TF2.Descent.Rules.Automap.Automap.Empty with { RoomsSeen = ["room0", "room2"], PortalRoom = "room2" },
+        };
+        kept.Corpses["slot1"] = new TF2.Descent.Server.Hero.KeptCorpse(1, new SourceSharp.Abi.Vector(1, 2, 3), false);
+        kept.Floor = [new TF2.Descent.Server.Loot.KeptDrop(new SourceSharp.Abi.Vector(4, 5, 6),
+                                                           [new TF2.Descent.Server.Loot.LootShare("slot1", 0, null, 12)], null)];
+        memory.Enter("tf2_descent-2-s1", hosted: false);
+        var after = Memory();
+
+        TF2.Descent.Tests.Reload.CarryRig.Carry(new LevelMemoryLifecycle(memory, null!), new LevelMemoryLifecycle(after, null!));
+
+        var again = after.Kept("tf2_descent-1-s1")!;
+        Assert.Equal("tf2_descent-2-s1", after.Here);
+        Assert.True(after.Keeping);
+        Assert.Equal((2, 7u), (again.Horde!.PartySize, again.Horde.KillsTold));
+        Assert.Equal(kept.Horde.Dead, again.Horde.Dead);
+        Assert.Equal(["room0", "room2"], again.Automap!["slot1"].RoomsSeen);
+        Assert.Equal("room2", again.Automap["slot1"].PortalRoom);
+        Assert.Equal(kept.Corpses["slot1"], again.Corpses["slot1"]);
+        Assert.Equal(12, again.Floor!.Single().Shares.Single().Australium);
+        Assert.Null(Memory().Kept("tf2_descent-1-s1"));   // the negative control: a reloaded memory with no carry keeps nothing
+    }
+
+    [Fact]
     public void A_level_never_left_has_nothing_kept()
     {
         var memory = Memory();

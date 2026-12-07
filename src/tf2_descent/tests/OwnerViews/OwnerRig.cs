@@ -31,6 +31,9 @@ internal sealed class OwnerRig
     public readonly FakeWares Wares = new();
     public readonly OwnerSheetPreviews Previews;
 
+    /// <summary>The backpack drops the verb asks for, answered by the ledger alone (no floor under the owner views).</summary>
+    public readonly RecordingDrops Drops;
+
     public OwnerRig(bool join = true)
     {
         Gear = new EquipmentRig(join: false);
@@ -42,7 +45,8 @@ internal sealed class OwnerRig
         Gear.Hero.Watchers.Add(Items);
         Gear.Hero.Watchers.Add(Sheet);
         Gear.Hero.Watchers.Add(Skills);
-        Commands = new OwnerClientCommands(Gear.Hero.Heroes, Gear.Keys, Gear.Equipment, Gear.Ledger, Gear.Hero.Engine,
+        Drops = new RecordingDrops(Gear.Ledger);
+        Commands = new OwnerClientCommands(Gear.Hero.Heroes, Gear.Keys, Gear.Equipment, Gear.Ledger, Drops, Gear.Hero.Engine,
                                            new ClientMessages(Notices), Rules, Gear.Log);
         Previews = new OwnerSheetPreviews(Wire, Gear.Hero.Heroes, Gear.Equipment, Gear.Ledger,
                                           new HeroRig.ListHooks<IHeroContributionSource>(Gear.Hero.Contributions),
@@ -126,5 +130,17 @@ internal sealed class OwnerRig
             double m = stats.DamageMultiplier("blast", "projectile");
             return ((int)Math.Round(r.Min * m), (int)Math.Round(r.Max * m));
         }
+    }
+}
+
+/// <summary>The backpack drops as the ledger alone answers them, each one asked kept.</summary>
+internal sealed class RecordingDrops(TF2.Descent.Server.Items.IItemLedger ledger) : TF2.Descent.Server.Loot.IBackpackDrops
+{
+    public List<(string Hero, int Player, int Slot, Vector At)> Asked { get; } = [];
+
+    public Task<TF2.Descent.Server.Items.LedgerResult> Drop(string hero, int player, int slot, Vector at)
+    {
+        Asked.Add((hero, player, slot, at));
+        return ledger.Drop(hero, slot, at);
     }
 }

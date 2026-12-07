@@ -17,7 +17,7 @@ namespace TF2.Descent.Server.Horde;
 [ConCommand("tf2_descent_horde", Flags = ConVarFlags.Cheat,
             Help = "tf2_descent_horde [robot]: the horde's roster, pool and census; with a robot row, that robot and its body")]
 public sealed class HordeCommand(HordeService horde, HordeCensus census, RobotHitTally hits, Session.HordeSession ai, Attacks.RobotAttacks attacks,
-                                  IHordeClock clock, ILog log)
+                                  IHordeClock clock, ILog log, ITeams teams, IHordeHeroes gather, IPlayerDirectory directory, IEnginePlayers players)
 {
     public void Execute(int robot = -1)
     {
@@ -65,6 +65,9 @@ public sealed class HordeCommand(HordeService horde, HordeCensus census, RobotHi
                     $"; last hit {h.Robot} body {h.Body} dealt {h.Dealt:0.###} {h.DamageType} ({h.Bits}) took {h.Taken:0.###} left {h.LifeLeft:0.###} killed {h.Killed} group {h.HitGroup}");
         }
         log.Msg(sb.Append('\n').ToString());
+        int gathered = gather.Gather(c.Level!, new HeroPlace[HordeController.MaxHeroes], new HeroEye[HordeController.MaxHeroes]);
+        var known = string.Join(", ", directory.All.Select(p => $"{p.Player} team {players.GetTeam(p.Player)} alive {players.IsAlive(p.Player)}"));
+        log.Msg($"[TF2Descent/Horde] heroes now: {teams.Players((int)Mode.DescentMode.HeroTeam).Count} on the heroes' team, {gathered} gathered; players known [{known}]\n");
         log.Msg($"[TF2Descent/Horde] {census.Line(c)}\n");
         log.Msg($"[TF2Descent/Horde] {ai.Line()}\n");
         log.Msg(string.Create(CultureInfo.InvariantCulture,

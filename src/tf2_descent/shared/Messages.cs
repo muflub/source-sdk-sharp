@@ -234,6 +234,16 @@ public sealed class ReauthMessage(IHooks<IReauthHook>? hooks) : IUserMessage<Rea
 }
 
 /// <summary>
+/// A client's ask after its own hot reload (plan_descent_logic L35): one SourceSharp net
+/// message from the client under <see cref="Key"/>, no payload, answered by the server sending
+/// the player every view again (the server's <c>ClientResync</c>).
+/// </summary>
+public static class ResyncMessage
+{
+    public const string Key = "tf2_descent:resync";
+}
+
+/// <summary>
 /// The ticket's way back: one SourceSharp net message from the client
 /// (IEngineNetworking.SendServerMessage) under <see cref="Key"/>. Payload: the
 /// nonce's length (one byte), the nonce, then the ticket's bytes. Both sides

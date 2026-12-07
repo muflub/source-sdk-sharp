@@ -1,12 +1,12 @@
 [
   {
-    "id": "patriot_missile", "name": "Patriot Missile", "class": "soldier", "tab": "ordnance", "tier": 1,
+    "id": "patriot_missile", "name": "Patriot Missile", "description": "Shoulder-fire a rocket at the enemy, no weapon needed.", "class": "soldier", "tab": "ordnance", "tier": 1,
     "kind": "action", "maxRank": 5, "damageType": "blast", "manaCost": 4, "cooldown": 0,
     "synergies": [ { "skill": "marksmanship", "perRank": 4, "scales": "damage_pct" } ],
     "effect": [ { "primitive": "projectile", "target": "enemies", "damage": { "from": 20, "to": 60 }, "radius": 110 } ]
   },
   {
-    "id": "marksmanship", "name": "Marksmanship", "class": "soldier", "tab": "ordnance", "tier": 1,
+    "id": "marksmanship", "name": "Marksmanship", "description": "Every weapon hits harder, flies straighter and its shots travel faster.", "class": "soldier", "tab": "ordnance", "tier": 1,
     "kind": "upgrade", "maxRank": 5, "scope": "all",
     "effect": [ { "primitive": "passive", "stats": [
       { "stat": "damage_weapon_pct", "amount": { "perRank": 5 } },
@@ -14,7 +14,7 @@
       { "stat": "projectile_speed_pct", "amount": { "perRank": 3 } } ] } ]
   },
   {
-    "id": "salvo", "name": "Salvo", "class": "soldier", "tab": "ordnance", "tier": 2,
+    "id": "salvo", "name": "Salvo", "description": "Hold to ready a volley of Patriot Missiles, release to fire them together. Hold too long and they misfire on you.", "class": "soldier", "tab": "ordnance", "tier": 2,
     "kind": "action", "maxRank": 5, "damageType": "blast", "manaCost": 0, "cooldown": 6,
     "prerequisites": [ { "skill": "patriot_missile" } ],
     "effect": [
@@ -22,12 +22,12 @@
       { "primitive": "projectile", "target": "enemies", "damage": { "from": 20, "to": 60 }, "radius": 110, "spreadDeg": 3 } ]
   },
   {
-    "id": "field_dressing", "name": "Field Dressing", "class": "soldier", "tab": "ordnance", "tier": 2,
+    "id": "field_dressing", "name": "Field Dressing", "description": "Every hit you land, with any weapon or action, heals you a little for each enemy struck.", "class": "soldier", "tab": "ordnance", "tier": 2,
     "kind": "upgrade", "maxRank": 5, "scope": "all",
     "effect": [ { "primitive": "triggered", "trigger": "on_hit", "target": "self", "heal": { "from": 1, "to": 3 }, "maxTargets": 3, "perSecondCap": 10 } ]
   },
   {
-    "id": "emp_charge", "name": "EMP Charge", "class": "soldier", "tab": "ordnance", "tier": 3,
+    "id": "emp_charge", "name": "EMP Charge", "description": "Charge and release a shock blast that stuns robots it hits; bosses are slowed instead.", "class": "soldier", "tab": "ordnance", "tier": 3,
     "kind": "action", "maxRank": 5, "damageType": "shock", "manaCost": 15, "cooldown": 8,
     "prerequisites": [ { "skill": "patriot_missile" } ],
     "effect": [
@@ -37,7 +37,7 @@
       { "primitive": "debuff", "target": "enemy_bosses", "duration": { "from": 1, "to": 2 }, "conditions": [ "slowed" ] } ]
   },
   {
-    "id": "rocket_specialist", "name": "Rocket Specialist", "class": "soldier", "tab": "ordnance", "tier": 3,
+    "id": "rocket_specialist", "name": "Rocket Specialist", "description": "Rocket launchers reload faster, blast wider, fly faster and hold more rockets; at the top rank a direct hit stuns.", "class": "soldier", "tab": "ordnance", "tier": 3,
     "kind": "upgrade", "maxRank": 5, "scope": "rocket_launcher",
     "prerequisites": [ { "skill": "marksmanship" } ],
     "effect": [
@@ -49,14 +49,14 @@
       { "primitive": "triggered", "trigger": "on_direct_hit", "target": "enemies", "duration": [ 0, 0, 0, 0, 0.5 ], "conditions": [ "stun" ] } ]
   },
   {
-    "id": "rain_of_freedom", "name": "Rain of Freedom", "class": "soldier", "tab": "ordnance", "tier": 4,
+    "id": "rain_of_freedom", "name": "Rain of Freedom", "description": "While blast jumping, rain a stream of mini-rockets on the ground below.", "class": "soldier", "tab": "ordnance", "tier": 4,
     "kind": "action", "maxRank": 5, "damageType": "blast", "manaCost": 18, "cooldown": 12, "requires": "blast_jumping",
     "prerequisites": [ { "skill": "salvo" } ],
     "synergies": [ { "skill": "jump_training", "perRank": 0.5, "scales": "count" } ],
     "effect": [ { "primitive": "projectile", "target": "enemies", "damage": { "from": 12, "to": 30 }, "count": { "from": 6, "to": 10 }, "duration": 1.5, "radius": 80 } ]
   },
   {
-    "id": "killer_instinct", "name": "Killer Instinct", "class": "soldier", "tab": "ordnance", "tier": 4,
+    "id": "killer_instinct", "name": "Killer Instinct", "description": "Your weapons and actions crit more often and crits hit harder.", "class": "soldier", "tab": "ordnance", "tier": 4,
     "kind": "upgrade", "maxRank": 5, "scope": "all",
     "prerequisites": [ { "skill": "marksmanship" } ],
     "effect": [ { "primitive": "passive", "stats": [
@@ -64,14 +64,14 @@
       { "stat": "crit_damage_pct", "amount": { "perRank": 10 } } ] } ]
   },
   {
-    "id": "fire_mission", "name": "Fire Mission", "class": "soldier", "tab": "ordnance", "tier": 5,
+    "id": "fire_mission", "name": "Fire Mission", "description": "Mark the ground; a few seconds later an artillery barrage lands across the area.", "class": "soldier", "tab": "ordnance", "tier": 5,
     "kind": "action", "maxRank": 5, "damageType": "blast", "manaCost": 30, "cooldown": 25,
     "prerequisites": [ { "skill": "rain_of_freedom" } ],
     "synergies": [ { "skill": "salvo", "perRank": 5, "scales": "damage_pct" } ],
     "effect": [ { "primitive": "area_burst", "target": "point", "damage": { "from": 60, "to": 140 }, "radius": 110, "delay": 3, "count": 5, "area": 400 } ]
   },
   {
-    "id": "screamin_eagle", "name": "Screamin' Eagle", "class": "soldier", "tab": "ordnance", "tier": 6,
+    "id": "screamin_eagle", "name": "Screamin' Eagle", "description": "For a few seconds everything you fire or cast crits, weapons need no ammo or reloads, and actions cost less mana.", "class": "soldier", "tab": "ordnance", "tier": 6,
     "kind": "capstone", "maxRank": 1, "damageType": "blast", "manaCost": 50, "cooldown": 90,
     "prerequisites": [ { "skill": "fire_mission" }, { "skill": "killer_instinct" } ],
     "effect": [ { "primitive": "buff", "target": "self", "duration": 8,
@@ -80,21 +80,21 @@
   },
 
   {
-    "id": "jump_training", "name": "Jump Training", "class": "soldier", "tab": "airborne", "tier": 1,
+    "id": "jump_training", "name": "Jump Training", "description": "You take less damage from your own blasts and jump with more force.", "class": "soldier", "tab": "airborne", "tier": 1,
     "kind": "upgrade", "maxRank": 5, "scope": "all",
     "effect": [ { "primitive": "passive", "stats": [
       { "stat": "self_blast_damage_pct", "amount": { "perRank": -15 } },
       { "stat": "jump_force_pct", "amount": { "perRank": 3 } } ] } ]
   },
   {
-    "id": "boot_camp", "name": "Boot Camp", "class": "soldier", "tab": "airborne", "tier": 1,
+    "id": "boot_camp", "name": "Boot Camp", "description": "You move faster and switch weapons more quickly.", "class": "soldier", "tab": "airborne", "tier": 1,
     "kind": "upgrade", "maxRank": 5, "scope": "all",
     "effect": [ { "primitive": "passive", "stats": [
       { "stat": "move_speed_pct", "amount": { "perRank": 2 } },
       { "stat": "deploy_speed_pct", "amount": { "perRank": 6 } } ] } ]
   },
   {
-    "id": "stomp", "name": "Stomp", "class": "soldier", "tab": "airborne", "tier": 2,
+    "id": "stomp", "name": "Stomp", "description": "Landing from a blast jump takes no fall damage and slams the ground, knocking nearby robots up.", "class": "soldier", "tab": "airborne", "tier": 2,
     "kind": "upgrade", "maxRank": 5, "scope": "all", "damageType": "blast",
     "prerequisites": [ { "skill": "jump_training" } ],
     "synergies": [ { "skill": "jump_training", "perRank": 8, "scales": "radius_pct" } ],
@@ -103,14 +103,14 @@
       { "primitive": "area_burst", "trigger": "blast_jump_landing", "target": "enemies", "damage": { "from": 30, "to": 90 }, "radius": { "from": 120, "to": 240 }, "conditions": [ "knock_up" ] } ]
   },
   {
-    "id": "double_time", "name": "Double Time", "class": "soldier", "tab": "airborne", "tier": 2,
+    "id": "double_time", "name": "Double Time", "description": "You and nearby allies move faster for a few seconds.", "class": "soldier", "tab": "airborne", "tier": 2,
     "kind": "action", "maxRank": 5, "damageType": "blast", "manaCost": 6, "cooldown": 8,
     "prerequisites": [ { "skill": "boot_camp" } ],
     "effect": [ { "primitive": "buff", "target": "party", "radius": 300, "duration": 4,
       "stats": [ { "stat": "move_speed_pct", "amount": { "from": 20, "to": 40 } } ] } ]
   },
   {
-    "id": "death_from_above", "name": "Death From Above", "class": "soldier", "tab": "airborne", "tier": 3,
+    "id": "death_from_above", "name": "Death From Above", "description": "Everything you deal while blast jumping hits harder; a kill in the air refunds mana and a melee hit in the air always crits.", "class": "soldier", "tab": "airborne", "tier": 3,
     "kind": "upgrade", "maxRank": 5, "scope": "all",
     "prerequisites": [ { "skill": "jump_training" } ],
     "synergies": [
@@ -124,7 +124,7 @@
         "conditions": [ "melee_crit" ], "bonusDamagePct": 0 } ]
   },
   {
-    "id": "pain_tolerance", "name": "Pain Tolerance", "class": "soldier", "tab": "airborne", "tier": 3,
+    "id": "pain_tolerance", "name": "Pain Tolerance", "description": "The more health you are missing, the more damage you deal and the faster you move.", "class": "soldier", "tab": "airborne", "tier": 3,
     "kind": "upgrade", "maxRank": 5, "scope": "all",
     "prerequisites": [ { "skill": "boot_camp" } ],
     "effect": [ { "primitive": "triggered", "trigger": "per_10pct_health_missing", "target": "self", "stats": [
@@ -132,7 +132,7 @@
       { "stat": "move_speed_pct", "amount": { "from": 1, "to": 3 } } ] } ]
   },
   {
-    "id": "parachute", "name": "Parachute", "class": "soldier", "tab": "airborne", "tier": 4,
+    "id": "parachute", "name": "Parachute", "description": "Toggle a parachute: fall slowly with full air control and deal more damage while floating. Drains mana while open.", "class": "soldier", "tab": "airborne", "tier": 4,
     "kind": "toggle", "maxRank": 5,
     "prerequisites": [ { "skill": "jump_training", "rank": 3 } ],
     "effect": [ { "primitive": "toggle", "target": "self", "drain": { "from": 2, "to": 1 },
@@ -140,7 +140,7 @@
       "stats": [ { "stat": "damage_all_pct", "amount": { "from": 5, "to": 25 } } ] } ]
   },
   {
-    "id": "trench_fighter", "name": "Trench Fighter", "class": "soldier", "tab": "airborne", "tier": 4,
+    "id": "trench_fighter", "name": "Trench Fighter", "description": "Melee weapons hit harder and swing faster; a melee kill heals you.", "class": "soldier", "tab": "airborne", "tier": 4,
     "kind": "upgrade", "maxRank": 5, "scope": "melee",
     "prerequisites": [ { "skill": "pain_tolerance" } ],
     "effect": [
@@ -150,7 +150,7 @@
       { "primitive": "triggered", "trigger": "on_melee_kill", "target": "self", "pctMaxLife": { "from": 2, "to": 6 } } ]
   },
   {
-    "id": "rocket_leap", "name": "Rocket Leap", "class": "soldier", "tab": "airborne", "tier": 5,
+    "id": "rocket_leap", "name": "Rocket Leap", "description": "Blast yourself along your aim with no weapon and no self-damage, hurting robots at the launch.", "class": "soldier", "tab": "airborne", "tier": 5,
     "kind": "action", "maxRank": 5, "damageType": "blast", "manaCost": 12, "cooldown": { "from": 10, "to": 6 },
     "prerequisites": [ { "skill": "stomp" } ],
     "effect": [
@@ -158,7 +158,7 @@
       { "primitive": "area_burst", "target": "enemies", "damage": { "from": 25, "to": 70 }, "radius": 100 } ]
   },
   {
-    "id": "human_rocket", "name": "Human Rocket", "class": "soldier", "tab": "airborne", "tier": 6,
+    "id": "human_rocket", "name": "Human Rocket", "description": "Launch yourself at a point, invulnerable in flight, and land with a crushing blast.", "class": "soldier", "tab": "airborne", "tier": 6,
     "kind": "capstone", "maxRank": 1, "damageType": "blast", "manaCost": 40, "cooldown": 45,
     "prerequisites": [ { "skill": "rocket_leap" }, { "skill": "death_from_above" } ],
     "synergies": [ { "skill": "rocket_leap", "perRank": 5, "scales": "damage_pct" } ],
@@ -168,7 +168,7 @@
   },
 
   {
-    "id": "battle_orders", "name": "Battle Orders", "class": "soldier", "tab": "command", "tier": 1,
+    "id": "battle_orders", "name": "Battle Orders", "description": "Order: you and nearby allies deal more damage for a while.", "class": "soldier", "tab": "command", "tier": 1,
     "kind": "action", "maxRank": 5, "damageType": "blast", "manaCost": 20, "cooldown": 30, "tags": [ "order" ],
     "synergies": [
       { "skill": "dig_in", "perRank": 6, "scales": "potency_pct" },
@@ -177,14 +177,14 @@
       "stats": [ { "stat": "damage_all_pct", "amount": { "from": 30, "to": 60 } } ] } ]
   },
   {
-    "id": "basic_training", "name": "Basic Training", "class": "soldier", "tab": "command", "tier": 1,
+    "id": "basic_training", "name": "Basic Training", "description": "More maximum health and better resistance to every kind of damage.", "class": "soldier", "tab": "command", "tier": 1,
     "kind": "upgrade", "maxRank": 5, "scope": "all",
     "effect": [ { "primitive": "passive", "stats": [
       { "stat": "max_life_pct", "amount": { "perRank": 3 } },
       { "stat": "resist_all_pct", "amount": { "perRank": 2 } } ] } ]
   },
   {
-    "id": "dig_in", "name": "Dig In", "class": "soldier", "tab": "command", "tier": 2,
+    "id": "dig_in", "name": "Dig In", "description": "Order: you and nearby allies take less damage and cannot be crit for a while.", "class": "soldier", "tab": "command", "tier": 2,
     "kind": "action", "maxRank": 5, "damageType": "blast", "manaCost": 20, "cooldown": 30, "tags": [ "order" ],
     "prerequisites": [ { "skill": "basic_training" } ],
     "synergies": [
@@ -195,7 +195,7 @@
       "stats": [ { "stat": "damage_taken_pct", "amount": { "from": -15, "to": -35 } } ] } ]
   },
   {
-    "id": "maggots", "name": "Maggots!", "class": "soldier", "tab": "command", "tier": 2,
+    "id": "maggots", "name": "Maggots!", "description": "Taunt nearby robots: they target you for a few seconds and deal less damage.", "class": "soldier", "tab": "command", "tier": 2,
     "kind": "action", "maxRank": 5, "damageType": "blast", "manaCost": 8, "cooldown": 12,
     "prerequisites": [ { "skill": "basic_training" } ],
     "effect": [
@@ -204,7 +204,7 @@
         "stats": [ { "stat": "damage_all_pct", "amount": { "from": -10, "to": -30 } } ] } ]
   },
   {
-    "id": "forward_march", "name": "Forward March", "class": "soldier", "tab": "command", "tier": 3,
+    "id": "forward_march", "name": "Forward March", "description": "Order: you and nearby allies heal from the damage they deal and move faster; you also regenerate health always.", "class": "soldier", "tab": "command", "tier": 3,
     "kind": "action", "maxRank": 5, "damageType": "blast", "manaCost": 20, "cooldown": 30, "tags": [ "order" ],
     "prerequisites": [ { "skill": "battle_orders" } ],
     "synergies": [
@@ -216,12 +216,12 @@
       { "primitive": "passive", "stats": [ { "stat": "life_regen_hp", "amount": { "from": 1, "to": 3 } } ] } ]
   },
   {
-    "id": "art_of_war", "name": "Art of War", "class": "soldier", "tab": "command", "tier": 3,
+    "id": "art_of_war", "name": "Art of War", "description": "You deal more damage to champion, giant and boss robots.", "class": "soldier", "tab": "command", "tier": 3,
     "kind": "upgrade", "maxRank": 5, "scope": "all",
     "effect": [ { "primitive": "passive", "stats": [ { "stat": "damage_vs_elite_pct", "amount": { "perRank": 4 } } ] } ]
   },
   {
-    "id": "chain_of_command", "name": "Chain of Command", "class": "soldier", "tab": "command", "tier": 4,
+    "id": "chain_of_command", "name": "Chain of Command", "description": "Your Orders last longer, reach further and come back sooner.", "class": "soldier", "tab": "command", "tier": 4,
     "kind": "upgrade", "maxRank": 5, "scope": "all",
     "prerequisites": [ { "anyOf": [ "battle_orders", "dig_in", "forward_march" ], "count": 2 } ],
     "effect": [ { "primitive": "passive", "stats": [
@@ -230,14 +230,14 @@
       { "stat": "order_cooldown_pct", "amount": { "perRank": -4 } } ] } ]
   },
   {
-    "id": "rally_cry", "name": "Rally Cry", "class": "soldier", "tab": "command", "tier": 4,
+    "id": "rally_cry", "name": "Rally Cry", "description": "Cleanse burning, bleeding and slows from your party and heal it over a few seconds.", "class": "soldier", "tab": "command", "tier": 4,
     "kind": "action", "maxRank": 5, "damageType": "blast", "manaCost": 22, "cooldown": 40,
     "prerequisites": [ { "skill": "dig_in" } ],
     "effect": [ { "primitive": "heal", "target": "party", "radius": 450, "pctMaxLife": { "from": 10, "to": 30 }, "duration": 4,
       "conditions": [ "cleanse_burn", "cleanse_bleed", "cleanse_slow" ] } ]
   },
   {
-    "id": "juggle_doctrine", "name": "Juggle Doctrine", "class": "soldier", "tab": "command", "tier": 5,
+    "id": "juggle_doctrine", "name": "Juggle Doctrine", "description": "Any robot you knock airborne is marked: the whole party mini-crits it.", "class": "soldier", "tab": "command", "tier": 5,
     "kind": "upgrade", "maxRank": 5, "scope": "all",
     "prerequisites": [ { "skill": "art_of_war" } ],
     "synergies": [ { "skill": "marksmanship", "perRank": 0.5, "scales": "duration" } ],
@@ -245,7 +245,7 @@
       "duration": { "from": 3, "to": 5 }, "conditions": [ "mini_crit_marked" ] } ]
   },
   {
-    "id": "supreme_commander", "name": "Supreme Commander", "class": "soldier", "tab": "command", "tier": 6,
+    "id": "supreme_commander", "name": "Supreme Commander", "description": "Issue all three Orders at once; issuing an Order no longer cancels the one in force.", "class": "soldier", "tab": "command", "tier": 6,
     "kind": "capstone", "maxRank": 1, "damageType": "blast", "manaCost": 60, "cooldown": 120,
     "prerequisites": [ { "skill": "chain_of_command" }, { "skill": "forward_march" } ],
     "effect": [
@@ -254,17 +254,17 @@
   },
 
   {
-    "id": "deep_pockets", "name": "Deep Pockets", "class": "mercenary", "tab": "mercenary",
+    "id": "deep_pockets", "name": "Deep Pockets", "description": "Your backpack holds more.", "class": "mercenary", "tab": "mercenary",
     "kind": "upgrade", "maxRank": 7, "scope": "all", "levelFloor": { "base": -3, "perRank": 4 },
     "effect": [ { "primitive": "passive", "capacity": "backpack" } ]
   },
   {
-    "id": "storage_plan", "name": "Mann Co. Storage Plan", "class": "mercenary", "tab": "mercenary",
+    "id": "storage_plan", "name": "Mann Co. Storage Plan", "description": "Your stash holds more.", "class": "mercenary", "tab": "mercenary",
     "kind": "upgrade", "maxRank": 5, "scope": "all", "levelFloor": { "base": -4, "perRank": 5 },
     "effect": [ { "primitive": "passive", "capacity": "stash" } ]
   },
   {
-    "id": "second_wind", "name": "Second Wind", "class": "mercenary", "tab": "mercenary",
+    "id": "second_wind", "name": "Second Wind", "description": "Regenerate health over time, faster after a while without taking damage.", "class": "mercenary", "tab": "mercenary",
     "kind": "upgrade", "maxRank": 5, "scope": "all", "levelFloor": { "perRank": 3 },
     "effect": [
       { "primitive": "passive", "stats": [ { "stat": "life_regen_pct", "amount": { "perRank": 0.3 } } ] },
@@ -272,43 +272,43 @@
         "stats": [ { "stat": "life_regen_pct", "amount": { "perRank": 0.3 } } ] } ]
   },
   {
-    "id": "leech", "name": "Leech", "class": "mercenary", "tab": "mercenary",
+    "id": "leech", "name": "Leech", "description": "Heal for part of all the damage you deal.", "class": "mercenary", "tab": "mercenary",
     "kind": "upgrade", "maxRank": 5, "scope": "all", "levelFloor": { "perRank": 3 },
     "effect": [ { "primitive": "passive", "stats": [ { "stat": "life_leech_pct", "amount": { "perRank": 1 } } ] } ]
   },
   {
-    "id": "clear_head", "name": "Clear Head", "class": "mercenary", "tab": "mercenary",
+    "id": "clear_head", "name": "Clear Head", "description": "Your mana regenerates faster.", "class": "mercenary", "tab": "mercenary",
     "kind": "upgrade", "maxRank": 5, "scope": "all", "levelFloor": { "perRank": 3 },
     "effect": [ { "primitive": "passive", "stats": [ { "stat": "mana_regen_pct", "amount": { "perRank": 8 } } ] } ]
   },
   {
-    "id": "siphon", "name": "Siphon", "class": "mercenary", "tab": "mercenary",
+    "id": "siphon", "name": "Siphon", "description": "Part of the damage you deal returns as mana.", "class": "mercenary", "tab": "mercenary",
     "kind": "upgrade", "maxRank": 5, "scope": "all", "levelFloor": { "perRank": 3 },
     "effect": [ { "primitive": "passive", "stats": [ { "stat": "mana_leech_pct", "amount": { "perRank": 0.5 } } ] } ]
   },
   {
-    "id": "scavenger", "name": "Scavenger", "class": "mercenary", "tab": "mercenary",
+    "id": "scavenger", "name": "Scavenger", "description": "Kills drop items more often and you find more Australium.", "class": "mercenary", "tab": "mercenary",
     "kind": "upgrade", "maxRank": 5, "scope": "all", "levelFloor": { "perRank": 3 },
     "effect": [ { "primitive": "passive", "stats": [
       { "stat": "item_drop_pct", "amount": { "perRank": 6 } },
       { "stat": "australium_find_pct", "amount": { "perRank": 4 } } ] } ]
   },
   {
-    "id": "haggler", "name": "Haggler", "class": "mercenary", "tab": "mercenary",
+    "id": "haggler", "name": "Haggler", "description": "Vendors charge you less and pay you more.", "class": "mercenary", "tab": "mercenary",
     "kind": "upgrade", "maxRank": 5, "scope": "all", "levelFloor": { "perRank": 3 },
     "effect": [ { "primitive": "passive", "stats": [
       { "stat": "price_buy_pct", "amount": { "perRank": -4 } },
       { "stat": "price_sell_pct", "amount": { "perRank": 4 } } ] } ]
   },
   {
-    "id": "field_rations", "name": "Field Rations", "class": "mercenary", "tab": "mercenary",
+    "id": "field_rations", "name": "Field Rations", "description": "Potions restore more and their shared cooldown is shorter.", "class": "mercenary", "tab": "mercenary",
     "kind": "upgrade", "maxRank": 5, "scope": "all", "levelFloor": { "perRank": 3 },
     "effect": [ { "primitive": "passive", "stats": [
       { "stat": "potion_restore_pct", "amount": { "perRank": 8 } },
       { "stat": "potion_cooldown_pct", "amount": { "perRank": -6 } } ] } ]
   },
   {
-    "id": "lamplighter", "name": "Lamplighter", "class": "mercenary", "tab": "mercenary",
+    "id": "lamplighter", "name": "Lamplighter", "description": "Toggle a brighter, wider lamp; robots can see it while it is on.", "class": "mercenary", "tab": "mercenary",
     "kind": "toggle", "maxRank": 5, "levelFloor": { "perRank": 3 },
     "effect": [ { "primitive": "toggle", "target": "self", "drain": 0, "conditions": [ "lamp_beacon" ], "stats": [
       { "stat": "lamp_radius_pct", "amount": { "perRank": 15 } },

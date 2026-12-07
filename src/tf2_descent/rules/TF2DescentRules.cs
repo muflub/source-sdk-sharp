@@ -66,7 +66,7 @@ public sealed class TF2DescentRules : IGameRules
         Crafting = new Crafting(Content, ItemRules.Roller, ItemRules.Codec, Repairs, Pricing);
         Inventory = new InventoryRules(Content, ItemRules);
         Trades = new Trades(Inventory);
-        Previews = new SheetPreviews(Content, Heroes, ItemRules, Inventory);
+        Previews = new SheetPreviews(Content, Heroes, ItemRules, Inventory, Skills);
         Vendors = new Vendors(Content, ItemRules.Roller, ItemRules.Codec);
         Loot = new LootRules(Content, Robots, ItemRules);
         Experience = new ExperienceRules(Content, Robots);

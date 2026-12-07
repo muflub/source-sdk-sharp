@@ -11,6 +11,7 @@ using TF2.Descent.Ai.Roster;
 using TF2.Descent.Ai.Senses;
 using TF2.Descent.Server.Horde.Motion;
 using TF2.Descent.Server.Horde.Senses;
+using TF2.Descent.Shared;
 
 namespace TF2.Descent.Server.Horde.Session;
 
@@ -38,6 +39,7 @@ namespace TF2.Descent.Server.Horde.Session;
 /// <c>Arrived</c> for its brain the next tick.
 /// </para>
 /// </summary>
+[HotReload(HotReload.Rebuilt, "the brains begin again and take each embodied robot up with its carried memory", By = typeof(TF2.Descent.Server.Horde.HordeService))]
 [SideService(Side.Server, As = [typeof(IHordeBrainHost), typeof(IHordeActors), typeof(IRobotTaunts)])]
 public sealed class HordeSession(IRobotMotion motion, IRobotActionSink actions, ISightWorld sightWorld, IHordeHeroes heroes,
                                  IHordeRules rules, IHordeClock clock, IHeroLandings landings, HordeWorkers workers,

@@ -223,6 +223,7 @@ public sealed class ClientRobotWeapon(IEngineEntityRender render, IEngineEffects
 /// values moves <see cref="EaseRate"/> of the gap a second; a robot at rest
 /// costs a comparison.
 /// </summary>
+[HotReload(HotReload.Transient, "re-read from the entities and the caches every frame")]
 [SideService(Side.Client)]
 public sealed class ClientRobotPoses : IClientFrameThink, IOrderedHook
 {

@@ -1,3 +1,6 @@
+using System.Collections.Immutable;
+using System.Globalization;
+
 using SourceSharp.Abi;
 using SourceSharp.Host.Sdk;
 using SourceSharp.Server;
@@ -5,6 +8,7 @@ using SourceSharp.Server;
 using TF2.Descent.Server.Level;
 
 using TF2.Descent.Server.Mode;
+using TF2.Descent.Shared;
 
 namespace TF2.Descent.Server.Horde;
 
@@ -24,13 +28,32 @@ namespace TF2.Descent.Server.Horde;
 /// on). At level shutdown, while the entities still exist, the controller
 /// drops what it owns and the parking table is cleared; the engine removes the
 /// entities with the level.
+///
+/// <para>
+/// <b>A hot reload</b> (plan_descent_logic L35) carries the level's horde rather than ending it:
+/// the controller's images and numbers, and its bodies and weapons by handle
+/// (<see cref="ISaveCustom"/>); the reloaded build's <see cref="OnLevelCarried"/> resumes the
+/// horde over them (<see cref="HordeController.Resume"/>), so every robot goes on from where it
+/// stood, an alerted one still hunting.
+/// </para>
 /// </summary>
+[HotReload(HotReload.Carried, "the roster's and pool's images, bodies and weapons by handle")]
 [SideService(Side.Server)]
 public sealed class HordeService(IDescentModeState mode, IHordeLevelSource levels, IHordeSpawner spawner, IHordeClock clock,
                                  HordeParking parking, HordeCensus census, HordeTickTimer timer, ILog log,
-                                 Director.IMarkerClearances clearances, Director.IHordeParty party, Nav.HordeNav nav, LevelMemory memory)
-    : IGameLifecycle, IFrameLifecycle, IHostBootHook
+                                 Director.IMarkerClearances clearances, Director.IHordeParty party, Nav.HordeNav nav, LevelMemory memory,
+                                 IEntityDirectory directory)
+    : IGameLifecycle, IFrameLifecycle, IHostBootHook, ISaveCustom
 {
+    /// <summary>What the reload before carried, until the level is carried: the horde to resume.</summary>
+    private Carried? _carried;
+
+    private sealed record Carried(string Map, int Depth, ulong Seed, int MapEdicts, HordeCarry Horde, EntityHandle Controller,
+                                  EntityHandle[] Bodies, EntityHandle[] Weapons);
+
+    /// <summary>The map the horde was begun for (what a reload names it by).</summary>
+    private string? _map;
+
     /// <summary>This level's seed as Booting gave it (hosted), until the level shuts down.</summary>
     private ulong? _bootSeed;
 
@@ -110,6 +133,7 @@ public sealed class HordeService(IDescentModeState mode, IHordeLevelSource level
 
         ControllersMade++;
         Current = controller;
+        _map = mapName;
 
         // The level's navigation first: the director posts no robot where its hull's floor does not join the level's (HO9).
         var navData = nav.BeginNow(mapName, level);
@@ -147,6 +171,148 @@ public sealed class HordeService(IDescentModeState mode, IHordeLevelSource level
         Drop();
         _bootSeed = null;
         _waiting = null;
+        _carried = null;
+        _map = null;
+    }
+
+    //-------------------------------------------------------------------------
+    // A hot reload (plan_descent_logic L35)
+    //-------------------------------------------------------------------------
+
+    void ISaveCustom.OnSave(ISaveWriter writer)
+    {
+        writer.Write("controllersMade", ControllersMade);
+        if (_bootSeed is { } boot)
+            writer.Write("bootSeed", boot.ToString(CultureInfo.InvariantCulture));
+        if (_waiting is { } waiting)
+            writer.Write("waiting", waiting);
+        if (Current is not { Begun: true, Level: { } level, Bodies: { } bodies } controller || _map is not { } map
+            || controller.Carry() is not { } carry)
+            return;
+
+        writer.Write("map", map);
+        writer.Write("depth", level.Depth);
+        writer.Write("seed", level.Seed.ToString(CultureInfo.InvariantCulture));
+        writer.Write("mapEdicts", census.MapEdicts);
+        writer.Write("party", carry.PartySize);
+        writer.Write("firstKill", carry.FirstKill.ToString(CultureInfo.InvariantCulture));
+        writer.Write("bodiesMade", carry.BodiesMade);
+        writer.Write("weaponsMade", carry.WeaponsMade);
+        writer.Write("roster", Convert.ToBase64String(carry.Roster));
+        writer.Write("pool", Convert.ToBase64String(carry.Pool));
+        writer.Write("controller", controller.Handle);
+        if (carry.Kept is { } kept)
+        {
+            writer.Write("keptParty", kept.PartySize);
+            writer.Write("keptKills", kept.KillsTold.ToString(CultureInfo.InvariantCulture));
+            writer.Write("keptDead", string.Join(";", kept.Dead.Select(d => string.Create(CultureInfo.InvariantCulture, $"{d.Room},{d.Marker},{d.Seed}"))));
+        }
+
+        for (int b = 1; b <= bodies.LastBody; b++)
+        {
+            var body = bodies.Body(b);
+            writer.AddRow().Set("body", b).Set("handle", body.Handle).Set("weapon", body.Weapon?.Handle ?? EntityHandle.None);
+        }
+    }
+
+    void ISaveCustom.OnRestore(ISaveReader reader)
+    {
+        ControllersMade = reader.ReadInt("controllersMade");
+        if (reader.Has("bootSeed") && ulong.TryParse(reader.ReadString("bootSeed"), NumberStyles.None, CultureInfo.InvariantCulture, out ulong boot))
+            _bootSeed = boot;
+        if (reader.Has("waiting"))
+            _waiting = reader.ReadString("waiting");
+        if (!reader.Has("map"))
+            return;
+
+        KeptHorde? kept = null;
+        if (reader.Has("keptParty"))
+        {
+            var dead = ImmutableHashSet.CreateBuilder<KeptRobot>();
+            foreach (string d in reader.ReadString("keptDead").Split(';', StringSplitOptions.RemoveEmptyEntries))
+            {
+                var p = d.Split(',');
+                dead.Add(new KeptRobot(int.Parse(p[0], CultureInfo.InvariantCulture), int.Parse(p[1], CultureInfo.InvariantCulture),
+                                       ulong.Parse(p[2], CultureInfo.InvariantCulture)));
+            }
+            kept = new KeptHorde(reader.ReadInt("keptParty"), dead.ToImmutable(), uint.Parse(reader.ReadString("keptKills"), CultureInfo.InvariantCulture));
+        }
+
+        var horde = new HordeCarry(reader.ReadInt("party"), kept, uint.Parse(reader.ReadString("firstKill"), CultureInfo.InvariantCulture),
+                                   Convert.FromBase64String(reader.ReadString("roster")), Convert.FromBase64String(reader.ReadString("pool")),
+                                   reader.ReadInt("bodiesMade"), reader.ReadInt("weaponsMade"));
+        int last = reader.Rows.Count == 0 ? 0 : reader.Rows.Max(r => r.GetInt("body"));
+        var bodies = new EntityHandle[last + 1];
+        var weapons = new EntityHandle[last + 1];
+        foreach (var row in reader.Rows)
+        {
+            int b = row.GetInt("body");
+            bodies[b] = reader.Resolve(row.GetHandle("handle"));
+            weapons[b] = reader.Resolve(row.GetHandle("weapon"));
+        }
+
+        _carried = new Carried(reader.ReadString("map"), reader.ReadInt("depth"),
+                               ulong.Parse(reader.ReadString("seed"), CultureInfo.InvariantCulture), reader.ReadInt("mapEdicts"), horde,
+                               reader.ReadHandle("controller"), bodies, weapons);
+    }
+
+    /// <summary>The reloaded build under the level: the carried horde resumes, over the bodies the build before made.</summary>
+    public void OnLevelCarried(string mapName)
+    {
+        if (_carried is not { } carried)
+            return;
+        _carried = null;
+        if (!mode.Active || !string.Equals(carried.Map, mapName, StringComparison.OrdinalIgnoreCase))
+            return;
+        Resume(carried);
+    }
+
+    private void Resume(Carried carried)
+    {
+        var level = levels.LevelFor(carried.Map, carried.Depth, carried.Seed);
+        if (level is null)
+        {
+            log.Warning($"[TF2Descent/Horde] {carried.Map}: the level source has no level: the carried horde is not resumed\n");
+            return;
+        }
+
+        level = clearances.Measure(level);
+        var bodies = new RobotBody[carried.Bodies.Length];
+        var weapons = new RobotWeapon[carried.Weapons.Length];
+        for (int b = 1; b < bodies.Length; b++)
+        {
+            bodies[b] = directory.Get<RobotBody>(carried.Bodies[b])!;
+            weapons[b] = directory.Get<RobotWeapon>(carried.Weapons[b])!;
+        }
+
+        var controller = directory.Get<HordeController>(carried.Controller) ?? spawner.Controller();
+        if (controller is null)
+        {
+            log.Warning($"[TF2Descent/Horde] {carried.Map}: the engine refused the horde controller: the carried horde is not resumed\n");
+            return;
+        }
+
+        var navData = nav.BeginNow(carried.Map, level);
+        if (!controller.Resume(level, clock.TicksPerSecond, clock.Tick, carried.Horde, bodies, weapons,
+                               navData is null ? null : new Nav.NavHullReach(navData)))
+        {
+            nav.End();
+            return;
+        }
+
+        Current = controller;
+        _map = carried.Map;
+        census.Carried(carried.MapEdicts);
+        var roster = controller.Roster!;
+        int embodied = 0, dead = 0;
+        for (int i = 0; i < roster.Count; i++)
+        {
+            if (roster.State(i) == TF2.Descent.Ai.Roster.RobotState.Embodied)
+                embodied++;
+            else if (roster.State(i) == TF2.Descent.Ai.Roster.RobotState.Dead)
+                dead++;
+        }
+        log.Msg($"[TF2Descent/Horde] {carried.Map}: the horde carried across the reload: {roster.Count} robots ({embodied} embodied, {dead} dead), {controller.Bodies!.Lent} bodies lent of {controller.Pool!.LastBody}\n");
     }
 
     /// <summary>The level is left: what its horde keeps for the next visit (L27), when this process keeps levels.</summary>
@@ -178,6 +344,7 @@ public sealed class HordeService(IDescentModeState mode, IHordeLevelSource level
 /// the map's. One line at level ready, and a loud warning, once a level, when
 /// the count passes the map's plus the run's 512.
 /// </summary>
+[HotReload(HotReload.Rebuilt, "the map's count carried, the most read again", By = typeof(TF2.Descent.Server.Horde.HordeService))]
 [SideService(Side.Server)]
 public sealed class HordeCensus(IHordeSpawner spawner, HordeParking parking, ILog log)
 {
@@ -218,6 +385,14 @@ public sealed class HordeCensus(IHordeSpawner spawner, HordeParking parking, ILo
             return;
         _checkEvery = 0;
         Check(spawner.Edicts());
+    }
+
+    /// <summary>A hot reload resumed the level's horde: the map's count as the level ready read it, carried.</summary>
+    public void Carried(int mapEdicts)
+    {
+        MapEdicts = mapEdicts;
+        OverBudget = false;
+        MaxEdicts = spawner.Edicts();
     }
 
     public void Forget()

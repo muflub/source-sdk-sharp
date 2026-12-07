@@ -3,6 +3,7 @@ using SourceSharp.Server;
 
 using TF2.Server.Player;
 using TF2.Shared;
+using TF2.Descent.Shared;
 
 namespace TF2.Descent.Server.Mode;
 
@@ -40,6 +41,7 @@ public sealed class TFHeroClassPick(TFJoinClassCommand joinClass) : IHeroClassPi
 /// silent, known by his user id, which a level change keeps and a reconnect
 /// does not.
 /// </summary>
+[HotReload(HotReload.Rebuilt, "a carried player was announced already (OnClientCarried)")]
 [SideService(Side.Server)]
 public sealed class HeroPlacement(IDescentModeState mode, IEnginePlayers players, ITeams teams, IBotPlayers bots,
                                   IHeroClassPick classes, IHeroClass heroClass, ILog log)
@@ -52,6 +54,14 @@ public sealed class HeroPlacement(IDescentModeState mode, IEnginePlayers players
     private readonly HashSet<int> _announced = [];
 
     public int ClientLifecycleOrder => Order;
+
+    /// <summary>A hot reload carried the player (plan_descent_logic L35): he is on the heroes' team already, and his join was announced.</summary>
+    public void OnClientCarried(int entIndex)
+    {
+        var player = players.GetHandle(entIndex);
+        if (!bots.IsBot(player))
+            _announced.Add(players.GetUserId(player));
+    }
 
     public void OnClientActive(int entIndex)
     {

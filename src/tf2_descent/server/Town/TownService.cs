@@ -46,6 +46,7 @@ public static class TownRefusals
 /// what it shows follows every change to the hero's items and his price stats, and a vendor's
 /// stock follows the rules' restock.
 /// </summary>
+[HotReload(HotReload.Transient, "the town's vendors and open windows, not carried yet: a reload in the town needs a trip back to it")]
 [SideService(Side.Server)]
 public sealed class TownService(
     ITownWorld world,
@@ -520,11 +521,12 @@ public sealed class TownService(
         return stock.Items.FirstOrDefault(w => w.Id == stockId)?.Item;
     }
 
-    public Task<LedgerResult?> Buy(int player, long stockId)
+    /// <summary>A ware into the backpack, at <paramref name="at"/> (a drag's drop cell) when it fits there, else the first fit.</summary>
+    public Task<LedgerResult?> Buy(int player, long stockId, int at = -1)
     {
         if (Gate(player, Shop) is not { } g)
             return Task.FromResult<LedgerResult?>(null);
-        return Run(player, "buy", () => ledger.Buy(g.Key, g.Stall!.Vendor!, stockId),
+        return Run(player, "buy", () => ledger.Buy(g.Key, g.Stall!.Vendor!, stockId, at),
                    r => (Added(r) is { } a ? NameOf(a.Item) : Changed(r) is { } joined ? NameOf(joined.Item) : "", stockId));   // a potion that joined a belt stack is a change
     }
 

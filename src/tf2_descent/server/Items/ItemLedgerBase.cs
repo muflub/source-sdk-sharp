@@ -17,7 +17,7 @@ namespace TF2.Descent.Server.Items;
 /// Operations on one hero run one after another, so a hosted one in flight never sees
 /// another's half.
 /// </summary>
-public abstract class ItemLedgerBase : IItemLedger
+public abstract partial class ItemLedgerBase : IItemLedger
 {
     private readonly IHooks<IItemLedgerHook> _hooks;
     private readonly Dictionary<string, LedgerHero> _heroes = new(StringComparer.Ordinal);
@@ -449,13 +449,13 @@ public abstract class ItemLedgerBase : IItemLedger
         return new VendorAnswer(true, null, [.. kept.Items.Select(i => i with { Price = BuyPrice(h, i.Item) })]);
     });
 
-    public Task<LedgerResult> Buy(string hero, string vendor, long stockId) => Serial(hero, async () =>
+    public Task<LedgerResult> Buy(string hero, string vendor, long stockId, int at = -1) => Serial(hero, async () =>
     {
         if (await Ensure(hero) is not { } h)
             return LedgerResult.Refused(LedgerRefusals.NoHero);
         if (!_offered.TryGetValue(stockId, out var offer) || offer.Vendor != vendor)
             return LedgerResult.Refused(LedgerRefusals.NotInStock, h);
-        var result = Stowing(h, Inv.Buy(h.Inventory, h.Stash, h.Sheet, new Held(stockId, offer.Item.Item), BuyPrice(h, offer.Item.Item)));
+        var result = Stowing(h, Inv.Buy(h.Inventory, h.Stash, h.Sheet, new Held(stockId, offer.Item.Item), BuyPrice(h, offer.Item.Item), at));
         return await Settle(new Op("buy", Text: vendor, Id: stockId), h, result, () =>
         {
             _offered.Remove(stockId);

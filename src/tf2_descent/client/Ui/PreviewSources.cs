@@ -25,6 +25,7 @@ namespace TF2.Descent.Client.Ui;
 /// hero's sheet numbers and his items stay as they were. A change is asked once, again after
 /// <see cref="RetrySeconds"/> unanswered, and again whenever the hero's numbers or items move.
 /// </summary>
+[HotReload(HotReload.Transient, "the screen's own state, built again from the caches as it draws; a reload closes nothing the core's windows keep")]
 [SideService(Side.Client)]
 public sealed class SheetPreviewCache(IDescentCommandLine line, DescentCatalog catalog, IHeroSheetNumbers numbers,
                                       IItemViews items, IGameClock clock)
@@ -155,9 +156,10 @@ public interface IItemModelView
 /// stash cell or an equipped slot of the hero's windows (<see cref="ItemPointer"/>), or a ware
 /// of the vendor's (<see cref="WarePointer"/>), whichever reported last. Its model turns in the
 /// engine's view; for a backpack, stash or ware item, the server's preview of equipping it
-/// gives the stat lines that change, or the rules' refusal. An equipped item shows its model
-/// and no change.
+/// gives the stat lines that change, or the rules' refusal; for a worn item, the server's
+/// preview of taking it off (the user's ask of 2026-12-06: the same stats, the other way round).
 /// </summary>
+[HotReload(HotReload.Transient, "the screen's own state, built again from the caches as it draws; a reload closes nothing the core's windows keep")]
 [SideService(Side.Client, As = [typeof(IDescentItemPreview)])]
 public sealed class ItemPreviewSource(ItemPointer pointer, WarePointer wares, IItemViews items, ITownView town,
                                       DescentCatalog catalog, SheetPreviewCache previews, IItemModelView views)
@@ -198,16 +200,17 @@ public sealed class ItemPreviewSource(ItemPointer pointer, WarePointer wares, II
             1 => string.Create(CultureInfo.InvariantCulture, $"{PreviewRows.Backpack}:{at}"),
             2 => string.Create(CultureInfo.InvariantCulture, $"{PreviewRows.Stash}:{at}"),
             3 => string.Create(CultureInfo.InvariantCulture, $"{PreviewRows.Ware}:{at}"),
+            0 => string.Create(CultureInfo.InvariantCulture, $"{PreviewRows.Equipped}:{at}"),
             _ => PreviewRows.None,
         };
         return _words;
     }
 
-    /// <summary>The server's answer for the subject; null for an equipped one or none yet.</summary>
+    /// <summary>The server's answer for the subject (equipping it, or for a worn one taking it off); null for none yet.</summary>
     private SheetPreviewView? Answer()
     {
         var (item, kind, at) = Subject();
-        if (item is null || kind <= 0)
+        if (item is null || kind < 0)
             return null;
         if (DescentCatalog.At(catalog.Bases, item.Base) is not { IsGear: true })
             return null;
@@ -215,8 +218,6 @@ public sealed class ItemPreviewSource(ItemPointer pointer, WarePointer wares, II
     }
 
     public bool Showing => Subject().Item is not null;
-
-    public bool OfWare => Subject() is { Item: not null, Kind: 3 };
 
     public bool HasView => ViewTexture != 0;
 
@@ -227,9 +228,11 @@ public sealed class ItemPreviewSource(ItemPointer pointer, WarePointer wares, II
         get
         {
             var (item, kind, _) = Subject();
-            return item is not null && kind > 0 && DescentCatalog.At(catalog.Bases, item.Base) is { IsGear: true } && Answer() is null;
+            return item is not null && kind >= 0 && DescentCatalog.At(catalog.Bases, item.Base) is { IsGear: true } && Answer() is null;
         }
     }
+
+    public bool Removing => Subject() is { Item: not null, Kind: 0 };
 
     public string RefusalToken => Answer() is { Refusal.Length: > 0 } p ? OwnerRefusalTokens.Of(p.Refusal) : "";
 
@@ -266,6 +269,7 @@ public static class OwnerRefusalTokens
 /// sheet prints them; the stat totals for the attribute hint. Inactive with nothing staged,
 /// before the server answers, or when it refuses the spend.
 /// </summary>
+[HotReload(HotReload.Transient, "the screen's own state, built again from the caches as it draws; a reload closes nothing the core's windows keep")]
 [SideService(Side.Client, As = [typeof(IDescentSheetPreview)])]
 public sealed class SheetPreviewSource(SheetPlan plan, DescentCatalog catalog, SheetPreviewCache previews)
     : IDescentSheetPreview

@@ -27,6 +27,7 @@ namespace TF2.Descent.Client.Ui;
 /// moved later (a cast), so the share left is <c>(ready - now) / (ready - then)</c>.
 /// Before a bar arrives, six empty slots.
 /// </summary>
+[HotReload(HotReload.Transient, "the screen's own state, built again from the caches as it draws; a reload closes nothing the core's windows keep")]
 [SideService(Side.Client, As = [typeof(IDescentSkillSlots)])]
 public sealed class SkillSlotsSource(SkillBarState bar, IClientTicks ticks, DescentCatalog catalog)
     : IDescentSkillSlots, ISkillBarHook, IClientLevelHook, IOrderedHook
@@ -108,6 +109,7 @@ public sealed class ItemDropAction(IItemViews items, IDescentCommandLine line) :
 /// comes, as <see cref="HudNotices"/> asks it), shown for <see cref="ShowSeconds"/>. The
 /// HUD's line still shows it too; under a window it is hidden.
 /// </summary>
+[HotReload(HotReload.Transient, "the screen's own state, built again from the caches as it draws; a reload closes nothing the core's windows keep")]
 [SideService(Side.Client, As = [typeof(IDescentWindowStatus)])]
 public sealed class WindowStatusSource(IGameClock clock, IServiceLocator services)
     : IDescentWindowStatus, INoticeHook, IClientLevelHook, IOrderedHook

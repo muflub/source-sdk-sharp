@@ -198,6 +198,13 @@ public sealed record ItemBaseRow(
     /// <summary>The cells it takes in a grid when its own row says (<c>size</c>); null to take its family's, then its kind's (<see cref="Inventory.InventoryRules.SizeOf(string)"/>).</summary>
     public Inventory.ItemSize? Size { get; init; }
 
+    /// <summary>
+    /// The picture its cells draw when its own row says (<c>icon</c>): a TF2 backpack material in
+    /// <c>image_inventory</c>'s form (<c>backpack/player/items/soldier/soldier_pot</c>); null to take
+    /// its TF item's <c>image_inventory</c> (plan_descent_logic L31). An item with neither is refused.
+    /// </summary>
+    public string? Icon { get; init; }
+
     /// <summary>True when a hero of <paramref name="classId"/> may use it (no restriction, or the class is listed).</summary>
     public bool AllowsClass(string classId) =>
         Classes.Count == 0 || Classes.Contains(classId, StringComparer.OrdinalIgnoreCase);
@@ -222,7 +229,7 @@ public sealed class ItemBaseTable : RowTable<ItemBaseRow>
             ItemTables.Strings(f, "classes", required: false), f.Int("level"), requires, implicits,
             f.IntOr("durability", 0), f.IntOr("dropWeight", 0), f.IntOr("stack", 1), f.Long("value"),
             f.NumOr("restore", 0), f.StrOr("next", null), f.IntOr("metal", 0), ItemTables.Strings(f, "contains", required: false))
-        { Size = Inventory.ItemSize.Read(f) };
+        { Size = Inventory.ItemSize.Read(f), Icon = f.StrOr("icon", null) };
     }
 
     protected override void ValidateRow(DescentContent content, ItemBaseRow row, ContentErrors errors)
@@ -293,6 +300,9 @@ public sealed class ItemBaseTable : RowTable<ItemBaseRow>
                         errors.Add(t, row.Id, ContentRule.DanglingReference, $"'contains' names '{b}', which is not gear");
                 break;
         }
+        // A weapon with no TF row has its own error above, which is the picture's as well.
+        if (row.Kind != ItemKinds.Weapon || row.TFItem is not null || row.Icon is not null)
+            ContentChecks.Icon(errors, t, row.Id, row.TFItem, row.Icon);
         if (row.Kind != ItemKinds.Weapon && row.Family is not null)
             errors.Add(t, row.Id, ContentRule.OutOfRange, $"'family' on a {row.Kind}");
         if (row.Kind is not (ItemKinds.Weapon or ItemKinds.Armour) && row.Kind != ItemKinds.Potion
@@ -574,16 +584,18 @@ public sealed record SourceRule(string Prefix, bool? Identified, bool Promote, b
 /// <summary>
 /// items.json: the numbers of the roll (plan_tf2_rpg 2b, 2i; R28). The item level cap, the
 /// roll's resolution (a rolled affix holds an integer 0..<see cref="RollScale"/>), the loot
-/// table prefix that names a base outright, the kinds a drop picks from, the Descent stats
-/// that act on the item itself (its wear) rather than on the hero, the share of an
-/// item's power that its affixes make (the rest is its level), the curse chances, and the
-/// source rules.
+/// table prefix that names a base outright, the kinds a drop picks from, the percentage of
+/// drops (bases and uniques) picked from what only other classes may use (plan_descent_logic
+/// L34), the Descent stats that act on the item itself (its wear) rather than on the hero, the
+/// share of an item's power that its affixes make (the rest is its level), the curse chances,
+/// and the source rules.
 /// </summary>
 public sealed record ItemSettings(
     int MaxItemLevel,
     int RollScale,
     string ForcedBasePrefix,
     IReadOnlyList<string> DropKinds,
+    double OtherClassSharePct,
     IReadOnlyList<string> ItemLocalStats,
     double AffixShare,
     CurseSettings Curses,
@@ -610,7 +622,7 @@ public sealed class ItemSettingsTable : SingleTable<ItemSettings>
             s.End();
         }
         var settings = new ItemSettings(f.Int("maxItemLevel"), f.Int("rollScale"), f.Str("forcedBasePrefix"),
-            ItemTables.Strings(f, "dropKinds"), ItemTables.Strings(f, "itemLocalStats"), power.Num("affixShare"),
+            ItemTables.Strings(f, "dropKinds"), f.Num("otherClassSharePct"), ItemTables.Strings(f, "itemLocalStats"), power.Num("affixShare"),
             new CurseSettings(curses.Num("chance"), curses.Num("chancePerDepth"), curses.Num("chanceMax"),
                 curses.Int("maxCount"), curses.Num("secondChance")),
             sources);
@@ -624,6 +636,7 @@ public sealed class ItemSettingsTable : SingleTable<ItemSettings>
         string t = Name;
         ContentChecks.Range(errors, t, null, "maxItemLevel", s.MaxItemLevel, 1, 1000);
         ContentChecks.Range(errors, t, null, "rollScale", s.RollScale, 1, 1_000_000);
+        ContentChecks.Range(errors, t, null, "otherClassSharePct", s.OtherClassSharePct, 0, 100);
         ContentChecks.Range(errors, t, null, "power.affixShare", s.AffixShare, 0, 1);
         ContentChecks.Range(errors, t, null, "curses.chance", s.Curses.Chance, 0, 1);
         ContentChecks.Range(errors, t, null, "curses.chancePerDepth", s.Curses.ChancePerDepth, 0, 1);

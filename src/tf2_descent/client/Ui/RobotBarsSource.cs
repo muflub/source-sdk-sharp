@@ -75,6 +75,7 @@ public sealed class EngineRobotBarView(IMarkerView view, IEngineWorldQuery world
 }
 
 /// <summary>The robot bars (<see cref="IDescentRobotBars"/>), chosen and filled once a client frame.</summary>
+[HotReload(HotReload.Transient, "the screen's own state, built again from the caches as it draws; a reload closes nothing the core's windows keep")]
 [SideService(Side.Client, As = [typeof(IDescentRobotBars)])]
 public sealed class RobotBarsSource(IClientRobotBodies bodies, IRobotKnowledge knowledge, DescentCatalog catalog, IRobotBarView view,
                                     IGameClock clock) : IDescentRobotBars

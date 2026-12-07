@@ -18,6 +18,7 @@ public static class CrateSamples
         s.Add<IDescentCrate>(crate);
         if (actions is not null)
             s.Add<IDescentCrateActions>(actions);
+        SampleArt.Seed(s);
         return s.Create<Crate>();
     }
 
@@ -57,7 +58,7 @@ public static class CrateSamples
         => Build(s, Published() with
         {
             Opening = true,
-            OpenedItem = new DescentItemView("Shotgun", DescentRarity.Strange, 27, true, 4, 5, 3, false, false, false, false),
+            OpenedItem = new DescentItemView("Shotgun", DescentRarity.Strange, 27, true, 4, 5, 3, false, false, false, false, SampleArt.Of("Shotgun")),
         });
 
     [UiSample("resized to its minimum")]

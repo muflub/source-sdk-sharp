@@ -137,6 +137,36 @@ public sealed class HeroComponent : IPlayerComponent
         Publish();
     }
 
+    /// <summary>
+    /// A hot reload carried the player (plan_descent_logic L35): the hero takes him up again over
+    /// the hero entity the build before made for him (the reload kept it, with every net field),
+    /// rather than making a second; his mana and downed state are what that entity holds. Answers
+    /// false, and takes nothing up, when no hero entity of his stands: his next activation makes one.
+    /// </summary>
+    public bool AttachCarried(EntityHandle player)
+    {
+        int index = _entities.GetIndex(player);
+        if (_directory.OfClass(HeroNetState.ClassName).OfType<HeroEntity>().FirstOrDefault(h => h.State.OwnerIndex == index) is not { } hero)
+        {
+            _log.Warning($"[TF2Descent/Hero] player {index} was carried across the reload with no {HeroNetState.ClassName} of his: his hero comes at his next activation\n");
+            return false;
+        }
+
+        Player = player;
+        PlayerIndex = index;
+        _heroes.Enter(PlayerIndex, this);
+        Entity = hero.Handle;
+        State = hero.State;
+        double mana = State.Mana;
+        bool downed = State.Downed;
+        Refresh();
+        if (_stats is { } stats)
+            _mana = Math.Min(mana, stats.MaxMana);
+        Downed = downed;
+        Publish();
+        return true;
+    }
+
     public void Tick(float now)
     {
         float dt = _lastTick is { } last && now > last ? now - last : 0f;

@@ -29,6 +29,7 @@ public interface IPartyState
 /// kept across a level change (the party outlives it): the server sends it again at every
 /// spawn, so a client on a new server is told that server's party, or none.
 /// </summary>
+[HotReload(HotReload.Rebuilt, "the server sends the party again when the reloaded client asks", By = typeof(TF2.Descent.Client.Reload.ResyncOnReload))]
 [SideService(Side.Client, As = [typeof(IPartyState)])]
 public sealed class PartyState(IEngineHud hud) : IPartyState, IPartyViewHook, IOrderedHook
 {

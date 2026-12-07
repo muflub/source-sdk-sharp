@@ -40,6 +40,20 @@ public sealed class AutomapServiceTests
         public readonly HeroComponent Component;
         public Vector At = new(-99_999, -99_999, -99_999);
 
+        /// <summary>A hot reload's new build's automap over <paramref name="before"/>'s world (plan_descent_logic L35).</summary>
+        public Kit(Kit before)
+        {
+            Hero = before.Hero;
+            Wire = before.Wire;
+            Levels = before.Levels;
+            Memory = before.Memory;
+            Wire.ReturnsEachCall("Entities.GetOrigin", () => At);
+            Automap = new AutomapService(Levels, Hero.Heroes, Hero.Sheets, Wire, Wire, new Party.OneParty(),
+                                         new Server.Party.InMemoryParties(Hero.Rules, new Party.PartyChanges().Hooks),
+                                         new Server.Party.EnginePartySlots(Hero.Heroes, Hero.Keys()), Memory, Hero.Log);
+            Component = before.Component;
+        }
+
         public Kit()
         {
             Wire.ReturnsEachCall("Entities.GetOrigin", () => At);
@@ -83,6 +97,22 @@ public sealed class AutomapServiceTests
     private static int Exit => Level.Exit!.Room;
 
     private static int Neighbour(int room) => Level.Neighbours(room).First();
+
+    [Fact]
+    public void A_hot_reload_carries_each_heros_map_of_the_level()
+    {
+        var k = new Kit();
+        k.StandIn(Arrival);
+        int seen = k.Automap.MapOf(Hero.HeroRig.Index).RoomsSeen.Count;
+        var after = new Kit(k);
+
+        TF2.Descent.Tests.Reload.CarryRig.Carry(k.Automap, after.Automap);
+        after.Automap.OnLevelCarried(Level.Map);
+
+        Assert.True(seen > 0);
+        Assert.Equal(k.Automap.MapOf(Hero.HeroRig.Index).RoomsSeen, after.Automap.MapOf(Hero.HeroRig.Index).RoomsSeen);
+        Assert.Empty(new Kit(k).Automap.MapOf(Hero.HeroRig.Index).RoomsSeen);   // the negative control: no carry, no map
+    }
 
     [Fact]
     public void Standing_in_no_room_sends_nothing()

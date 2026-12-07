@@ -61,6 +61,22 @@ public static class PreviewRows
     /// <summary>The item words: a backpack cell, a stash cell, or a ware by its stock id.</summary>
     public const string Backpack = "backpack", Stash = "stash", Ware = "ware";
 
+    /// <summary>The words of a worn item taken off: <c>equipped:&lt;slot&gt;</c>, the slot's index in inventory.json.</summary>
+    public const string Equipped = "equipped";
+
+    /// <summary>The words of one more rank of a skill: <c>skill:&lt;skill id&gt;</c>.</summary>
+    public const string Skill = "skill";
+
+    /// <summary>
+    /// A skill's own rows (<see cref="SheetPreviewView.SkillBefore"/>), in tenths: the mana a cast
+    /// costs, its cooldown in seconds, its damage, then each stat its effects grant in the
+    /// rules' <c>SkillRules.StatsOf</c> order.
+    /// </summary>
+    public const int SkillMana = 0, SkillCooldown = 1, SkillDamage = 2, SkillStats = 3;
+
+    /// <summary>The most rows a skill's numbers carry.</summary>
+    public const int MaxSkillRows = 16;
+
     /// <summary>No equipment slot in <see cref="SheetPreviewNumbers.Slot"/>.</summary>
     public const byte NoSlot = byte.MaxValue;
 }
@@ -68,7 +84,14 @@ public static class PreviewRows
 /// <summary>A preview as the client reads it (see <see cref="PreviewRows"/>).</summary>
 public sealed record SheetPreviewView(uint Fingerprint, uint Serial, string Refusal, int Slot,
                                       IReadOnlyList<int> Before, IReadOnlyList<int> After,
-                                      IReadOnlyList<int> StatsBefore, IReadOnlyList<int> StatsAfter);
+                                      IReadOnlyList<int> StatsBefore, IReadOnlyList<int> StatsAfter)
+{
+    /// <summary>For a skill's preview, the skill's own rows at its rank (<see cref="PreviewRows.SkillMana"/>); empty otherwise.</summary>
+    public IReadOnlyList<int> SkillBefore { get; init; } = [];
+
+    /// <summary>The same rows at the next rank (the rank's own when it is the last).</summary>
+    public IReadOnlyList<int> SkillAfter { get; init; } = [];
+}
 
 public interface ISheetPreviewHook
 {
@@ -100,9 +123,19 @@ public partial struct SheetPreviewNumbers
     [UserMessageArray(MaxCount = PreviewRows.MaxStats)]
     public partial short[] StatsAfter { get; set; }
 
+    [UserMessageArray(MaxCount = PreviewRows.MaxSkillRows)]
+    public partial short[] SkillBefore { get; set; }
+
+    [UserMessageArray(MaxCount = PreviewRows.MaxSkillRows)]
+    public partial short[] SkillAfter { get; set; }
+
     public SheetPreviewView View() => new(
         Fingerprint, Serial, Refusal ?? "", Slot == PreviewRows.NoSlot ? -1 : Slot, Ints(Before), Ints(After),
-        Ints(StatsBefore), Ints(StatsAfter));
+        Ints(StatsBefore), Ints(StatsAfter))
+    {
+        SkillBefore = Ints(SkillBefore),
+        SkillAfter = Ints(SkillAfter),
+    };
 
     private static int[] Ints(short[]? values) => values is null ? [] : Array.ConvertAll(values, v => (int)v);
 }

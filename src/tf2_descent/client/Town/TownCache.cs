@@ -41,6 +41,7 @@ public interface ITownView
 }
 
 /// <summary>The town window cache over the town's messages.</summary>
+[HotReload(HotReload.Transient, "a vendor's window is sent again when next opened; one open at the reload shows empty")]
 [SideService(Side.Client, As = [typeof(ITownView)])]
 public sealed class TownCache(DescentCatalog catalog) : ITownView, ITownHook, IClientLevelHook, IOrderedHook
 {

@@ -12,6 +12,7 @@ using TF2.Server.Buildings;
 using TF2.Server.Econ;
 using TF2.Server.Player;
 using TF2.Shared;
+using TF2.Descent.Shared;
 
 namespace TF2.Descent.Server.Gear;
 
@@ -36,6 +37,7 @@ namespace TF2.Descent.Server.Gear;
 /// base's slot, once; never again for that hero, whatever he equips or takes off later.</item>
 /// </list>
 /// </summary>
+[HotReload(HotReload.Rebuilt, "a carried player's kit is what his equipment answers (OnClientCarried)")]
 [SideService(Side.Server)]
 public sealed class HeroKitSettle(
     HeroEquipment equipment,
@@ -119,6 +121,22 @@ public sealed class HeroKitSettle(
     {
         _pending.Remove(entIndex);
         source.Forget(entIndex);
+    }
+
+    /// <summary>
+    /// A hot reload carried the player (plan_descent_logic L35): he wears the kit his equipment
+    /// answered before it, so that kit is what was answered and what was seen, and nothing is
+    /// given him again (a rebuilt kit would re-give every weapon mid-fight).
+    /// </summary>
+    public void OnClientCarried(int entIndex)
+    {
+        var player = players.GetHandle(entIndex);
+        if (equipment.HeroOf(entIndex) is not { } hero || !Armed(player))
+            return;
+        source.Carried(entIndex, classes.ClassOf(player));
+        if (equipment.Ledger.Find(hero) is { } held)
+            _seen[hero] = held.Inventory.Equipped;
+        _firstKit.Add(hero);
     }
 
     /// <summary>

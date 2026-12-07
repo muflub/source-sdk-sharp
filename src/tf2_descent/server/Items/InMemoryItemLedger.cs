@@ -8,6 +8,7 @@ using TF2.Descent.Rules.Hero;
 using TF2.Descent.Rules.Inventory;
 using TF2.Descent.Rules.Items;
 using TF2.Descent.Server.Save;
+using TF2.Descent.Shared;
 
 namespace TF2.Descent.Server.Items;
 
@@ -18,6 +19,7 @@ namespace TF2.Descent.Server.Items;
 /// for the process's life: through respawns and map changes. A new hero starts with the
 /// class's <see cref="StartingKit"/>, and a death gives it again (plan L26).
 /// </summary>
+[HotReload(HotReload.Carried, "every item with its id, the floor, corpses and Lost & Found", By = typeof(TF2.Descent.Server.Items.ItemLedger))]
 [SideService(Side.Server)]
 public sealed class InMemoryItemLedger(IGameRules rules, IHooks<IItemLedgerHook> hooks, StartingKit kit, IHeroSaves? saves = null)
     : ItemLedgerBase(rules as TF2DescentRules ?? throw new ArgumentException("the in-memory ledger needs TF2.Descent's own rules", nameof(rules)), hooks)
@@ -400,5 +402,35 @@ public sealed class InMemoryItemLedger(IGameRules rules, IHooks<IItemLedgerHook>
     /// <summary>The process keeps every hero for its life: a leave forgets nothing.</summary>
     public override void Forget(string hero)
     {
+    }
+
+    /// <summary>A hot reload (plan_descent_logic L35): each corpse's and Lost &amp; Found's items with their places, and the rolls made.</summary>
+    protected override void SaveMore(ISaveWriter writer)
+    {
+        writer.Write("rolls", ((long)_rolls).ToString(System.Globalization.CultureInfo.InvariantCulture));
+        foreach (var (hero, items) in _corpses)
+            foreach (var item in items)
+                ItemRows.Corpse(writer.AddRow().Set("kind", "corpse").Set("hero", hero), item);
+        foreach (var (hero, items) in _lost)
+            foreach (var item in items)
+                ItemRows.Corpse(writer.AddRow().Set("kind", "lost").Set("hero", hero), item);
+    }
+
+    protected override void LoadMore(ISaveReader reader)
+    {
+        _rolls = (ulong)ItemRows.Long(reader.ReadString("rolls", "0"));
+        _corpses.Clear();
+        _lost.Clear();
+        foreach (var row in reader.Rows)
+        {
+            string kind = row.GetString("kind");
+            if (kind is not ("corpse" or "lost"))
+                continue;
+            var into = kind == "corpse" ? _corpses : _lost;
+            string hero = row.GetString("hero");
+            if (!into.TryGetValue(hero, out var items))
+                into[hero] = items = [];
+            items.Add(ItemRows.Corpse(row));
+        }
     }
 }

@@ -43,6 +43,24 @@ public sealed class CorpseKeptTests
     }
 
     [Fact]
+    public void A_corpse_is_taken_up_over_its_own_entity_after_a_hot_reload_with_what_the_ledger_holds_on_it()
+    {
+        var rig = DiedOnDepth1();
+        var before = rig.Graves.Of(rig.Key(A))!;
+        int made = rig.Corpses.Made;
+        var after = rig.NewGraves();
+
+        TF2.Descent.Tests.Reload.CarryRig.Carry(rig.Graves, after);
+        after.OnLevelCarried(Depth1);
+
+        var again = after.Of(rig.Key(A))!;
+        Assert.Equal((before.Entity, before.At, before.OwnerIndex), (again.Entity, again.At, again.OwnerIndex));
+        Assert.Same(before.State, again.State);
+        Assert.Equal(made, rig.Corpses.Made);   // no corpse made again
+        Assert.Null(rig.NewGraves().Of(rig.Key(A)));   // the negative control: no carry, no corpse
+    }
+
+    [Fact]
     public void A_corpse_is_not_reaped_to_the_lost_and_found_when_its_hero_changes_level()
     {
         var rig = DiedOnDepth1();

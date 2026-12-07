@@ -36,6 +36,7 @@ public sealed class TF2DescentClientRegistrar : ISideServiceRegistrar
 /// reload replaces it. With none, a token draws as itself.
 /// </para>
 /// </summary>
+[HotReload(HotReload.Transient, "the last arrival notice shown; a reload shows none again")]
 [SideService(Side.Client)]
 public sealed class HudNotices(IHudMessages hud, IGameClock clock, IServiceLocator services)
     : INoticeHook, IInstanceHook, IClientLevelHook, IOrderedHook

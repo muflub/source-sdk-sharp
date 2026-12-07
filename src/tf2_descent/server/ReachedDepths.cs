@@ -5,6 +5,7 @@ using SourceSharp.Host.Sdk;
 using SourceSharp.Server;
 
 using TF2.Descent.Server.Hero;
+using TF2.Descent.Shared;
 
 namespace TF2.Descent.Server;
 
@@ -21,6 +22,7 @@ namespace TF2.Descent.Server;
 /// <see cref="Of"/> is what the town's depth picker and the travel service ask: the deeper of the
 /// two.
 /// </summary>
+[HotReload(HotReload.Transient, "which depths were recorded; the sheet that holds them is carried, so a record again changes nothing")]
 [SideService(Side.Server)]
 public sealed class ReachedDepths(Level.ILevelData level, Heroes heroes, HeroSheets sheets, PlayerService players, HostService host, ILog log)
     : IGameLifecycle, IFrameLifecycle

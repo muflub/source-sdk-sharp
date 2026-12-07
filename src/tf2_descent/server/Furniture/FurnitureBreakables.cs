@@ -25,10 +25,31 @@ namespace TF2.Descent.Server.Furniture;
 /// (<see cref="FurnitureService.Strike"/>), which breaks it and rolls, and the slot's bit is set at once,
 /// so it stops a trace no more.
 /// </summary>
+[HotReload(HotReload.Carried, "the breakables' one entity, adopted; the rows are the furniture's")]
 [SideService(Side.Server)]
 public sealed class FurnitureBreakables(FurnitureService furniture, IFurnitureHeroes heroes, IBreakablesSpawner spawner, IFurnitureWorld world, ILog log)
-    : IGameLifecycle, IFrameLifecycle
+    : IGameLifecycle, IFrameLifecycle, ISaveCustom
 {
+    /// <summary>A hot reload (plan_descent_logic L35): the one entity the crates and barrels stand on, adopted by the reloaded build.</summary>
+    private EntityHandle _carried;
+
+    void ISaveCustom.OnSave(ISaveWriter writer)
+    {
+        if (Entity is { } e)
+            writer.Write("entity", e.Handle);
+    }
+
+    void ISaveCustom.OnRestore(ISaveReader reader) => _carried = reader.ReadHandle("entity");
+
+    /// <summary>The reloaded build: the crates and barrels of the carried furniture, on the entity the build before made; each broken one marked again at the next think.</summary>
+    public void OnLevelCarried(string mapName)
+    {
+        var carried = _carried;
+        _carried = EntityHandle.None;
+        if (carried != EntityHandle.None)
+            Stand(mapName, () => spawner.At(carried), "carried across the reload");
+    }
+
     /// <summary>After the furniture (First + 850), whose rows it reads, in its block (+851 to +853 taken).</summary>
     public const int Order = ModStages.First + 855;
 
@@ -60,7 +81,9 @@ public sealed class FurnitureBreakables(FurnitureService furniture, IFurnitureHe
 
     public bool IsBroken(int slot) => _broken.Contains(slot);
 
-    public void OnLevelReady(string mapName)
+    public void OnLevelReady(string mapName) => Stand(mapName, spawner.Make, "level ready");
+
+    private void Stand(string mapName, Func<BreakablesEntity?> entity, string said)
     {
         Forget();
         if (!furniture.Ready)
@@ -79,7 +102,7 @@ public sealed class FurnitureBreakables(FurnitureService furniture, IFurnitureHe
             _rows.Add(row);
         }
 
-        if (spawner.Make() is not { } e)
+        if (entity() is not { } e)
         {
             log.Warning($"[TF2Descent/Breakables] the engine refused the breakables' entity: {_props.Count} crates and barrels stand for nothing\n");
             return;
@@ -89,7 +112,7 @@ public sealed class FurnitureBreakables(FurnitureService furniture, IFurnitureHe
         Bounds = BoxOf(_props);
         e.Hold(this, _props, Bounds);
         log.Msg(string.Create(CultureInfo.InvariantCulture,
-            $"[TF2Descent/Breakables] level ready: {_props.Count} crates and barrels ({_props.Count(p => FurnitureCatalog.Of(p.Entry)?.Variant == "crate")} crates) on entity #{e.Handle.EntryIndex}, " +
+            $"[TF2Descent/Breakables] {said}: {_props.Count} crates and barrels ({_props.Count(p => FurnitureCatalog.Of(p.Entry)?.Variant == "crate")} crates) on entity #{e.Handle.EntryIndex}, " +
             $"one edict, bounds ({Bounds.Mins.X:0} {Bounds.Mins.Y:0} {Bounds.Mins.Z:0}) to ({Bounds.Maxs.X:0} {Bounds.Maxs.Y:0} {Bounds.Maxs.Z:0})\n"));
     }
 
@@ -241,6 +264,9 @@ public interface IBreakablesSpawner
 {
     /// <summary>A <c>tf2_descent_breakables</c>, or null when the engine refuses one.</summary>
     BreakablesEntity? Make();
+
+    /// <summary>The breakables' entity <paramref name="handle"/> names, or null (a hot reload's, plan_descent_logic L35).</summary>
+    BreakablesEntity? At(EntityHandle handle);
 }
 
 /// <summary>The engine's create, spawn and directory.</summary>
@@ -260,6 +286,8 @@ public sealed class EngineBreakablesSpawner(IEngineEntities entities, IEntityDir
         entities.Remove(h);
         return null;
     }
+
+    public BreakablesEntity? At(EntityHandle handle) => directory.Get(handle) as BreakablesEntity;
 }
 
 /// <summary>

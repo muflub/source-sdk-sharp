@@ -3,6 +3,7 @@ using SourceSharp.Abi;
 using TF2.Descent.Ai.Roster;
 using TF2.Descent.Rules.Robots;
 using TF2.Descent.Server.Horde.Attacks;
+using TF2.Descent.Shared;
 
 namespace TF2.Descent.Server.Horde.Champions;
 
@@ -15,6 +16,7 @@ namespace TF2.Descent.Server.Horde.Champions;
 /// damage (stock's buster detonates when killed; here at once, with no spin: its body is gone).
 /// A robot's own blast killing it blows nothing more.
 /// </summary>
+[HotReload(HotReload.Transient, "counters for the dev readout, which start again")]
 [SideService(Side.Server)]
 public sealed class ChampionDeaths(IHordeRules rules, IHordeCurrent horde, IRobotAttackWorld world, IHordeHeroes heroes) : IRobotHitSink, IOrderedHook
 {

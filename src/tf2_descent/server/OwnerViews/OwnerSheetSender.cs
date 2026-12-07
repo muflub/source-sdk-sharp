@@ -25,6 +25,7 @@ namespace TF2.Descent.Server.OwnerViews;
 /// end); never twice the same bytes in a row, never to anyone but the owner.
 /// </para>
 /// </summary>
+[HotReload(HotReload.Rebuilt, "the sheet sent again on a resync")]
 [SideService(Side.Server)]
 public sealed class OwnerSheetSender(
     IUserMessageSender sender,
@@ -32,7 +33,7 @@ public sealed class OwnerSheetSender(
     IHooks<IHeroContributionSource> contributions,
     IHeroWeaponDamage weapons,
     TF2DescentRules rules)
-    : IHeroStatsWatcher, IPlayerSpawnHook, IFrameLifecycle, IClientLifecycle, IOrderedHook
+    : IHeroStatsWatcher, IPlayerSpawnHook, IFrameLifecycle, IClientLifecycle, IOrderedHook, TF2.Descent.Server.Reload.IClientResync
 {
     /// <summary>In TF2 Descent's owner-views block (UI3).</summary>
     public const int Order = ModStages.First + 1110;
@@ -60,6 +61,13 @@ public sealed class OwnerSheetSender(
     public void OnClientDisconnected(int entIndex) => Forget(entIndex);
 
     public void OnSpawning(EntityHandle player, float now) { }
+
+    /// <summary>A hot reload (plan_descent_logic L35): what his spawn sends, sent again.</summary>
+    public void Resync(int playerIndex)
+    {
+        if (heroes.Of(playerIndex) is { } hero && hero.Player != EntityHandle.None)
+            OnSpawned(hero.Player, 0f);
+    }
 
     public void OnSpawned(EntityHandle player, float now)
     {

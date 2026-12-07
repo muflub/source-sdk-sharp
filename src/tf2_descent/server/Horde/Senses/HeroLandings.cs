@@ -2,6 +2,7 @@ using SourceSharp.Abi;
 
 using TF2.Server.Player;
 using TF2.Shared;
+using TF2.Descent.Shared;
 
 namespace TF2.Descent.Server.Horde.Senses;
 
@@ -17,6 +18,7 @@ public interface IHeroLandings
 /// is on while a player is in a rocket or sticky jump and goes when it lands
 /// (TFBlastJumpState.Clear, tf_player.cpp:8710); its going is the landing.
 /// </summary>
+[HotReload(HotReload.Transient, "a hero mid blast jump at the reload lands unheard")]
 [SideService(Side.Server, As = [typeof(IHeroLandings)])]
 public sealed class TFHeroLandings(ITFPlayerConditions conditions) : IHeroLandings
 {

@@ -154,7 +154,6 @@ public sealed class InventoryRules
     public int StashColumns => S.Stash.Columns;
 
     /// <summary>A vendor's stock grid's width.</summary>
-    public int VendorColumns => S.VendorColumns;
 
     private static int Rank(HeroSheet sheet, string skill) => sheet.SkillRanks.TryGetValue(skill, out var rank) ? rank : 0;
 
@@ -217,34 +216,6 @@ public sealed class InventoryRules
             backpack = backpack.Add(at, item);
         }
         return hero with { Backpack = backpack };
-    }
-
-    /// <summary>
-    /// A vendor's wares (its stock, or what it keeps for buy-back) laid out in its grid of
-    /// <see cref="VendorColumns"/> (decision 2 of 2026-12-06): each at the first fit, in order, in
-    /// the shortest grid that holds them all (from the tallest ware's height down, a row at a time).
-    /// Each ware's top-left cell, in the order given.
-    /// </summary>
-    public IReadOnlyList<int> VendorCells(IReadOnlyList<ItemInstance> wares)
-    {
-        if (wares.Count == 0)
-            return [];
-        var sizes = wares.Select(SizeOf).ToList();
-        for (int rows = sizes.Max(z => z.H); ; rows++)
-        {
-            var grid = new InventoryGrid(S.VendorColumns, rows * S.VendorColumns);
-            var cells = new List<int>(sizes.Count);
-            foreach (var (size, k) in sizes.Select((z, k) => (z, k)))
-            {
-                int at = grid.FirstFit(size);
-                if (at < 0)
-                    break;
-                grid.Add(at, size, k);
-                cells.Add(at);
-            }
-            if (cells.Count == sizes.Count)
-                return cells;
-        }
     }
 
     /// <summary>
@@ -702,11 +673,15 @@ public sealed class InventoryRules
     // Vendors (buy, sell, buy-back)
     //-------------------------------------------------------------------------
 
-    /// <summary>Buys a vendor's item at its buy price (<see cref="PriceKind.Buy"/>): needs the Australium and room (the first fit).</summary>
-    public InventoryResult Buy(HeroInventory hero, StashState stash, HeroSheet sheet, Held item, long price)
+    /// <summary>
+    /// Buys a vendor's item at its buy price (<see cref="PriceKind.Buy"/>): needs the Australium and
+    /// room, at <paramref name="at"/> (the backpack cell a drag dropped it on, its top-left) when it
+    /// fits there, else at the first fit.
+    /// </summary>
+    public InventoryResult Buy(HeroInventory hero, StashState stash, HeroSheet sheet, Held item, long price, int at = -1)
     {
         if (hero.Australium < price) return Refuse(hero, stash, InventoryRefusals.NotEnoughAustralium);
-        if (Into(hero, sheet, item) is not { } after) return Refuse(hero, stash, InventoryRefusals.BackpackFull);
+        if (Into(hero, sheet, item, at) is not { } after) return Refuse(hero, stash, InventoryRefusals.BackpackFull);
         return Done(after with { Australium = hero.Australium - price }, stash);
     }
 

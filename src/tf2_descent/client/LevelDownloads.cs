@@ -1,5 +1,6 @@
 using SourceSharp.Abi;
 using SourceSharp.Client;
+using TF2.Descent.Shared;
 
 namespace TF2.Descent.Client;
 
@@ -27,6 +28,7 @@ namespace TF2.Descent.Client;
 /// goes unless its level is the current or next one.
 /// </para>
 /// </summary>
+[HotReload(HotReload.Transient, "a setting read from its convar again")]
 [SideService(Side.Client)]
 public sealed class LevelDownloads(IModInfo mod, MapPrefetcher prefetcher, ILog log) : IClientLevelHook, IOrderedHook
 {
