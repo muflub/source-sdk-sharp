@@ -40,7 +40,7 @@ public sealed class TFGameEventTapTests
             default(TeamplayUpdateTimerArgs), new TeamplayTimerTimeAddedArgs(1, 2), new TeamplayPreRoundTimeLeftArgs(3),
             new TeamplayPointStartCaptureArgs(0, "", 2, 3, "", 0f), new TeamplayPointCapturedArgs(0, "", 3, ""), new TeamplayCaptureBlockedArgs(0, "", 6, 0),
             new TeamplayCaptureBrokenArgs(0, "", 1f), new TeamplayPointLockedArgs(0, "", 2), new TeamplayPointUnlockedArgs(0, "", 2),
-            new TeamplayFlagEventArgs(6, 0, 1, true, 3), new CtfFlagCapturedArgs(2, 1),
+            new TeamplayFlagEventArgs(6, 0, 1, true, 3), new CtfFlagCapturedArgs(2, 1, 12),
         ];
         AiEventKind[] kinds = [.. all.Select(e => Told(e).Kind)];
         Assert.Equal(Enumerable.Range(66, 18).Select(k => (AiEventKind)k), kinds);
@@ -120,7 +120,11 @@ public sealed class TFGameEventTapTests
         IReadOnlyList<Type> registered = SideServices.Register(services, Side.Server,
             [.. typeof(global::TF2.Server.Player.TFServerActorFacts).Assembly.GetTypes(), .. typeof(VisionPass).Assembly.GetTypes(), .. typeof(TFGameEventTap).Assembly.GetTypes()]);
         Type[] concrete = [.. registered.Where(t => t.IsClass && !t.IsAbstract).Distinct()];
-        Assert.Equal([typeof(TFGameEventTap)], concrete.Where(typeof(ITeamplayEventHook).IsAssignableFrom));
+        // The chain holds the tap and the mod's own capture count (TFRoundCaps), at orders of their own.
+        Type[] chain = [.. concrete.Where(typeof(ITeamplayEventHook).IsAssignableFrom)];
+        Assert.Contains(typeof(TFGameEventTap), chain);
+        int[] orders = [.. chain.Select(t => ((IOrderedHook)System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(t)).HookOrder)];
+        Assert.Equal(orders.Length, orders.Distinct().Count());
         Assert.True(services.IsRegistered(typeof(IAiGameCounters)));
         Assert.Equal([typeof(TFGameEventTap)], concrete.Where(typeof(IAiGameCounters).IsAssignableFrom));
     }

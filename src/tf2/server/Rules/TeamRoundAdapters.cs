@@ -189,8 +189,22 @@ public sealed class CoreTeamRoundRoster(ITeams teams, IEnginePlayers players, IE
 
 /// <summary>The announcements, as stock's game events and <c>TextMsg</c> prints to everyone.</summary>
 [SideService(Side.Server, As = [typeof(IRoundAnnouncer)])]
-public sealed class GameEventRoundAnnouncer(IEngineGameEvents events, IUserMessageSender messages) : IRoundAnnouncer
+public sealed class GameEventRoundAnnouncer(IEngineGameEvents events, IUserMessageSender messages,
+                                            TFFlagCapsPerRoundConVar flagCaps, ITFRoundCaps caps) : IRoundAnnouncer
 {
+    /// <summary>
+    /// Stock's <c>BroadcastSound</c> (tf_gamerules.cpp:22356-22370): the team, the sound, no extra flags, and the source
+    /// player's entity index, -1 for none (every announcer line here has none).
+    /// </summary>
+    private void BroadcastAudio(int team, string sound)
+        => Fire(TFMessages.EventBroadcastAudio, e =>
+        {
+            events.EventSetInt(e, "team", team);
+            events.EventSetString(e, "sound", sound);
+            events.EventSetInt(e, "additional_flags", 0);
+            events.EventSetInt(e, "player", -1);
+        });
+
     public void RoundStart(bool fullReset)
         => Fire(TFMessages.EventRoundStart, e => events.EventSetBool(e, "full_reset", fullReset));
 
@@ -206,6 +220,11 @@ public sealed class GameEventRoundAnnouncer(IEngineGameEvents events, IUserMessa
             // KeyValues reads a float back from its text.
             events.EventSetString(e, "round_time", roundTime.ToString("R", CultureInfo.InvariantCulture));
             events.EventSetBool(e, "was_sudden_death", wasSuddenDeath);
+            // CTFGameRules::FillOutTeamplayRoundWinEvent (tf_gamerules.cpp:13821-13844): the flag capture limit, and the
+            // captures the losing team made this round (none for a draw's unassigned loser).
+            events.EventSetInt(e, "flagcaplimit", flagCaps.Value);
+            TFTeam losing = team switch { TFTeam.Red => TFTeam.Blue, TFTeam.Blue => TFTeam.Red, _ => TFTeam.Unassigned };
+            events.EventSetInt(e, "losing_team_num_caps", caps.CapsOf(losing));
         });
 
     public void RoundStalemate(StalemateReason reason)
@@ -256,51 +275,31 @@ public sealed class GameEventRoundAnnouncer(IEngineGameEvents events, IUserMessa
             return;
         }
 
-        Fire(TFMessages.EventBroadcastAudio, e =>
-        {
-            events.EventSetInt(e, "team", (int)TFTeam.Unassigned);
-            events.EventSetString(e, "sound", $"Game.TeamWin{(int)team}");
-        });
+        BroadcastAudio((int)TFTeam.Unassigned, $"Game.TeamWin{(int)team}");
 
         // The winner its win song, the loser stock's base lose song
         // (teamplayroundbased_gamerules.cpp:3324-3338).
         foreach (var team_ in new[] { TFTeam.Red, TFTeam.Blue })
         {
             string song = team_ == team ? "Game.YourTeamWon" : "Game.YourTeamLost";
-            Fire(TFMessages.EventBroadcastAudio, e =>
-            {
-                events.EventSetInt(e, "team", (int)team_);
-                events.EventSetString(e, "sound", song);
-            });
+            BroadcastAudio((int)team_, song);
         }
     }
 
     public void SuddenDeathSong() => SongFor("Game.SuddenDeath");
 
     public void Broadcast(TFTeam team, string sound)
-        => Fire(TFMessages.EventBroadcastAudio, e =>
-        {
-            events.EventSetInt(e, "team", (int)team);
-            events.EventSetString(e, "sound", sound);
-        });
+        => BroadcastAudio((int)team, sound);
 
     private void StalemateSong() => SongFor("Game.Stalemate");
 
     private void SongFor(string song)
     {
-        Fire(TFMessages.EventBroadcastAudio, e =>
-        {
-            events.EventSetInt(e, "team", (int)TFTeam.Unassigned);
-            events.EventSetString(e, "sound", song);
-        });
+        BroadcastAudio((int)TFTeam.Unassigned, song);
 
         foreach (var team in new[] { TFTeam.Red, TFTeam.Blue })
         {
-            Fire(TFMessages.EventBroadcastAudio, e =>
-            {
-                events.EventSetInt(e, "team", (int)team);
-                events.EventSetString(e, "sound", song);
-            });
+            BroadcastAudio((int)team, song);
         }
     }
 
@@ -309,11 +308,7 @@ public sealed class GameEventRoundAnnouncer(IEngineGameEvents events, IUserMessa
         // LAST_SHARED_TEAM + 1 .. GetNumberOfTeams() - 1 (teamplayroundbased_gamerules.cpp:3305-3308).
         foreach (var team in new[] { TFTeam.Red, TFTeam.Blue })
         {
-            Fire(TFMessages.EventBroadcastAudio, e =>
-            {
-                events.EventSetInt(e, "team", (int)team);
-                events.EventSetString(e, "sound", $"Game.TeamRoundStart{(int)team}");
-            });
+            BroadcastAudio((int)team, $"Game.TeamRoundStart{(int)team}");
         }
     }
     public void MapTimeRemaining(int seconds)

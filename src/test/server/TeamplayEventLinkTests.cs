@@ -66,6 +66,5 @@ public sealed class TeamplayEventLinkTests
         _ = services.ResolveAll<IGameLifecycle>();
         services.Require<IGameEvent<TeamplayPointLockedArgs>>().Raise(new TeamplayPointLockedArgs(1, "", 2));
         Assert.Empty(listener.Heard);
-        Assert.Equal(1, services.Require<TeamplayEventLink>().Passed);
     }
 }

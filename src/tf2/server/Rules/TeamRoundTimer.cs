@@ -489,6 +489,8 @@ public sealed class TeamRoundTimer(IRoundTimerHost host, IRoundTimers timers, IE
         {
             events.EventSetInt(e, "team", (int)team);
             events.EventSetString(e, "sound", sound);
+            events.EventSetInt(e, "additional_flags", 0);
+            events.EventSetInt(e, "player", -1);
         });
     }
 

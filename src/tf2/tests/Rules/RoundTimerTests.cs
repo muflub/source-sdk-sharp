@@ -1,5 +1,6 @@
 using SourceSharp.Abi;
 using SourceSharp.Server;
+using SourceSharp.Shared;
 
 using TF2.Server.Rules;
 using TF2.Shared;
@@ -103,7 +104,7 @@ public sealed class RoundTimerTests
         private float _now = 100f;
         private uint _next = 0x0003_0001;
 
-        public Rig(int seed = 1234)
+        public Rig(int seed = 1234, IEngineGameEvents? events = null)
         {
             Engine.Strict = false;
             Engine.Returns("GameEvents.EventCreate", new IntPtr(0x55));
@@ -116,6 +117,9 @@ public sealed class RoundTimerTests
             var services = new ServiceContainer();
             foreach (var (contract, _) in EngineServices.Areas(new SourceSharp.Abi.RecordingLog()))
                 services.AddInstance(contract, Engine);
+            // A fact that reads the timer's events decoded hands its own bus (lane r5evt's LoopbackEvents).
+            if (events is not null)
+                services.AddInstance(events);
             services.AddInstance<IGameClock>(Engine);
             services.AddInstance<ILog>(new SourceSharp.Abi.RecordingLog());
             services.AddInstance(new ConsoleLines());
@@ -872,5 +876,69 @@ public sealed class RoundTimerTests
         rig.Input(win, "RoundWin");
 
         Assert.Equal(new[] { "win Red AllPointsCaptured reset=False switch=False" }, rig.Control.Calls);
+    }
+
+    // ---- the timer's events decoded (lane r5evt, review T1): fired by the timer itself, read by their classes ----------
+
+    [Fact]
+    public void TheSetupsEndDecodesFromTheTimer()
+    {
+        var bus = new LoopbackEvents();
+        var rig = new Rig(events: bus);
+        List<TeamplaySetupFinishedArgs> heard = bus.Hear<TeamplaySetupFinishedEvent, TeamplaySetupFinishedArgs>(new());
+        var timer = rig.Timer(("timer_length", "600"), ("setup_length", "5"));
+        rig.Input(timer, "Resume");
+        rig.Run(timer, 6f);
+        Assert.Single(heard);
+    }
+
+    /// <summary>The setup's countdown decodes each whole second the timer fires, from four down to zero.</summary>
+    [Fact]
+    public void TheSetupsCountdownDecodesEachSecondFromTheTimer()
+    {
+        var bus = new LoopbackEvents();
+        var rig = new Rig(events: bus);
+        List<TeamplayPreRoundTimeLeftArgs> heard = bus.Hear<TeamplayPreRoundTimeLeftEvent, TeamplayPreRoundTimeLeftArgs>(new());
+        var timer = rig.Timer(("timer_length", "600"), ("setup_length", "5"));
+        rig.Input(timer, "Resume");
+        rig.Run(timer, 6f);
+        Assert.Equal([4, 3, 2, 1, 0], heard.Select(e => e.Time));
+    }
+
+    /// <summary>Time added to the HUD's timer decodes its entity index (the rig answers 9) and the seconds.</summary>
+    [Fact]
+    public void TimeAddedDecodesFromTheTimer()
+    {
+        var bus = new LoopbackEvents();
+        var rig = new Rig(events: bus);
+        List<TeamplayTimerTimeAddedArgs> heard = bus.Hear<TeamplayTimerTimeAddedEvent, TeamplayTimerTimeAddedArgs>(new());
+        var timer = AnnouncingTimer(rig);
+        rig.Input(timer, "AddTime", "60");
+        Assert.Equal([new TeamplayTimerTimeAddedArgs(9, 60)], heard);
+    }
+
+    [Fact]
+    public void TheOvertimeNagDecodesFromTheTimer()
+    {
+        var bus = new LoopbackEvents();
+        var rig = new Rig(seed: 2, events: bus);
+        List<OvertimeNagArgs> heard = bus.Hear<OvertimeNagEvent, OvertimeNagArgs>(new());
+        rig.Convars.Declared<TFOvertimeNagConVar>().SetValue(true);
+        var timer = OvertimeTimer(rig);
+        rig.Run(timer, 4f);
+        Assert.Equal(2, heard.Count);
+    }
+
+    /// <summary>The timer's announcer line names no source player: -1, as stock's BroadcastSound with none.</summary>
+    [Fact]
+    public void TheTimersAnnouncerLineDecodesWithNoPlayer()
+    {
+        var bus = new LoopbackEvents();
+        var rig = new Rig(events: bus);
+        List<TeamplayBroadcastAudioArgs> heard = bus.Hear<TeamplayBroadcastAudioEvent, TeamplayBroadcastAudioArgs>(new());
+        var timer = AnnouncingTimer(rig);
+        rig.Input(timer, "AddTime", "60");
+        Assert.NotEmpty(heard);
+        Assert.All(heard, e => Assert.Equal(-1, e.Player));
     }
 }

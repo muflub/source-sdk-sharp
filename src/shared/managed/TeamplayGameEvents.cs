@@ -34,8 +34,9 @@ public sealed class TeamplayRoundActiveEvent : IGameEvent<TeamplayRoundActiveArg
 
 /// <summary>
 /// <c>teamplay_round_win</c>: a team won the round. <see cref="RoundTime"/> is the round's length in seconds (sent as text
-/// for want of a float setter; the reader parses it). <see cref="FlagCapLimit"/> and <see cref="LosingTeamNumCaps"/> are
-/// declared fields this port's announcer does not set: they read zero.
+/// for want of a float setter; the reader parses it); <see cref="FlagCapLimit"/> the flag capture limit and
+/// <see cref="LosingTeamNumCaps"/> the captures the losing team made this round, as stock's
+/// <c>FillOutTeamplayRoundWinEvent</c> fills them.
 /// </summary>
 public readonly record struct TeamplayRoundWinArgs(
     int Team, int WinReason, int FlagCapLimit, bool FullRound, float RoundTime, int LosingTeamNumCaps, bool WasSuddenDeath);
@@ -217,7 +218,7 @@ public sealed class TeamplayAlertEvent : IGameEvent<TeamplayAlertArgs>
 
 /// <summary>
 /// <c>teamplay_broadcast_audio</c>: the announcer's line for a team (0 everyone): the sound's script name, its extra sound
-/// flags and the player it comes from (an entity index, -1 none; fields this port's announcer leaves unset read zero).
+/// flags and the player it comes from (an entity index, -1 none), as stock's <c>BroadcastSound</c> sets them.
 /// </summary>
 public readonly record struct TeamplayBroadcastAudioArgs(int Team, string Sound, int AdditionalFlags, int Player);
 
@@ -418,8 +419,11 @@ public sealed class TeamplayFlagEventEvent : IGameEvent<TeamplayFlagEventArgs>
             reader.GetInt("player"), reader.GetInt("carrier"), reader.GetInt("eventtype"), reader.GetInt("home") != 0, reader.GetInt("team")));
 }
 
-/// <summary><c>ctf_flag_captured</c>: <see cref="CappingTeam"/> capped a flag and now has <see cref="CappingTeamScore"/>.</summary>
-public readonly record struct CtfFlagCapturedArgs(int CappingTeam, int CappingTeamScore);
+/// <summary>
+/// <c>ctf_flag_captured</c>: <see cref="CappingTeam"/> capped a flag and now has <see cref="CappingTeamScore"/>;
+/// <see cref="Capper"/> the capper's userid, which stock sets for its SourceTV director (tf_hltvdirector.cpp:153-155).
+/// </summary>
+public readonly record struct CtfFlagCapturedArgs(int CappingTeam, int CappingTeamScore, int Capper);
 
 [GameEvent("ctf_flag_captured")]
 public sealed class CtfFlagCapturedEvent : IGameEvent<CtfFlagCapturedArgs>
@@ -429,7 +433,7 @@ public sealed class CtfFlagCapturedEvent : IGameEvent<CtfFlagCapturedArgs>
     public void Raise(CtfFlagCapturedArgs args) => Fired?.Invoke(args);
 
     public void Dispatch(GameEventReader reader)
-        => Raise(new CtfFlagCapturedArgs(reader.GetInt("capping_team"), reader.GetInt("capping_team_score")));
+        => Raise(new CtfFlagCapturedArgs(reader.GetInt("capping_team"), reader.GetInt("capping_team_score"), reader.GetInt("capper")));
 }
 
 /// <summary><c>flagstatus_update</c>: the flag (an entity index) has a new holder (a userid, -1 none).</summary>

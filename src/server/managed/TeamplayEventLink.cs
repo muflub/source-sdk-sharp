@@ -62,9 +62,6 @@ public sealed class TeamplayEventLink : IGameLifecycle
     /// <summary>Its own stage: two participants at one order refuse the side's load (live: at 0 beside NetTrafficProfiler).</summary>
     public int LifecycleOrder => (int)LifecycleStage.TeamplayEvents;
 
-    /// <summary>Events passed to the chain, all told: for the facts and the counters.</summary>
-    public long Passed { get; private set; }
-
     public TeamplayEventLink(IHooks<ITeamplayEventHook> hooks,
                              IGameEvent<TeamplayRoundStartArgs> roundStart, IGameEvent<TeamplayRoundActiveArgs> roundActive,
                              IGameEvent<TeamplayRoundWinArgs> roundWin, IGameEvent<TeamplayRoundStalemateArgs> stalemate,
@@ -97,9 +94,5 @@ public sealed class TeamplayEventLink : IGameLifecycle
         flagCaptured.Fired += e => Pass(nameof(ITeamplayEventHook.OnFlagCaptured), h => h.OnFlagCaptured(e));
     }
 
-    private void Pass(string what, Action<ITeamplayEventHook> call)
-    {
-        Passed++;
-        _hooks.Each(what, call);
-    }
+    private void Pass(string what, Action<ITeamplayEventHook> call) => _hooks.Each(what, call);
 }

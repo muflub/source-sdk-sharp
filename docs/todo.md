@@ -54,6 +54,18 @@ Entries by owner (the file keeps its order; this is the index):
 - **Not open work**: the rulings and divergences kept only here, and the
   closed entries still cited, in the last two sections.
 
+## HL2MP warns it cannot listen for TF2's teamplay events (2026-12-07)
+
+The teamplay event classes live in the core's shared source (`src/shared/managed/TeamplayGameEvents.cs`, lane r5evt;
+a mod assembly may not declare a C# event, SS0011), so every side registers all 30 and asks the engine to listen for
+each. The HL2MP test mod declares only `teamplay_round_start` (`game/mod_test/resource/modevents.res`), so each load
+logs `[SourceSharp] could not listen for game event '...' — no such event is declared` about 29 more times per side
+(`shell_gameevents.cpp:46-50`), beside the 300-odd it already logs for `gameui_*`, `rocket_jump`, `sticky_jump` and
+`npc_hurt` (`bin/debug/mods/test/console.log`, ss-tf2ai-G4b, 392 lines). No gate reads the line
+(`tools/live-gate:12013-12016` and `tools/tf2-gate:5192` fail only on `EXCEPTION IN` and `could not acquire "`).
+Owner: the core's game events. Next: subscribe only events the loaded game's event files declare (ask the manager
+once per name, as `ServerGameEvents.EventCreate`'s forced create does), or let a mod list the event classes it wants.
+
 ## What a managed reload still loses in TF2 and Descent (2026-12-06)
 
 The user hit both on 2026-12-06, in a tf2_descent game hand-reloaded from
@@ -105,9 +117,16 @@ branches:
 
 Each hit its 10 s timeout, and each passed at once when rerun alone (the two
 above: 5 of 5 in 142 ms at 76ad234934). None of the branches touched src/ai.
-CLAUDE.md counts a hanging run as a bug in the tests. **Next:** find what each
-fact waits on. A worker thread starved by the load should be signalled, not
-polled against the wall clock. **Owner:** unowned (the ai tests).
+CLAUDE.md counts a hanging run as a bug in the tests. Since 2026-12-06
+(tf2ai-R5-flaky6): ChatUnloadTests and AiJsonTests run in the serial
+ProcessWide collection (their unload is judged by GC, which a concurrent
+test's references defeat: AiJsonTests' unload failed 1 of 60 loaded runs
+parallel, 0 of 150 serial), and JumpDeskTests.SettleWaitsForAWorkerAlreadyAtIt
+runs its worker on a thread of its own, held inside a gated planner, not a
+Task.Run the starved pool did not start. **Next:** LatestWorkTests' "the job
+started" and HordeBrainsTests, the same way (what each waits on, on a thread
+of its own or signalled), and ChatUnloadTests' "the second request is in
+flight" (HttpClient's connect on the pool). **Owner:** unowned (the ai tests).
 
 ## Bot games faster than real time (lane r4fast, 2026-11-28)
 
@@ -151,20 +170,16 @@ was not the cause. Owner: whoever takes bot-game speed next.
 
 From batch 13's lane reviews (round 2 wave 3), one row each with its change pointer. Owner: the class lane named.
 
-- r3sol: the Direct Hit's sentry focus is entered little. Lane r5sol led its look onto the gun (5b35df41ff), set its
-  view gate at the gun's half width (f5c22d4397), sent a Direct Hit Soldier to shell a sentry guarding his objective
-  (e44970cdea), chose the shelling spot by the sight table's long-line pass (6c7ec5be0a, 59d60f0498) and closed review
-  r5-sol5's holes in it (4163aabd9f, ebfff9a448). Lane r5sol6 split the table's "no spot" by why (b2c707b82f): on
-  cp_granary every miss was a nest no place out of its range sees (70 of 70 focus on, 60 of 60 off; none past the band,
-  not walked to or refused), so a Soldier now shells such a nest from stock's corner stand (5fe764f8af, 6ca7ed5bdb: a
-  cell out of the gun's sight beside its fire, peeked from with two rockets loaded, the gun's facing unused). A/B,
-  cp_granary, Nest Engineers, dedicated ts 1, 12 runs an arm, two games at a time, focus on / off: before (b2c707b82f)
-  Soldier-scored sentry kills 3.92+-3.12 / 2.58+-1.62, first capture 83.6 s (11 of 12 runs) / 84.9 s; after
-  (6ca7ed5bdb) 3.25+-1.22 / 3.67+-2.15, first capture 77.8 s / 93.8 s (11 of 12): no difference past the noise. The
-  no-spot give-ups went to 0 (5.8 and 5.0 a run before); corners a run 5.8 / 12.0, peeks 4.3 / 10.7, of them showing the
-  gun 1.1 / 2.9, shots fired inside the range 11.1 / 38.3. Next: a peek shows the gun one time in four, as the table's
-  128 u sight nodes call a cell seen that the bot's eye is not; step on toward the gun until the view shows it (bounded),
-  or pick the peek by a finer line. The default stays 1 (user 2026-11-26).
+- r3sol (closed): the Direct Hit's sentry focus was entered little. Lane r5sol led its look onto the gun, set its view
+  gate at the gun's half width, sent a Direct Hit Soldier to shell a sentry guarding his objective and chose the spot by
+  the sight table (5b35df41ff..ebfff9a448). Lane r5sol6 split the table's "no spot" by why (b2c707b82f: on cp_granary
+  every miss was a nest no place out of its range sees) and gave the Direct Hit Soldier stock's corner stand for it
+  (5fe764f8af onward, with reviews r5-sol6 and r5-sol6-2 fixed). A/B at 65ee279262 against the no-corner b2c707b82f
+  under one load, 12 runs an arm: kills, deaths to sentries and first capture, none past 2 standard errors (pooled deaths
+  6.83 -> 7.04, first capture 77.6 -> 77.8 s). Ruling (the coordinator, 2026-12-06): the corner play lands, gated to the
+  Direct Hit; its criterion was deaths and objective progress no worse, and it is stock's play. The play changed after
+  that A/B (the search made stock's, the walk, the aims, the clocks: 29d9172e19 onward); a live smoke at the landing tip
+  stands for it, no A/B. The focus default stays 1 (user 2026-11-26).
 - r5pyr: the Pyro's push flight still lets an airborne body climb a kerb no higher than a walkable slope rises in a 16 u column (16.3 u straight across, 23.1 u across a corner). A column's floor in the free space is its highest solid (map-tools' `NavClearanceBuilder.Floor`), so a 45-degree slope and a 16 u kerb read alike, and the airborne wall tolerance there stays the step's 18 u (`TFPyro.Shoves.cs` `AirborneRise`); a rise past that from the last column is a kerb, walled within 2 u (`ALowRailingAtTheRimStopsTheAirborneBody`, the 20 u rail; `AWalkableSlopePastTheRimIsNoWallToTheAirborneBody` holds the slope). Next (map-tools): a floor normal, or the lowest floor beside the highest, per grounded leaf in the `.nav3d` (MapFormats 1.0.8 has neither), then a tolerance of a few units over flat columns, with a fact on a 14 u kerb (review r5pyr2, finding 5).
 
 ## TF2 bots: batch 14's open items (2026-11-27)

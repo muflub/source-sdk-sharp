@@ -1300,3 +1300,4 @@ src/shared/native/item_view_math.h	the two 3x4 operations of mathlib (MatrixInve
 src/test/native/item_view_math_test.cpp	holds item_view_math.h to mathlib (MatrixInvert, ConcatTransforms)
 src/tf2_descent/client/Ui/CharacterModelView.cs	ports the merge order of CMDLPanel::DrawModel / CMDL::SetupBonesWithBoneMerge (mdlpanel.cpp, mdlutils.cpp) and the loadout panel's pose (tf_playermodelpanel.cpp) over the managed bone library
 src/ai/tf2/server/Trees/TFDecider.Round.cs	ports CTFBotTacticalMonitor::Update's RoundHasBeenWon arm: the winners' seek and destroy, the losers' retreat to cover within tf_bot_retreat_to_cover_range, else a crouch (tf_bot_tactical_monitor.cpp:167-191, tf_bot_retreat_to_cover.cpp)
+src/tf2/server/Rules/TFRoundCaps.cs	ports CTFGameRules's m_iNumCaps: the count per team of teamplay_point_captured, zeroed at the round's start (tf_gamerules.cpp:4845-4848, 18187-18197)

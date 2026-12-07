@@ -17,60 +17,13 @@ namespace TF2.Tests.Rules;
 /// <summary>
 /// The teamplay events' classes (lane r5evt) decode what the TF port's firing sites send: each fact fires the event
 /// through the site that fires it in the game (the round announcer, the objectives' and the flags' buses) over an engine
-/// in miniature that hands the fired event to the registry by name, as the engine's listener dispatch does, and reads
-/// the class's typed args. The round timer's three are an entity's: they are fired with the keys its Fire calls set.
-/// A field set as text (a float: the area has no float setter) reads back through GetFloat as the engine's KeyValues
+/// in miniature that hands the fired event to the registry by name, as the engine's listener dispatch does
+/// (<see cref="LoopbackEvents"/>), and reads the class's typed args. The round timer's four are fired through the timer
+/// (RoundTimerTests), the detection zone's through the zone (FuncFlagDetectionZoneTests). A field set as text (a float: the area has no float setter) reads back through GetFloat as the engine's KeyValues
 /// does, by parsing it.
 /// </summary>
 public sealed class TeamplayEventDecodeTests
 {
-    /// <summary>Created events hold their fields; a fire dispatches through the registry and frees the event.</summary>
-    private sealed class LoopbackEvents : IEngineGameEvents
-    {
-        private readonly Dictionary<IntPtr, (string Name, Dictionary<string, object> Fields)> _live = new();
-        private int _next = 1;
-        public GameEventRegistry? Registry;
-
-        public IntPtr EventCreate(string name)
-        {
-            var h = new IntPtr(_next++);
-            _live[h] = (name, new Dictionary<string, object>(StringComparer.Ordinal));
-            return h;
-        }
-
-        public void EventSetInt(IntPtr h, string key, int value) => _live[h].Fields[key] = value;
-        public void EventSetBool(IntPtr h, string key, bool value) => _live[h].Fields[key] = value ? 1 : 0;
-        public void EventSetString(IntPtr h, string key, string value) => _live[h].Fields[key] = value;
-
-        public bool EventFire(IntPtr h, bool dontBroadcast = false)
-        {
-            Registry?.Dispatch(_live[h].Name, h);
-            _live.Remove(h);
-            return true;
-        }
-
-        public int EventGetInt(IntPtr h, string key) => _live[h].Fields.TryGetValue(key, out var v) ? v switch
-        {
-            int i => i,
-            string s => int.TryParse(s, NumberStyles.Integer, CultureInfo.InvariantCulture, out int p) ? p : 0,
-            _ => 0,
-        } : 0;
-
-        public float EventGetFloat(IntPtr h, string key) => _live[h].Fields.TryGetValue(key, out var v) ? v switch
-        {
-            int i => i,
-            string s => float.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out float p) ? p : 0f,
-            _ => 0f,
-        } : 0f;
-
-        public bool EventGetBool(IntPtr h, string key) => EventGetInt(h, key) != 0;
-
-        public string EventGetString(IntPtr h, string key)
-            => _live[h].Fields.TryGetValue(key, out var v) ? v is string s ? s : Convert.ToString(v, CultureInfo.InvariantCulture) ?? "" : "";
-
-        public void ListenForGameEvent(string name) { }
-    }
-
     private sealed class NoMessages : IUserMessageSender
     {
         public void Send(string key, ReadOnlySpan<byte> payload, int player = 0, bool reliable = true) { }
@@ -78,44 +31,44 @@ public sealed class TeamplayEventDecodeTests
 
     private readonly LoopbackEvents _events = new();
 
-    public TeamplayEventDecodeTests() => _events.Registry = new GameEventRegistry(_events, new RecordingLog());
 
     /// <summary>What <paramref name="evt"/> raises when the engine dispatches its name after <paramref name="fire"/>; fails when it raised nothing.</summary>
     private TArgs Heard<TEvent, TArgs>(TEvent evt, Action fire) where TEvent : IGameEvent<TArgs>
     {
-        string name = typeof(TEvent).GetCustomAttributes(typeof(GameEventAttribute), false).Cast<GameEventAttribute>().Single().Name;
-        var dispatch = (GameEventDispatch)Delegate.CreateDelegate(typeof(GameEventDispatch), evt, GameEventRegistry.DispatchMethodName);
-        _events.Registry!.Subscribe(name, dispatch);
-        var heard = new List<TArgs>();
-        evt.Fired += heard.Add;
+        List<TArgs> heard = _events.Hear<TEvent, TArgs>(evt);
         fire();
         return Assert.Single(heard);
     }
 
-    private GameEventRoundAnnouncer Announcer() => new(_events, new NoMessages());
+    private sealed class Caps(TFTeam team, int caps) : ITFRoundCaps
+    {
+        public int CapsOf(TFTeam t) => t == team ? caps : 0;
+    }
+
+    private GameEventRoundAnnouncer Announcer() => new(_events, new NoMessages(), DeclaredConVars.Holding<TFFlagCapsPerRoundConVar>("5"), new Caps(TFTeam.Blue, 6));
 
     private ObjectiveGameEvents Objectives() => new(_events);
 
     private CtfGameEvents Flags() => new(_events);
-
-    /// <summary>The timer's own Fire (TeamRoundTimer): create, set the keys it sets, fire.</summary>
-    private void FireByHand(string name, params (string Key, int Value)[] fields)
-    {
-        IntPtr e = _events.EventCreate(name);
-        foreach ((string key, int value) in fields)
-            _events.EventSetInt(e, key, value);
-        _events.EventFire(e);
-    }
 
     [Fact]
     public void ARoundActiveDecodes()
         => Assert.Equal(default, Heard<TeamplayRoundActiveEvent, TeamplayRoundActiveArgs>(new(), () => Announcer().RoundActive()));
 
     [Fact]
-    public void ARoundWinDecodesItsTeamReasonLengthAndSuddenDeath()
-        => Assert.Equal(new TeamplayRoundWinArgs((int)TFTeam.Blue, (int)WinReason.AllPointsCaptured, 0, true, 312.25f, 0, true),
+    public void ARoundWinDecodesItsTeamReasonLimitLengthLosersCapsAndSuddenDeath()
+        => Assert.Equal(new TeamplayRoundWinArgs((int)TFTeam.Red, (int)WinReason.DefendUntilTimeLimit, 5, true, 312.25f, 6, false),
                         Heard<TeamplayRoundWinEvent, TeamplayRoundWinArgs>(new(),
-                            () => Announcer().RoundWin(TFTeam.Blue, WinReason.AllPointsCaptured, fullRound: true, roundTime: 312.25f, wasSuddenDeath: true)));
+                            () => Announcer().RoundWin(TFTeam.Red, WinReason.DefendUntilTimeLimit, fullRound: true, roundTime: 312.25f, wasSuddenDeath: false)));
+
+    /// <summary>Sudden death decodes apart from the full round (review T2: both true could not tell them swapped).</summary>
+    [Fact]
+    public void ARoundWinInSuddenDeathDecodesSo()
+    {
+        TeamplayRoundWinArgs e = Heard<TeamplayRoundWinEvent, TeamplayRoundWinArgs>(new(),
+            () => Announcer().RoundWin(TFTeam.Red, WinReason.DefendUntilTimeLimit, fullRound: false, roundTime: 1f, wasSuddenDeath: true));
+        Assert.Equal((false, true), (e.FullRound, e.WasSuddenDeath));
+    }
 
     [Fact]
     public void ARoundStalemateDecodesItsReason()
@@ -171,41 +124,19 @@ public sealed class TeamplayEventDecodeTests
         _events.Registry!.Subscribe("teamplay_broadcast_audio", evt.Dispatch);
         evt.Fired += heard.Add;
         Announcer().StartRoundVoice();
-        Assert.Equal([new TeamplayBroadcastAudioArgs((int)TFTeam.Red, "Game.TeamRoundStart2", 0, 0),
-                      new TeamplayBroadcastAudioArgs((int)TFTeam.Blue, "Game.TeamRoundStart3", 0, 0)], heard);
+        Assert.Equal([new TeamplayBroadcastAudioArgs((int)TFTeam.Red, "Game.TeamRoundStart2", 0, -1),
+                      new TeamplayBroadcastAudioArgs((int)TFTeam.Blue, "Game.TeamRoundStart3", 0, -1)], heard);
     }
 
     [Fact]
     public void AnUpdateTimerDecodes()
         => Assert.Equal(default, Heard<TeamplayUpdateTimerEvent, TeamplayUpdateTimerArgs>(new(), () => Announcer().UpdateTimer()));
 
-    /// <summary>The setup's end, as the timer fires it (TeamRoundTimer: no fields).</summary>
-    [Fact]
-    public void ASetupFinishedDecodes()
-        => Assert.Equal(default, Heard<TeamplaySetupFinishedEvent, TeamplaySetupFinishedArgs>(new(), () => FireByHand(TFMessages.EventSetupFinished)));
-
-    /// <summary>Time added, as the timer fires it: its entity index and the seconds (TeamRoundTimer's "timer", "seconds_added").</summary>
-    [Fact]
-    public void ATimeAddedDecodesTheTimerAndTheSeconds()
-        => Assert.Equal(new TeamplayTimerTimeAddedArgs(44, 120),
-                        Heard<TeamplayTimerTimeAddedEvent, TeamplayTimerTimeAddedArgs>(new(),
-                            () => FireByHand(TFMessages.EventTimerTimeAdded, ("timer", 44), ("seconds_added", 120))));
-
-    /// <summary>The countdown's second, as the timer fires it (TeamRoundTimer's "time").</summary>
-    [Fact]
-    public void APreRoundSecondDecodes()
-        => Assert.Equal(new TeamplayPreRoundTimeLeftArgs(9),
-                        Heard<TeamplayPreRoundTimeLeftEvent, TeamplayPreRoundTimeLeftArgs>(new(), () => FireByHand(TFMessages.EventPreRoundTimeLeft, ("time", 9))));
-
-    [Fact]
-    public void AnOvertimeNagDecodes()
-        => Assert.Equal(default, Heard<OvertimeNagEvent, OvertimeNagArgs>(new(), () => FireByHand(TFMessages.EventOvertimeNag)));
-
     [Fact]
     public void ACaptureStartDecodesThePointTheTeamsTheCappersAndTheTime()
-        => Assert.Equal(new TeamplayPointStartCaptureArgs(2, "#cp_mid", (int)TFTeam.Red, (int)TFTeam.Blue, "\x03\x05", 4.5f),
+        => Assert.Equal(new TeamplayPointStartCaptureArgs(4, "#cp_mid", (int)TFTeam.Red, (int)TFTeam.Blue, "\x05\x07", 4.5f),
                         Heard<TeamplayPointStartCaptureEvent, TeamplayPointStartCaptureArgs>(new(),
-                            () => Objectives().PointStartCapture(2, "#cp_mid", (int)TFTeam.Red, (int)TFTeam.Blue, 4.5f, [3, 5])));
+                            () => Objectives().PointStartCapture(4, "#cp_mid", (int)TFTeam.Red, (int)TFTeam.Blue, 4.5f, [5, 7])));
 
     [Fact]
     public void ACaptureDecodesThePointTheTeamAndTheCappers()
@@ -225,8 +156,8 @@ public sealed class TeamplayEventDecodeTests
 
     [Fact]
     public void ABreakDecodesThePointAndTheTimeLeft()
-        => Assert.Equal(new TeamplayCaptureBrokenArgs(0, "#cp_a", 1.75f),
-                        Heard<TeamplayCaptureBrokenEvent, TeamplayCaptureBrokenArgs>(new(), () => Objectives().CaptureBroken(0, "#cp_a", 1.75f)));
+        => Assert.Equal(new TeamplayCaptureBrokenArgs(5, "#cp_a", 1.75f),
+                        Heard<TeamplayCaptureBrokenEvent, TeamplayCaptureBrokenArgs>(new(), () => Objectives().CaptureBroken(5, "#cp_a", 1.75f)));
 
     [Fact]
     public void ALockDecodesThePointAndItsOwner()
@@ -261,14 +192,10 @@ public sealed class TeamplayEventDecodeTests
 
     [Fact]
     public void AFlagCaptureDecodesTheTeamAndItsScore()
-        => Assert.Equal(new CtfFlagCapturedArgs((int)TFTeam.Red, 3),
+        => Assert.Equal(new CtfFlagCapturedArgs((int)TFTeam.Red, 3, 12),
                         Heard<CtfFlagCapturedEvent, CtfFlagCapturedArgs>(new(), () => Flags().FlagCaptured(TFTeam.Red, 3, capperUserId: 12)));
 
     [Fact]
     public void AFlagStatusDecodesTheHolderAndTheFlag()
         => Assert.Equal(new FlagStatusUpdateArgs(12, 77), Heard<FlagStatusUpdateEvent, FlagStatusUpdateArgs>(new(), () => Flags().FlagStatusUpdate(12, 77)));
-
-    [Fact]
-    public void ADetectionZoneAlarmDecodes()
-        => Assert.Equal(default, Heard<FlagCarriedInDetectionZoneEvent, FlagCarriedInDetectionZoneArgs>(new(), () => FireByHand("flag_carried_in_detection_zone")));
 }
