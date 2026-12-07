@@ -7,16 +7,21 @@ namespace TF2.Descent.Client.Ui.Screens;
 
 /// <summary>
 /// The vendor panel (plan §2.8, D15): ONE screen wearing four skins. The shop
-/// stances (weapons, armour, healing, magic, gambling) are a wares list on the
-/// left and the player's grid on the right, with the Buy / Sell / Buy-back tabs
+/// stances (weapons, armour, healing, magic, gambling) are the vendor's wares
+/// grid on the left and the player's grid on the right, with the Buy / Sell / Buy-back tabs
 /// and the purse in the footer; the service stances (identify, repair) flip it:
 /// the grid on the left, the picked item, the fee plates and the action on the
 /// right. Which skin it wears comes from <see cref="IDescentVendor.Kind"/> —
-/// the code never picks a vendor by name. The wares list is a
-/// <see cref="UiFrame.VirtualList"/> over <see cref="DescentWare"/> rows
-/// (rarity chip, rarity-coloured name, ilvl, right-aligned price with the
-/// Australium mark, Danger when unaffordable); the grid is a second
-/// <see cref="ItemGrid"/> instance, not a fork of it.
+/// the code never picks a vendor by name. The wares are a list
+/// (plan_descent_logic, 2026-12-06: the vendor's side need not be a grid):
+/// one row per ware, rarity chip, rarity-coloured name, ilvl, right-aligned
+/// price with the Australium mark, Danger when unaffordable; a click chooses
+/// a row for the footer's button. The player's side is the 10-wide
+/// <see cref="ItemGrid"/>. Dragging trades: a ware dragged onto the grid is
+/// bought into the cell it is dropped on (previewed where it would land,
+/// danger when the purse cannot cover it), a sold item dragged back is bought
+/// back, an item of the grid dragged onto the wares list is sold, and one
+/// dragged within the grid moves. Clicks still pick as before.
 /// </summary>
 public sealed class Vendor : UiScreen, IUiWindowed
 {
@@ -26,7 +31,7 @@ public sealed class Vendor : UiScreen, IUiWindowed
     private readonly IDescentItemGridSource _backpack;
     private readonly IDescentVendorHover? _wareHover;
     private readonly IDescentItemHover? _itemHover;
-    private readonly HintTip? _hint;
+    private readonly ItemTooltip? _wareTip;   // the ware under the pointer: an item, its price the footer
     private readonly ItemTooltip? _itemTip;
     // The player's grid offers the inspect button (the wares rows are not
     // slots, they are a VirtualList of DescentWare rows: no cell to button);
@@ -66,6 +71,12 @@ public sealed class Vendor : UiScreen, IUiWindowed
 
     private readonly WareRow _wareRow;
     private readonly WareRow _soldRow;
+    // The drags' kinds: a stock row, a buy-back row, an item of the player's grid.
+    public const int DragWare = 1, DragSold = 2, DragBackpack = 3;
+    private readonly IDescentItemActions? _itemActions;
+    private readonly ItemSlot _ghost;
+    private readonly Func<int, int, GridDropSize> _dropSize;
+    private readonly Action<int, int, int> _dropOnGrid;
     private readonly VendorTabRow _tabs;
     private readonly RarityChip _chip = new();
     private readonly NumberPlate _plate = new();
@@ -74,13 +85,15 @@ public sealed class Vendor : UiScreen, IUiWindowed
     private readonly Action<int> _hoverCell;
 
     public Vendor(UiWindows windows, IDescentVendor vendor, IDescentVendorActions actions,
-                  IDescentItemGridSource backpack, CoinLabel purse, ItemGrid grid,
+                  IDescentItemGridSource backpack, CoinLabel purse, ItemGrid grid, ItemSlot slot,
                   IDescentVendorHover? wareHover = null, IDescentItemHover? itemHover = null,
-                  HintTip? hint = null, ItemTooltip? itemTip = null,
+                  IDescentItemPreview? preview = null, ItemTooltip? itemTip = null,
                   IDescentInspect? inspect = null, IDescentInspectActions? inspectActions = null,
                   IDescentVendorPortrait? portrait = null, IDescentTownStatus? status = null,
-                  IDescentVendorPicks? picks = null, IDescentTownClose? close = null)
+                  IDescentVendorPicks? picks = null, IDescentTownClose? close = null,
+                  IDescentItemActions? itemActions = null)
     {
+        _itemActions = itemActions;
         _close = close;
         _status = status;
         _picks = picks;
@@ -90,12 +103,15 @@ public sealed class Vendor : UiScreen, IUiWindowed
         _backpack = backpack;
         _wareHover = wareHover;
         _itemHover = itemHover;
-        _hint = hint;
+        _wareTip = wareHover is null ? null : new ItemTooltip(wareHover, preview);
         _itemTip = itemTip;
         _purse = purse;
         _grid = grid;
+        _ghost = slot;
         _wareRow = new WareRow(this, false);
         _soldRow = new WareRow(this, true);
+        _dropSize = DropSize;
+        _dropOnGrid = DropOnGrid;
         _tabs = new VendorTabRow(this);
         _inspect = inspect;
         _inspectActions = inspectActions;
@@ -131,10 +147,46 @@ public sealed class Vendor : UiScreen, IUiWindowed
     /// <summary>A wares row's height, du.</summary>
     public const float RowDu = 44;
 
+    /// <summary>A cell of the two grids side by side: two ten-column grids fit the default window.</summary>
+    public const float CellDu = 40;
+
     /// <summary>The portrait's width: the service column's plate width.</summary>
     public const float PortraitDu = 320;
 
     private void PickSell(int cell) => _sellCell = cell;
+
+    /// <summary>What a ware dragged onto the player's grid would take there: its footprint, and whether the purse covers it.</summary>
+    private GridDropSize DropSize(int kind, int index)
+    {
+        if (kind == DragWare && index >= 0 && index < _vendor.BuyCount)
+        {
+            var w = _vendor.Buy(index);
+            return new GridDropSize(w.Width, w.Height, w.Affordable, w.Item);
+        }
+        if (kind == DragSold && index >= 0 && index < _vendor.SellCount)
+        {
+            var w = _vendor.Sell(index);
+            return new GridDropSize(w.Width, w.Height, w.Affordable, w.Item);
+        }
+        return default;
+    }
+
+    /// <summary>A drag dropped on the player's grid: a ware bought into the cell, a sold item bought back, a grid item moved.</summary>
+    private void DropOnGrid(int kind, int value, int cell)
+    {
+        switch (kind)
+        {
+            case DragWare:
+                _actions.BuyAt(value, cell);
+                break;
+            case DragSold:
+                _picks?.BuyBack(value);
+                break;
+            case DragBackpack:
+                _itemActions?.Move(value, cell);
+                break;
+        }
+    }
     private void PickService(int cell)
     {
         _svcCell = cell;
@@ -145,17 +197,18 @@ public sealed class Vendor : UiScreen, IUiWindowed
     /// Repairman, an unidentified one for the Spy; -1 when the pack holds neither.</summary>
     private int FirstServiceable(bool repair)
     {
-        for (int i = 0; i < _backpack.CellCount; i++)
+        int first = -1;
+        for (int i = 0; i < _backpack.ItemCount; i++)
         {
-            if (_backpack.Cell(i) is not { } it)
-                continue;
+            var g = _backpack.Item(i);
+            var it = g.Item;
             bool worth = repair
                 ? it.Broken || (it.MaxDurability > 0 && it.Durability < it.MaxDurability)
                 : !it.Identified;
-            if (worth)
-                return i;
+            if (worth && (first < 0 || g.Key < first))
+                first = g.Key;
         }
-        return -1;
+        return first;
     }
 
     public override void Describe(ref UiFrame ui)
@@ -242,23 +295,33 @@ public sealed class Vendor : UiScreen, IUiWindowed
                 }
             }
 
+            // A ware being dragged, under the pointer at its footprint's size.
+            if (ui.Dragging && ui.DragPayload is { Kind: DragWare or DragSold } dragged
+                && DropSize(dragged.Kind, dragged.Value) is { Item: { } item } size)
+                ItemGrid.Ghost(ref ui, _ghost, item, size.Width, size.Height, CellDu);
+
             // The popups last (the Inventory's tooltip pattern): a hovered
-            // ware row wears the HintTip; a hovered player item (the identify
-            // bench's items, the crate stall's stack) wears the ItemTooltip —
-            // an item is an item here, with its affixes and compare. Content
-            // is the host's view-model either way.
-            if (_wareHover is { Active: true } && _hint is not null)
+            // ware row and a hovered player item (the identify bench's items,
+            // the crate stall's stack) both wear the ItemTooltip: an item is
+            // an item here, with its affixes, compare and model; the ware's
+            // closes with its price. Content is the host's view-model either
+            // way. Neither while a drag is in flight: the dragged item is
+            // what the pointer carries.
+            if (!ui.Dragging && _wareHover is { Hovering: true } && _wareTip is not null)
             {
                 var (at, self) = _hasWareAnchor
                     ? (UiAnchor.BottomRight, UiAnchor.TopLeft)
                     : (UiAnchor.BottomRight, UiAnchor.TopRight);
-                using (ui.Overlay("hint").AnchorTo(_hasWareAnchor ? _wareAnchor : _gridAnchor, at, self)
+                using (ui.Overlay("waretip").AnchorToPointer(_hasWareAnchor ? _wareAnchor : _gridAnchor, at, self)
                            .Inset(Space.None, Space.XS))
-                    ui.Sub("hint", _hint);
+                    ui.Sub("waretip", _wareTip);
             }
-            if (_itemHover is { Hovering: true } && _itemTip is not null)
+            if (!ui.Dragging && _itemHover is { Hovering: true } && _itemTip is not null)
             {
-                using (ui.Overlay("itemtip").AnchorTo(_gridAnchor, UiAnchor.BottomRight, UiAnchor.TopRight)
+                var (target, at, self) = _grid.TryHovered(ref ui, out var hoveredItem)
+                    ? (hoveredItem, UiAnchor.BottomRight, UiAnchor.TopLeft)
+                    : (_gridAnchor, UiAnchor.BottomRight, UiAnchor.TopRight);
+                using (ui.Overlay("itemtip").AnchorToPointer(target, at, self)
                            .Inset(Space.None, Space.XS))
                     ui.Sub("itemtip", _itemTip);
             }
@@ -281,9 +344,9 @@ public sealed class Vendor : UiScreen, IUiWindowed
     {
         if (narrow)
         {
-            using (ui.Column(Space.M, Align.Stretch).Size(Size.Fill, Size.Fill))
+            using (ui.Scroll("shop-scroll", Space.M).Size(Size.Fill, Size.Fill))
             {
-                WarePane(ref ui);
+                WarePane(ref ui, narrow);
                 GridPane(ref ui, narrow);
             }
         }
@@ -291,7 +354,7 @@ public sealed class Vendor : UiScreen, IUiWindowed
         {
             using (ui.Row(Space.L, Align.Stretch).Size(Size.Fill, Size.Fill))
             {
-                WarePane(ref ui);
+                WarePane(ref ui, narrow);
                 GridPane(ref ui, narrow);
             }
         }
@@ -349,13 +412,21 @@ public sealed class Vendor : UiScreen, IUiWindowed
 
     // ---- panes -----------------------------------------------------------------
 
-    /// <summary>Wares: the column header and the list (or its empty state). Fill in both axes.</summary>
-    private void WarePane(ref UiFrame ui)
+    /// <summary>
+    /// Wares: the header and one row per ware (or the empty state); buy-back shows the sold items
+    /// the same way. The list is where an item of the player's grid is dragged to sell it: tinted
+    /// while one is over it.
+    /// </summary>
+    private void WarePane(ref UiFrame ui, bool narrow)
     {
-        // Buy-back shows the sold list; every other shop tab the stock.
         bool back = _tab == 2;
         int count = back ? _vendor.SellCount : _vendor.BuyCount;
-        using (ui.Column(Space.None, Align.Stretch).Size(Size.Fill, Size.Fill))
+        var pane = ui.Column(Space.None, Align.Stretch).Width(Size.Fill).Height(narrow ? Size.Auto : Size.Fill);
+        var drop = ui.DropTarget(pane);
+        bool selling = drop.Payload.Kind == DragBackpack && _vendor.SellTab;
+        if (drop.Over && selling)
+            pane.Fill(((UiPaint)Tone.Accent).WithOpacity(0.12f)).Round(Radius.S);
+        using (pane)
         {
             Span<UiSize> header = stackalloc UiSize[4];
             WareColumns(header);
@@ -363,23 +434,29 @@ public sealed class Vendor : UiScreen, IUiWindowed
                        .Fill(Tone.SurfaceRaised).Round(Radius.S).Pad(Space.S, Space.M))
             {
                 ui.Spacer(Size.Du(1), Size.Du(1));                 // the chip column
-                ui.Text("#Descent_Vendor_Col_Wares", Text.Body, Tone.TextMuted).Elide();
+                ui.Text(back ? "#Descent_Vendor_Tab_BuyBack" : "#Descent_Vendor_Col_Wares", Text.Body, Tone.TextMuted).Elide();
                 ui.Text("#Descent_Vendor_Col_Level", Text.Body, Tone.TextMuted).Elide().TextAlign(Align.End);
                 ui.Text("#Descent_Vendor_Col_Price", Text.Body, Tone.TextMuted).Elide().TextAlign(Align.End);
             }
             if (count == 0)
             {
-                using (ui.Box().Size(Size.Fill, Size.Fill))
+                using (ui.Box().Width(Size.Fill).Height(narrow ? Size.Du(160) : Size.Fill))
                     ui.EmptyState(UiShape.Dot, "#Descent_Vendor_Empty_Wares_Title", "#Descent_Vendor_Empty_Wares_Body")
                       .At(UiAnchor.Centre);
             }
             else
             {
                 ui.VirtualList(back ? "sold" : "wares", count, RowDu, back ? _soldRow : _wareRow)
-                  .Size(Size.Fill, Size.Fill);
+                  .Width(Size.Fill).Height(narrow ? Size.Du(RowDu * Math.Min(count, 6)) : Size.Fill);
             }
         }
+        if (drop.Dropped && selling)
+            _actions.Sell(drop.Payload.Value);
     }
+
+    /// <summary>A grid's cell side: <see cref="CellDu"/> beside the other grid, or what the stacked window's width holds.</summary>
+    private static float GridCell(bool narrow, int columns, float designWidth) =>
+        narrow ? ItemGrid.CellFor(columns, designWidth - 2 * UiWindowWidget.Ring - 2 * (float)Space.L) : CellDu;
 
     /// <summary>The player's grid with its caption; the Sell and service postures pick with it.</summary>
     private void GridPane(ref UiFrame ui, bool narrow)
@@ -389,15 +466,21 @@ public sealed class Vendor : UiScreen, IUiWindowed
             using (ui.Row(Space.S, Align.Centre))
             {
                 ui.Text("#Descent_Vendor_Caption_YourItems", Text.Body, Tone.TextMuted);
-                ui.Text($"{_backpack.CellCount} / {_backpack.Capacity}", Text.Body, Tone.TextMuted);
+                ui.Text($"{_backpack.UsedCells} / {_backpack.Capacity}", Text.Body, Tone.TextMuted);
             }
             bool service = _vendor.Kind is DescentVendorKind.Identify or DescentVendorKind.Repair;
             // The grid box is the item tooltip's anchor (the part owns its
             // cells; the Inventory hangs its bag tooltip the same way). The
             // cells report the pointer; the host answers with the item.
+            // The shop's grid trades by drag: its items drag out (to the wares, to sell; within it,
+            // to move) and wares drop in (to buy). The service stances pick by click alone.
             _gridAnchor = ui.Sub(service ? "svc-grid" : "sell-grid", _grid,
-                                 new ItemGridProps(_backpack, narrow ? 6 : 8, _hoverCell,
-                                                   service ? _pickService : _pickSell, _inspectActions));
+                                 new ItemGridProps(_backpack, _hoverCell, service ? _pickService : _pickSell, _inspectActions,
+                                                   CellDu: GridCell(narrow, _backpack.Columns, ui.DesignWidth),
+                                                   Selected: service ? _svcCell : _sellCell,
+                                                   DragKind: service ? 0 : DragBackpack,
+                                                   DropSize: service ? null : _dropSize,
+                                                   OnDrop: service ? null : _dropOnGrid));
         }
     }
 
@@ -557,11 +640,13 @@ public sealed class Vendor : UiScreen, IUiWindowed
             Span<UiSize> columns = stackalloc UiSize[4];
             WareColumns(columns);
             var row = ui.Grid(columns, Space.S).Size(Size.Fill, Size.Fill).Fill(fill).Pad(Space.S, Space.M);
+            // A row drags onto the player's grid: a ware to buy it there, a sold item to buy it back.
+            ui.DragSource(row, sold ? DragSold : DragWare, i);
             var hit = ui.Interact(row);
             // The pointer on a stock row reports it; the view-model answers
-            // on the next frame naming the row it put hint content for, and
+            // on the next frame naming the row it put the ware tooltip's item for, and
             // that row's grid box becomes the popup's anchor. (The buy-back
-            // list is the player's own sold goods — no hint subject there.)
+            // list is the player's own sold goods — no tooltip subject there.)
             if (!sold && hit.Hovered)
                 owner._actions.HoverWare(i);
             if (!sold && owner._wareHover is { WareIndex: var w } && w == i)

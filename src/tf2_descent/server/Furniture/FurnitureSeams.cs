@@ -10,6 +10,7 @@ using TF2.Server.Player;
 using TF2.Server.Projectiles;
 using TF2.Shared;
 using TF2.Shared.Combat;
+using TF2.Descent.Shared;
 
 namespace TF2.Descent.Server.Furniture;
 
@@ -26,6 +27,9 @@ public interface IFurnitureSpawner
 {
     /// <summary>A <c>tf2_descent_furniture</c>, or null when the engine refuses one.</summary>
     FurnitureEntity? Make();
+
+    /// <summary>The furniture entity <paramref name="handle"/> names, or null: how a hot reload's pool is joined again (plan_descent_logic L35).</summary>
+    FurnitureEntity? At(EntityHandle handle);
 
     /// <summary>How many edicts the engine holds now.</summary>
     int Edicts();
@@ -50,6 +54,8 @@ public sealed class EngineFurnitureSpawner(IEngineEntities entities, IEntityDire
     }
 
     public int Edicts() => entities.Count();
+
+    public FurnitureEntity? At(EntityHandle handle) => directory.Get(handle) as FurnitureEntity;
 }
 
 /// <summary>A living hero: his client slot, the ledger's name for him, his player, his feet and his middle.</summary>
@@ -178,6 +184,7 @@ public interface IFurnitureWorld
 }
 
 /// <summary>The engine's clock, damage, TF2's blast applier, the world's queries, sounds and effects.</summary>
+[HotReload(HotReload.Transient, "a frame's scratch")]
 [SideService(Side.Server, As = [typeof(IFurnitureWorld)])]
 public sealed class EngineFurnitureWorld(IHordeClock clock, IEngineDamage damage, TFBlastApplier blasts, TFDamageScopes scopes,
                                          FurnitureBlastScope scope, IEngineEntities entities, IEngineWorldQuery world,

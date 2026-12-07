@@ -7,6 +7,7 @@ using SourceSharp.Server;
 
 using TF2.Descent.Ai.Roster;
 using TF2.Descent.Ai.Senses;
+using TF2.Descent.Shared;
 
 namespace TF2.Descent.Server.Horde.Session;
 
@@ -28,6 +29,7 @@ public sealed class HordeAlertLogConVar : BoolConVar { }
 /// its door neighbours, and the most doors any hunter stands from its home room (the leash's measures,
 /// plan L25): a <c>HUNT</c> line when the set changed.
 /// </summary>
+[HotReload(HotReload.Transient, "the alert log's last drain; the alerts are the roster's, carried")]
 [SideService(Side.Server)]
 public sealed class HordeAlertWatch(HordeService horde, HordeSession session, IHordeHeroes heroes, ISightWorld world, IHordeClock clock,
                                     HordeAlertLogConVar enabled, ILog log) : IFrameLifecycle

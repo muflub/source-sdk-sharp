@@ -33,6 +33,24 @@ public enum AutomapMarkKind : byte
     Portal,
     Corpse,
     Boss,
+
+    // The town's stalls (the town arm, TownMap): what each one does.
+    /// <summary>The Vendor's weapons (Saxton Hale's general store).</summary>
+    Shop,
+    /// <summary>The Spy's identify (the assay office).</summary>
+    Identify,
+    /// <summary>The Medic's potions (the saloon).</summary>
+    Healer,
+    /// <summary>The Scout's crates.</summary>
+    Gambler,
+    /// <summary>The stash (the resupply locker, the Lost &amp; Found's counter).</summary>
+    Stash,
+    /// <summary>The Engineer's repair.</summary>
+    Repair,
+    /// <summary>The Engineer's armour.</summary>
+    Armourer,
+    /// <summary>The crafting bench.</summary>
+    Bench,
 }
 
 /// <summary>A door stub of a revealed room: the middle of its sill, its width along the wall, and the wall's direction.</summary>

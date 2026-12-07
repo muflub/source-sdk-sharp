@@ -338,6 +338,12 @@ public interface IServerModule
     float GetChargeYawCap(int playerIndex, float yaw, float frametime, float tickInterval) => yaw;
 
     /// <summary>
+    /// The water check's shape for the player (null, stock, the base's body). Runs on both sides; see
+    /// <c>IMovementRules.WaterCheck</c>.
+    /// </summary>
+    WaterCheckRules? GetWaterCheck(int playerIndex) => null;
+
+    /// <summary>
     /// The parachute's fall trim on the walk's first beat (the velocity
     /// unchanged, stock HL2MP). Runs on both sides; see
     /// <c>IMovementRules.ParachuteFallCap</c>.

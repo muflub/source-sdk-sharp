@@ -6,6 +6,7 @@ using SourceSharp.Server;
 using TF2.Descent.Ai.Roster;
 using TF2.Descent.Server.Hero;
 using TF2.Descent.Server.Loot;
+using TF2.Descent.Shared;
 
 namespace TF2.Descent.Server.Horde.Boss;
 
@@ -17,6 +18,7 @@ namespace TF2.Descent.Server.Horde.Boss;
 /// boss's name). The level files ship no brush for the exit (their arena and exit rooms carry
 /// markers only), so the server holds it.
 /// </summary>
+[HotReload(HotReload.Transient, "counters for the dev readout, which start again")]
 [SideService(Side.Server, As = [typeof(IBossExit)])]
 public sealed class BossExit(IHordeCurrent horde, IHordeRules rules, IBossWorld world, ILog log) : IBossExit
 {
@@ -69,6 +71,7 @@ public sealed class BossExit(IHordeCurrent horde, IHordeRules rules, IBossWorld 
 /// <item><b>Its death</b>: the boss's MvM explosion; the Tank's wreck particle and blast.</item>
 /// </list>
 /// </summary>
+[HotReload(HotReload.Transient, "counters for the dev readout, which start again")]
 [SideService(Side.Server)]
 public sealed class BossFallen(IHordeRules rules, IBossWorld world, ILootParty party, HeroSheets sheets, IHordeHeroes heroes, IHordeCurrent horde, ArenaStage stage,
                                ILog log)

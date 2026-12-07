@@ -159,7 +159,6 @@ public class DescentInspectTests
         // fakes, which draw nothing (the pointer-less state).
         var hover = new FakeWareHover();
         s.Add<IDescentVendorHover>(hover);
-        s.Add<IDescentHintTip>(hover);
         s.Add<IDescentItemHover>(new FakeVendorItemHover());
         if (portrait is not null)
             s.Add<IDescentVendorPortrait>(portrait);
@@ -172,7 +171,7 @@ public class DescentInspectTests
     /// to the part (the gallery's own machinery, props pinned).</summary>
     private sealed class ItemSlotPartProbe(ItemSlotProps props) : UiScreen
     {
-        private readonly ItemSlot _slot = new();
+        private readonly ItemSlot _slot = new(new SampleItemArt());
         public override string Name => "ItemSlotProbe";
         public override UiLayerKind Layer => UiLayerKind.Menu;
         public override void Describe(ref UiFrame ui)

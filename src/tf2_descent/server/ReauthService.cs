@@ -12,6 +12,7 @@ namespace TF2.Descent.Server;
 /// under the request's nonce. The player plays on meanwhile; a denial comes
 /// back from the host as a Kick, and no answer as "please reconnect".
 /// </summary>
+[HotReload(HotReload.Transient, "hosted only: the hosting link starts again with the reloaded build, and a hosted reload is out of scope (L35)")]
 [SideService(Side.Server)]
 public sealed class ReauthService(
     IHostLink link,

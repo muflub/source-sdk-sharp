@@ -1,6 +1,7 @@
 using SourceSharp.Abi;
 using SourceSharp.Ai;
 using SourceSharp.Server;
+using TF2.Descent.Ai.Brains;
 using TF2.Descent.Ai.Far;
 using TF2.Descent.Ai.Roster;
 using TF2.Descent.Server.Horde;
@@ -20,6 +21,8 @@ internal sealed class IdleBrains : IHordeBrainHost
     public void Tick(long now) { }
 
     public ReadOnlySpan<SoundEvent> TakeFarSounds() => [];
+
+    public ReadOnlySpan<HeroPose> HeroPoses => [];
 
     public void End() { }
 }
@@ -225,6 +228,41 @@ public sealed class HordeSessionTests
         Assert.Equal(1, session.FarSounds);
         Assert.Equal(AlertLevel.Alerted, roster.PackAlert(pack));
         Assert.Equal(0, session.TakeFarSounds().Length);
+    }
+
+    /// <summary>
+    /// A TF blast reaches the horde's hearing as an explosion (the wake lane's report: a hero's rocket
+    /// burst was never heard, since its bang is only the client's): the blast tap queues it and a
+    /// sleeping pack in the room wakes.
+    /// </summary>
+    [Fact]
+    public void A_rockets_burst_reaches_the_horde_as_an_explosion_and_alerts_a_sleeping_pack()
+    {
+        var (rig, session, _, _) = Make(inline: true);
+        var roster = rig.Roster;
+        int pack = Enumerable.Range(0, roster.PackCount).First(p => roster.PackRoom(p) == 1);
+        Assert.Equal(AlertLevel.Calm, roster.PackAlert(pack));
+        var tap = new TF2.Descent.Server.Horde.Senses.HordeBlastTap(session, rig.Engine);
+        long queued = session.SoundsQueued;
+
+        tap.Blasted(new Vector(Centre(1).X, Centre(1).Y, 0f), TF2.Server.Projectiles.TFBlast.Of(90f, 146f, DamageType.Blast), EntityHandle.None);
+        rig.Tick((int)rig.Controller.FarInterval + 1);
+
+        Assert.Equal(queued + 1, session.SoundsQueued);
+        Assert.Equal(1, tap.Told);
+        Assert.Equal(AlertLevel.Alerted, roster.PackAlert(pack));
+    }
+
+    [Fact]
+    public void A_blast_that_is_no_explosion_is_not_heard_as_one()
+    {
+        var (rig, session, _, _) = Make(inline: true);
+        var tap = new TF2.Descent.Server.Horde.Senses.HordeBlastTap(session, rig.Engine);
+        long queued = session.SoundsQueued;
+
+        tap.Blasted(new Vector(Centre(1).X, Centre(1).Y, 0f), TF2.Server.Projectiles.TFBlast.Of(30f, 146f, DamageType.Burn), EntityHandle.None);
+
+        Assert.Equal(queued, session.SoundsQueued);
     }
 
     [Fact]

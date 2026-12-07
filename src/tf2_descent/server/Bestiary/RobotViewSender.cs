@@ -40,9 +40,10 @@ namespace TF2.Descent.Server.Bestiary;
 /// Looked at every <see cref="PollFrames"/> frames. The decision is the
 /// rules'; this only compares numbers and carries the answer.
 /// </summary>
+[HotReload(HotReload.Rebuilt, "what each client was told is sent again on a resync")]
 [SideService(Side.Server)]
 public sealed class RobotViewSender(IUserMessageSender sender, Heroes heroes, IRobotFactsSource robots, TF2DescentRules rules)
-    : IFrameLifecycle, IPlayerSpawnHook, IClientLifecycle, IGameLifecycle, IOrderedHook
+    : IFrameLifecycle, IPlayerSpawnHook, IClientLifecycle, IGameLifecycle, IOrderedHook, TF2.Descent.Server.Reload.IClientResync
 {
     /// <summary>TF2 Descent's robot-bar block (UI6), after the owner views (1100s).</summary>
     public const int Order = ModStages.First + 1200;
@@ -120,6 +121,13 @@ public sealed class RobotViewSender(IUserMessageSender sender, Heroes heroes, IR
     public void OnSpawning(EntityHandle player, float now) { }
 
     /// <summary>A spawn resyncs: every count, and every lent body's view at the next look.</summary>
+    /// <summary>A hot reload (plan_descent_logic L35): what his spawn sends, sent again.</summary>
+    public void Resync(int playerIndex)
+    {
+        if (heroes.Of(playerIndex) is { } hero && hero.Player != EntityHandle.None)
+            OnSpawned(hero.Player, 0f);
+    }
+
     public void OnSpawned(EntityHandle player, float now)
     {
         if (heroes.All.FirstOrDefault(h => h.Player == player) is not { PlayerIndex: > 0, Sheet: { } sheet } hero)

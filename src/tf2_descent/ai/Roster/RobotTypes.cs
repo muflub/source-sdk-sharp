@@ -109,4 +109,11 @@ public interface IHeroSight
 
     /// <summary>Whether any hero can see into <paramref name="room"/>.</summary>
     bool CanSeeInto(int room);
+
+    /// <summary>
+    /// Whether a hero's line is known to reach <paramref name="point"/>: as <see cref="CanSee"/>, but
+    /// false where the caller could not look this tick (its trace budget spent), never a guess of
+    /// "seen". The far simulation's sight asks it (L28: a far robot sees a hero who could see it).
+    /// </summary>
+    bool LooksAt(AiVector point);
 }

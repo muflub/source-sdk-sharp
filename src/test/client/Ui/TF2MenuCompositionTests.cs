@@ -210,6 +210,23 @@ public sealed class TF2MenuCompositionTests : IDisposable
         // The target ID's view slots (the module registers the real engine's):
         // the fake throws on a query the screen never makes.
         services.AddInstance<IPixelVisSlots>(new ViewSlots());
+        // The view targets and the item views (the module registers the engine's, by
+        // ClientEntityFetches): every answer its default; the Descent item tooltip's
+        // model view draws nothing.
+        services.AddInstance<IViewTargets>(
+            (IViewTargets)DispatchProxy.Create(typeof(IViewTargets), typeof(FakeClientEngineAdapters.DefaultAnswers)));
+        services.AddInstance<IItemViewTargets>(
+            (IItemViewTargets)DispatchProxy.Create(typeof(IItemViewTargets), typeof(FakeClientEngineAdapters.DefaultAnswers)));
+        services.AddInstance<ICharacterViewTargets>(
+            (ICharacterViewTargets)DispatchProxy.Create(typeof(ICharacterViewTargets), typeof(FakeClientEngineAdapters.DefaultAnswers)));
+        // The Descent character view's model reads (the module registers the skeletons' cache
+        // and the engine's names): every answer its default, no model.
+        services.AddInstance<SourceSharp.Shared.Bones.IBoneModels>(
+            (SourceSharp.Shared.Bones.IBoneModels)DispatchProxy.Create(typeof(SourceSharp.Shared.Bones.IBoneModels), typeof(FakeClientEngineAdapters.DefaultAnswers)));
+        services.AddInstance<IClientModelNames>(
+            (IClientModelNames)DispatchProxy.Create(typeof(IClientModelNames), typeof(FakeClientEngineAdapters.DefaultAnswers)));
+        services.AddInstance<IStudioMemory>(
+            (IStudioMemory)DispatchProxy.Create(typeof(IStudioMemory), typeof(FakeClientEngineAdapters.DefaultAnswers)));
         // The damage indicator's frame view (the module registers the engine's):
         // a still camera; the adapter only reads it at a hit.
         services.AddInstance<ICurrentView>(new StillView());
@@ -218,6 +235,13 @@ public sealed class TF2MenuCompositionTests : IDisposable
         // services): every member its default; the composition only builds them.
         services.AddInstance<IFxRender>(
             (IFxRender)DispatchProxy.Create(typeof(IFxRender), typeof(FakeClientEngineAdapters.DefaultAnswers)));
+        // The hit sound's emitter (ClientModule registers the client's sounds before
+        // the side services): every member its default; the composition only builds it.
+        services.AddInstance<IFxGameSounds>(
+            (IFxGameSounds)DispatchProxy.Create(typeof(IFxGameSounds), typeof(FakeClientEngineAdapters.DefaultAnswers)));
+        // The menus' deny sound goes through the client's entity sounds, the same instance
+        // ClientModule registers beside it.
+        services.AddInstance<SourceSharp.Client.Sounds.IClientEntitySounds>(new RecordingEntitySounds(_engine));
         // The damage indicator's noise draws (the module registers the engine's
         // stream): the lowest draw, deterministic and in range.
         services.AddInstance<IUniformRandom>(new DefaultForwarders.LowestRandom());

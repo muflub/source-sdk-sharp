@@ -24,6 +24,7 @@ public interface IAutomapRooms
 /// except that a discovered outline never replaces an explored room; a sync forgets them all, as
 /// does the end of a level (the server resyncs at the next spawn, before the next level's init).
 /// </summary>
+[HotReload(HotReload.Rebuilt, "the server sends every room again when the reloaded client asks", By = typeof(TF2.Descent.Client.Reload.ResyncOnReload))]
 [SideService(Side.Client, As = [typeof(IAutomapRooms)])]
 public sealed class AutomapRoomCache : IAutomapRooms, IAutomapHook, IClientLevelHook, IOrderedHook
 {

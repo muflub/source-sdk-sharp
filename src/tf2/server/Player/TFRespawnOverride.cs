@@ -61,6 +61,13 @@ public sealed class TFRespawnOverride(TFPlayerCarriers carriers, IGameClock cloc
     /// <summary>The moment stock's readers would say <c>curtime</c> passed: the death's frame plus the time.</summary>
     public float ReleaseAt => _releaseAt;
 
+    /// <summary>A hot reload carried the player: taken up as at his activation (2026-12-06, TF2 live: left out, the slice was gone until his next one).</summary>
+    public bool AttachCarried(EntityHandle player)
+    {
+        Attach(player);
+        return true;
+    }
+
     public void Attach(EntityHandle player)
     {
         _index = player.EntryIndex;

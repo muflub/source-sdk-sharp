@@ -231,13 +231,13 @@ public sealed class TFMedigunBeamTests
         rig.Carrier.HealTargetIndex = -1;
         rig.Frame(10f);
 
-        Assert.Equal("WeaponMedigun.NoTarget", rig.Engine.Last("Sound.EntityEmitSound")!.Value.ArgAs<string>(1));
+        Assert.Equal("WeaponMedigun.NoTarget", rig.Engine.Last("EntitySounds.EmitFrom")!.Value.ArgAs<string>(1));
 
         rig.Frame(10.2f);
-        Assert.Equal(1, rig.Engine.CountOf("Sound.EntityEmitSound"));
+        Assert.Equal(1, rig.Engine.CountOf("EntitySounds.EmitFrom"));
 
         rig.Frame(10.6f);
-        Assert.Equal(2, rig.Engine.CountOf("Sound.EntityEmitSound"));
+        Assert.Equal(2, rig.Engine.CountOf("EntitySounds.EmitFrom"));
     }
 
     [Fact]
@@ -303,7 +303,7 @@ public sealed class TFMedigunBeamTests
             Weapon.State.BindLocal();
             Weapon.State.OwnerIndex = Medic;
 
-            Beam = new ClientBeam(Engine, Engine, Data, Standalones, Resources, Sounds, Engine, Engine);
+            Beam = new ClientBeam(Engine, Engine, Data, Standalones, Resources, Sounds, Engine, Engine, new EntitySounds(Engine));
         }
 
         public void Healing(int target, bool charging = false)
@@ -318,6 +318,15 @@ public sealed class TFMedigunBeamTests
     }
 
     /// <summary>The client's carrier answers, everyone else's does not.</summary>
+    /// <summary>The client's entity sounds (the emit path that plays), into the engine's log.</summary>
+    private sealed class EntitySounds(CAbi.RecordingEngine engine) : CModule.Sounds.IClientEntitySounds
+    {
+        public void EmitFrom(EntityHandle entity, string soundName, Vector? origin = null)
+            => engine.RecordCall("EntitySounds.EmitFrom", entity, soundName);
+
+        public void StopFrom(EntityHandle entity, string soundName) { }
+    }
+
     private sealed class FakeData : CPlayer.ITFPlayerData
     {
         public readonly Dictionary<int, CPlayer.TFPlayerNetState> States = [];

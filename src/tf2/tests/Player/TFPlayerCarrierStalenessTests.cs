@@ -201,7 +201,7 @@ public sealed class TFPlayerCarrierStalenessTests
                                                 recording, recording,
                                                 new TF2.Shared.TFWeaponScripts(new RecordingLog(), TF2.Tests.Weapons.WeaponFixtures.ShippedWithClasses()),
                                                 new TF2.Server.Combat.TFDamageScopes(), recording);
-            Composites = new PlayerComposites(Log, new Hooks<IPlayerComponentSource>(source), recording, recording);
+            Composites = new PlayerComposites(Log, new Hooks<IPlayerComponentSource>(source), recording, recording, recording, recording);
         }
 
         public void Join() => ((IClientLifecycle)Composites).OnClientActive(PlayerIndex);

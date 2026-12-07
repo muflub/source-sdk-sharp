@@ -22,6 +22,19 @@ public sealed class HeroKitSettleFacts
     private static string Primary => TFAmmoNames.Name(TFAmmo.Primary);
 
     [NotOnCiFact("reads the shipped TF2 schema: the Steam install under bin/<config>/content, which a runner has not")]
+    public void A_player_a_hot_reload_carried_wears_what_his_equipment_answers_and_is_given_nothing_again()
+    {
+        var rig = new EquipmentRig();
+        rig.Source.Forget(EquipmentRig.Index);   // the reloaded build's kit source has answered nobody
+        Assert.True(rig.Source.Differs(EquipmentRig.Index, TFClass.Soldier));   // the stimulus: unanswered, the next check would rebuild his kit
+
+        ((IClientLifecycle)rig.Settle).OnClientCarried(EquipmentRig.Index);
+
+        Assert.False(rig.Source.Differs(EquipmentRig.Index, TFClass.Soldier));
+        Assert.Contains(EquipmentRig.Key, rig.Settle.FirstKitDone);
+    }
+
+    [NotOnCiFact("reads the shipped TF2 schema: the Steam install under bin/<config>/content, which a runner has not")]
     public void The_first_kit_puts_the_starting_weapons_on()
     {
         var rig = new EquipmentRig();

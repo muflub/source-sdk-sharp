@@ -37,7 +37,7 @@ public sealed class TFPointsRoute(AiBots bots, ServerAiSession ai, ITFLevelEntit
 
     private readonly record struct BotNow(int Team, bool Alive, AiVector At, string Branch, string Verdict, string Stance, int Changes, int PointsDecides, int TeamDecides,
                                          int Pulls, int PointsJumps, int TeamJumps, string Play, int RallyTick, int RallyCaller, int[] Rally, int PushTick, int PushTarget,
-                                         int[] Counts, bool HasGoal = false, AiVector Goal = default);
+                                         int[] Counts, bool HasGoal = false, AiVector Goal = default, int TimePulls = 0, float TimeLeft = 0f, bool OnOffense = false);
 
     private static BotNow Read(TFDecider d)
     {
@@ -48,7 +48,7 @@ public sealed class TFPointsRoute(AiBots bots, ServerAiSession ai, ITFLevelEntit
                            d.TeamStanceDecides, d.StancePulls, d.PointsStanceJumps, d.TeamStanceJumps, d.TeamPlay.ToString().ToLowerInvariant(), rallyTick, caller,
                            [(int)MathF.Round(r.X), (int)MathF.Round(r.Y), (int)MathF.Round(r.Z)], d.PushCallTick, d.PushTarget,
                            [d.RalliesCalled, d.RallyJoins, d.PushesCalled, d.PushesBegun, d.PushesTaken, d.PushesLost, d.PushesTimedOut,
-                            d.AloneToPoints, d.PointsAfterPush, d.PushRejoins, d.PushJumps], d.Doing.HasGoal, d.Doing.Goal);
+                            d.AloneToPoints, d.PointsAfterPush, d.PushRejoins, d.PushJumps], d.Doing.HasGoal, d.Doing.Goal, d.TimePulls, d.LastTimeLeft, d.OnOffense);
     }
 
     /// <summary>The corners of a route this route reports: one cell in this many.</summary>
@@ -112,6 +112,10 @@ public sealed class TFPointsRoute(AiBots bots, ServerAiSession ai, ITFLevelEntit
                 pushes_taken = n.Counts?[4] ?? 0, pushes_lost = n.Counts?[5] ?? 0, pushes_timed_out = n.Counts?[6] ?? 0,
                 alone_to_points = n.Counts?[7] ?? 0, points_after_push = n.Counts?[8] ?? 0, push_rejoins = n.Counts?[9] ?? 0, push_jumps = n.Counts?[10] ?? 0,
                 goal = n.HasGoal ? new[] { Math.Round(n.Goal.X), Math.Round(n.Goal.Y), Math.Round(n.Goal.Z) } : null,
+                // The round timer as the bot holds it (-1 for none shown yet) and the pulls it made (lane r5evt, review N1).
+                time_left = float.IsFinite(n.TimeLeft) ? Math.Round(n.TimeLeft, 1) : -1, time_pulls = n.TimePulls,
+                // Stock's bOnOffense as the bot reads it: blue and its HUD's rules.attack_defend (review Q1: a live artifact of the meter).
+                on_offense = n.OnOffense,
                 route = query.GetValueOrDefault("routes") == "1" && read && n.Alive && n.HasGoal ? RouteOf(bots.Applier.PlayerOf(b.Id), n.At, n.Goal) : null,
             });
         }
@@ -135,7 +139,8 @@ public sealed class TFPointsRoute(AiBots bots, ServerAiSession ai, ITFLevelEntit
             id = o.Id, kind = o.Kind.ToString(), owner = o.OwnerTeam, state = o.State.ToString(), may = o.MayAct, setup = o.Setup,
             progress = Math.Round(o.Progress, 3), at = new[] { Math.Round(o.Position.X), Math.Round(o.Position.Y), Math.Round(o.Position.Z) },
         }).ToArray();
-        var roundNow = new { state = round.State.ToString(), setup = round.InSetup, setup_left = Math.Round(round.SetupSecondsLeft, 1), tick = frame.TickCount() };
+        var roundNow = new { state = round.State.ToString(), setup = round.InSetup, setup_left = Math.Round(round.SetupSecondsLeft, 1),
+                             timer_left = Math.Round(round.RoundSecondsLeft, 1), timer_paused = round.RoundTimerPaused, waiting = round.IsWaitingForPlayers, tick = frame.TickCount() };
         return new DebugRouteReply(200, AiJson.Write(new { round = roundNow, objectives, areas, bots = rows }));
     }
 }

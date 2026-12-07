@@ -1,4 +1,5 @@
 using SourceSharp.Abi;
+using TF2.Descent.Shared;
 
 namespace TF2.Descent.Server;
 
@@ -9,6 +10,7 @@ namespace TF2.Descent.Server;
 /// left and come back. A stay is a run of asks each within <see cref="StaySeconds"/> of the one
 /// before it. The asks themselves all go through (a host that said "wait" may say "go" next).
 /// </summary>
+[HotReload(HotReload.Transient, "when a way down was last asked; one may be asked again")]
 [SideService(Side.Server)]
 public sealed class WayStays(ClientMessages messages, IGameClock clock)
 {

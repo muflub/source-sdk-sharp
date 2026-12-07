@@ -71,6 +71,17 @@ public sealed class HeroWelcomeTests
         engine.AllOf("UserMessages.Send").Count(c => (string)c.Args[0]! == "VGUIMenu");
 
     [Fact]
+    public void A_player_a_hot_reload_carried_is_not_greeted_again_on_the_next_level()
+    {
+        // The reloaded build's welcome knows nobody: without the carry, the next level would greet him as new.
+        var rig = new Rig();
+        ((IClientLifecycle)rig.Welcome).OnClientCarried(1);
+
+        Assert.False(rig.Welcome.ShowsMotd(1));
+        Assert.True(new Rig().Welcome.ShowsMotd(1));
+    }
+
+    [Fact]
     public void Hosted_the_activation_shows_no_motd_the_join_decides()
     {
         var rig = new Rig(hosted: true);

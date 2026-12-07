@@ -228,11 +228,50 @@ public sealed partial class UiContext
         float x = t.X + tfx * t.Wpx - sfx * w + k.OffX * S;
         float y = t.Y + tfy * t.Hpx - sfy * h + k.OffY * S;
 
+        // A pointer tooltip: its top-left at the pointer plus the offset; on an axis that leaves
+        // the safe area, its bottom-right at the pointer less the offset instead; then slid on.
+        if (k.AtPointer)
+        {
+            const float off = UiBox.PointerOffsetPx;
+            x = k.PointerX + off;
+            y = k.PointerY + off;
+            if (!Fits(x, w, safe.X, safe.W))
+                x = k.PointerX - off - w;
+            if (!Fits(y, h, safe.Y, safe.H))
+                y = k.PointerY - off - h;
+            x = Math.Clamp(x, safe.X, MathF.Max(safe.X, safe.X + safe.W - w));
+            y = Math.Clamp(y, safe.Y, MathF.Max(safe.Y, safe.Y + safe.H - h));
+            SetRect(node, x, y, w, h);
+            return;
+        }
+
+        // A flipping overlay (a tooltip) leaving the safe area on an axis takes the
+        // mirrored placement on that axis, the target's other side, when that fits.
+        if (k.FlipToFit)
+        {
+            if (!Fits(x, w, safe.X, safe.W))
+            {
+                float mx = t.X + (1f - tfx) * t.Wpx - (1f - sfx) * w - k.OffX * S;
+                if (Fits(mx, w, safe.X, safe.W))
+                    x = mx;
+            }
+            if (!Fits(y, h, safe.Y, safe.H))
+            {
+                float my = t.Y + (1f - tfy) * t.Hpx - (1f - sfy) * h - k.OffY * S;
+                if (Fits(my, h, safe.Y, safe.H))
+                    y = my;
+            }
+        }
+
         // Kept on the safe area: a dropdown at the bottom edge opens upward by sliding.
         x = Math.Clamp(x, safe.X, MathF.Max(safe.X, safe.X + safe.W - w));
         y = Math.Clamp(y, safe.Y, MathF.Max(safe.Y, safe.Y + safe.H - h));
         SetRect(node, x, y, w, h);
     }
+
+    /// <summary>Whether a span from <paramref name="at"/> of <paramref name="size"/> lies within the safe span (half a pixel of slack).</summary>
+    private static bool Fits(float at, float size, float safeAt, float safeSize) =>
+        at >= safeAt - 0.5f && at + size <= safeAt + safeSize + 0.5f;
 
     private void Arrange(int node)
     {

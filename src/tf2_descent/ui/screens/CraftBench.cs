@@ -16,6 +16,7 @@ namespace TF2.Descent.Client.Ui.Screens;
 public sealed class CraftBench(
     UiWindows windows,
     IDescentCraft craft,
+    ItemSlot well,
     IDescentCraftActions? actions = null,
     IDescentCraftShortage? shortage = null,
     IDescentTownStatus? status = null,
@@ -53,7 +54,7 @@ public sealed class CraftBench(
                900, 460, screenW, screenH, NarrowBelowDu);
 
     private readonly RarityChip _chip = new();
-    private readonly ItemSlot _well = new();
+    private readonly ItemSlot _well = well;
     private readonly TownStatusLine _statusLine = new();
 
     public override void Describe(ref UiFrame ui)

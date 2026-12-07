@@ -22,14 +22,12 @@ public static class VendorSamples
         s.Add<IDescentVendor>(vendor);
         s.Add<IDescentItemGridSource>(grid);
         s.Add<IDescentVendorActions>(new FakeWareActions());
-        // The hint fake answers both keys (the screen's hover subject and the
-        // HintTip part's content): one view-model, as the game's DI wires it.
-        // The resting samples leave it inactive — an inactive tip draws
-        // nothing, which is the pointer-less state. Same for the item
-        // tooltip's subject (an inactive tooltip draws nothing).
-        s.Add<IDescentVendorHover>(wareHover ??= new FakeWareHover());
-        s.Add<IDescentHintTip>(wareHover);
+        // The ware under the pointer and the player's item under it: the
+        // resting samples leave both inactive (an inactive tooltip draws
+        // nothing, which is the pointer-less state).
+        s.Add<IDescentVendorHover>(wareHover ?? new FakeWareHover());
         s.Add<IDescentItemHover>(itemHover ??= new FakeVendorItemHover());
+        SampleArt.Seed(s);
         return s.Create<Vendor>();
     }
 
@@ -47,6 +45,87 @@ public static class VendorSamples
     {
         s.Add<IDescentTownStatus>(new FakeTownStatus("#Descent_Town_Done_repair_all", "37", false));
         return EngineerRepair(s);
+    }
+
+    /// <summary>A stall with nothing to sell and a hero with nothing to sell it: both grids empty.</summary>
+    [UiSample("empty-stall")]
+    private static UiScreen EmptyStall(UiSampleServices s) => Build(s,
+        new FakeWareVendor
+        {
+            Kind = DescentVendorKind.Weapons,
+            VendorNameToken = "#Descent_Vendor_Hale",
+            StanceToken = "#Descent_Vendor_Stance_Weapons",
+            PlayerAustralium = 40,
+            SellTab = true,
+        },
+        new FakeWareGrid { Items = [] });
+
+    /// <summary>The hero's backpack packed to the last cell (fifteen crowbars, two to a column, and fifteen rations) beside Hale's launchers.</summary>
+    [UiSample("full-backpack")]
+    private static UiScreen FullBackpack(UiSampleServices s)
+    {
+        var items = new DescentItemView?[30];
+        for (int i = 0; i < items.Length; i++)
+            items[i] = i < 15 ? Item("Crowbar", (DescentRarity)(i % 3), 10 + i, dur: 8, durMax: 10) : Item("Ham", DescentRarity.Stock, 5);
+        return Build(s,
+            new FakeWareVendor
+            {
+                Kind = DescentVendorKind.Weapons,
+                VendorNameToken = "#Descent_Vendor_Hale",
+                StanceToken = "#Descent_Vendor_Stance_Weapons",
+                PlayerAustralium = 1200,
+                SellTab = true,
+                BuyWares =
+                [
+                    Ware("Rocket Launcher", DescentRarity.Strange, 42, 90),
+                    Ware("Minigun", DescentRarity.Vintage, 31, 55),
+                    Ware("Scattergun", DescentRarity.Stock, 22, 18),
+                ],
+            },
+            new FakeWareGrid { Items = items });
+    }
+
+    /// <summary>A ware dragged over the player's grid onto free cells: its footprint in the
+    /// accent where it would be bought into (the pointer's cell held, a drag in flight).</summary>
+    [UiSample("hale-ware-dragged-fits")]
+    private static UiScreen HaleWareDraggedFits(UiSampleServices s) => Dragging(s, ware: 0, cell: 16);
+
+    /// <summary>A ware the purse cannot cover dragged over the grid: the footprint in danger
+    /// where the pointer is (the server would refuse it).</summary>
+    [UiSample("hale-ware-dragged-refused")]
+    private static UiScreen HaleWareDraggedRefused(UiSampleServices s) => Dragging(s, ware: 1, cell: 16);
+
+    private static UiScreen Dragging(UiSampleServices s, int ware, int cell)
+    {
+        var grid = new ItemGrid(new ItemSlot(SampleArt.Library(s)));
+        grid.Point(cell);
+        grid.PreviewDrag(Vendor.DragWare, ware);
+        s.Add(grid);
+        return Build(s,
+            new FakeWareVendor
+            {
+                Kind = DescentVendorKind.Weapons,
+                VendorNameToken = "#Descent_Vendor_Hale",
+                StanceToken = "#Descent_Vendor_Stance_Weapons",
+                PlayerAustralium = 120,
+                SellTab = true,
+                BuyWares =
+                [
+                    Ware("Rocket Launcher", DescentRarity.Strange, 42, 90),
+                    Ware("Golden Frying Pan", DescentRarity.Australium, 61, 4200, affordable: false),
+                    Ware("Scattergun", DescentRarity.Stock, 22, 18),
+                ],
+                SellWares = [],
+            },
+            new FakeWareGrid
+            {
+                Capacity = 40,
+                Items =
+                [
+                    Item("Cow Mangosa", DescentRarity.Strange, 38, dur: 20, durMax: 20, affixes: 2),
+                    Item("Ham", DescentRarity.Stock, 5),
+                ],
+            });
     }
 
     [UiSample("hale-stock")]
@@ -78,7 +157,7 @@ public static class VendorSamples
         },
         new FakeWareGrid
         {
-            Capacity = 24,
+            Capacity = 80,
             Items =
             [
                 Item("Uchigatana", DescentRarity.Unusual, 44, unusual: true, affixes: 3),
@@ -118,7 +197,7 @@ public static class VendorSamples
         },
         new FakeWareGrid
         {
-            Capacity = 24,
+            Capacity = 80,
             Items =
             [
                 Item("Roadside Rig", DescentRarity.Strange, 36, unusual: true, affixes: 3),
@@ -151,7 +230,7 @@ public static class VendorSamples
         },
         new FakeWareGrid
         {
-            Capacity = 24,
+            Capacity = 80,
             Items =
             [
                 Item("Health Kit", DescentRarity.Stock, 3),
@@ -184,7 +263,7 @@ public static class VendorSamples
         },
         new FakeWareGrid
         {
-            Capacity = 24,
+            Capacity = 80,
             Items =
             [
                 Item("Familiar's Bell", DescentRarity.Vintage, 12, affixes: 1),
@@ -208,7 +287,7 @@ public static class VendorSamples
         },
         new FakeWareGrid
         {
-            Capacity = 8,
+            Capacity = 40,
             Items =
             [
                 Item("Fists of Radium", DescentRarity.Strange, 29, identified: false, affixes: 0),
@@ -237,7 +316,7 @@ public static class VendorSamples
         },
         new FakeWareGrid
         {
-            Capacity = 8,
+            Capacity = 40,
             Items =
             [
                 Item("Vacillator", DescentRarity.Vintage, 26, dur: 16, durMax: 16, affixes: 1),
@@ -268,8 +347,22 @@ public static class VendorSamples
                 ],
                 SellWares = [],
             },
-            new FakeWareGrid { Capacity = 24, Items = [] },
+            new FakeWareGrid { Capacity = 80, Items = [] },
             wareHover: new FakeWareHover { WareIndex = 0 });
+
+    /// <summary>The pointer on a ware with the item preview wired: the ware's model turns in
+    /// the hint and what buying and equipping it would do to the hero's sheet closes it.</summary>
+    /// <summary>The pointer on a ware near the screen's bottom-right corner with the long
+    /// tooltip: its corner flipped above and to the pointer's left, whole on screen.</summary>
+    [UiSample("hale-ware-pointer-bottom-right")]
+    private static UiScreen HaleWarePointerCorner(UiSampleServices s) => UiPointerPreview.At(HaleWarePreviewed(s), 0.96f, 0.95f);
+
+    [UiSample("hale-ware-previewed")]
+    private static UiScreen HaleWarePreviewed(UiSampleServices s)
+    {
+        s.Add<IDescentItemPreview>(FakeItemPreview.Changes());
+        return HaleWareHovered(s);
+    }
 
     /// <summary>The pointer on an identify bench's item: the ItemTooltip
     /// hangs at the grid, naming the affixes the "?" hides (D22).</summary>
@@ -289,7 +382,7 @@ public static class VendorSamples
             },
             new FakeWareGrid
             {
-                Capacity = 8,
+                Capacity = 40,
                 Items =
                 [
                     Item("Fists of Radium", DescentRarity.Strange, 29, identified: false, affixes: 0),
@@ -301,6 +394,38 @@ public static class VendorSamples
                 Hovering = true,
                 Item = Item("Fists of Radium", DescentRarity.Strange, 29, affixes: 3),
             });
+
+    /// <summary>The player's grid at the vendor's 40-du cells with the inspect modal wired:
+    /// each item wears its inspect chip in its bottom-left corner, clear of the name a
+    /// one-cell-wide item (the knife, the crowbar) runs along its top.</summary>
+    [UiSample("hale-shop-inspect-buttons")]
+    private static UiScreen HaleShopInspectButtons(UiSampleServices s)
+    {
+        s.Add<IDescentInspect>(new ClosedInspect());
+        s.Add<IDescentInspectActions>(new NoInspectActions());
+        return Build(s,
+            new FakeWareVendor
+            {
+                Kind = DescentVendorKind.Weapons,
+                VendorNameToken = "#Descent_Vendor_Hale",
+                StanceToken = "#Descent_Vendor_Stance_Weapons",
+                PlayerAustralium = 1200,
+                SellTab = true,
+                BuyWares = [Ware("Scattergun", DescentRarity.Stock, 22, 18)],
+                SellWares = [],
+            },
+            new FakeWareGrid
+            {
+                Capacity = 40,
+                Items =
+                [
+                    Item("Knife", DescentRarity.Vintage, 9),
+                    Item("Crowbar", DescentRarity.Stock, 4),
+                    Item("Rocket Launcher", DescentRarity.Strange, 12),
+                    Item("Bottle", DescentRarity.Stock, 1),
+                ],
+            });
+    }
 
     [UiSample("scout-crates")]
     private static UiScreen ScoutCrates(UiSampleServices s) => Build(s,
@@ -337,7 +462,7 @@ public static class VendorSamples
             },
             new FakeWareGrid
             {
-                Capacity = 8,
+                Capacity = 40,
                 Items =
                 [
                     Item("Worn Boots", DescentRarity.Stock, 12, dur: 0, durMax: 14, broken: true),
@@ -350,11 +475,29 @@ public static class VendorSamples
 
     private static DescentWare Ware(string name, DescentRarity rarity, int ilvl, long price,
         bool affordable = true, bool identified = true, bool unusual = false, int dur = 0, int durMax = 0)
-        => new(Item(name, rarity, ilvl, identified, unusual, dur, durMax), price, affordable);
+    {
+        var (w, h) = SampleSize(name);
+        return new(Item(name, rarity, ilvl, identified, unusual, dur, durMax), price, affordable, w, h);
+    }
+
+    /// <summary>A sample item's cells, as the content would size its base (a launcher 2x4, armour 2x2 or 2x3, a potion 1x1).</summary>
+    public static (int W, int H) SampleSize(string name) => name switch
+    {
+        "Rocket Launcher" or "Minigun" or "Uchigatana" => (2, 4),
+        "Scattergun" or "Shotgun" or "Medigun" or "Riveted Vest" or "Sentry Plating" or "Roadside Rig" or "Cow Mangosa"
+            or "Vacillator" or "Sold Scattergun" => (2, 3),
+        "Golden Frying Pan" or "Knife" or "Crowbar" => (1, 3),
+        "Deadringer's Repeater" or "SMG" or "Hard Hat" or "Shotgunner's Greaves" or "Welded Buckler" or "Engineer's Goggles"
+            or "Worn Boots" or "Saxton's Gauntlets" or "Welded Gauntlets" or "Cracked Guard" or "Fists of Radium" or "Bootstraps"
+            or "Salvaged Crate" or "Sold Hard Hat" or "Dust Mask" => (2, 2),
+        "Chaos Tome" or "Tome of Forgotten Names" or "Tome of the Pyro's Fire" or "Voodoo Codex"
+            or "Merasmus's Mismatched Grimoire" => (1, 2),
+        _ => (1, 1),
+    };
 
     private static DescentItemView Item(string name, DescentRarity rarity, int ilvl, bool identified = true,
         bool unusual = false, int dur = 0, int durMax = 0, int affixes = 0, bool broken = false)
-        => new(name, rarity, ilvl, identified, dur, durMax, affixes, unusual, broken, false, false);
+        => new(name, rarity, ilvl, identified, dur, durMax, affixes, unusual, broken, false, false, SampleArt.Of(name));
 }
 
 // ---- fakes --------------------------------------------------------------------
@@ -370,31 +513,16 @@ public sealed class FakeWareVendor : IDescentVendor
     public long ServiceFee { get; init; }
     public long ServiceFeeAll { get; init; }
     public bool SellTab { get; init; }
-
     public int BuyCount => BuyWares.Length;
     public DescentWare Buy(int i) => BuyWares[i];
     public int SellCount => SellWares.Length;
     public DescentWare Sell(int i) => SellWares[i];
 }
 
-public sealed class FakeWareGrid : IDescentItemGridSource
+/// <summary>The player's backpack beside a vendor (packed as the rules pack, <see cref="FakeItemGrid"/>).</summary>
+public sealed class FakeWareGrid : FakeItemGrid
 {
-    public DescentItemView?[] Items { get; init; } = [];
-    public int Capacity { get; init; }
-    public bool Overflow { get; init; }
-
-    public int CellCount
-    {
-        get
-        {
-            int n = 0;
-            for (int i = 0; i < Items.Length; i++)
-                if (Items[i] is not null) n++;
-            return n;
-        }
-    }
-
-    public DescentItemView? Cell(int i) => i < Items.Length ? Items[i] : null;
+    public FakeWareGrid() => SizeBy = v => VendorSamples.SampleSize(v.BaseName);
 }
 
 public sealed class FakeWareActions : IDescentVendorActions
@@ -403,6 +531,8 @@ public sealed class FakeWareActions : IDescentVendorActions
     public int LastIndex { get; private set; } = -1;
 
     public void Buy(int wareIndex) => (Last, LastIndex) = ("buy", wareIndex);
+    public int LastCell { get; private set; } = -1;
+    public void BuyAt(int wareIndex, int cell) => (Last, LastIndex, LastCell) = ("buy-at", wareIndex, cell);
     public void Sell(int wareIndex) => (Last, LastIndex) = ("sell", wareIndex);
     public void ServiceOne(int itemIndex) => (Last, LastIndex) = ("service-one", itemIndex);
     public void ServiceAll() => (Last, LastIndex) = ("service-all", -1);
@@ -410,28 +540,33 @@ public sealed class FakeWareActions : IDescentVendorActions
     public void HoverBackpack(int itemIndex) => (Last, LastIndex) = ("hover-backpack", itemIndex);
 }
 
-/// <summary>The ware hint's content — the shopkeep's pitch for the row the
-/// pointer names. Which ware is hovered is a settable property: a sample
-/// forces one; a real pointer reports it through
-/// <see cref="IDescentVendorActions.HoverWare"/>. The pitch is server copy,
-/// so the fake speaks ui.Data lines, exactly as the host's view-model would.</summary>
+/// <summary>The ware under the pointer, as the ware tooltip reads it: an item with its price.
+/// Which ware is hovered is a settable property: a sample forces one; a real pointer
+/// reports it through <see cref="IDescentVendorActions.HoverWare"/>.</summary>
 public sealed class FakeWareHover : IDescentVendorHover
 {
-    /// <summary>Set by a sample to force the popup; -1 keeps it inactive.</summary>
+    /// <summary>Set by a sample to force the tooltip; -1 keeps it inactive.</summary>
     public int WareIndex { get; set; } = -1;
 
-    public bool Active => WareIndex >= 0;
-    public string TitleToken => string.Empty;
-    public string TitleData => "Rocket Launcher";
-    public string SubtitleData => "ilvl 42";
-    public int LineCount => 1;
-    public string LineToken(int i) => string.Empty;
-    public string LineData(int i) => "Fires rockets. Ask about the ammo bundle.";
-    public string LineGood(int i) => null!;
-    public bool LineGoodNegative(int i) => false;
-    public string ValueToken(int i) => string.Empty;
-    public string ValueData(int i) => "90 Australium";
-    public bool ValueGood(int i) => true;
+    public bool Hovering => WareIndex >= 0;
+    public DescentItemView Item { get; init; } = new("Rocket Launcher", DescentRarity.Strange, 42, true, 60, 60, 3, false, false, false, false);
+    public string Family { get; init; } = "rocket launcher";
+    public string UnusualEffect => "";
+    public int AffixLineCount => Item.AffixCount;
+    public DescentAffixLine AffixLine(int i) => i switch
+    {
+        0 => new("Heavy", 8, "#Descent_AffixStat_mult_dmg", "+8%"),
+        1 => new("of Aim", 2, "#Descent_AffixStat_aim", "+2"),
+        _ => new("of Reloading", 14, "#Descent_AffixStat_mult_reload_time", "+14%"),
+    };
+    public string RequirementToken => "#Descent_Req_aim_30";
+    public bool RequirementMet => true;
+    public bool CompareHas => false;
+    public DescentItemView CompareItem => default;
+    public int CompareAffixCount => 0;
+    public DescentAffixLine CompareAffix(int i) => default;
+    public long Price { get; init; } = 90;
+    public bool PriceCovered { get; init; } = true;
 }
 
 /// <summary>The identify bench's / crate stall's item tooltip subject: the
@@ -449,15 +584,17 @@ public sealed class FakeVendorItemHover : IDescentItemHover
     public int AffixLineCount => Item.AffixCount;
     public DescentAffixLine AffixLine(int i) => i switch
     {
-        0 => new("Base Attack Rate", 11),
-        1 => new("Melee Range", 6),
-        _ => new("Burn Damage", 4),
+        0 => new("Brutal", 16, "#Descent_AffixStat_mult_dmg", "+16%"),
+        1 => new("Vampiric", 2, "#Descent_AffixStat_life_leech_pct", "+2%"),
+        _ => new("of Brawn", 4, "#Descent_AffixStat_brawn", "+4"),
     };
     public string RequirementToken => "#Descent_Req_Brawn";
     public int RequirementValue => 12;
     public bool RequirementMet => true;
     public int CompareAffixCount => CompareHas ? AffixLineCount : 0;
     public DescentAffixLine CompareAffix(int i) => AffixLine(i);
+    public long Price => 0;
+    public bool PriceCovered => true;
 }
 
 /// <summary>A town window's status line, fixed (UI4).</summary>
@@ -468,4 +605,25 @@ public sealed class FakeTownStatus(string token, string data, bool error) : IDes
     public string StatusData => data;
 
     public bool StatusError => error;
+}
+
+/// <summary>The inspect modal, closed: the grid still offers each item's inspect chip.</summary>
+public sealed class ClosedInspect : IDescentInspect
+{
+    public bool Showing => false;
+    public DescentItemView? Item => null;
+    public bool ShowsMounted => false;
+    public bool HasWeaponSurface => false;
+    public int WeaponTexture => 0;
+    public bool HasMountedSurface => false;
+    public int MountedTexture => 0;
+    public string CharacterName => "";
+}
+
+/// <summary>The inspect chips' sink: a sample's taps land nowhere.</summary>
+public sealed class NoInspectActions : IDescentInspectActions
+{
+    public void OpenInspect(int slotOrCell) { }
+    public void Close() { }
+    public void ShowMounted(bool mounted) { }
 }

@@ -37,6 +37,9 @@ internal sealed class DownedRig
     public readonly InMemoryItemLedger Ledger;
     public readonly HeroKeys Keys;
     public readonly HeroCorpses Graves;
+
+    /// <summary>The levels this process left (L27): a fact enters one by name to have its corpses kept.</summary>
+    public readonly TF2.Descent.Server.Level.LevelMemory Memory;
     public readonly HeroDeathCosts Costs;
     public readonly RobotKillerNames Killers;
     public readonly RobotTemplates Robots = new();
@@ -62,7 +65,8 @@ internal sealed class DownedRig
         Killers = new RobotKillerNames(mode, Robots, Heroes.Engine);
         Damage = new DownedDamage(mode, Downed, Heroes.Heroes, Heroes.Engine, Clock, Killers);
         Ledger = new InMemoryItemLedger(Heroes.Rules, new HeroRig.ListHooks<IItemLedgerHook>([]), new StartingKit(Heroes.Rules));
-        Graves = new HeroCorpses(mode, Heroes.Heroes, Keys, Ledger, Corpses, Clock, new ClientMessages(Messages), Heroes.Log);
+        Memory = new TF2.Descent.Server.Level.LevelMemory(Heroes.Log);
+        Graves = NewGraves();
         // The wear's schema is read only by a shot's tally: the death's flush never asks it.
         Wear = new TF2.Descent.Server.Gear.HeroWear(Ledger, Keys, Heroes.Rules, new TF2.Shared.Econ.ItemSchema(Heroes.Engine, Heroes.Log), Heroes.Log);
         Costs = new HeroDeathCosts(mode, Heroes.Heroes, Keys, Ledger, Heroes.Rules, Downed, Graves, Wear, Heroes.Log);
@@ -200,7 +204,15 @@ internal sealed class DownedRig
 
         public void Move(EntityHandle corpse, Vector at) => Standing[corpse] = (at, Standing[corpse].State);
 
+        public (EntityHandle Entity, CorpseNetState State)? At(EntityHandle corpse) =>
+            Standing.TryGetValue(corpse, out var c) ? (corpse, c.State) : null;
+
         public void Remove(EntityHandle corpse) => Standing.Remove(corpse);
+
+        /// <summary>The floor's height under every point, or null for a world with no floor (a corpse stays where it fell).</summary>
+        public float? Floor { get; set; }
+
+        public Vector Ground(Vector at) => Floor is { } z ? new Vector(at.X, at.Y, z) : at;
     }
 
     internal sealed class RobotTemplates : IRobotTemplateOf
@@ -208,6 +220,10 @@ internal sealed class DownedRig
         public Dictionary<EntityHandle, string> Bodies { get; } = new();
         public string? TemplateOf(EntityHandle entity) => Bodies.GetValueOrDefault(entity);
     }
+
+    /// <summary>The corpses over this rig's world: the rig's own, or a hot reload's new build's (plan_descent_logic L35).</summary>
+    public HeroCorpses NewGraves() =>
+        new(new ModeState(this), Heroes.Heroes, Keys, Ledger, Corpses, Clock, new ClientMessages(Messages), Heroes.Log, Memory);
 
     private sealed class ModeState(DownedRig rig) : IDescentModeState
     {

@@ -44,11 +44,19 @@ if status="$(git -C "$here" status --porcelain 2>/dev/null)"; then
     if [[ -n "$status" ]]; then dirty="1"; else dirty="0"; fi
 fi
 
+# host=: a hash of the sources a managed reload cannot swap (the Abi, the
+# host, the ABI tables, vendor/; tools/hot-reload --host-fingerprint has the
+# list), as they stand at this build, committed or not. tools/hot-reload
+# compares the running game's with bin's: a dirty tree's edits are in it,
+# which a commit cannot say. Left out when it cannot be worked out.
+host="$("$here/hot-reload" --host-fingerprint 2>/dev/null)"
+
 mkdir -p -- "$(dirname -- "$out")"
 
 {
     echo "branch=$branch"
     echo "commit=$commit"
     [[ -n "$dirty" ]] && echo "dirty=$dirty"
+    [[ -n "$host" ]] && echo "host=$host"
     echo "built=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 } > "$out"

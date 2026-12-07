@@ -32,7 +32,9 @@ public sealed class InMemoryLedgerFacts : LedgerFacts
         var load = await _ledger.Load(A);
 
         var h = load.Hero!;
-        Assert.Equal(["rocket_launcher", "shotgun", "shovel"], h.Inventory.Backpack.Values.Select(v => v.Item.BaseId));
+        Assert.Equal(["rocket_launcher", "shotgun", "shovel"], h.Inventory.Backpack.Values.OrderBy(v => v.Id).Select(v => v.Item.BaseId));
+        // Each at the first fit, one after another (2026-12-06): the launcher, the shotgun beside it, the shovel under the shotgun.
+        Assert.Equal([0, 2, 32], h.Inventory.Backpack.Keys);
         Assert.Equal(["health_small", "health_small", "mana_small"], h.Inventory.Belt.Values.Select(v => v.Item.BaseId));
         Assert.All(h.Inventory.Items, i => Assert.True(i.Item.Identified));
         Assert.Equal(6, Assert.Single(Changes.Seen).Added.Count);

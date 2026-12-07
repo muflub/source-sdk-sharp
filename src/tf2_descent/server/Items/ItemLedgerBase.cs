@@ -17,7 +17,7 @@ namespace TF2.Descent.Server.Items;
 /// Operations on one hero run one after another, so a hosted one in flight never sees
 /// another's half.
 /// </summary>
-public abstract class ItemLedgerBase : IItemLedger
+public abstract partial class ItemLedgerBase : IItemLedger
 {
     private readonly IHooks<IItemLedgerHook> _hooks;
     private readonly Dictionary<string, LedgerHero> _heroes = new(StringComparer.Ordinal);
@@ -76,6 +76,20 @@ public abstract class ItemLedgerBase : IItemLedger
         _stock.Clear();
     }
 
+    /// <summary>What this level's floor holds (its items, its kill piles, the breakables each hero broke), for a level left to keep (L27).</summary>
+    public LedgerFloor KeepFloor() => new([.. _floor.Values], [.. _piles.Values], [.. _broken]);
+
+    /// <summary>A level entered again (L27): its floor as it was left goes back, after <see cref="NewLevel"/> cleared the last one.</summary>
+    public void RestoreFloor(LedgerFloor floor)
+    {
+        foreach (var item in floor.Items)
+            _floor[item.Id] = item;
+        foreach (var pile in floor.Piles)
+            _piles[pile.Id] = pile;
+        foreach (var broken in floor.Broken)
+            _broken.Add(broken);
+    }
+
     /// <summary>Sets a hero's state as it stands (facts only: a test's Australium, a planted sheet).</summary>
     internal void Replace(LedgerHero hero) => _heroes[hero.Hero] = hero;
 
@@ -98,6 +112,18 @@ public abstract class ItemLedgerBase : IItemLedger
 
     /// <summary>Loads a hero who is not in memory yet; null when they cannot be.</summary>
     protected abstract Task<LedgerHero?> LoadHero(string hero);
+
+    /// <summary>
+    /// A loaded hero's backpack and stash as the grids hold them (decision 5 of 2026-12-06): what
+    /// overlaps under sizes (a save from before sizes) re-packed by the rules
+    /// (<see cref="InventoryRules.Repack(HeroInventory, HeroSheet)"/>). The hosted ledger also
+    /// moves on the host what moved.
+    /// </summary>
+    protected virtual Task<LedgerHero> Repacked(LedgerHero loaded) => Task.FromResult(Repack(loaded));
+
+    /// <summary>The rules' re-pack of a hero's backpack and stash; a hero with no overlap comes back as he was.</summary>
+    protected LedgerHero Repack(LedgerHero h) =>
+        h with { Inventory = Inv.Repack(h.Inventory, h.Sheet), Stash = Inv.RepackStash(h.Stash, StashCapacity(h)) };
 
     /// <summary>Carries out a transition the rules allowed: <paramref name="predicted"/> is the rules' result over <paramref name="before"/>.</summary>
     protected abstract Task<Confirmed> Confirm(Op op, LedgerHero before, LedgerHero predicted);
@@ -141,7 +167,9 @@ public abstract class ItemLedgerBase : IItemLedger
     public virtual LedgerCorpse? Corpse(string hero) => null;
 
     /// <summary>Hosted, a corpse goes to the Lost &amp; Found when the host reaps its instance: nothing here.</summary>
-    public virtual IReadOnlyList<string> CorpsesLost() => [];
+    public IReadOnlyList<string> CorpsesLost() => CorpsesLost(_ => true);
+
+    public virtual IReadOnlyList<string> CorpsesLost(Func<string, bool> which) => [];
 
     public virtual LedgerCorpse? LostAndFound(string hero) => null;
 
@@ -161,8 +189,9 @@ public abstract class ItemLedgerBase : IItemLedger
     {
         if (_heroes.TryGetValue(hero, out var h))
             return h;
-        if (await LoadHero(hero) is not { } loaded)
+        if (await LoadHero(hero) is not { } read)
             return null;
+        var loaded = await Repacked(read);
         // A load is a change too: what the hero holds comes into view.
         var empty = loaded with { Inventory = new HeroInventory(), Stash = new StashState() };
         return Commit("load", empty, loaded, []).Hero;
@@ -354,7 +383,7 @@ public abstract class ItemLedgerBase : IItemLedger
         Rule(hero, new Op("drink", index), h => Inv.Drink(h.Inventory, h.Stash, index));
 
     /// <summary>The stash's capacity for this hero: the rules' over the account's living characters, which the ledger knows as this hero alone.</summary>
-    protected int StashCapacity(LedgerHero h) => Inv.StashSlots([h.Sheet]);
+    protected int StashCapacity(LedgerHero h) => Inv.StashCells([h.Sheet]);
 
     public Task<LedgerResult> Deposit(string hero, int from) =>
         Rule(hero, new Op("deposit", from), h => Inv.Deposit(h.Inventory, h.Stash, StashCapacity(h), from));
@@ -397,6 +426,9 @@ public abstract class ItemLedgerBase : IItemLedger
     /// <summary>What a sold item is bought back for: what it sold for here, else its sell price now.</summary>
     private long SoldFor(LedgerHero h, Held sold) => _soldFor.TryGetValue(sold.Id, out long price) ? price : SellPrice(h, sold.Item);
 
+    /// <summary>Sets what the sold item <paramref name="id"/> is bought back for (a hero loaded from a save).</summary>
+    protected void RememberSoldFor(long id, long price) => _soldFor[id] = price;
+
     public Task<VendorAnswer> Stock(string hero, string vendor, long restock = 0) => Serial(hero, async () =>
     {
         if (await Ensure(hero) is not { } h)
@@ -417,13 +449,13 @@ public abstract class ItemLedgerBase : IItemLedger
         return new VendorAnswer(true, null, [.. kept.Items.Select(i => i with { Price = BuyPrice(h, i.Item) })]);
     });
 
-    public Task<LedgerResult> Buy(string hero, string vendor, long stockId) => Serial(hero, async () =>
+    public Task<LedgerResult> Buy(string hero, string vendor, long stockId, int at = -1) => Serial(hero, async () =>
     {
         if (await Ensure(hero) is not { } h)
             return LedgerResult.Refused(LedgerRefusals.NoHero);
         if (!_offered.TryGetValue(stockId, out var offer) || offer.Vendor != vendor)
             return LedgerResult.Refused(LedgerRefusals.NotInStock, h);
-        var result = Stowing(h, Inv.Buy(h.Inventory, h.Stash, h.Sheet, new Held(stockId, offer.Item.Item), BuyPrice(h, offer.Item.Item)));
+        var result = Stowing(h, Inv.Buy(h.Inventory, h.Stash, h.Sheet, new Held(stockId, offer.Item.Item), BuyPrice(h, offer.Item.Item), at));
         return await Settle(new Op("buy", Text: vendor, Id: stockId), h, result, () =>
         {
             _offered.Remove(stockId);

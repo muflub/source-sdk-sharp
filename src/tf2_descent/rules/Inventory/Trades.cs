@@ -72,8 +72,8 @@ public sealed class Trades
 
     /// <summary>
     /// Confirms for one side; refused until both have locked. When both have confirmed, the
-    /// offers swap atomically: each side's offered items leave its backpack and fill the other's
-    /// free slots below capacity, and the Australium moves; refused, changing nothing, when an
+    /// offers swap atomically: each side's offered items leave its backpack and go to the other's
+    /// first fits one after another, and the Australium moves; refused, changing nothing, when an
     /// offered slot is empty, a side lacks the Australium it offered, or a side has no room.
     /// </summary>
     public TradeStepResult Confirm(Trade trade, TradeSide side, HeroInventory a, HeroSheet sheetA, HeroInventory b, HeroSheet sheetB)
@@ -89,10 +89,8 @@ public sealed class Trades
         var outB = trade.B.Slots.Select(s => b.Backpack[s]).ToList();
         var leftA = a with { Backpack = a.Backpack.RemoveRange(trade.A.Slots), Australium = a.Australium - trade.A.Australium + trade.B.Australium };
         var leftB = b with { Backpack = b.Backpack.RemoveRange(trade.B.Slots), Australium = b.Australium - trade.B.Australium + trade.A.Australium };
-        if (_inventory.FreeSlots(leftA, sheetA) < outB.Count) return new(confirmed with { ConfirmedA = false, ConfirmedB = false }, a, b, TradeRefusals.NoCapacityA);
-        if (_inventory.FreeSlots(leftB, sheetB) < outA.Count) return new(confirmed with { ConfirmedA = false, ConfirmedB = false }, a, b, TradeRefusals.NoCapacityB);
-        var newA = Fill(leftA, sheetA, outB);
-        var newB = Fill(leftB, sheetB, outA);
+        if (_inventory.Packed(leftA, sheetA, outB) is not { } newA) return new(confirmed with { ConfirmedA = false, ConfirmedB = false }, a, b, TradeRefusals.NoCapacityA);
+        if (_inventory.Packed(leftB, sheetB, outA) is not { } newB) return new(confirmed with { ConfirmedA = false, ConfirmedB = false }, a, b, TradeRefusals.NoCapacityB);
         return new(confirmed with { Done = true }, newA, newB, null);
     }
 
@@ -103,13 +101,6 @@ public sealed class Trades
         if (offer.Slots.Any(s => !side.Backpack.ContainsKey(s))) return TradeRefusals.NoItem;
         if (side.Australium < offer.Australium) return TradeRefusals.NotEnoughAustralium;
         return null;
-    }
-
-    private HeroInventory Fill(HeroInventory hero, HeroSheet sheet, IEnumerable<Held> items)
-    {
-        foreach (var item in items)
-            hero = hero with { Backpack = hero.Backpack.Add(_inventory.FreeSlot(hero, sheet), item) };
-        return hero;
     }
 
     /// <summary>

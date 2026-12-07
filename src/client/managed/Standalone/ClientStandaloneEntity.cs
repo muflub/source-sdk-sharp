@@ -218,6 +218,18 @@ public abstract class ClientStandaloneEntity
     /// <summary>Created, and its first networked state has arrived.</summary>
     public virtual void OnSpawn() { }
 
+    /// <summary>
+    /// Rebuilt by a client hot reload (or a save's restore) over an entity the
+    /// engine kept, its state just put back: <see cref="OnSpawn"/> is NOT run
+    /// again, so a class whose OnSpawn entered a service (a registry, a
+    /// "live" slot) re-enters it here. The services are the new build's and
+    /// start empty; an entity that went quiet before the reload is decoded
+    /// again only when the server next changes it, which for a carrier or a
+    /// resource may be never (2026-12-06, TF2 live: the slot keys, the
+    /// objective bar and the class portrait all read empty registries).
+    /// </summary>
+    public virtual void OnRestored() { }
+
     /// <summary>Removed on the server, or left the client's PVS for good.</summary>
     public virtual void OnRemoved() { }
 

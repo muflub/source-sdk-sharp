@@ -6,6 +6,7 @@ using SourceSharp.Server;
 
 using TF2.Descent.Ai.Level;
 using TF2.Descent.Rules.Bosses;
+using TF2.Descent.Shared;
 
 namespace TF2.Descent.Server.Horde.Boss;
 
@@ -21,6 +22,7 @@ namespace TF2.Descent.Server.Horde.Boss;
 /// roster as any far robot does. The roster's 256 rows and a boss's
 /// <see cref="BossTable.MaxAdds"/> over a level are the limits.
 /// </summary>
+[HotReload(HotReload.Transient, "the adds given are the roster's, carried; this tally starts again")]
 [SideService(Side.Server, As = [typeof(IBossAdds)])]
 public sealed class BossAdds(IHordeRules rules, IBossWorld world, ILog log) : IBossAdds
 {

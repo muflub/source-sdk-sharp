@@ -24,6 +24,7 @@ namespace TF2.Descent.Client;
 /// writes into the game directory once the prefetcher is gone.
 /// </para>
 /// </summary>
+[HotReload(HotReload.Transient, "a download in flight is cancelled at the dispose and asked again at the next level")]
 [SideService(Side.Client)]
 public sealed class MapPrefetcher(IModInfo mod, ILog log, HttpMessageHandler? handler = null) : INextLevelHook, IDisposable
 {

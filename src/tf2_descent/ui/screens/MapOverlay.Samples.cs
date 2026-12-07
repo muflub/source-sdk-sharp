@@ -24,6 +24,10 @@ public static class MapOverlaySamples
     [UiSample("partial")]
     private static UiScreen Partial(UiSampleServices s) => Build(s, FakeBigMap.Partial());
 
+    /// <summary>The town's map (the user, 2026-12-06): the stalls' icons and the way down, the hero by the square.</summary>
+    [UiSample("town")]
+    private static UiScreen Town(UiSampleServices s) => Build(s, FakeBigMap.Town());
+
     /// <summary>The hero in the middle of the crypt, the map round him on every side.</summary>
     [UiSample("hero in the crypt")]
     private static UiScreen Centre(UiSampleServices s)

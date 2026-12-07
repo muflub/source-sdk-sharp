@@ -49,8 +49,41 @@ public sealed class PlayerRecord
 /// supplies three things it cannot do itself — whether a player is alive, what
 /// they are watching, and putting them back in the world.
 /// </summary>
-public sealed class Players : IPlayerDirectory, IGameLifecycle, IFrameLifecycle
+public sealed class Players : IPlayerDirectory, IGameLifecycle, IFrameLifecycle, ISaveCustom
 {
+    /// <summary>
+    /// A hot reload carries every record (the player's handle, his spawn and
+    /// death times, his score) and his team: before it the reloaded build knew no player,
+    /// so every team's roster (<c>ITeams.Players</c>) was empty, the score
+    /// started again, and a mod reading who is on a team found nobody.
+    /// </summary>
+    void ISaveCustom.OnSave(ISaveWriter writer)
+    {
+        foreach (var (handle, r) in _records)
+            writer.AddRow().Set("player", new EntityHandle(handle)).Set("spawnedAt", r.SpawnedAt).Set("diedAt", r.DiedAt)
+                  .Set("watching", r.Watching).Set("kills", r.Kills).Set("deaths", r.Deaths).Set("spawned", r.Spawned)
+                  .Set("team", _players.GetTeam(new EntityHandle(handle)));
+    }
+
+    void ISaveCustom.OnRestore(ISaveReader reader)
+    {
+        foreach (var row in reader.Rows)
+        {
+            var player = reader.Resolve(row.GetHandle("player"));
+            if (player == EntityHandle.None)
+                continue;
+            _records[player.Value] = new PlayerRecord
+            {
+                SpawnedAt = row.GetFloat("spawnedAt"), DiedAt = row.GetFloat("diedAt", -1f), Watching = row.GetBool("watching"),
+                Kills = row.GetInt("kills"), Deaths = row.GetInt("deaths"), Spawned = row.GetBool("spawned"),
+            };
+            // The team store is the interop's (stock's ChangeTeam store, PlayerTeams), which a
+            // reload builds empty: every player read team 0 after one (found live, 2026-12-06).
+            if (row.GetInt("team", -1) is >= 0 and var team)
+                _players.SetTeam(player, team);
+        }
+    }
+
     // This class's log, handed in by its composition (statics to zero).
     private readonly ILog _log;
 

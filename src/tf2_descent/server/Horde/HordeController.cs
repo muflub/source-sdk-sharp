@@ -15,6 +15,13 @@ using TF2.Descent.Server.Horde.Motion;
 namespace TF2.Descent.Server.Horde;
 
 /// <summary>
+/// What a hot reload carries of a level's horde (plan_descent_logic L35): the party it was
+/// rolled for, the level's kept memory and first kill number, the images of the roster and the
+/// body pool, and the bodies and weapons it made.
+/// </summary>
+public sealed record HordeCarry(int PartySize, KeptHorde? Kept, uint FirstKill, byte[] Roster, byte[] Pool, int BodiesMade, int WeaponsMade);
+
+/// <summary>
 /// <c>tf2_descent_horde</c>: the horde controller (plan_descent_logic L1, 3.2,
 /// HO2). A logical entity, so it takes no edict; one a level, made at level
 /// ready by <see cref="HordeService"/>. For the level's life it owns the
@@ -107,7 +114,13 @@ public sealed class HordeController(IHordeRules rules, IHordeSpawner spawner, Ho
     /// <paramref name="level"/> at <paramref name="ticksPerSecond"/>. Answers
     /// false, and makes nothing more, when the engine refuses an entity.
     /// </summary>
-    public bool Begin(HordeLevel level, double ticksPerSecond, int partySize, long now, TF2.Descent.Ai.Director.IHullReach? reach = null)
+    /// <remarks>
+    /// With <paramref name="kept"/> (the level's last visit, plan_descent_logic L27) the roster is
+    /// rolled for the party size it was rolled for then, without the robots killed then, and the
+    /// kill numbers go on from the kills told then.
+    /// </remarks>
+    public bool Begin(HordeLevel level, double ticksPerSecond, int partySize, long now, TF2.Descent.Ai.Director.IHullReach? reach = null,
+                      KeptHorde? kept = null)
     {
         if (Begun)
             throw new InvalidOperationException("the horde controller has begun already: one a level");
@@ -117,9 +130,13 @@ public sealed class HordeController(IHordeRules rules, IHordeSpawner spawner, Ho
         Settings = settings;
         Level = level;
         Roster = RobotRoster.Create(r, ticksPerSecond);
-        PartySize = partySize;
+        PartySize = kept?.PartySize ?? partySize;
         Reach = reach;
-        Plan = new SpawnDirector(r).Plan(level, partySize, reach);
+        Kept = kept;
+        FirstKill = kept?.KillsTold ?? 0;
+        Plan = new SpawnDirector(r).Plan(level, PartySize, reach);
+        if (kept is not null)
+            Plan = kept.Without(Plan);
         Roll = Roster.Load(Plan, level);
         Pool = BodyPool.For(settings);
 
@@ -151,12 +168,99 @@ public sealed class HordeController(IHordeRules rules, IHordeSpawner spawner, Ho
         for (int b = 1; b <= Pool.LastBody; b++)
             bodies[b].Join(Bodies, b, weapons[b]);
         Bodies.ParkAll();
-        motion.Begin(new HordeMotionBodies(Bodies, Roster, r, render), actors, MotionSettings.Default, ticksPerSecond);
+        Wire(level, ticksPerSecond, now);
+        return true;
+    }
+
+    /// <summary>
+    /// A hot reload's horde (plan_descent_logic L35): the level's horde as the build before
+    /// left it, rather than a new roll. The roster and the pool are read from their images
+    /// (<paramref name="carry"/>), the bodies and weapons are the ones that build made (the
+    /// reload kept the entities; <paramref name="bodies"/> and <paramref name="weapons"/> are
+    /// their new managed halves by body index), joined to the pool again, the parked ones parked
+    /// again; the rules, motion, sight and brains are built as <see cref="Begin"/> builds them,
+    /// and take up each lent body from where it stands (the brains with the robot's carried
+    /// memory, so an alerted robot goes on hunting its hero). Answers false, and is not begun,
+    /// when the images do not fit this build's rules or the bodies do not fit the pool.
+    /// </summary>
+    public bool Resume(HordeLevel level, double ticksPerSecond, long now, HordeCarry carry, RobotBody[] bodies, RobotWeapon[] weapons,
+                       TF2.Descent.Ai.Director.IHullReach? reach = null)
+    {
+        if (Begun)
+            throw new InvalidOperationException("the horde controller has begun already: one a level");
+
+        var r = rules.Rules;
+        var settings = r.Content.Horde;
+        var roster = RobotRoster.Create(r, ticksPerSecond);
+        var pool = BodyPool.For(settings);
+        try
+        {
+            using (var image = new BinaryReader(new MemoryStream(carry.Roster)))
+                roster.LoadImage(image, level);
+            using (var image = new BinaryReader(new MemoryStream(carry.Pool)))
+                pool.LoadImage(image);
+        }
+        catch (Exception e) when (e is InvalidDataException or EndOfStreamException)
+        {
+            log.Warning($"[TF2Descent/Horde] the carried horde does not fit this build ({e.Message}): no horde this level\n");
+            return false;
+        }
+
+        if (bodies.Length != pool.LastBody + 1 || weapons.Length != pool.LastBody + 1)
+        {
+            log.Warning($"[TF2Descent/Horde] {bodies.Length - 1} carried bodies for a pool of {pool.LastBody}: no horde this level\n");
+            return false;
+        }
+
+        for (int b = 1; b <= pool.LastBody; b++)
+        {
+            if (bodies[b] is null || weapons[b] is null)
+            {
+                log.Warning($"[TF2Descent/Horde] carried body {b} (or its weapon) is gone: no horde this level\n");
+                return false;
+            }
+        }
+
+        Settings = settings;
+        Level = level;
+        Roster = roster;
+        Pool = pool;
+        PartySize = carry.PartySize;
+        Reach = reach;
+        Kept = carry.Kept;
+        FirstKill = carry.FirstKill;
+        Plan = new SpawnDirector(r).Plan(level, PartySize, reach);
+        if (Kept is not null)
+            Plan = Kept.Without(Plan);
+        Roll = new RosterRoll(Plan.Robots, Plan.Packs.Length, Plan.Dropped);
+        BodiesMade = carry.BodiesMade;
+        WeaponsMade = carry.WeaponsMade;
+
+        Bodies = new RobotBodies(bodies, Roster, level, r, parking, new RobotHitChain(hits), render, skillHits, new RobotGuardChain(guards));
+        for (int b = 1; b <= Pool.LastBody; b++)
+        {
+            bodies[b].Join(Bodies, b, weapons[b]);
+            if (bodies[b].Parked)
+            {
+                parking.Park(bodies[b].Handle);
+                parking.Park(weapons[b].Handle);
+            }
+        }
+
+        Wire(level, ticksPerSecond, now);
+        return true;
+    }
+
+    /// <summary>What <see cref="Begin"/> and <see cref="Resume"/> build alike once the bodies are joined: motion, sight, the rules, the brains.</summary>
+    private void Wire(HordeLevel level, double ticksPerSecond, long now)
+    {
+        var settings = Settings!;
+        motion.Begin(new HordeMotionBodies(Bodies!, Roster!, rules.Rules, render), actors, MotionSettings.Default, ticksPerSecond);
 
         Sight = HeroSight.For(sightWorld, level, MaxHeroes);
         _embodiment = EmbodimentRules.For(settings, level, ticksPerSecond);
         _orders = HordeOrders.For(settings, level);
-        _applier = new HordeOrderApplier(Roster, Pool, Bodies);
+        _applier = new HordeOrderApplier(Roster!, Pool!, Bodies!);
         Alerts = HordeAlerts.For(settings.RosterCapacity, settings.AlertMemorySeconds, ticksPerSecond);
         _far = FarSimulation.For(settings, level, ticksPerSecond, Alerts);
         _decideInterval = Math.Max(1, (long)Math.Round(ticksPerSecond / DecideHz));
@@ -165,8 +269,30 @@ public sealed class HordeController(IHordeRules rules, IHordeSpawner spawner, Ho
         _nextFar = now;
         Begun = true;
         brains.Begin(this, now);
-        return true;
     }
+
+    /// <summary>
+    /// What a hot reload carries of this horde (plan_descent_logic L35): the images of the
+    /// roster and the pool, and the numbers <see cref="Resume"/> takes up; null when not begun.
+    /// </summary>
+    public HordeCarry? Carry()
+    {
+        if (!Begun || Roster is not { } roster || Pool is not { } pool)
+            return null;
+        using var rosterBytes = new MemoryStream();
+        using (var w = new BinaryWriter(rosterBytes, System.Text.Encoding.UTF8, leaveOpen: true))
+            roster.SaveImage(w);
+        using var poolBytes = new MemoryStream();
+        using (var w = new BinaryWriter(poolBytes, System.Text.Encoding.UTF8, leaveOpen: true))
+            pool.SaveImage(w);
+        return new HordeCarry(PartySize, Kept, FirstKill, rosterBytes.ToArray(), poolBytes.ToArray(), BodiesMade, WeaponsMade);
+    }
+
+    /// <summary>What the level's last visit kept (plan_descent_logic L27), which this roster was rolled with; null on a first visit.</summary>
+    public KeptHorde? Kept { get; private set; }
+
+    /// <summary>The kill number this roster's first death takes: the kills told on the level's earlier visits.</summary>
+    public uint FirstKill { get; private set; }
 
     /// <summary>The hulls' floors the roster was planned with (the level's navigation), or none.</summary>
     public TF2.Descent.Ai.Director.IHullReach? Reach { get; private set; }
@@ -212,7 +338,7 @@ public sealed class HordeController(IHordeRules rules, IHordeSpawner spawner, Ho
         if (far)
         {
             _nextFar = now + _farInterval;
-            _far!.Tick(Roster!, Sight, brains.TakeFarSounds(), now);
+            _far!.Tick(Roster!, Sight, brains.TakeFarSounds(), now, brains.HeroPoses);
             FarTicks++;
         }
     }
@@ -227,6 +353,8 @@ public sealed class HordeController(IHordeRules rules, IHordeSpawner spawner, Ho
         Roster = null;
         Roll = null;
         Plan = null;
+        Kept = null;
+        FirstKill = 0;
         Pool = null;
         Bodies = null;
         Sight = null;

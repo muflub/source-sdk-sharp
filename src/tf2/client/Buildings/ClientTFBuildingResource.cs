@@ -41,6 +41,9 @@ public sealed class ClientTFBuildingResource : ClientStandaloneEntity
 
     public override void OnSpawn() => _resources.Live = this;
 
+    /// <summary>A client reload rebuilt this over the entity the engine kept: entered again.</summary>
+    public override void OnRestored() => _resources.Live = this;
+
     public override void OnDataChanged(ReadOnlySpan<byte> blob, DataUpdateType updateType)
     {
         Decodes++;

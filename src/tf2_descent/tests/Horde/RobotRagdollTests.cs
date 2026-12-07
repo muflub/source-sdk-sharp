@@ -169,8 +169,13 @@ public sealed class RobotRagdollTests
         Assert.Equal(1, s.Ragdolls.Exempt);
     }
 
+    /// <summary>
+    /// A giant leaves its giant model drawn at its own scale: a render scale on the body
+    /// (<see cref="RagdollNetState.ModelScale"/>), never the entity's model scale, so its physics
+    /// stays the model's (the user's ruling, 2026-12-06).
+    /// </summary>
     [Fact]
-    public void A_giant_leaves_its_giant_model_at_the_models_own_size()
+    public void A_giant_leaves_its_giant_model_drawn_at_its_own_scale()
     {
         var s = new Setup(12);
         var (_, body) = s.Rig.Lent("giant_soldier", 1.75);
@@ -180,6 +185,33 @@ public sealed class RobotRagdollTests
         var made = Assert.Single(s.Made);
         Assert.Equal(RobotLooks.GiantSoldierModel, s.Rig.LastFor<string>("EntityRender.SetModel", made, 1));
         Assert.DoesNotContain(s.Rig.Engine.AllOf("EntityRender.SetModelScale"), c => c.ArgAs<EntityHandle>(0) == made);
+        Assert.Equal(1.75f, s.Body(0).State.ModelScale, 3);
+    }
+
+    /// <summary>
+    /// A runt leaves a runt's body (the user, 2026-12-06: "mini solider died with a full size
+    /// corpse"): its scale rides the body as the render scale.
+    /// </summary>
+    [Fact]
+    public void A_runt_leaves_a_body_drawn_at_its_own_small_scale()
+    {
+        var s = new Setup(12);
+        var (_, body) = s.Rig.Lent("runt_soldier", 0.6);
+
+        Kill(body);
+
+        Assert.Equal(0.6f, s.Body(0).State.ModelScale, 3);
+    }
+
+    [Fact]
+    public void A_robot_at_its_models_size_leaves_a_body_with_no_render_scale()
+    {
+        var s = new Setup(12);
+        var (_, body) = s.Rig.Lent("soldier", 1.0);
+
+        Kill(body);
+
+        Assert.Equal(0f, s.Body(0).State.ModelScale);
     }
 
     [Fact]

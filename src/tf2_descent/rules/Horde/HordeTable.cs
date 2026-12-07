@@ -48,9 +48,10 @@ public sealed record ShoveSettings(
     double Lift);
 
 /// <summary>
-/// How a robot sees a hero (the aggro lane, 2026-11-15; plan_tf2_rpg B.3): within
-/// <see cref="Range"/> units times its Alertness (the curve's <c>sightRangeScale</c>; a
-/// robot's size does not lengthen it), inside a cone of <see cref="HalfConeDeg"/> either side of
+/// How a robot sees a hero (the aggro lane, 2026-11-15; plan_tf2_rpg B.3; two rooms, L28
+/// 2026-12-06): within <see cref="Range"/> units times its Alertness (the curve's
+/// <c>sightRangeScale</c>; a robot's size does not lengthen it) and no more than
+/// <see cref="Rooms"/> doors from its room, inside a cone of <see cref="HalfConeDeg"/> either side of
 /// its facing (times the curve's <c>sightConeScale</c>) or within <see cref="AroundRadius"/> of
 /// it whichever way it faces, and never through a wall (the PVS and a line, as before).
 /// <para><b>The room's light</b> (the level's <c>LITE</c>, level 1 = 100): a hero in a room of
@@ -63,7 +64,7 @@ public sealed record ShoveSettings(
 /// (<see cref="LampReach"/>, the one place the horde's sight reads a lamp).</para>
 /// </summary>
 public sealed record SightSenses(double Range, double HalfConeDeg, double AroundRadius, double FullLight, double DarkScale, double LampReachScale,
-                                 double BeaconReachScale)
+                                 double BeaconReachScale, int Rooms)
 {
     /// <summary>
     /// How far a lamp of <paramref name="radius"/> units (0: out) shows its hero however dark the
@@ -84,15 +85,17 @@ public sealed record SightSenses(double Range, double HalfConeDeg, double Around
 }
 
 /// <summary>
-/// How far a robot hears a sound (the aggro lane, 2026-11-15; plan_tf2_rpg B.3): the walk from it
-/// through open doors, never through a wall, within its kind's reach (units, before the hearer's
-/// <c>hearingScale</c>), and no more than <see cref="Rooms"/> doors from the robot's room (0: its
-/// own room only). A sound no hero made (a robot's rocket bursting, a barrel: the engine names no
+/// How far a robot hears a sound (the aggro lane, 2026-11-15; plan_tf2_rpg B.3; two rooms, L28
+/// 2026-12-06): the walk from it through doors, never through a wall, within its kind's reach
+/// (units, before the hearer's <c>hearingScale</c>), and no more than <see cref="Rooms"/> doors
+/// from the robot's room (0: its own room only). Each closed door on the walk adds
+/// <see cref="ClosedDoor"/> units to it (a closed door muffles: <c>HordeLevel.SetDoorClosed</c>).
+/// A sound no hero made (a robot's rocket bursting, a barrel: the engine names no
 /// hero as its owner) carries no more than <see cref="UnownedRooms"/> doors. A landing is a blast
 /// jump's (<see cref="Landing"/>); a sound of a kind no robot listens for reaches nobody.
 /// </summary>
 public sealed record HearingSenses(int Rooms, int UnownedRooms, double Gunfire, double Explosion, double Footstep, double Landing, double Pain, double Death,
-                                   double Door)
+                                   double Door, double ClosedDoor)
 {
     /// <summary>The doors a sound carries through: <see cref="Rooms"/> for one a hero made (<paramref name="seat"/> above 0), else <see cref="UnownedRooms"/>.</summary>
     public int RoomsFor(int seat) => seat > 0 ? Rooms : UnownedRooms;
@@ -162,11 +165,11 @@ public sealed class HordeTable : SingleTable<HordeSettings>
         var se = f.Obj("senses");
         var si = se.Obj("sight");
         var sight = new SightSenses(si.Num("range"), si.Num("halfConeDeg"), si.Num("aroundRadius"), si.Num("fullLight"), si.Num("darkScale"),
-                                    si.Num("lampReachScale"), si.Num("beaconReachScale"));
+                                    si.Num("lampReachScale"), si.Num("beaconReachScale"), si.Int("rooms"));
         si.End();
         var he = se.Obj("hearing");
         var hearing = new HearingSenses(he.Int("rooms"), he.Int("unownedRooms"), he.Num("gunfire"), he.Num("explosion"), he.Num("footstep"), he.Num("landing"), he.Num("pain"),
-                                        he.Num("death"), he.Num("door"));
+                                        he.Num("death"), he.Num("door"), he.Num("closedDoor"));
         he.End();
         var senses = new HordeSenses(sight, hearing, se.Num("packCallReach"));
         se.End();
@@ -195,7 +198,8 @@ public sealed class HordeTable : SingleTable<HordeSettings>
         ContentChecks.Range(errors, t, null, "farTickHz", s.FarTickHz, 0.1, 10);
         ContentChecks.Range(errors, t, null, "patrolDwellSeconds", s.PatrolDwellSeconds, 0, 600);
         ContentChecks.Range(errors, t, null, "alertMemorySeconds", s.AlertMemorySeconds, 0, 3600);
-        ContentChecks.Range(errors, t, null, "leashDoors", s.LeashDoors, 1, 32);
+        // A robot a sense draws from its farthest room is never past its leash at once (L28, 2026-12-06).
+        ContentChecks.Range(errors, t, null, "leashDoors", s.LeashDoors, Math.Max(1, Math.Max(s.Senses.Sight.Rooms, s.Senses.Hearing.Rooms) + 1), 32);
         ContentChecks.Range(errors, t, null, "arriveRadius", s.ArriveRadius, 1, 1024);
         ContentChecks.Range(errors, t, null, "doorQueue.backoff", s.DoorQueue.Backoff, 0, 1024);
         ContentChecks.Range(errors, t, null, "doorQueue.spacing", s.DoorQueue.Spacing, 1, 1024);
@@ -228,11 +232,12 @@ public sealed class HordeTable : SingleTable<HordeSettings>
         ContentChecks.Range(errors, t, null, "senses.sight.darkScale", si.DarkScale, 0.05, 1);
         ContentChecks.Range(errors, t, null, "senses.sight.lampReachScale", si.LampReachScale, 0, 4);
         ContentChecks.Range(errors, t, null, "senses.sight.beaconReachScale", si.BeaconReachScale, 1, 4);   // L26: a lamplighter is never seen from nearer
+        ContentChecks.Range(errors, t, null, "senses.sight.rooms", si.Rooms, 0, 16);
         var he = s.Senses.Hearing;
         ContentChecks.Range(errors, t, null, "senses.hearing.rooms", he.Rooms, 0, 16);
         ContentChecks.Range(errors, t, null, "senses.hearing.unownedRooms", he.UnownedRooms, 0, he.Rooms);
         foreach (var (name, reach) in new[] { ("gunfire", he.Gunfire), ("explosion", he.Explosion), ("footstep", he.Footstep), ("landing", he.Landing),
-                                              ("pain", he.Pain), ("death", he.Death), ("door", he.Door) })
+                                              ("pain", he.Pain), ("death", he.Death), ("door", he.Door), ("closedDoor", he.ClosedDoor) })
             ContentChecks.Range(errors, t, null, $"senses.hearing.{name}", reach, 0, 8192);
         ContentChecks.Range(errors, t, null, "senses.packCallReach", s.Senses.PackCallReach, 0, 8192);
     }

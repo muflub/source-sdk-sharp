@@ -35,6 +35,7 @@ public interface IRobotKnowledge
 }
 
 /// <summary>The robot knowledge cache over <c>bestiary</c>, <c>robot_view</c> and <c>robot_immune</c>.</summary>
+[HotReload(HotReload.Rebuilt, "the server sends the bestiary again when the reloaded client asks", By = typeof(TF2.Descent.Client.Reload.ResyncOnReload))]
 [SideService(Side.Client, As = [typeof(IRobotKnowledge)])]
 public sealed class RobotKnowledgeCache(DescentCatalog catalog, IGameClock clock)
     : IRobotKnowledge, IBestiaryHook, IRobotViewHook, IClientLevelHook, IOrderedHook

@@ -53,6 +53,15 @@ public sealed class ModEntry
     /// </summary>
     public string? EncryptionKey { get; set; }
 
+    /// <summary>
+    /// Whether a running game of this mod may take a managed reload
+    /// (<c>cs_sv_reload</c>, <c>cs_cl_reload</c>): <c>false</c> while some of its
+    /// state is not carried across one (docs/todo.md). Read by
+    /// <c>tools/hot-reload</c>, which refuses such a mod's reload unless
+    /// <c>--force</c>; absent is <c>true</c>.
+    /// </summary>
+    public bool? ReloadSafe { get; set; }
+
     public string? ManagedDir { get; set; }
 
     /// <summary>The hosted server-browser entry (host plan_steam_auth S-18); only a hosted mod has one.</summary>

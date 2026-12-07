@@ -63,6 +63,13 @@ public sealed class TFPlayerClass(TFPlayerCarriers carriers, TFPlayerItems items
     /// </summary>
     public bool AllowInstantSpawn { get; set; }
 
+    /// <summary>A hot reload carried the player: taken up as at his activation (2026-12-06, TF2 live: left out, the slice was gone until his next one).</summary>
+    public bool AttachCarried(EntityHandle player)
+    {
+        Attach(player);
+        return true;
+    }
+
     public void Attach(EntityHandle player)
     {
         _index = player.EntryIndex;
@@ -102,6 +109,13 @@ public sealed class TFPlayerConditionTicker(TFPlayerCarriers carriers, TFPlayerC
 
     /// <summary>After the class (10): the countdown runs on the class's carrier.</summary>
     public int Order => 20;
+
+    /// <summary>A hot reload carried the player: taken up as at his activation (2026-12-06, TF2 live: left out, the slice was gone until his next one).</summary>
+    public bool AttachCarried(EntityHandle player)
+    {
+        Attach(player);
+        return true;
+    }
 
     public void Attach(EntityHandle player)
     {

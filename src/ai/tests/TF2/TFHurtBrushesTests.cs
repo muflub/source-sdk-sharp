@@ -113,6 +113,22 @@ public sealed class TFHurtBrushesTests
     }
 
     /// <summary>
+    /// The bot game reads the level's map file once, at the level's load, and hands the jumps its water brushes with the map's
+    /// name (review r5-cls finding 9: the jumps read it again on the game's thread as they opened).
+    /// </summary>
+    [Fact]
+    public void TheBotGameHandsTheJumpsTheWaterBrushesOfItsMapFile()
+    {
+        var placed = new TFPlacedEntities(System.Reflection.DispatchProxy.Create<SourceSharp.Abi.IEntityDirectory, TFBelievedSpeedTests.NothingPlaced>(),
+                                          System.Reflection.DispatchProxy.Create<SourceSharp.Abi.IEngineEntities, TFViewWiringTests.Unasked>());
+        SourceSharp.Ai.TF2.Jump.TFJumps jumps = Jump.TFJumpsTests.Jumps();
+        var game = new TFBotGame(SourceSharp.Shared.WeaponCatalog.Stock(), null!, Jump.JumpRig.Classes(), placed, null!, TFFeelSwitchTests.Switches(),
+                                 files: new MapFiles("ss_wet", TFWaterBrushesTests.Bsp((0x20, (0f, 0f, -50f, 100f, 100f, 30f)))), jumps: jumps);
+        game.Map("ss_wet", new SourceSharp.Ai.Server.Nav.MapEntities([], null), new WeaponKnowledge([]));
+        Assert.Equal(("ss_wet", 1), (jumps.HandedWater.Map, jumps.HandedWater.Brushes?.Brushes.Count));
+    }
+
+    /// <summary>
     /// A map file MapFormats refuses, or whose lumps index out of range, leaves the level with no brushes (its zones answer by
     /// their boxes) and does not throw out of the level's init: 2,000 bytes that are no BSP, and cp_mossrock with its planes
     /// lump pointed at one unpacked plane in its header.

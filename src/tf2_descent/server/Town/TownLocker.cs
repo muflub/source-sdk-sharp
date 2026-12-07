@@ -15,6 +15,7 @@ using TF2.Server.Buildings;
 using TF2.Server.Entities.Items;
 using TF2.Server.Player;
 using TF2.Shared;
+using TF2.Descent.Shared;
 
 namespace TF2.Descent.Server.Town;
 
@@ -98,6 +99,7 @@ public sealed class EngineTownResupply(Heroes heroes, IEngineEntities entities, 
 /// stamped on the game clock, which starts again each level: both go at the level's end.
 /// </para>
 /// </summary>
+[HotReload(HotReload.Transient, "the town's locker cooldowns start again")]
 [SideService(Side.Server)]
 public sealed class TownLocker(TownService town, ITownWorld world, ITownResupply resupply, Heroes heroes, ILog log)
     : IGameLifecycle, IFrameLifecycle, IClientLifecycle, IOrderedHook

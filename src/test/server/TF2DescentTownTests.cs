@@ -558,4 +558,30 @@ public sealed class TF2DescentTownTests
         Assert.DoesNotContain("models/props_mining/no_such_model.mdl", files);
         Assert.Contains(TownPalette.TF2Mining.WaterTower, files);
     }
+
+    /// <summary>
+    /// The town's map (the server's town arm of the automap) is drawn from the rules' plan
+    /// (<see cref="TF2.Descent.Rules.Town.TownLayout"/>), which the generator builds from: the shaft
+    /// is MineShaft's, the street the plan's, and each shop's marker stands in front of the plan's
+    /// footprint of that shop, at its middle.
+    /// </summary>
+    [Fact]
+    public void The_town_is_built_on_the_plan_its_map_is_drawn_from()
+    {
+        var town = Town();
+        Assert.Equal(SourceSharp.MapGen.Descent.MineShaft.Half, TF2.Descent.Rules.Town.TownLayout.ShaftHalf);
+        Assert.Equal(TF2.Descent.Rules.Town.TownLayout.ShaftX, TF2DescentTown.ShaftX);
+
+        var shops = TF2.Descent.Rules.Town.TownLayout.Shops;
+        Assert.Equal(6, shops.Count);
+        foreach (var shop in shops)
+        {
+            var at = Origin(Target(town, "shop_" + shop.Name));
+            var footprint = shop.Footprint;
+            Assert.Equal((footprint.MinX + footprint.MaxX) / 2, at.X);
+            Assert.False(footprint.Contains(at.X, at.Y), $"{shop.Name}'s marker {at} is inside its footprint");
+            float face = shop.Side > 0 ? footprint.MinY : footprint.MaxY;
+            Assert.InRange(Math.Abs(at.Y - face), 1f, 64f);
+        }
+    }
 }

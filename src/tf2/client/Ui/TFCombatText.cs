@@ -57,6 +57,7 @@ public sealed class TFCombatText : ITFCombatText
     private readonly IEngineWorldQuery _world;
     private readonly IEngineEffects _effects;
     private readonly IFxRender _fx;
+    private readonly TFHitSounds _dings;
     private readonly TFCombatNumber[] _numbers = new TFCombatNumber[MaxTexts];
     private readonly Vector[] _worlds = new Vector[MaxTexts];
     private readonly bool[] _anchored = new bool[MaxTexts];
@@ -65,49 +66,77 @@ public sealed class TFCombatText : ITFCombatText
 
     public TFCombatText(IGameClock clock, IEngineHud screen, IClientStandalones standalones,
                         HudCombatTextConVar enabled, ITFPlayerData players, IClientBeamExecutor beams,
-                        IEngineWorldQuery world, IEngineEffects effects, IFxRender fx, EventLink link)
+                        IEngineWorldQuery world, IEngineEffects effects, IFxRender fx, EventLink link,
+                        TFHitSounds dings)
     {
-        (_clock, _screen, _standalones, _enabled, _players, _beams, _world, _effects, _fx)
-            = (clock, screen, standalones, enabled, players, beams, world, effects, fx);
+        (_clock, _screen, _standalones, _enabled, _players, _beams, _world, _effects, _fx, _dings)
+            = (clock, screen, standalones, enabled, players, beams, world, effects, fx, dings);
         link.OnHurt(OnHurt);
+        link.OnNpcHurt(OnNpcHurt);
     }
 
     /// <summary>One player_hurt (the engine's dispatch, through the mod's
-    /// EventLink).</summary>
+    /// EventLink): stock's first arm of FireGameEvent (:675-697).</summary>
     private void OnHurt(PlayerHurtArgs hurt)
     {
-        if (!Enabled)
-            return;                                  // hud_combattext off: stock's :620
-
         if (hurt.AttackerUserId == 0 || hurt.AttackerUserId != LocalUserId())
             return;                                  // only what the local player dealt
 
         if (hurt.AttackerUserId == hurt.UserId)
             return;                                  // the self-damage skip, stock's :546
 
-        if (hurt.DamageAmount <= 0)
-            return;
-
         int row = RowOf(hurt.UserId);
         if (HiddenByCarrier(row))
             return;                                  // the stealthed or disguised enemy spy, stock's :550-566
 
+        Feedback(row, hurt.DamageAmount, hurt.Health, hurt.Crit);
+    }
+
+    /// <summary>
+    /// One npc_hurt: stock's second arm (:700-710), a hit on something that is
+    /// not a player (a boss, a building, a mod's robot). The victim is the
+    /// event's entity; no player row, so no spy skip.
+    /// </summary>
+    private void OnNpcHurt(NpcHurtArgs hurt)
+    {
+        if (hurt.AttackerUserId == 0 || hurt.AttackerUserId != LocalUserId())
+            return;                                  // only what the local player dealt
+
+        Feedback(hurt.EntIndex, hurt.DamageAmount, hurt.Health, hurt.Crit);
+    }
+
+    /// <summary>
+    /// <c>DisplayDamageFeedback</c>'s tail (:527-646) for a hit the local
+    /// player dealt on the entity at <paramref name="victim"/> (-1: one the
+    /// client has no index for): the hit sound, then the number.
+    /// </summary>
+    private void Feedback(int victim, int amount, int health, bool crit)
+    {
+        if (amount <= 0)
+            return;                                  // zero value (invuln?), :527
+
+        _dings.Dealt(amount, health);                // the hit sound, :569-617
+
+        if (!Enabled)
+            return;                                  // hud_combattext off: stock's :620
+
         // The anchor, stock's :622-639: the trace gates the record itself
         // (an occluded victim records nothing, :625), and what records is
-        // crowned by hull and distance. A victim the client has no row for
+        // crowned by hull and distance. A victim the client has no index for
         // has no centre to trace; it records anchorless, the projection's
         // false, as the taken hits' missing origin does.
         Vector? anchor = null;
-        if (row >= 0)
+        if (victim >= 0)
         {
-            if (!_effects.ClientEntityOrigin(row, out var origin) || !Visible(origin))
+            float scale = ScaleOf(victim);
+            if (!_effects.ClientEntityOrigin(victim, out var origin) || !Visible(origin, scale))
                 return;
-            anchor = Above(origin);
+            anchor = Above(origin, scale);
         }
 
         if (_count >= MaxTexts)
             RemoveAt(0);                             // the oldest makes room
-        _numbers[_count] = new TFCombatNumber(hurt.DamageAmount, hurt.Crit, _clock.Now);
+        _numbers[_count] = new TFCombatNumber(amount, crit, _clock.Now);
         _worlds[_count] = anchor ?? default;
         _anchored[_count] = anchor is not null;
         _count++;
@@ -174,9 +203,9 @@ public sealed class TFCombatText : ITFCombatText
     /// current one: the hurt arrives outside the render's access window,
     /// where the current view's read is stock's asserted one.
     /// </summary>
-    private bool Visible(Vector origin)
+    private bool Visible(Vector origin, float scale)
     {
-        float middle = TFViewVectors.Params.HullMax.Z * 0.5f;
+        float middle = TFViewVectors.Params.HullMax.Z * scale * 0.5f;
         var centre = new Vector(origin.X, origin.Y, origin.Z + middle);
         return _world.ClientTraceLine(centre, _fx.MainViewOrigin(), TraceMask.Brushes).Fraction >= 1f;
     }
@@ -185,12 +214,19 @@ public sealed class TFCombatText : ITFCombatText
     /// hull's height, <c>VEC_HULL_MAX_SCALED</c>'s z — raised again by how
     /// far the victim stands from the local player, one to 16 units over
     /// the 200.</summary>
-    private Vector Above(Vector origin)
+    private Vector Above(Vector origin, float scale)
     {
         Vector local = _screen.LocalPlayerOrigin ?? default;
         float offset = CritBucket.RemapValClamped((origin - local).LengthSquared, 0f, 200f * 200f, 1f, 16f);
-        return new Vector(origin.X, origin.Y, origin.Z + TFViewVectors.Params.HullMax.Z + offset);
+        return new Vector(origin.X, origin.Y, origin.Z + TFViewVectors.Params.HullMax.Z * scale + offset);
     }
+
+    /// <summary>
+    /// <c>VEC_HULL_MAX_SCALED</c>'s scale (shareddefs.h:90): the victim's model
+    /// scale when its client entity says one (<see cref="ITFScaledBody"/>), else 1.
+    /// </summary>
+    private float ScaleOf(int victim)
+        => _standalones.GetByIndex(victim) is ITFScaledBody { ModelScale: > 0f and var scale } ? scale : 1f;
 
     /// <summary>The core's <c>tf_player_manager</c> row source, the local
     /// index's and the user ids' holder (the death screen's read).</summary>
@@ -250,4 +286,14 @@ public sealed class TFCombatText : ITFCombatText
         _worlds[_count] = default;
         _anchored[_count] = false;
     }
+}
+
+/// <summary>
+/// A client entity drawn at a model scale (<c>GetModelScale</c>): the combat
+/// text crowns its number at the scaled hull (<c>VEC_HULL_MAX_SCALED</c>).
+/// </summary>
+public interface ITFScaledBody
+{
+    /// <summary>The model scale; 1 for an unscaled body.</summary>
+    float ModelScale { get; }
 }

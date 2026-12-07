@@ -22,10 +22,10 @@ internal sealed class FakeNavSource : INavSource
 
     public int LeafCount => _leaves.Count;
 
-    /// <summary>A 16-unit leaf at column (x, y) with its floor and ceiling heights.</summary>
-    public int Add(int x, int y, float floor, float ceiling = 1000f, bool walkable = true, bool water = false, bool ladder = false)
+    /// <summary>A 16-unit leaf at column (x, y) with its floor and ceiling heights; its run's top <paramref name="top"/>, else the ceiling.</summary>
+    public int Add(int x, int y, float floor, float ceiling = 1000f, bool walkable = true, bool water = false, bool ladder = false, float? top = null)
     {
-        _leaves.Add((new NavLeaf(x * 16f, y * 16f, x * 16f + 16f, y * 16f + 16f, floor, ceiling, floor, walkable, water, ladder,
+        _leaves.Add((new NavLeaf(x * 16f, y * 16f, x * 16f + 16f, y * 16f + 16f, floor, top ?? ceiling, floor, walkable, water, ladder,
                                  water ? 2f : 1f), x, y, ceiling));
         _jumps.Add(new List<NavJumpLink>());
         return _leaves.Count - 1;

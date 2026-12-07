@@ -6,6 +6,7 @@
 //=============================================================================//
 
 using SourceSharp.Abi;
+using SourceSharp.Client.Sounds;
 using SourceSharp.Client;
 using SourceSharp.Client.Interop;
 using SourceSharp.Client.Standalone;
@@ -48,7 +49,7 @@ namespace TF2.Client.Ui;
 [SideService(Side.Client, As = [typeof(ITFEurekaMenuSource), typeof(ITFEurekaMenuActions), typeof(IHudMenuKeys)])]
 public sealed class TFEurekaMenuUi(ILocalArsenal arsenal, IEngineHud screen, IUiLocalisation localisation,
                                    IFwdEngineClient engine, ITFWeaponOwners owners, IClientStandalones standalones,
-                                   IEngineSound sound, TFClientBuildingResources buildings,
+                                   IClientEntitySounds sound, TFClientBuildingResources buildings,
                                    ITFPlayerData players, AttributeHooks hooks)
     : ITFEurekaMenuSource, ITFEurekaMenuActions, IClientFrameThink, IOrderedHook, IHudMenuKeys
 {
@@ -73,7 +74,7 @@ public sealed class TFEurekaMenuUi(ILocalArsenal arsenal, IEngineHud screen, IUi
     private readonly IFwdEngineClient _engine = engine;
     private readonly ITFWeaponOwners _owners = owners;
     private readonly IClientStandalones _standalones = standalones;
-    private readonly IEngineSound _sound = sound;
+    private readonly IClientEntitySounds _sound = sound;
     private readonly TFClientBuildingResources _buildings = buildings;
     private readonly ITFPlayerData _players = players;
     private readonly AttributeHooks _hooks = hooks;
@@ -146,7 +147,7 @@ public sealed class TFEurekaMenuUi(ILocalArsenal arsenal, IEngineHud screen, IUi
         if (target != TFEurekaTeleportTargets.Home && !ExitStanding)
         {
             if (_standalones.GetByIndex(_screen.LocalPlayerIndex) is { } player)
-                _sound.EntityEmitSound(player.Handle, DenySound);
+                _sound.EmitFrom(player.Handle, DenySound);
             return;
         }
 

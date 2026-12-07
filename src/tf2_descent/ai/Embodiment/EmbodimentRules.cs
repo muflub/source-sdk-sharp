@@ -25,6 +25,10 @@ namespace TF2.Descent.Ai.Embodiment;
 /// ruling of 2026-12-05, R3), then a hero's summoned ally (8.6), then same room as a hero, then a pack
 /// alerted to a hero, then nearer by room-graph distance; at the same rung and distance a champion first,
 /// then the lower row. A summoned ally takes its body in view (it is seen arriving) and is never demoted.</item>
+/// <item><b>Drawn</b> (L28, 2026-12-06): a far robot whose pack is alerted to a hero (it heard or saw him, or a
+/// pack-mate did) takes its body where it stands even in view, if no hero stands in its room: it is
+/// coming for him, a room or two off, and bodiless it could neither be seen coming nor fight. An
+/// unalerted robot still never takes a body in view.</item>
 /// <item><b>Demotion.</b> No hero within the wake distance and none in sight for
 /// <see cref="HordeSettings.DemoteDelaySeconds"/>. Under pressure, a claimant with no free body
 /// takes the lowest-ranked unseen body that ranks below it.</item>
@@ -182,7 +186,8 @@ public sealed class EmbodimentRules
         for (int c = 0; c < claims; c++)
         {
             int i = _claimRow[c];
-            if (!roster.AllyAt(i) && sight.CanSee(roster.PositionRef(i))) continue;   // never in view (an ally is seen arriving, 8.6)
+            // Never in view: an ally is seen arriving (8.6), and a robot drawn to a hero comes from a room off (L28).
+            if (!roster.AllyAt(i) && !Drawn(roster, i) && sight.CanSee(roster.PositionRef(i))) continue;
             while (nextFree <= pool.PoolBodies && !_free[nextFree]) nextFree++;
             if (nextFree <= pool.PoolBodies)
             {
@@ -216,6 +221,10 @@ public sealed class EmbodimentRules
         long ordinary = roster.ChampionAt(i) ? 0 : 1;
         return (rung << 48) | (distance << 32) | (ordinary << 31) | (uint)i;
     }
+
+    /// <summary>Whether robot <paramref name="i"/> is drawn to a hero (its pack alerted to one) and no hero stands in its room (the last <see cref="Decide"/>'s distances).</summary>
+    private bool Drawn(RobotRoster roster, int i) =>
+        roster.PackAlertedToHero(roster.PackAt(i)) && _heroDistance[roster.RoomRef(i)] >= 1;
 
     private void HeroDistances(ReadOnlySpan<HeroPlace> heroes)
     {

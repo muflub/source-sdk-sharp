@@ -127,13 +127,13 @@ public sealed class ItemRollTests
         }
     }
 
+    // Which class a drop is for (L34: mostly the hero's, a share for other classes) is ItemDropClassTests'.
     [Fact]
-    public void A_drop_is_a_base_its_class_may_use_at_or_below_its_item_level()
+    public void A_drop_is_a_gear_base_at_or_below_its_item_level()
     {
         foreach (var item in Rolls(1000, Vintage, 8))
         {
             var b = R.Content.ItemBases[item.BaseId];
-            Assert.True(b.AllowsClass("soldier"), b.Id);
             Assert.True(b.Level <= 8, b.Id);
             Assert.True(b.IsGear, b.Id);
         }

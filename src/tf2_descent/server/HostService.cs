@@ -1,5 +1,6 @@
 using SourceSharp.Abi;
 using SourceSharp.Host.Sdk;
+using TF2.Descent.Shared;
 
 namespace TF2.Descent.Server;
 
@@ -17,6 +18,7 @@ namespace TF2.Descent.Server;
 /// the same port.
 /// </para>
 /// </summary>
+[HotReload(HotReload.Transient, "the hosting mode read again at the reloaded build's post-init; hosted: hosted only: the hosting link starts again with the reloaded build, and a hosted reload is out of scope (L35)")]
 [SideService(Side.Server)]
 public sealed class HostService(
     IHostLink link,

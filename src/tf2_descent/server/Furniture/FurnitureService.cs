@@ -41,13 +41,14 @@ namespace TF2.Descent.Server.Furniture;
 /// damage and goes off; a trap trips, fires and re-arms on its clock.</item>
 /// </list>
 /// </summary>
+[HotReload(HotReload.Carried, "every row as left, the keys, the map revealed, the pool by handle")]
 [SideService(Side.Server)]
 public sealed class FurnitureService(IDescentModeState mode, ILevelData level, TF2DescentRules rules, IFurnitureSpawner spawner,
                                      IRoomActivity rooms, IFurnitureWorld world, IFurnitureHeroes heroes, IItemLedger ledger,
                                      LootFloor floor, ILootGround ground, FurnitureBuffs buffs, FurnitureParking parking,
                                      IHooks<IFurnitureHazardHook> hazards, ClientMessages messages, ILog log,
-                                     Automap.IAutomapReveal automap, Party.IPartyRoster roster, IFurnitureBreakWorld breaks)
-    : IGameLifecycle, IFrameLifecycle
+                                     Automap.IAutomapReveal automap, Party.IPartyRoster roster, IFurnitureBreakWorld breaks, LevelMemory memory)
+    : IGameLifecycle, IFrameLifecycle, ISaveCustom
 {
     /// <summary>The most furniture entities a level has (section 2: furniture in woken rooms, 32).</summary>
     public const int PoolCeiling = 32;
@@ -142,36 +143,7 @@ public sealed class FurnitureService(IDescentModeState mode, ILevelData level, T
             return;
         }
 
-        Seed = seed;
-        Depth = Math.Max(1, data.Depth);
-        var furnishing = rules.Furniture.Placement.Furnish(seed, LevelAdapters.ToFurniture(data));
-        var markers = data.Markers.ToDictionary(m => LevelAdapters.MarkerKey(m.Id), StringComparer.Ordinal);
-        foreach (var placed in furnishing.Placed)
-        {
-            if (!markers.TryGetValue(placed.Marker, out var marker))
-                continue;
-            var row = new FurnitureRow(_rows.Count, placed, marker.Id, marker.Position, marker.Yaw, marker.Room);
-            switch (placed.Kind)
-            {
-                case FurnitureKind.Shrine:
-                    row.Shrine = new ShrineState(placed.Marker, placed.Variant);
-                    break;
-                case FurnitureKind.Dispenser:
-                    row.Dispenser = rules.Furniture.Dispensers.New();
-                    break;
-                case FurnitureKind.Container:
-                    row.Container = ContainerState.From(placed);
-                    break;
-                case FurnitureKind.Explosive:
-                    row.Explosive = rules.Furniture.Explosives.New(placed.Marker, placed.Variant);
-                    break;
-                case FurnitureKind.Trap:
-                    row.Trap = rules.Furniture.Traps.New(placed.Marker, placed.Variant);
-                    break;
-            }
-
-            _rows.Add(row);
-        }
+        Furnish(mapName, seed, data, memory.Kept(mapName)?.Furniture, "kept from the last visit");
 
         int before = spawner.Edicts();
         // The crates and barrels stand on no pool entity: the breakables' one entity owns them all (FurnitureBreakables).
@@ -205,6 +177,114 @@ public sealed class FurnitureService(IDescentModeState mode, ILevelData level, T
         CheckRooms();
     }
 
+    //-------------------------------------------------------------------------
+    // A hot reload (plan_descent_logic L35): every row as a level left keeps
+    // it (all of them, not only the changed), the keys and the map revealed,
+    // and the pool's entities by handle. The reloaded build furnishes the
+    // level from its seed again, puts each row back as it was, and joins the
+    // pool the build before made.
+    //-------------------------------------------------------------------------
+
+    private (KeptFurniture? Kept, List<EntityHandle> Pool, bool MapRevealed, int MadeEver, (int, int) Edicts)? _carried;
+
+    void ISaveCustom.OnSave(ISaveWriter writer)
+    {
+        if (!Ready)
+            return;
+        writer.Write("ready", true);
+        writer.Write("mapRevealed", MapRevealed);
+        writer.Write("madeEver", MadeEver);
+        writer.Write("edictsBefore", PoolEdicts.Before);
+        writer.Write("edictsAfter", PoolEdicts.After);
+        KeptFurnitureRows.Write(writer, "furniture", KeptFurniture.Of(_rows, _keys, _ => true));
+        foreach (var e in _pool)
+            writer.AddRow().Set("kind", "pool").Set("handle", e.Handle);
+    }
+
+    void ISaveCustom.OnRestore(ISaveReader reader)
+    {
+        if (!reader.ReadBool("ready"))
+            return;
+        _carried = (KeptFurnitureRows.Read(reader.Rows, "furniture"),
+                    reader.Rows.Where(r => r.GetString("kind") == "pool").Select(r => reader.Resolve(r.GetHandle("handle"))).ToList(),
+                    reader.ReadBool("mapRevealed"), reader.ReadInt("madeEver"), (reader.ReadInt("edictsBefore"), reader.ReadInt("edictsAfter")));
+    }
+
+    public void OnLevelCarried(string mapName)
+    {
+        if (_carried is not { } carried)
+            return;
+        _carried = null;
+        Reset();
+        if (!mode.Active || level.Current is not { Seed: ulong seed } data)
+            return;
+
+        Furnish(mapName, seed, data, carried.Kept, "carried across the reload");
+        foreach (var handle in carried.Pool)
+        {
+            if (spawner.At(handle) is not { } e)
+                continue;
+            e.Join(this);
+            e.Park();
+            parking.Park(e.Handle);
+            _pool.Add(e);
+        }
+
+        for (int i = _pool.Count - 1; i >= 0; i--)
+            _free.Push(_pool[i]);
+        MapRevealed = carried.MapRevealed;
+        MadeEver = carried.MadeEver;
+        PoolEdicts = carried.Edicts;
+        Ready = true;
+        CheckRooms();
+        log.Msg($"[TF2Descent/Furniture] {mapName}: the furniture carried across the reload: {_rows.Count} rows, {Broken} crates and barrels broken, pool {_pool.Count} of {carried.Pool.Count}\n");
+    }
+
+    /// <summary>The level's rows from its <paramref name="seed"/>, each put back as <paramref name="kept"/> holds it (L27, or a hot reload's carry).</summary>
+    private void Furnish(string mapName, ulong seed, LevelData data, KeptFurniture? kept, string said)
+    {
+        Seed = seed;
+        Depth = Math.Max(1, data.Depth);
+        var furnishing = rules.Furniture.Placement.Furnish(seed, LevelAdapters.ToFurniture(data));
+        var markers = data.Markers.ToDictionary(m => LevelAdapters.MarkerKey(m.Id), StringComparer.Ordinal);
+        foreach (var placed in furnishing.Placed)
+        {
+            if (!markers.TryGetValue(placed.Marker, out var marker))
+                continue;
+            var row = new FurnitureRow(_rows.Count, placed, marker.Id, marker.Position, marker.Yaw, marker.Room);
+            switch (placed.Kind)
+            {
+                case FurnitureKind.Shrine:
+                    row.Shrine = new ShrineState(placed.Marker, placed.Variant);
+                    break;
+                case FurnitureKind.Dispenser:
+                    row.Dispenser = rules.Furniture.Dispensers.New();
+                    break;
+                case FurnitureKind.Container:
+                    row.Container = ContainerState.From(placed);
+                    break;
+                case FurnitureKind.Explosive:
+                    row.Explosive = rules.Furniture.Explosives.New(placed.Marker, placed.Variant);
+                    break;
+                case FurnitureKind.Trap:
+                    row.Trap = rules.Furniture.Traps.New(placed.Marker, placed.Variant);
+                    break;
+            }
+
+            _rows.Add(row);
+        }
+
+        // A level left before stands its furniture as it was left (L27): used, opened, broken, gone off.
+        if (kept is not null)
+        {
+            int restored = _rows.Count(kept.Restore);
+            foreach (string key in kept.Keys)
+                _keys.Add(key);
+            Broken = _rows.Count(r => r.Kind == FurnitureKind.Breakable && r.Went);
+            log.Msg($"[TF2Descent/Furniture] {mapName}: {said}: {restored} furniture as it was left ({Say(kept)})\n");
+        }
+    }
+
     /// <summary>The crates' and barrels' models and gibs, standing and what each breaks as, precached while the level loads: a break makes them later.</summary>
     public void OnLevelInitPreEntity(string mapName) =>
         breaks.Precache(rules.Content.Furniture.Breakables.Kinds.Select(k => FurnitureCatalog.Of(FurnitureCatalog.Number(FurnitureKindId.Breakable, k)))
@@ -214,9 +294,34 @@ public sealed class FurnitureService(IDescentModeState mode, ILevelData level, T
 
     public void OnLevelShutdownPreEntity()
     {
-        if (_rows.Count > 0)
+        if (Ready && memory.Leaving() is { } kept)
+        {
+            kept.Furniture = KeptFurniture.Of(_rows, _keys, Changed);
+            log.Msg($"[TF2Descent/Furniture] {kept.Map} left: {kept.Furniture.Fixtures.Count} of {_rows.Count} furniture kept as left ({Say(kept.Furniture)}), shrine effects end\n");
+        }
+        else if (_rows.Count > 0)
             log.Msg($"[TF2Descent/Furniture] level over: {_rows.Count} furniture rows forgotten, shrine effects end\n");
         Reset();
+    }
+
+    /// <summary>Whether <paramref name="row"/> is no longer as the rules placed it: what a level left keeps (L27).</summary>
+    private bool Changed(FurnitureRow row) => row.Kind switch
+    {
+        FurnitureKind.Shrine => row.Shrine!.Used,
+        FurnitureKind.Container => row.Container!.Opened,
+        FurnitureKind.Dispenser => row.Dispenser!.Charge < rules.Content.Furniture.Dispenser.Charge,
+        FurnitureKind.Explosive => row.Went || row.Explosive!.Health < rules.Content.Furniture.Explosive(row.Variant).Health,
+        FurnitureKind.Trap => row.Trap!.Phase == TrapPhase.Spent,
+        _ => row.Went,
+    };
+
+    private static string Say(KeptFurniture kept)
+    {
+        var f = kept.Fixtures.Values;
+        return string.Create(CultureInfo.InvariantCulture,
+            $"{f.Count(x => x.Shrine is { Used: true })} shrines used, {f.Count(x => x.Container is { Opened: true })} containers opened, " +
+            $"{f.Count(x => x.Went && x.Broke is not null)} crates and barrels broken, {f.Count(x => x.Explosive is { Exploded: true })} explosives gone off, " +
+            $"{f.Count(x => x.Trap is not null)} traps spent, {kept.Keys.Count} keys found");
     }
 
     private void Reset()

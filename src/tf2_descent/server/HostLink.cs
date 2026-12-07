@@ -1,6 +1,7 @@
 using SourceSharp.Abi;
 using SourceSharp.Host.Sdk;
 using SourceSharp.Shared;
+using TF2.Descent.Shared;
 
 namespace TF2.Descent.Server;
 
@@ -15,6 +16,7 @@ public enum HostingMode { Hosted, Unhosted }
 /// state (a lease, a reserve) ever leaves the SDK thread: the game names
 /// players by SteamID.
 /// </summary>
+[HotReload(HotReload.Transient, "hosted only: the hosting link starts again with the reloaded build, and a hosted reload is out of scope (L35)")]
 [SideService(Side.Server, As = [typeof(IHostLink), typeof(IHostAnchors), typeof(IHostTownStore), typeof(IHostLostAndFound)])]
 public sealed partial class HostLink : IHostLink
 {

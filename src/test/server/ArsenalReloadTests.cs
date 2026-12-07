@@ -31,7 +31,8 @@ public class ArsenalReloadTests
                                 WeaponSwitchTests.SpawningEntities Entities, ScriptedEntityRegistry Registry);
 
     private static World Live(RecordingEngine? sharedEngine = null, ScriptedEntityRegistry? sharedRegistry = null,
-                              WeaponSwitchTests.SpawningEntities? sharedEntities = null)
+                              WeaponSwitchTests.SpawningEntities? sharedEntities = null,
+                              ViewmodelModel? viewmodelModel = null)
     {
         var engine = sharedEngine ?? Mock().Returns("Entities.IsValid", true).Returns("Entities.GetIndex", 1)
             .Returns("Entities.GetClassName", EntityNames.Player)
@@ -50,19 +51,20 @@ public class ArsenalReloadTests
 
         var entities = sharedEntities ?? new WeaponSwitchTests.SpawningEntities(engine, registry);
         var arsenal = new Arsenal(new RecordingLog(), entities, engine, engine, engine, engine, engine,
-                                  engine, engine, registry, engine, new DamageHitGroups());
+                                  engine, engine, registry, engine, new DamageHitGroups(),
+                                  viewmodelModel: viewmodelModel);
         return new World(arsenal, engine, entities, registry);
     }
 
     private static ISaveCustom Saver(Arsenal arsenal) => Assert.IsAssignableFrom<ISaveCustom>(arsenal);
 
     /// <summary>The unload and the load: the old build's OnSave, a fresh Arsenal's OnRestore.</summary>
-    private static World Reloaded(World before)
+    private static World Reloaded(World before, ViewmodelModel? viewmodelModel = null)
     {
         var record = new ReloadRecord("SourceSharp.Server.Arsenal");
         Saver(before.Arsenal).OnSave(new SaveRecordAccess(record, record.Owner, new RecordingLog()));
 
-        var after = Live(before.Engine, before.Registry, before.Entities);
+        var after = Live(before.Engine, before.Registry, before.Entities, viewmodelModel);
         Saver(after.Arsenal).OnRestore(
             new SaveRecordAccess(record, record.Owner, new RecordingLog(),
                                  new SavedHandles(before.Engine, before.Entities)));
@@ -126,5 +128,103 @@ public class ArsenalReloadTests
         Assert.True(Removed(pair.Weapon) && Removed(pair.ViewModel),
             "stock's CMultiplayRules::ClientDisconnected: RemoveAllItems and DestroyViewModels -- the pair goes");
         Assert.True(w.Arsenal.Holdings(Player).Count == 0, "and the carry with it");
+    }
+
+    //-------------------------------------------------------------------------
+    // The rest of the carry (2026-12-06, TF2 live): the attachment riding the
+    // hands, the attached models, the holster window, the RPG's pair, the told
+    // reload, and each holstered weapon's meter, refire and special clock.
+    //-------------------------------------------------------------------------
+
+    private sealed class HandsRule : IViewmodelModelRule
+    {
+        public string? Model(int playerIndex, WeaponType type, string? chosen)
+            => "models/weapons/c_models/c_soldier_arms.mdl";
+    }
+
+    private sealed class OneRule(IViewmodelModelRule rule) : IHooks<IViewmodelModelRule>
+    {
+        public IReadOnlyList<IViewmodelModelRule> All => [rule];
+        public void Each(string what, Action<IViewmodelModelRule> call) => call(rule);
+    }
+
+    private static ViewmodelModel Hands() => new(new OneRule(new HandsRule()));
+
+    [Fact]
+    public void TheAttachmentRidingTheHandsIsCarriedSoTheNextDeployBuildsNoSecond()
+    {
+        var before = Live(viewmodelModel: Hands());
+        Assert.True(before.Arsenal.GiveWeapon(Player, "weapon_crowbar"), "armed with a crowbar");
+        Assert.True(before.Arsenal.GiveWeapon(Player, "weapon_smg1"), "and an smg");
+        var held = before.Arsenal.Switch(Player, "weapon_smg1");
+        Assert.True(held is SwitchOutcome.Switched or SwitchOutcome.AlreadyHeld, $"the smg in the hands ({held})");
+        int attachments = before.Entities.AttachmentHandles.Count;
+        Assert.True(attachments == 1, $"the hands carry one attachment before the reload, not {attachments}");
+
+        var after = Reloaded(before, Hands());
+        var outcome = after.Arsenal.Switch(Player, "weapon_crowbar");
+        Assert.True(outcome == SwitchOutcome.Switched, $"the crowbar comes out ({outcome})");
+
+        Assert.True(after.Entities.AttachmentHandles.Count == attachments,
+            $"the deploy after the reload dresses the carried attachment: " +
+            $"{after.Entities.AttachmentHandles.Count - attachments} new ss_viewmodel_attachment(s)");
+    }
+
+    [Fact]
+    public void TheAttachedModelsAreCarriedInTheirPlaces()
+    {
+        var before = Armed();
+        var carried = before.Arsenal.CarryFor(Player);
+        var first = new EntityHandle(0x0002_0101u);
+        var third = new EntityHandle(0x0002_0103u);
+        carried.AttachedModels.AddRange([first, EntityHandle.None, third]);
+
+        var after = Reloaded(before);
+
+        Assert.Equal([first, EntityHandle.None, third], after.Arsenal.CarryFor(Player).AttachedModels);
+    }
+
+    [Fact]
+    public void TheCarrysClocksAndHandlesComeBack()
+    {
+        var before = Armed();
+        var carried = before.Arsenal.CarryFor(Player);
+        carried.HolsterUntil = 12.5f;
+        carried.Missile = new EntityHandle(0x0002_0201u);
+        carried.LaserDot = new EntityHandle(0x0002_0202u);
+        carried.ToldReloadType = carried.Weapons[1].TypeIndex;
+        carried.ToldReloadClip = 7;
+
+        var after = Reloaded(before).Arsenal.CarryFor(Player);
+
+        Assert.Equal(12.5f, after.HolsterUntil);
+        Assert.Equal(carried.Missile, after.Missile);
+        Assert.Equal(carried.LaserDot, after.LaserDot);
+        Assert.Equal(carried.ToldReloadType, after.ToldReloadType);
+        Assert.Equal(7, after.ToldReloadClip);
+    }
+
+    [Fact]
+    public void AnUntoldReloadStaysUntold()
+    {
+        var before = Armed();
+        Assert.Equal(-1, before.Arsenal.CarryFor(Player).ToldReloadType);
+
+        Assert.Equal(-1, Reloaded(before).Arsenal.CarryFor(Player).ToldReloadType);
+    }
+
+    [Fact]
+    public void EachHolsteredWeaponsMeterRefireAndSpecialClockComeBack()
+    {
+        var before = Armed();
+        var owned = before.Arsenal.CarryFor(Player).Weapons[0];
+        owned.Meter = 0.375f;
+        owned.MeterTime = 8.25f;
+        owned.Refire = 9.5f;
+        owned.SpecialTime = 11.75f;
+
+        var after = Reloaded(before).Arsenal.CarryFor(Player).Weapons[0];
+
+        Assert.Equal((0.375f, 8.25f, 9.5f, 11.75f), (after.Meter, after.MeterTime, after.Refire, after.SpecialTime));
     }
 }

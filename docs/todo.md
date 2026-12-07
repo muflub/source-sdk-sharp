@@ -12,8 +12,7 @@ lists the closed ones that code or docs still cite.
 Entries by owner (the file keeps its order; this is the index):
 
 - **The live gate** (tools/live-gate, tools/daily-gate): live-gate's
-  trigger step and its plain setpos's shadow; the step log around a managed
-  reload's swap; chat's second
+  step log around a managed reload's swap; chat's second
   client exits during connect; no step covers screen shakes and fades; a
   rename cannot be driven on a Steam client; gib-ragdoll's budget and the
   fan debris' friction crossings.
@@ -32,10 +31,10 @@ Entries by owner (the file keeps its order; this is the index):
 - **The ABI tail**: the serialised pass ran 2026-10-20 (docs/abi-retirements.md);
   its follow-up is "Game logic the ABI pass left unreferenced" under client
   port follow-ups.
-- **TF2**: Pyro vision's facts; the convar callbacks and waiting-for-players default.
-- **descent and the host**: the hosted-reload hazard; descent-death's k3s run and gate 2x; the horde's smoothing cost; the motion worker's Windows CI timeout.
-- **Unowned infrastructure**: the vtable trap's re-entry; -assertstack per
-  DLL; sdk-links/windows.txt.
+- **TF2**: Pyro vision's facts; the convar callbacks and waiting-for-players default; the vision-filter effect translations; item replacement sounds.
+- **descent and the host**: the hosted-reload hazard; descent-death's k3s run and gate 2x; the motion worker's Windows CI timeout.
+- **Unowned infrastructure**: TF2's and Descent's state across a managed reload; the vtable trap's re-entry; -assertstack per
+  DLL; sdk-links/windows.txt; the ai leg's 10 s waits under load.
 - **The perf pass** (after the port, user ruling 2026-10-12): the ViewEffects
   fold; the render budget and trace cost rows inside the client and T4f
   entries.
@@ -44,7 +43,7 @@ Entries by owner (the file keeps its order; this is the index):
   mod found and this mod still does differently.
 - **TF2 AI, round 2** (lane r2s14): two derived jump edges on ctf_2fort no body
   can take.
-- **TF2 AI, round 2** (lane r3s14): the path's wall margin's drive cost; the
+- **TF2 AI, round 2** (lane r3s14): the
   rooms fact's teardown race; forced hops beside a jamb (2fort's up door); the
   margin's side points: their height, a shallow exit from a wall, the 12 u
   boundary.
@@ -54,6 +53,88 @@ Entries by owner (the file keeps its order; this is the index):
   its reviews and hand-backs listed, one row each.
 - **Not open work**: the rulings and divergences kept only here, and the
   closed entries still cited, in the last two sections.
+
+## TF2 bots: the hill timer on KOTH is not read (2026-12-07)
+
+Stock's `CTFBot::GetTimeLeftToCapture` reads the enemy team's hill timer on a KOTH level (`tf_bot.cpp:2277-2282`); no
+teamplay event carries it, so the AI's port (`TFDecider.TimeLeftToCapture`, lane r5evt) answers infinite on a level with
+a hill, and none of stock's timer lines (the 120 s push, the 300 s defence, ShouldHurry/ShouldRetreat) moves a bot
+there. Owner: the TF2 AI. Next: read the hill's own timer from the HUD's objectives (`Objective.TimeLeft`, which the
+KOTH source answers per owner team) for the enemy team's point, as the round timer is read each frame.
+
+## HL2MP warns it cannot listen for TF2's teamplay events (2026-12-07)
+
+The teamplay event classes live in the core's shared source (`src/shared/managed/TeamplayGameEvents.cs`, lane r5evt;
+a mod assembly may not declare a C# event, SS0011), so every side registers all 30 and asks the engine to listen for
+each. The HL2MP test mod declares only `teamplay_round_start` (`game/mod_test/resource/modevents.res`), so each load
+logs `[SourceSharp] could not listen for game event '...' — no such event is declared` about 29 more times per side
+(`shell_gameevents.cpp:46-50`), beside the 300-odd it already logs for `gameui_*`, `rocket_jump`, `sticky_jump` and
+`npc_hurt` (`bin/debug/mods/test/console.log`, ss-tf2ai-G4b, 392 lines). No gate reads the line
+(`tools/live-gate:12013-12016` and `tools/tf2-gate:5192` fail only on `EXCEPTION IN` and `could not acquire "`).
+Owner: the core's game events. Next: subscribe only events the loaded game's event files declare (ask the manager
+once per name, as `ServerGameEvents.EventCreate`'s forced create does), or let a mod list the event classes it wants.
+
+## What a managed reload still loses in TF2 and Descent (2026-12-06)
+
+The user hit both on 2026-12-06, in a tf2_descent game hand-reloaded from
+main@91920504 to main@a8b16eac (`cs_sv_reload` then `cs_cl_reload`; the
+log said 131/131 server and 93/93 client entities restored):
+- **Descent's level services.** Carried or rebuilt since plan_descent_logic
+  L35 (2026-12-06): the horde resumes over its bodies, the ledger, sheets,
+  floor, furniture, corpses, maps and level memory are carried, the client
+  asks for its views again, and every Descent service's fate is marked
+  `[HotReload]` and held by `HotReloadCensusTests`. Still lost at a reload,
+  each named in its mark: a party, an open town portal, the town's stalls
+  and open windows, a downed hero's machine, a skill's buff, a respawn's
+  grace and a boss fight's phase.
+- **TF2's player and weapons.** Carried since 2026-12-06 (the TF2 hot-reload
+  lane; tools/tf2-gate `--steps join,teams,hotreload`): the Arsenal's whole
+  carry (the attachment riding the hands, attached models, holster window,
+  meters), every TF2 player slice takes a carried player up (`AttachCarried`;
+  the carrier adopts its tf_player_data with the conditions' durations and
+  providers; the kit's items are rebuilt, `TFKitCarry`), the players' teams
+  and records, the command queues, the client's TF registries
+  (`OnRestored`), bool net arrays, god and buddha. `reload_safe: true` for
+  both mods. Still lost at a reload: the transient state the TF slices'
+  Attach resets (a stun's stack, a blast jump in the air, a taunt in
+  progress, the spy's disguise wishes and stamps, timed attribute expiries,
+  a respawn override, afterburn and bleed tick clocks), a kit a dropped
+  weapon pickup changed (the rebuild is the loadout's), and the client's
+  team-goal banner, which shows again.
+- **Message of the day.** After `cs_cl_reload` the MOTD panel reopens with
+  no text (seen live on tf2 and tf2_descent, 2026-12-06): the client UI
+  screen's carried state, not its text, comes back.
+- **Fog at a server reload.** One frame's FogStart/FogEnd/FogFarZ
+  misprediction (the server sent 0) was still seen in two idle
+  `cs_sv_reload`s on ctf_2fort after WorldFog/WorldSkybox write at
+  `OnLevelCarried`; never under the gate's fight. The managed state holds
+  the values (WorldFog skips an equal write), so the zero is the networked
+  copy's: look at what a reload does to the player's blob before its first send.
+
+**Owner:** unowned.
+
+## The ai leg's 10 s waits fail under load (2026-12-06)
+
+On 2026-12-06, with six lanes building and running games (load average 60-85),
+`make test`'s ai leg failed waits that pass alone, in four runs of three
+branches:
+- LatestWorkTests.StopJoinsTheJobInFlightAndTakesItsCancellationAsAnEnd ("the job started");
+- ChatUnloadTests.TheServersContextUnloadsWithARequestInFlight ("the second request is in flight");
+- JumpDeskTests.SettleWaitsForAWorkerAlreadyAtIt;
+- HordeBrainsTests (the lighting lane's run, at load about 67).
+
+Each hit its 10 s timeout, and each passed at once when rerun alone (the two
+above: 5 of 5 in 142 ms at 76ad234934). None of the branches touched src/ai.
+CLAUDE.md counts a hanging run as a bug in the tests. Since 2026-12-06
+(tf2ai-R5-flaky6): ChatUnloadTests and AiJsonTests run in the serial
+ProcessWide collection (their unload is judged by GC, which a concurrent
+test's references defeat: AiJsonTests' unload failed 1 of 60 loaded runs
+parallel, 0 of 150 serial), and JumpDeskTests.SettleWaitsForAWorkerAlreadyAtIt
+runs its worker on a thread of its own, held inside a gated planner, not a
+Task.Run the starved pool did not start. **Next:** LatestWorkTests' "the job
+started" and HordeBrainsTests, the same way (what each waits on, on a thread
+of its own or signalled), and ChatUnloadTests' "the second request is in
+flight" (HttpClient's connect on the pool). **Owner:** unowned (the ai tests).
 
 ## Bot games faster than real time (lane r4fast, 2026-11-28)
 
@@ -97,151 +178,88 @@ was not the cause. Owner: whoever takes bot-game speed next.
 
 From batch 13's lane reviews (round 2 wave 3), one row each with its change pointer. Owner: the class lane named.
 
-- r3sol: the Direct Hit's sentry focus is entered little. Lane r5sol led its look onto the gun (5b35df41ff), set its
-  view gate at the gun's half width (f5c22d4397), sent a Direct Hit Soldier to shell a sentry guarding his objective
-  (e44970cdea), chose the shelling spot by the sight table's long-line pass (6c7ec5be0a, 59d60f0498) and closed review
-  r5-sol5's holes in it (4163aabd9f, ebfff9a448). A/B at ebfff9a448, cp_granary, Nest Engineers, dedicated, 6 runs an
-  arm: Soldier-scored sentry kills 1.8+-1.1 focus on, 1.3+-0.9 off (not significant; 2.0 and 1.3 at 59d60f0498); 3.0
-  direct rockets a run. Give-ups a run, on and off: no spot the table finds 6.0 and 6.2, reached blind 2.3 and 1.7,
-  never reached 0.3 and 0, shelled past 15 s about 0; the spot saw the gun 0.3 and 0.5 times. A nest is built where
-  nothing outside its range sees it. Next: a spot inside the range round a corner (the gun's facing is not in a bot's
-  view: `ThingFacts` has no angles), or the table's "no spot" split by why (no sight, not walked to). The default stays
-  1 (user 2026-11-26).
-- r5pyr: the Pyro's push flight lets an airborne body climb a kerb up to a step over its feet (`TFPyro.Shoves.cs` `Fly`, the wall test `solid > q.Z + StepRise`), where in the air a body steps up nothing (stock's `AirMove` has no step move). Input: `ARailingAtTheRimStopsTheBody`'s layout with the rail 20 u high instead of 32: a level push leaves at 592 u/s flat and 100 u/s up, the feet are 5.8 u up at the rail 54 u on, and 20 is under 23.8, so the body lands on the rail, slides off and reads Lethal. Walling that rail needs an airborne tolerance under 14.2 u. The free space cannot give one: it is the nav's 16 u voxel columns (`VoxelColumns.FromNav`), each with one floor height per span, so over a walkable slope (normal z down to the nav's `FloorNormalZ`, about 45 degrees) a column's floor lies up to 16 u from the floor under the body's point, and an airborne tolerance under that walls a body flying low over a slope. The nav3d reader gives no per-leaf slope (MapFormats 1.0.8). Next: a flat-floor flag or floor normal per leaf in the nav3d (map-tools), then a tolerance of a few units over flat columns and the step over sloped ones, with a fact on the 20 u rail and one on a 45-degree slope (review r5pyr2, finding 5).
-- r5snp: a Sniper's first spot is drawn before it knows of its team's other Snipers: on cp_granary (two Marksmen on
-  red, six runs) every Sniper drew its first spot alone and learnt of the other only after (the dropped redraw's
-  counters, `sniper.first_redraws` 1 and `sniper.first_snipers` 2 in every run). With slots whose gap is a multiple of
-  the band's spots, the slot draw can then put both on one spot; the six runs showed none (0 of 6 within 100 u, with
-  and without a redraw). The idea: draw the first spot again while the bot has not reached it and its team's Snipers
-  change (kept at tag `archive/r5snp2-redraw`, with two facts). It comes back only with a measure that shows sharing
-  without it and none with it, and with the 2 of 6 runs where the lower-slot Sniper went "to the point" at 15 s
-  (`ObjectiveUnattended`) explained. Snipers who count the team differently can also meet since the first spots are drawn by
-  rank and coin (review b22 S5): three Snipers and a band of six, slot 2 knowing both others (rank 0 of 3, spots 0 and 3)
-  and slot 5 knowing only slot 2 (rank 1 of 2, spots 1, 3 and 5) take spot 3 together one time in six.
+- r3sol (closed): the Direct Hit's sentry focus was entered little. Lane r5sol led its look onto the gun, set its view
+  gate at the gun's half width, sent a Direct Hit Soldier to shell a sentry guarding his objective and chose the spot by
+  the sight table (5b35df41ff..ebfff9a448). Lane r5sol6 split the table's "no spot" by why (b2c707b82f: on cp_granary
+  every miss was a nest no place out of its range sees) and gave the Direct Hit Soldier stock's corner stand for it
+  (5fe764f8af onward, with reviews r5-sol6 and r5-sol6-2 fixed). A/B at 65ee279262 against the no-corner b2c707b82f
+  under one load, 12 runs an arm: kills, deaths to sentries and first capture, none past 2 standard errors (pooled deaths
+  6.83 -> 7.04, first capture 77.6 -> 77.8 s). Ruling (the coordinator, 2026-12-06): the corner play lands, gated to the
+  Direct Hit; its criterion was deaths and objective progress no worse, and it is stock's play. The play changed after
+  that A/B (the search made stock's, the walk, the aims, the clocks: 29d9172e19 onward); a live smoke at the landing tip
+  stands for it, no A/B. The focus default stays 1 (user 2026-11-26).
+- r5pyr: the Pyro's push flight still lets an airborne body climb a kerb no higher than a walkable slope rises in a 16 u column (16.3 u straight across, 23.1 u across a corner). A column's floor in the free space is its highest solid (map-tools' `NavClearanceBuilder.Floor`), so a 45-degree slope and a 16 u kerb read alike, and the airborne wall tolerance there stays the step's 18 u (`TFPyro.Shoves.cs` `AirborneRise`); a rise past that from the last column is a kerb, walled within 2 u (`ALowRailingAtTheRimStopsTheAirborneBody`, the 20 u rail; `AWalkableSlopePastTheRimIsNoWallToTheAirborneBody` holds the slope). Next (map-tools): a floor normal, or the lowest floor beside the highest, per grounded leaf in the `.nav3d` (MapFormats 1.0.8 has neither), then a tolerance of a few units over flat columns, with a fact on a 14 u kerb (review r5pyr2, finding 5).
 
 ## TF2 bots: batch 14's open items (2026-11-27)
 
 From batch 14's lane reviews and the landing (round 2 wave 3), one row each with its change pointer. Owner: the class
 lane named.
 
-- r5dem2 (review b22 D2, D3): a jump's water is the takeoff's nav cell (`JumpWater`), its surface only to a voxel (16 u: the `.nav3d` floor leaf is a run of wet voxels, and the surface lies in its top one). One wet voxel prices dry, two a wade with the surface at its lowest, three or more are refused. The stretch's blast goes off 42.8 u over its start (`JumpPlannerTests.TheStretchsBlastGoesOffAboveAnyWade`, at the tip of tf2ai-R5-dem2), so stock's test (the unit over the feet under the surface) prices it dry in any wade; a recipe that fires before it rises (the up family's early shots) is priced by the voxel-coarse surface, which may misprice water between 1 and 16 u deep. Still open: the surface's own height (sense it, or read the water brush's top), the route links' pass (searched dry: `JumpPlaces` asks with no water), a `.navhull` level (no table: dry), and water movement in the simulator, which a takeoff deeper than a wade would need instead of its refusal (owner: the jump lane).
-- r5med: the class pick's room test runs every frame for every living bot (`TFBotClassPick.Seat`: `rooms.InRespawnRoom`, a walk of
-  the rooms with a brush test each, and `GetActiveWeapon` for a Medic; pinned bots pay it unused). Measure it with lane fast's
-  counters; if it counts, ask only for unpinned bots and at most every 0.5 s (the draw is 1 to 2 s).
-- r5med (review §7): the Pocket's route floor (`TFMedicPocket.PocketRouteFloor`) acts on any beam, bonded or not, and shuts links
-  landing within 450 u of the Medic too: tell `NoLinkFloor` only once `_pocketBonded` or while the latch holds, and watch
-  `ai.jump.link.refused.pocket` and the Pocket's first arrival.
-- r5med (review §7): the pocket's 540 u hysteresis keys on the chosen patient (`TFMedicPocket.PocketPick`, `_patient.Id == _pocket`),
-  not on a beam that has connected: key it on the HUD's beam patient (`_beamSlot == _pocket.Slot`).
-- r5med (review §7): the class pick never reads what `joinclass` answered (`TFBotClassPick.Ask`): a refused living change (a
-  stalemate, a class limit, a gate) still starts the window and the stay and counts in `changes` and `reevaluated`, and in setup is
-  asked again every draw. Read the player's class on the next frames and take the stamps back when it did not change.
-- r5med (review §7): `/ai/classes`' `held` and `kept_*` count each draw of a living bot in the room (a death counted once): count once
-  per visit to the room, or name the change where the routes are read.
-- r5med: a heard Medic call is answered again in the second after its caller was healed whole (`TFMedicHeal.Called`: the answered
-  call clears `_caller`, so `call.Speaker != _caller` takes the same call once more), a one-decide flick back to the caller; key the
-  answer on the call's tick, not on the caller.
-- r5med: the user's Über push (2026-12-05) still does not fire live for the stock gun. At 3490e092e4 (dedicated, ts 1, a Medic, Heavy,
-  Soldier, Pyro and Demoman a team, `ai_tf_medic_trace 2`, six runs a map) every filled bar popped (cp_granary 7 of 7, ctf_2fort 3 of 3),
-  but as saves and Kritz pops: no advance or rally pop. On full-bar decides an enemy was known ahead (the fight or the advance) on
-  2.6 % (cp_granary, all a Kritz Medic's) and 0.6 % (ctf_2fort); on ctf_2fort the lead never held with it (an enemy Medic known alive).
-  Read why a full-bar Medic so seldom knows an enemy near his patient (he hangs back; the patient's fights out of his sight) and
-  whether the lead should count an enemy Medic whose bar was seen spent.
+- r5dem2 (review b22 D2, D3): a jump's water is the takeoff's nav cell (`JumpWater`), its surface the map file's water brush's own top over the cell (`TFWaterBrushes`, read by `TFJumps` as it opens), sorted by stock's levels: dry under a unit, a wade under the hull's middle (41 u), deep over it and refused; the route links' pass (`JumpPlaces`, rocket and sticky) asks and flies in it and makes no link from deep water, and the links' cache key holds it on a wet level. Still open: a `.navhull` level (no table: dry), a cell no brush covers (the floor leaf's voxels, which read deep water as a wade where the leaf is split), and water movement in the simulator, which a takeoff deeper than a wade would need instead of its refusal (owner: the jump lane).
+- r5med4 (review r5-med4 §5): a bonded Pocket's route floor (`TFMedicPocket.PocketRouteFloor`, `NoLinkFloor` 1000) shuts every
+  blast link, also one landing within the beam's 450 u of his Medic, which `PocketHoldsJump` would let him take. The floor is one
+  number a bot (`IJumpAdvisor.Floor`); a link landing near the Medic needs the planner told the Medic's place (a per-link test,
+  `TFMedicPocket.LeavesTheMedic`, in the route's link search). No Pocket ran live in lane r5med4: watch
+  `ai.jump.link.refused.pocket` and the Pocket's first arrival when it lands.
+- r5med4: the stock gun's Über push still seldom fires live, for want of a fight near the patient, not a gate. At 19aba81980
+  (dedicated ts 1, a Stock Medic, Heavy, Soldier, Pyro and Demoman a team, `medic.held_*`, 6 and 12 cp_granary runs) "no enemy
+  known near the patient" held 68 to 96 % of the full-bar decides held past the beam (decide-weighted; team 0.5 to 21 %, no push
+  2 to 7 %, lead 1 to 4 %); the patient had fired in the last second on 0.8 % of the baseline's and the Medic saw an enemy on
+  1.3 %. C.6.1's charged push (39deba578a: a Medic at his rally, full and leading, his patient in the beam, two gathered) fired 5
+  times in 12 cp_granary runs; its A/B against the same build with the call off (12 runs an arm, interleaved) found no difference:
+  points changed 3.92 against 3.58 (p 0.48), captures 8.17 against 7.33 (p 0.56); push pops 5 of 9 against 2 of 8. Still open:
+  - the charged push is a points-level play (`ReadTeamPlay` runs only in the team stance, `TFDecider.Points.cs` `_onPoints`): on CTF
+    the push is unbuilt; the ctf_2fort arms of the first A/B ran the same behaviour (an A/A run: captures 2.75 against 3.58, p 0.11,
+    is the instrument's noise);
+  - the full-bar Medic's patient is not where the fighting is (the team play's place, not the pop);
+  - on ctf_2fort the Medic fills his bar about once in six runs (`medic.ready_said` 2 in 12) and has no patient on 42 to 50 % of his
+    ready decides.
 
 ## Two derived jump edges on ctf_2fort no body can take (2026-11-24)
 
-At each bridge end the derived graph has a plain Jump two columns along from
-the deck (z 3) to a strip 50 u up, over a column with no floor below the sky's
-cells at z 1536: cells 72837 -> 72834 at the blue end (-168 -856), 114965 ->
-114966 at the red end (168 856) (ctf_2fort.nav3d 7ee026d58b2a, map-tools
-dc1e00abbdb1; the lane r2s14 probe, `NavGraph` cells and edges). Bots
-crouch-jump to z 71 at the column's face and fall back: 15 stuck lines at those
-cells in six base runs of 8 Soldiers (7e79f0290c), a chaser standing 28 s and
-an escort 14 s. The follower now leaves out a face whose jumps up failed twice
-(r2s14, `NavFollower.WatchHop`), per bot and per chain of goals, so each bot
-still learns the trap with two falls. The edge is the derivation's: the near
-moves' two-column step (`NavGraphFromNav3d.cs`, `k == 2`, `OpenOver` /
-`CrossedAbove`) or map-tools' jump links pass a column that is solid to the
-sky. Next step: find which builds the edge, and refuse a two-column jump whose
-middle column holds no open space between the two floors. Owner: the nav
-derivation (src/ai/nav) or map-tools (another repo: ask first).
+At each bridge end the derived graph has a plain Jump from the deck to a one-row strip 50 u up, two columns along: cells
+114965 -> 114966, (168 856) z 8.6 -> 53.3, and 72837 -> 72834, (-168 -856) z 3.0 -> 53.3 (ctf_2fort.nav3d
+7ee026d58b2a, map-tools 35984c3b). Bots crouch-jump at the strip's face and fall back (15 stuck lines in six base runs of 8
+Soldiers, 7e79f0290c); `NavFollower.WatchHop` drops a face after two failed jumps up, per bot.
 
-Re-read 2026-11-27 (lane r3s14, ad514045c4): the middle column is open from
-the deck up at both ends (leaves 855599..855602, 1125807..1125810), so the
-rule above would not remove the edge. At the red end the landing is a block,
-the bsp's brushes 307 (playerclip, top 64) and 5208 (detail solid, top 62) over
-x 192..318, y 796..880, which the nav has at z 53.3 on the one 16 u row y
-848..864; a body comes up onto it from the south (live: from (168 790 4) a
-crouch-jump at (168 850 15) landed at z 64), and along y 856 the wall brush 49
-(y 880..896) is 24 u off the line, so a body a unit north of it catches. The
-path's wall margin (`PathSmoother.WallMargin`) cannot help on a one-row strip.
-What is left is map-tools' floor height and rows of that block: ask its owner.
+Lane r5nav3 (2026-12-06, 87da5e9965, a scratch probe over `NavLoader`'s graph and `Nav3dNavSource`):
+- **The edge is ours, not a map-tools jump link.** Both edges are the near moves' two-column step (`NavGraphFromNav3d`,
+  `k == 2`). Neither is in `src.Jumps` of its leaf. The middle column (x 176..192) is split into one leaf a voxel, so
+  `OpenOver` fails. `CrossedAbove` passes on the leaf whose bottom is 64, 10.7 u above the 53.3 feet: the
+  voxel-above-the-feet rule that lets a body over ctf_2fort's one-unit sill (ruling 2026-11-15).
+- **No narrow in-repo rule.** On ctf_2fort, 352,946 two-column edges pass only that way. Their gaps from the feet to the
+  crossing leaf's bottom run evenly from 0 to 15 u (88,080 at 8 u). Over 3,000 rising edges have gaps of 4 u or more,
+  so refusing the bridge ends' 10.7 u would remove edges all over the map.
+- **What the file holds is a ramp with rows missing.** The landing floors are a slope: 21.3 on row y 800..816 and 53.3 on
+  row y 848..864, both on z = (y - 776) x 2/3. That fits a ramp: the bsp's playerclip (brush 307, top 64) over the
+  stairs (5208, top 62). Each floor sits 10.7 u below its leaf's bottom (32 and 64). The rows between, y 816..848 (floors 32.0 and 42.7), have no
+  standable leaf at x 192..320 at either end. With them, the strip is the top of a walkable ramp from the south (live,
+  r3s14: a body from (168 790 4) reached z 64), and a route would walk it rather than jump from the side.
 
-Lane r5nav (2026-12-05) changed nothing here: an in-repo stopgap (land a forced corner up to 7 u off a side with no
-cell at any height, never towards a lower floor) moves every forced landing beside a wall on every map and wants its own
-live arms. Stuck lines within 64 u of the red end (168 856) in ctf_2fort runs of 8 Soldiers, 300 s, dedicated ts 1, one
-native build: 17 and 6 in two base batches of six (8239232727), 11 and 16 with the lane's smoothing (24d6ae2dc3); the
-blue end (-168 -856) 6 and 5 against 6 and 5.
+**Ask for map-tools** (owner: map-tools, another repo; not changed here): at ctf_2fort's bridge-end stairs, x 192..320,
+y 816..848 (red) and the mirror x -320..-192, y -848..-816 (blue), the ramp's rows have no standable leaf, while the
+rows beside them stand at the ramp's height. Why are these two rows left out? One floor
+lies on a voxel boundary (32.0), the other 5.3 u under one (42.7). Until they are in, the strip is a one-row island that only the side jump
+reaches.
 
-## The path's wall margin makes a drive dearer (2026-11-27)
+## Descent prints TF2's "no SteamID: inventory lasts this session" line (2026-12-06)
 
-`PathSmoother`'s wall margin (lane r3s14) asks for floor 12 u to each side of
-each shortcut candidate every 8 u. dm_lockdown, 8 bots, 300 s, debug, three
-runs a side interleaved on frozen builds (lane r3s14's soaks, `ai.drive.*` from
-`/ai/counters`): base ad514045c4 mean 91.0 us, late 0.24% of 478,659 steps; at
-b8eb62b527 135.9 us, late 0.31%; at cbc1042bed (portal ends ordered) 102.7 us
-against 142.2, max 47,665..82,148 against 37,876..75,885, late 2,690 of
-477,866 (0.56%) against 2,580 of 478,005 (0.54%), in a busier session. Stuck
-lines there 29.0 against 16.0 a run. The ctf_2fort measure (six pairs) predates
-cbc1042bed. The corridor is rebuilt and smoothed every tick.
+An unhosted Descent listen server logs `[TF2/Inventory] client 1 has no
+SteamID: its inventory lasts this session and is not saved`
+(src/tf2/server/Econ/LocalInventory.cs:44). It is TF2's local econ
+inventory, which `HeroInventoryGate` (src/tf2_descent/server/Mode/HeroRules.cs)
+closes to heroes: a hero's items are the ledger's, saved by the unhosted save
+since L29 (src/tf2_descent/server/Save). Nothing of Descent's is lost; the
+line misled the user. Next step: say nothing in a game whose inventory gate
+closes it (ask `ITFLocalInventoryGate` before the line). Owner: the TF2 port.
 
-Lane r5nav (2026-12-05) added `PathSmootherMemo`, one per follower: the funnel's
-portal margins and every shortcut margin not from the bot's own place are
-remembered while the graph and class hold (96% of its questions answered from
-memory in the soaks). A literal per-corridor cache of the corners is not
-possible: the corners start at the bot every tick, and `NavObstacleState`
-changes in place with no version. The lane's margin rewrite (9d0a98700d,
-22787d6287: walked floor, leaving rule, 4 u samples) made each test dearer;
-0ca3c9bbc2 reads a line only as far as its answer needs (4012 ctf_2fort
-corridors, every corner unchanged, 377 us a corridor against 1082; base's
-plain test about 150). dm_lockdown listen soaks, 8 bots, 300 s, debug, three a
-side interleaved on one native build, the box shared with other lanes:
-base 8239232727 127.4 us (120.0, 115.9, 146.4), late 1,467 of 463,359 steps,
-against 24d6ae2dc3 162.7 us, late 3,818; then base 148.7 us (149.5, 160.4,
-136.2), late 2,440, against 7cc4128196 169.5 us (163.0, 152.6, 193.0), late
-3,853. What was left was the shortcut from the bot's own place, tested against
-every corner in reach each tick: from 137590cf5a its margin is remembered per
-cell and corner (taken as the same from anywhere in the bot's cell), and a
-squared hop's leg past the bot is remembered too. A scratch probe walking 300
-ctf_2fort corridors tick by tick (6 u a tick, a 32-cell window, one memo;
-7,612 ticks) smooths in 105.8 us a tick at d330b48fb0 against 150.2 at base's
-smoother, 95% of the memo's 51,013 questions answered from memory. Not yet
-measured live: the dm_lockdown soaks at d330b48fb0 could not start a listen
-game on 2026-12-06
-(`tools/kwin-bg-rule --probe`: SDL_SetWindowBordered stalled), and the test
-mod's dedicated server has no SteamApps connection. Next step: three soaks a
-side, base 8239232727 against the tip, drive us and late steps. Owner: the nav
-follower (src/ai/core, src/ai/nav).
+## The horde's step world answers no water (2026-12-06)
 
-## The horde's smoothing cost is unmeasured since the margin rewrite (2026-12-06)
-
-Descent's horde smooths every path through `PathSmoother` (`HordePaths.Find`,
-src/tf2_descent/server/Horde/Nav/HordePaths.cs) with one `PathSmootherMemo` a
-thread and class. Lane r5nav's margin rewrite (9d0a98700d, 22787d6287) made
-each margin test dearer: a ctf_2fort corridor took 377 us at 0ca3c9bbc2
-against about 150 at 8239232727, in a scratch probe. The horde's memo hit rate
-is unknown (the follower's was 96%), and from 137590cf5a the members on one
-thread share the margin from a cell. Next step: read `HordePaths.Find`'s own
-timer (its `Stopwatch` mean) in one Descent soak at 8239232727 and at the tip.
-Owner: Descent's horde (src/tf2_descent/server/Horde/Nav).
-
-## A straight line through a cell's corner is no walk (2026-12-06)
-
-Fixed by r5nav2's 2f93137dbc (`NavGraph.WalkableLine` steps through a corner when both cells beside it are walks); left: count the ctf_2fort corridors whose path corners change. Owner: src/ai/core/Nav/NavGraph.cs.
-
-## A bot standing on an enemy's head is not on the ground for its jump program (2026-11-24)
-
-Fixed by r5nav2's a6b1faff53 (the ground trace takes the mover's `PlayerSolidMask()`, as stock's `CategorizePosition`); left: re-stage the r2s1 garden on ss_ai_tf_jump and confirm the Soldier's air times end on the Heavy's head. Owner: the jump program.
+Descent's horde body moves with TF's hull through the base movement loop (`src/tf2_descent/server/Horde/Motion/MotionStep.cs`,
+`MovementRules.Stock with`), and its step world's `PointContents` answers 0, so a robot never reads water at all: it walks
+through any. Players now take TF's water check (`MovementRules.WaterCheck`, lane r5cls: the waist 53 u). When the horde's world
+reads contents, its rules want TF's shape too (`WaterCheck = _ => new WaterCheckRules(TFMovementRules.WaistRise, true, false,
+false)`), with a fact on a robot standing in 45 u water. Owner: the Descent lane.
 
 ## The client prediction still walks through box-solid entities (2026-11-15)
 
@@ -310,20 +328,6 @@ unless `--keep` (`own_games`). Still unowned, so a SIGKILL of the tool leaves th
 `tools/tf2-gate`, `tools/concurrent-start`, `tools/stock-ab/stock-ab`, `tools/loadprof/lp`, `tools/debug-api run`, and
 a `make headless` run by hand. **Next:** in each, add `SOURCESHARP_OWNER=str(os.getpid())` (bash: `$$`) to the game's
 launch environment unless its keep switch (`--keep`, `--keep-stalled`) is given, with a self-test check of that choice.
-
-## live-gate's trigger step: a plain setpos's player is put back where it was (2026-12-05)
-
-"and a plain setpos's shadow caught up too: in None command(s)" fails about 1 pass in 8: 1 of 3 and 1 of 6 at
-c5e4161747 and e4bd8e474a, 0 of 8 at faa81b1ba6 (`tools/live-gate --steps join,...,trigger`, the full order up to it,
-debug, one player: `status` 1 humans, 0 bots). shadow_catch_up's diagnostic in the failing pass: 204 plan lines in
-its 3 s; the first three at the trigger's `outside` ([-3843, 2894, 0], where setpos_exact had just put the player),
-ONE at the setpos target ([-3395, 5838, 12.9]), and every line after it back at `outside`, origin and shadow
-together. So the measurement was taken: the player went to the target for one command and was then returned to
-its shadow's old place, rather than the shadow being teleported to the player (vphysics teleports a shadow more than
-24 units from its target: plan_physics_managed A18). That is the game's (the player shadow's reconcile racing the
-vphysics teleport), not the gate's. **Owner:** the physics boundary. **Next:** check stock with the A/B probe
-technique (a plain setpos across dm_lockdown, ~3,000 units, repeated), and if stock never snaps back, read the
-order of VPhysicsShadowUpdate against the shadow's teleport in PlayerShadow.
 
 ## live-gate's step log: the lines around a managed reload's swap go unread (2026-12-05)
 
@@ -905,6 +909,29 @@ dead-code pass's. **Next:** the server browser waits on
 C4's matchmaking; the MOTD web view and the physics props' gaps have no
 date; re-record the proxy oracle in release before a release build relies
 on it; the render budget row is the perf pass's.
+
+## TF2's vision-filter effect translations are not ported (2026-12-06)
+
+Stock's `CTFGameRules::TranslateEffectForVisionFilter` (tf_gamerules.cpp:17475) swaps a particle,
+sound or weapon effect for its Pyrovision, Halloween or Romevision form from a table its client
+builds in code (`SetUpVisionFilterKeyValues`, :17118-17480, 241 entries). This port has no table:
+`ClientTeTFExplosion` and `ClientTeTFBlood` play their effects as named (the blood carries its own
+pyro arm), so a Pyro with the goggles sees stock's plain explosions. Not cheap: the table is a port
+of its own, and every effect caller would ask it. Next step: port the table into a TF2 client
+service keyed by `localplayer_visionflags`, and route the TE players' effect names through it.
+Owner: the TF port (src/tf2/client).
+
+## Item replacement sounds are not read (2026-12-06)
+
+Stock's `CEconItemDefinition::GetWeaponReplacementSound` (econ_item_schema.h:2223) answers an
+item's `visuals` `sound_*` key for a `WeaponSound_t` slot; `TFExplosionCallback` asks it for the
+explosion (`SPECIAL1`, tf_fx_explosions.cpp:133-156) and the weapons ask it for every shot. The
+item schema here parses no `sound_` keys (`ItemDefinition`), so `ClientTeTFExplosion` plays the
+script's explosion sound for a known item (the Black Box's and the Air Strike's are stock's), and
+the shot sounds are the scripts' too. Not cheap: the visuals block's per-team sound keys are a
+schema change with every weapon sound as a caller. Next step: parse `visuals`' `sound_*` per team
+into `ItemDefinition`, then ask it at each weapon sound and at the explosion's `DefId`.
+Owner: the TF port (src/tf2/shared/Econ).
 
 ## Spectator (observer) port: what stock does that ours does not yet
 

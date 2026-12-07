@@ -68,9 +68,11 @@ public abstract class LedgerFacts
     /// <summary>Fills every free backpack slot of the hero.</summary>
     protected async Task Fill(string hero)
     {
+        // Caps (2x2), then tags (1x1) into what is left: no cell is free.
         int seed = 100;
-        while (R.Inventory.FreeSlot(Ledger.Find(hero)!.Inventory, Ledger.Find(hero)!.Sheet) >= 0)
-            await Put(hero, Roll("cap", seed: (ulong)seed++));
+        foreach (string filler in new[] { "cap", "dog_tags" })
+            while (R.Inventory.BackpackGrid(Ledger.Find(hero)!.Inventory, Ledger.Find(hero)!.Sheet).FirstFit(R.Inventory.SizeOf(filler)) >= 0)
+                await Put(hero, Roll(filler, seed: (ulong)seed++));
     }
 
     /// <summary>Everything about the hero a change could touch, as text: two snapshots equal is nothing changed.</summary>
@@ -384,7 +386,8 @@ public abstract class LedgerFacts
         await Ledger.Load(A);
         long id = await Put(A, Roll("shovel"));
         int from = SlotOf(A, id);
-        int to = R.Inventory.BackpackSlots(Ledger.Find(A)!.Sheet) - 1;
+        // The bottom-right column, a shovel's three rows up from the bottom.
+        int to = R.Inventory.BackpackCells(Ledger.Find(A)!.Sheet) - 2 * R.Inventory.BackpackColumns - 1;
         int seen = Changes.Seen.Count;
 
         var move = await Ledger.Move(A, from, to);

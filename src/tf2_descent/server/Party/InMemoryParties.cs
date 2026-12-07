@@ -4,6 +4,7 @@ using System.Globalization;
 using SourceSharp.Abi;
 
 using TF2.Descent.Rules;
+using TF2.Descent.Shared;
 
 namespace TF2.Descent.Server.Party;
 
@@ -24,6 +25,7 @@ namespace TF2.Descent.Server.Party;
 /// <item>A hero who disconnects leaves his party and his invitations (<see cref="Gone"/>).</item>
 /// </list>
 /// </summary>
+[HotReload(HotReload.Transient, "the parties end at the reload: each hero is solo until he forms one again (not carried yet)")]
 [SideService(Side.Server)]
 public sealed class InMemoryParties(TF2DescentRules rules, IHooks<IPartyHook> hooks) : IParties
 {

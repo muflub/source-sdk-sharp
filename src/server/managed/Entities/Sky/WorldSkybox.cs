@@ -186,6 +186,15 @@ public sealed class WorldSkybox : IFrameLifecycle, IGameLifecycle
     /// survives a level change that could make the next map's first poll skip a
     /// write.
     /// </summary>
+    /// <summary>
+    /// A hot reload put this build under a running level: the players are
+    /// written NOW, not at the next client update. The reload runs after the
+    /// frame's update, so the frame it ran in went out with the fields the
+    /// carry left (2026-12-06, TF2 live: one misprediction of every fog and sky
+    /// field per cs_sv_reload, the server sending zeros).
+    /// </summary>
+    void IGameLifecycle.OnLevelCarried(string mapName) => Update();
+
     void IGameLifecycle.OnLevelShutdown()
     {
         Current = SkyState.None;

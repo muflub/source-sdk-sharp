@@ -6,6 +6,7 @@ using TF2.Descent.Server.Mode;
 using TF2.Server.Player;
 using TF2.Shared.Econ;
 using TF2.Shared.Movement;
+using TF2.Descent.Shared;
 
 namespace TF2.Descent.Server.Hero;
 
@@ -32,6 +33,7 @@ public readonly record struct HeroTFAttributes(float AddMaxHealth, float MoveSpe
 /// <see cref="HeroComponent.RefillLifeAndMana"/>).
 /// </para>
 /// </summary>
+[HotReload(HotReload.Rebuilt, "the TF attributes are written again from the stats when the hero is taken up", By = typeof(TF2.Descent.Server.Hero.HeroComponent))]
 [SideService(Side.Server)]
 public sealed class HeroAttributes(IDescentModeState mode, IBotPlayers bots, Heroes heroes, IHeroClassBase classes,
                                    ITFAttributeLookup lookup)

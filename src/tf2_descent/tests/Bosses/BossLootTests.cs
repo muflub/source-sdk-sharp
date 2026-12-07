@@ -75,7 +75,7 @@ public sealed class BossLootTests
         var ledger = new InMemoryItemLedger(rules, new NoLedgerHooks(), new StartingKit(rules));
         var floorRig = new LootRig(ledger: ledger);
         var experience = new HeroExperience(heroes.Heroes, heroes.Sheets, heroes.Engine, heroes.Engine, new Party.OneParty(), new ClientMessages(heroes.Engine),
-                                            new Checkpoints(), heroes.Log);
+                                            new Checkpoints(), heroes.Log, heroes.Engine);
         var party = new HeroLootParty(heroes.Heroes, keys, heroes.Engine, heroes.Engine, rules, new Party.OneParty(), heroes.Sheets);
         var rewards = new LootRewards(rules, new RigLevel(depth, Seed), party, ledger, new RigGround(), floorRig.Floor, floorRig.Log);
         var roster = horde.Roster;

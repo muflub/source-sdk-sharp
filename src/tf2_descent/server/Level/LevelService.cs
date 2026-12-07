@@ -3,6 +3,7 @@ using SourceSharp.Abi;
 using SourceSharp.Host.Sdk;
 using SourceSharp.Server;
 using TF2.Descent.Ai.Level;
+using TF2.Descent.Shared;
 
 namespace TF2.Descent.Server.Level;
 
@@ -30,9 +31,41 @@ public interface ILevelData
 /// (<c>tf2_descent-&lt;d&gt;-s&lt;seed&gt;</c>) and Booting's instance seed on a hosted one, which
 /// replaces it when it answers.
 /// </summary>
+[HotReload(HotReload.Carried, "the level before, the count and Booting's seed; the level read again from its files")]
 [SideService(Side.Server, As = [typeof(ILevelData)])]
-public sealed class LevelService(IEngineFiles files, ILog log) : ILevelData, IGameLifecycle, IHostBootHook, IOrderedHook
+public sealed class LevelService(IEngineFiles files, ILog log) : ILevelData, IGameLifecycle, IHostBootHook, IOrderedHook, ISaveCustom
 {
+    /// <summary>A hot reload (plan_descent_logic L35): the level before this one, the level count and Booting's seed; the level itself is read again from its files.</summary>
+    private (string? Previous, int Serial, ulong? Boot)? _carried;
+
+    void ISaveCustom.OnSave(ISaveWriter writer)
+    {
+        writer.Write("serial", Serial);
+        if (_previousMap is { } previous)
+            writer.Write("previous", previous);
+        if (_bootSeed is { } boot)
+            writer.Write("boot", boot.ToString(System.Globalization.CultureInfo.InvariantCulture));
+    }
+
+    void ISaveCustom.OnRestore(ISaveReader reader)
+    {
+        if (!reader.Has("serial"))
+            return;
+        _carried = (reader.Has("previous") ? reader.ReadString("previous") : null, reader.ReadInt("serial"),
+                    reader.Has("boot") ? ulong.Parse(reader.ReadString("boot"), System.Globalization.CultureInfo.InvariantCulture) : null);
+    }
+
+    /// <summary>The reloaded build under the level: the level read again from its files, as its init read it, its seed Booting's when hosted.</summary>
+    public void OnLevelCarried(string mapName)
+    {
+        var carried = _carried ?? (null, 0, null);
+        _carried = null;
+        _map = carried.Previous;
+        _bootSeed = carried.Boot;
+        Serial = Math.Max(0, carried.Serial - 1);
+        OnLevelInit(mapName);
+    }
+
     /// <summary>
     /// After the host service (<see cref="HostService"/> at +10) and before the mode's and the
     /// horde's level work, which read <see cref="Current"/>.

@@ -73,6 +73,8 @@ public class DescentHudTopTests
         s.Add<IDescentGearWarning>(new FakeGearWarn());
         s.Add<IDescentAutomap>(rooms > 0 ? new FakeAutomap() : new NoRooms());
         s.Add<IDescentSkillSlots>(new FakeSkillSlots());
+        s.Add<IDescentLevelUp>(new FakeLevelUp());
+        s.Add<IDescentHeroKeys>(new FakeHeroKeys());
         return s.Create<DescentHud>();
     }
 
@@ -133,6 +135,8 @@ public class DescentHudTopTests
         s.Add<IDescentGearWarning>(new FakeGearWarn());
         s.Add<IDescentAutomap>(new NoRooms());
         s.Add<IDescentSkillSlots>(new FakeSkillSlots());
+        s.Add<IDescentLevelUp>(new FakeLevelUp());
+        s.Add<IDescentHeroKeys>(new FakeHeroKeys());
         var els = Render(s.Create<DescentHud>(), UiSamples.Screen(1920, 1080), out var ctx);
         var corner = Assert.Single(els, e => UiTestKit.NameOf(ctx, e) == "corner");
 

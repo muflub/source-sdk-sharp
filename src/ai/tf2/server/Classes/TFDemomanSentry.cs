@@ -266,43 +266,186 @@ public static class TFDemomanSentryKill
 
     /// <summary>
     /// Stock's corner stand (<c>ComputeCornerAttackSpot</c>, tf_bot_destroy_enemy_sentry.cpp:451-523), on the map's sight
-    /// table: the cells the sentry's cell sees within its range are its fire; from <paramref name="from"/> the search walks
-    /// the graph without entering that fire (or, starting in it, out of it) and takes the first cell beside it: a corner one
-    /// step out of the sentry's sight. -1 for none (no way to such a cell); stock then walks at the sentry itself.
+    /// table: the cells the sentry's cell sees within its range are its fire; the search walks without entering that fire (or,
+    /// starting in it, out of it) and takes a cell beside it: a corner one step out of the sentry's sight. -1 for none; stock
+    /// then walks at the sentry itself.
     /// </summary>
-    public static int CornerStand(NavGraph graph, ICellSight sight, int from, int sentryCell, AiVector sentryAt, float range, int most = 6000)
+    public static int CornerStand(NavGraph graph, ICellSight sight, int from, int sentryCell, AiVector sentryAt, float range)
+        => CornerStand(graph, sight, from, sentryCell, sentryAt, range, out _);
+
+    /// <summary>
+    /// The corner stand, and <paramref name="peek"/>: the cell beside it in the sentry's fire, the step into its sight (-1 with none).
+    /// <para>
+    /// As stock: the fire is marked first, over the cells within the range alone (:475-485), and the search runs from his own cell
+    /// with no reach (<c>SearchSurroundingAreas( me->GetLastKnownArea(), scan )</c>, :497), never past the fire's edge. Starting in
+    /// the fire, the stand is the first cell out of it (stock's escape, :384-391). Otherwise each fire cell the search steps into
+    /// adds the cell it stepped from as an approach, once a fire cell (stock adds the prior area of each marked area its search
+    /// visits, :398-401), and one is drawn (<paramref name="draw"/>: given the count, the index; stock's <c>RandomInt</c>, :506; the
+    /// first found without one), in the search's own order. Stock then tries 25 random points of the area for one out of range or
+    /// out of the gun's line (:510-518); a cell here is one point, its middle. The step from a stand to its peek is a walk (a drop or
+    /// a ladder is no peek, there being no way back).
+    /// </para>
+    /// A cell <paramref name="refused"/> is no stand; out of the fire the search still walks through it. A peek onto the gun's own cell
+    /// is none with <paramref name="peekNotGun"/>. <paramref name="walkOnly"/> leaves out the double jumps and links
+    /// (<see cref="TFSniperSpots.Walkable"/>'s edges). <paramref name="route"/>, when given, is filled with the cells from his to the
+    /// stand. With a <paramref name="target"/> the search is for the way to that cell alone (a walk repathed, stock's every second,
+    /// :645-650): it answers the target when the way reaches it, else -1.
+    /// </summary>
+    public static int CornerStand(NavGraph graph, ICellSight sight, int from, int sentryCell, AiVector sentryAt, float range, out int peek,
+                                  Func<int, bool>? refused = null, bool walkOnly = false, List<int>? route = null, Func<int, int>? draw = null,
+                                  int target = -1, bool peekNotGun = false)
     {
-        bool Fire(int c) => graph.Cell(c).Centre.DistanceTo(sentryAt) < range && (c == sentryCell || sight.Visible(sentryCell, c));
-        bool escaping = Fire(from);
-        var seen = new HashSet<int> { from };
+        peek = -1;
+        var near = new List<int>();
+        graph.CellsNear(sentryAt.X - range, sentryAt.Y - range, sentryAt.X + range, sentryAt.Y + range, near);
+        var fire = new HashSet<int>();
+        foreach (int c in near)
+        {
+            if (InFire(graph, sight, sentryCell, sentryAt, range, c))
+                fire.Add(c);
+        }
+
+        bool Walks(NavEdge e) => !walkOnly || e.Type is not (NavEdgeType.DoubleJump or NavEdgeType.Link);
+
+        // The step from a stand to its peek is a walk, as in the stepping arm below.
+        bool WalksBack(int stand, int to)
+        {
+            foreach (NavEdge e in graph.EdgesFrom(stand))
+            {
+                if (e.To == to && e.Type is (NavEdgeType.Walk or NavEdgeType.Door))
+                    return true;
+            }
+
+            return false;
+        }
+        var parent = new Dictionary<int, int> { [from] = from };
         var queue = new Queue<int>();
         queue.Enqueue(from);
-        while (queue.Count > 0 && seen.Count < most)
+        bool escaping = fire.Contains(from);
+        var approaches = new List<(int Stand, int Peek)>();
+        while (queue.Count > 0)
         {
             int c = queue.Dequeue();
-            bool inFire = Fire(c);
-            if (!inFire)
+            bool inFire = fire.Contains(c);
+            if (c == target)
             {
-                // The next step is into the fire: keep the cell one step prior. Escaping, the first cell out of the fire is
-                // such a cell (it was reached from one).
-                foreach (NavEdge e in graph.EdgesFrom(c))
-                {
-                    if (Fire(e.To))
-                        return c;
-                }
+                approaches.Add((c, -1));
+                break;
             }
-            else if (!escaping)
-                continue;   // never search past the fire's edge
 
+            if (escaping && !inFire && refused?.Invoke(c) != true && target < 0 && WalksBack(c, parent[c]) && !(peekNotGun && parent[c] == sentryCell))
+            {
+                approaches.Add((c, parent[c]));
+                break;
+            }
+
+            // Escaping, only the fire is walked; else never past its edge.
+            if (inFire != escaping)
+                continue;
+            bool stands = !inFire && target < 0 && refused?.Invoke(c) != true;
             foreach (NavEdge e in graph.EdgesFrom(c))
             {
-                if (seen.Add(e.To))
-                    queue.Enqueue(e.To);
+                if (!Walks(e) || parent.ContainsKey(e.To))
+                    continue;
+                if (!escaping && fire.Contains(e.To))
+                {
+                    // A step into the fire: the cell stepped from is its approach (a walk only, and not onto the gun with peekNotGun).
+                    // The fire cell is claimed by its first approach, as stock's search visits an area once; refused, it waits for another.
+                    if (!stands || e.Type is not (NavEdgeType.Walk or NavEdgeType.Door) || (peekNotGun && e.To == sentryCell))
+                        continue;
+                    parent[e.To] = c;
+                    approaches.Add((c, e.To));
+                    continue;
+                }
+
+                parent[e.To] = c;
+                queue.Enqueue(e.To);
             }
         }
 
-        return -1;
+        if (approaches.Count == 0 || (target >= 0 && approaches[0].Stand != target))
+            return -1;
+        (int stand, peek) = approaches[draw is null ? 0 : Math.Clamp(draw(approaches.Count), 0, approaches.Count - 1)];
+        if (route is not null)
+        {
+            route.Clear();
+            for (int at = stand; ; at = parent[at])
+            {
+                route.Add(at);
+                if (parent[at] == at)
+                    break;
+            }
+
+            route.Reverse();
+        }
+
+        return stand;
     }
+
+    /// <summary>
+    /// Where to walk to stand on <paramref name="cell"/> coming toward it from <paramref name="beside"/>, the path follower stopping
+    /// <see cref="Server.Nav.NavFollower.ArriveRadius"/> short of a goal: that far past the cell's middle, when the floor there is the
+    /// cell's or one a walk joins to it at its height; else the middle (a ledge, a drop, a wall).
+    /// </summary>
+    public static AiVector OverAim(NavGraph graph, int cell, AiVector beside)
+    {
+        AiVector mid = graph.Cell(cell).Centre;
+        AiVector step = new AiVector(mid.X - beside.X, mid.Y - beside.Y, 0f).Normalised() * Server.Nav.NavFollower.ArriveRadius;
+        AiVector aim = mid + step;
+        // FindCell answers the floor at or below its point: probed a step's rise up, it sees a floor that rises as one that falls.
+        CellId under = graph.FindCell(aim + new AiVector(0f, 0f, OverAimRise));
+        if (under.Index == cell)
+            return aim;
+        if (under.Index >= 0 && MathF.Abs(graph.Cell(under.Index).Centre.Z - mid.Z) <= OverAimRise)
+        {
+            foreach (NavEdge e in graph.EdgesFrom(cell))
+            {
+                if (e.To == under.Index && e.Type is (NavEdgeType.Walk or NavEdgeType.Door))
+                    return aim;
+            }
+        }
+
+        return mid;
+    }
+
+    /// <summary>How far the floor under an over-aim may lie from the cell's own and still be its floor (a step's rise).</summary>
+    public const float OverAimRise = 18f;
+
+    /// <summary>
+    /// The next goal of a walk along <paramref name="route"/>: <paramref name="lead"/> on from its cell nearest <paramref name="at"/>,
+    /// <paramref name="end"/> at its end (or with no way).
+    /// </summary>
+    public static AiVector RouteGoal(NavGraph graph, List<int> route, AiVector at, float lead, AiVector end)
+    {
+        if (route.Count == 0)
+            return end;
+        int nearest = 0;
+        float best = float.MaxValue;
+        for (int i = 0; i < route.Count; i++)
+        {
+            float d = graph.Cell(route[i]).Centre.DistanceTo(at);
+            if (d < best)
+                (best, nearest) = (d, i);
+        }
+
+        float along = 0f;
+        int to = nearest;
+        while (to + 1 < route.Count && along < lead)
+        {
+            along += graph.Cell(route[to]).Centre.DistanceTo(graph.Cell(route[to + 1]).Centre);
+            to++;
+        }
+
+        return to == route.Count - 1 ? end : graph.Cell(route[to]).Centre;
+    }
+
+    /// <summary>
+    /// Whether <paramref name="cell"/> is in the sentry's fire: within its range and seen from its cell, by the long-line pass past the
+    /// near table's 1,024 u where the table has one (the range is 1,100 u).
+    /// </summary>
+    public static bool InFire(NavGraph graph, ICellSight sight, int sentryCell, AiVector sentryAt, float range, int cell)
+        => graph.Cell(cell).Centre.DistanceTo(sentryAt) < range
+           && (cell == sentryCell || ((sight as Server.Nav.ILongSight)?.VisibleFar(sentryCell, cell) ?? sight.Visible(sentryCell, cell)));
 }
 
 public sealed partial class TFDecider
@@ -330,6 +473,16 @@ public sealed partial class TFDecider
         private float _aimCharge;
         private AiVector _aimLook, _aimFrom;
         private int _standFor = int.MinValue;
+        private AiRandom? _standRng;
+        private Tick _standAsked = new(-1_000_000), _standRouteAt;
+        private readonly List<int> _standRoute = new();
+        private int _standCell = -1, _standGun = -1;
+
+        /// <summary>The stand's draw (stock's <c>RandomInt</c>), a stream of its own so the other draws keep theirs.</summary>
+        private AiRandom StandRng => _standRng ??= new AiRandom(D._seed ^ 0x4443_4F52UL);
+
+        // The stands worked out (lane r5sol6): at a corner, or none (he walks at the sentry itself).
+        private long _sentryCorners, _sentryNoCorners;
         private AiVector? _standSpot;
 
         /// <summary>The Demoman keeps out of a sentry's range only while he is killing none: stock's walks to a corner in it.</summary>
@@ -369,7 +522,7 @@ public sealed partial class TFDecider
 
             if (!_laying && D._now < _layAgainAt)
             {
-                D.GoTo(Stand(), MoveSpeed.Run);
+                D.GoTo(StandGoal(), MoveSpeed.Run);
                 D._verdict = "to a sentry's stand";
                 _sentryWalks++;
                 return true;
@@ -391,7 +544,7 @@ public sealed partial class TFDecider
                     BeginLaying(null);
                 else
                 {
-                    D.GoTo(spot, MoveSpeed.Run);
+                    D.GoTo(StandGoal(), MoveSpeed.Run);
                     D._verdict = "to a sentry's stand";
                     _sentryWalks++;
                     return true;
@@ -440,19 +593,60 @@ public sealed partial class TFDecider
         /// <summary>The kill's stand: the corner (<see cref="TFDemomanSentryKill.CornerStand"/>), worked out once a pick; with no sight table or none found, the sentry itself.</summary>
         private AiVector Stand()
         {
+            // A return to the walk after a decide away keeps the stand while a way to it stands; else, or with none, it is worked
+            // out again from where he stands, as stock's OnResume does (:805-808).
+            bool resumed = D._now - _standAsked > DecideSchedule.Period;
+            _standAsked = D._now;
+            if (_standFor == _sentryId && resumed && (_standSpot is null || !StandRouteAgain()))
+                _standFor = int.MinValue;
             if (_standFor != _sentryId)
             {
-                (_standFor, _standSpot) = (_sentryId, null);
+                (_standFor, _standSpot, _standCell, _standGun) = (_sentryId, null, -1, -1);
                 if (D._graph is { } graph && D._memory.World.Sight is { } sight)
                 {
                     CellId from = graph.FindCell(D._self.Origin), there = graph.FindCell(_sentryAt);
                     if (from.IsValid && there.IsValid
-                        && TFDemomanSentryKill.CornerStand(graph, sight, from.Index, there.Index, _sentryAt, Knowledge.TFKnowledge.SentryRange) is >= 0 and var c)
-                        _standSpot = graph.Cell(c).Centre;
+                        && TFDemomanSentryKill.CornerStand(graph, sight, from.Index, there.Index, _sentryAt, Knowledge.TFKnowledge.SentryRange, out _,
+                                                           walkOnly: true, route: _standRoute, draw: StandRng.NextInt) is >= 0 and var c)
+                        (_standSpot, _standCell, _standGun, _standRouteAt) = (graph.Cell(c).Centre, c, there.Index, D._now);
+                    _sentryCorners += _standSpot is null ? 0 : 1;
+                    _sentryNoCorners += _standSpot is null ? 1 : 0;
                 }
             }
 
             return _standSpot ?? _sentryAt;
+        }
+
+        /// <summary>
+        /// The walk's next goal: with a stand, the search's way to it a leg at a time, worked out again from where he stands every
+        /// second (stock walks its safest route, repathed every second, :645-650); with none, the sentry itself.
+        /// </summary>
+        private AiVector StandGoal()
+        {
+            AiVector stand = Stand();
+            if (_standSpot is null || D._graph is not { } graph)
+                return stand;
+            if ((D._now - _standRouteAt) * D._tick >= TFDecider.CornerRepathSeconds)
+                StandRouteAgain();
+            return TFDemomanSentryKill.RouteGoal(graph, _standRoute, D._self.Origin, TFDecider.CornerRouteLead, stand);
+        }
+
+        /// <summary>The way to the stand worked out again from where he stands; false (the way kept) when none reaches it.</summary>
+        private bool StandRouteAgain()
+        {
+            _standRouteAt = D._now;
+            if (D._graph is not { } graph || D._memory.World.Sight is not { } sight || _standCell < 0 || _standGun < 0)
+                return false;
+            CellId from = graph.FindCell(D._self.Origin);
+            if (!from.IsValid)
+                return false;
+            var way = new List<int>();
+            if (TFDemomanSentryKill.CornerStand(graph, sight, from.Index, _standGun, _sentryAt, Knowledge.TFKnowledge.SentryRange, out _, walkOnly: true,
+                                                route: way, target: _standCell) < 0)
+                return false;
+            _standRoute.Clear();
+            _standRoute.AddRange(way);
+            return true;
         }
 
         private Tick _opportunisticAt;

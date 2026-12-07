@@ -18,7 +18,7 @@ namespace TF2.Descent.Client.Robots;
 /// <see cref="ClientRobotPoses"/> so a change does not step at the update rate.
 /// </summary>
 [ClientStandaloneEntity(RobotNetState.ClassName)]
-public sealed class ClientRobot(IEngineEntityRender render, ClientRobotPoses poses) : ClientStandaloneEntity(render)
+public sealed class ClientRobot(IEngineEntityRender render, ClientRobotPoses poses) : ClientStandaloneEntity(render), TF2.Client.Ui.ITFScaledBody
 {
     /// <summary>The pose parameters eased, in the order the net state carries them.</summary>
     public const int Poses = 4;
@@ -51,6 +51,9 @@ public sealed class ClientRobot(IEngineEntityRender render, ClientRobotPoses pos
 
     /// <summary>Updates decoded since the entity was made.</summary>
     public int Updates { get; private set; }
+
+    /// <summary>The scale the robot is drawn at, for TF2's combat text over it (1 before the first update).</summary>
+    float TF2.Client.Ui.ITFScaledBody.ModelScale => State.ModelScale > 0f ? State.ModelScale : 1f;
 
     public RobotFlags Flags => (RobotFlags)State.Flags;
 
@@ -155,15 +158,25 @@ public sealed class ClientRobot(IEngineEntityRender render, ClientRobotPoses pos
 
 /// <summary>The client's <c>tf2_descent_robot_weapon</c>: bone-merged to its body by the body's index.</summary>
 [ClientStandaloneEntity(RobotWeaponNetState.ClassName)]
-public sealed class ClientRobotWeapon(IEngineEntityRender render) : ClientStandaloneEntity(render)
+public sealed class ClientRobotWeapon(IEngineEntityRender render, IEngineEffects effects) : ClientStandaloneEntity(render)
 {
     public override string ClassName => RobotWeaponNetState.ClassName;
+
+    /// <summary>
+    /// A Pyro robot's flame: stock's flamethrower particle (flamethrower.pcf's <c>flamethrower</c>, the
+    /// stream its <c>FlameEffect_t</c> plays without the new flame's point manager), on the gun's
+    /// muzzle attachment (<c>FlameEffect_t::StartEffects</c>'s <c>"muzzle"</c>, tf_weapon_flamethrower.cpp:2712).
+    /// </summary>
+    public const string FlameParticle = "flamethrower", MuzzleAttachment = "muzzle";
 
     [NetState] public RobotWeaponNetState State = new();
 
     private int _merged = -1;
 
     public int MergedOnto => _merged;
+
+    /// <summary>Whether this client draws the flame now.</summary>
+    public bool Flaming { get; private set; }
 
     public override void OnDataChanged(ReadOnlySpan<byte> blob, DataUpdateType updateType)
     {
@@ -173,6 +186,34 @@ public sealed class ClientRobotWeapon(IEngineEntityRender render) : ClientStanda
             _merged = owner;
             Render.SetBoneMergeSource(Handle, owner);
         }
+
+        if (State.Flame && !Flaming)
+            StartFlame();
+        else if (!State.Flame && Flaming)
+            StopFlame();
+    }
+
+    public override void OnRemoved()
+    {
+        if (Flaming)
+            StopFlame();
+        base.OnRemoved();
+    }
+
+    private void StartFlame()
+    {
+        if (!effects.ParticleSystemStart(Handle, FlameParticle))
+            return;
+        Flaming = true;
+        int muzzle = Render.LookupAttachment(Handle, MuzzleAttachment);
+        if (muzzle > 0)
+            effects.ParticleSystemFollowEntity(Handle, 0, Handle, muzzle);
+    }
+
+    private void StopFlame()
+    {
+        effects.ParticleSystemStop(Handle);
+        Flaming = false;
     }
 }
 
@@ -182,6 +223,7 @@ public sealed class ClientRobotWeapon(IEngineEntityRender render) : ClientStanda
 /// values moves <see cref="EaseRate"/> of the gap a second; a robot at rest
 /// costs a comparison.
 /// </summary>
+[HotReload(HotReload.Transient, "re-read from the entities and the caches every frame")]
 [SideService(Side.Client)]
 public sealed class ClientRobotPoses : IClientFrameThink, IOrderedHook
 {

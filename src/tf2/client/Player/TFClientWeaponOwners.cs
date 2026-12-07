@@ -301,6 +301,10 @@ public sealed class TFClientWeaponOwners(ITFPlayerData data, IClientStandalones 
         => standalones.GetByIndex(playerIndex) is ClientSsPlayer player
            && player.State.WaterLevel == WaterLevelEyes;
 
+    public bool InWater(int playerIndex)
+        => standalones.GetByIndex(playerIndex) is ClientSsPlayer player
+           && player.State.WaterLevel > 0;
+
     public bool DuckingOf(int playerIndex)
         => standalones.GetByIndex(playerIndex) is ClientSsPlayer player
            && (player.State.Flags & FlDucking) != 0;

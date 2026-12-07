@@ -21,17 +21,38 @@ public class PlayerFragTests
     private static readonly EntityHandle Prop = new(0x0040_0005u);
     private static readonly EntityHandle World = new(0u);
 
-    private static Players Roster()
+    private static Players Roster() => Roster(out _);
+
+    private static Players Roster(out RecordingEngine players)
     {
         // IsPlayer answers for A and B only: the factory reads the call it is
         // answering (Record logs the call before it asks for the answer).
         var entities = Fake().Ignores("Entities.GetEyeAngles");
         entities.ReturnsEachCall("Entities.IsPlayer",
             () => entities.Calls[^1].Args[0] is EntityHandle h && (h == A || h == B));
-        return new Players(new RecordingLog(), entities,
-                           Fake().Ignores("Players.IsAlive", "Players.GetObserverMode", "Players.DropActiveWeapon",
-                                          "Players.GetActiveWeaponEntity", "Players.RemoveAllItems"),
-                           Fake(), NoButtons);
+        players = Fake().Ignores("Players.IsAlive", "Players.GetObserverMode", "Players.DropActiveWeapon",
+                                 "Players.GetActiveWeaponEntity", "Players.RemoveAllItems");
+        return new Players(new RecordingLog(), entities, players, Fake(), NoButtons);
+    }
+
+    [Fact]
+    public void A_hot_reload_carries_every_players_record_and_score()
+    {
+        var before = Roster(out var beforeEngine);
+        beforeEngine.Returns("Players.GetTeam", 2);
+        before.OnSpawned(A, 3f);
+        before.OnKilled(A, B, now: 5f);
+        var after = Roster(out var afterEngine);
+        var record = new ReloadRecord("players");
+        ((ISaveCustom)before).OnSave(new SaveRecordAccess(record, "players", new RecordingLog()));
+        var engine = Fake();
+        ((ISaveCustom)after).OnRestore(new SaveRecordAccess(record, "players", new RecordingLog(), new SavedHandles(engine, engine)));
+
+        Assert.True(after.Knows(A) && after.Knows(B));
+        Assert.Equal((0, 1, 1, 0), (after[A].Kills, after[A].Deaths, after[B].Kills, after[B].Deaths));
+        Assert.Equal((3f, 5f, true), (after[A].SpawnedAt, after[A].DiedAt, after[A].Spawned));
+        Assert.Equal(2, afterEngine.AllOf("Players.SetTeam").Count(c => c.ArgAs<int>(1) == 2));   // each put back on his team
+        Assert.False(Roster().Knows(A));   // the negative control: a build with no carry knows nobody
     }
 
     [Fact]

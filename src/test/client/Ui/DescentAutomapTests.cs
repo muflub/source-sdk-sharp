@@ -138,8 +138,9 @@ public class DescentAutomapTests
     [Fact]
     public void Every_marker_kind_but_the_shrines_two_states_has_its_own_shape()
     {
+        // A kind drawn as the icon set's art (the town's stalls) is its art's name.
         var shared = Enum.GetValues<DescentMapMarker>()
-            .GroupBy(AutomapCanvas.ShapeOf)
+            .GroupBy(k => AutomapCanvas.ArtOf(k)?.Name ?? AutomapCanvas.ShapeOf(k).ToString())
             .Where(g => g.Count() > 1)
             .Select(g => string.Join("+", g))
             .ToArray();
@@ -328,5 +329,21 @@ public class DescentAutomapTests
         // tested where they do).
         Assert.True(plates > 0 && marksSeen > 0 && meetings > 0, $"{plates} plates, {marksSeen} marks, {meetings} meetings");
         Assert.True(problems.Count == 0, string.Join("\n", problems.Distinct().Take(12)));
+    }
+
+    /// <summary>
+    /// The town's map names its buildings by the stalls' own tokens, drawn in the player's language,
+    /// and its unnamed ground and street get no plate: seven names for nine places.
+    /// </summary>
+    [Fact]
+    public void The_towns_names_are_its_stalls_tokens_in_words_and_an_unnamed_place_has_no_plate()
+    {
+        var town = FakeBigMap.Town();
+        var (svg, els) = DrawOf(town, new AutomapProps(480, 480, Labels: town, ShowLabels: true));
+
+        Assert.Contains("The Vendor", svg, StringComparison.Ordinal);
+        Assert.Contains("The Mine", svg, StringComparison.Ordinal);
+        Assert.DoesNotContain("#Descent_", svg, StringComparison.Ordinal);
+        Assert.Equal(7, els.Count(e => e.Kind == UiElementKind.Text));
     }
 }

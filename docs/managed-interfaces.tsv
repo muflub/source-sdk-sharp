@@ -202,6 +202,7 @@ IManagedUiClient	VoiceStatus	void	int32_t nEntIndex, int32_t bTalking
 IManagedUiClient	KeyInput	int32_t	int32_t bDown, int32_t nKey, const char *pszBinding, int32_t bConsoleVisible, int32_t nMaxClients
 IManagedUiClient	VoiceIsBlocked	int32_t	int32_t nClient
 IManagedUiClient	VoiceToggleBlocked	void	int32_t nClient
+IManagedUiClient	UiToggle	int32_t	void
 IManagedSoundControllerClient	ClientSoundControllerCreate	void	int32_t hPatch
 IManagedSoundControllerClient	ClientSoundControllerDestroy	void	int32_t hPatch
 IManagedSoundControllerClient	ClientSoundControllerPlay	void	int32_t hPatch, float flVolume, float flPitch, float flStartTime

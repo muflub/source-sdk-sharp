@@ -6,6 +6,7 @@ using SourceSharp.Server;
 using TF2.Descent.Rules.Hero;
 using TF2.Descent.Server.Mode;
 using TF2.Server.Player;
+using TF2.Descent.Shared;
 
 namespace TF2.Descent.Server.Hero;
 
@@ -48,6 +49,7 @@ public sealed class HeroLife(IEngineEntities entities, IEnginePlayers players, I
 }
 
 /// <summary>The life a hero's hits and regeneration owe, one keeper for the side.</summary>
+[HotReload(HotReload.Transient, "fractions of a point of life healed, which start again")]
 [SideService(Side.Server)]
 public sealed class HeroLifeKeeper(IEngineEntities entities, IEnginePlayers players, ITFPlayerResupply resupply)
 {
@@ -126,6 +128,13 @@ public sealed class HeroRegen(Heroes heroes, HeroLifeKeeper life) : IPlayerCompo
         _player = player;
         _index = player.EntryIndex;
         _last = null;
+    }
+
+    /// <summary>A hot reload carried the player (plan_descent_logic L35): his regeneration goes on from the next tick.</summary>
+    public bool AttachCarried(EntityHandle player)
+    {
+        Attach(player);
+        return true;
     }
 
     public void Tick(float now)

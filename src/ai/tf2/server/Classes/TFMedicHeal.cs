@@ -154,6 +154,8 @@ public sealed partial class TFDecider
         private Tick _retargetUntil, _coverAt, _popDueAt, _runningUntil, _callUntil;
         private bool _popDue, _readyWas;
         private ActorId _caller;
+        private Tick _callTick;
+        private ActorId _callSpeaker;
         private AiVector _anchor, _followGoal;
         private int _popRow = -2, _readyRow = -2, _bubbleRow = -2, _dropRow = -2;
 
@@ -218,6 +220,7 @@ public sealed partial class TFDecider
 
         // The counters.
         private long _pushHeld;
+        private bool _chargedToPush;
         private readonly bool[] _mateDead = new bool[65];
         private readonly Tick[] _mateDeathTicks = new Tick[4];
         private int _mateDeathNext;
@@ -775,9 +778,11 @@ public sealed partial class TFDecider
             caller = default;
             BotMemory.HeardCallout call = D._memory.LastHelpCall;
             if (call.Kind == CalloutKind.Help && call.Count == 1 && call.Speaker != D._bot && call.Speaker.IsValid && Seconds(call.Tick) < 1f
-                && D._self.Origin.DistanceTo(call.Place) <= CallReach && call.Speaker != _caller)
+                && D._self.Origin.DistanceTo(call.Place) <= CallReach && (call.Tick != _callTick || call.Speaker != _callSpeaker))
             {
-                (_caller, _callUntil) = (call.Speaker, D._now + (int)(CallKeepSeconds / D._tick));
+                // Keyed on the call (its tick and its caller), not on the caller alone: a call answered (its caller healed whole) is not
+                // taken again in its second, and another teammate's call on the same tick is still his own.
+                (_caller, _callUntil, _callTick, _callSpeaker) = (call.Speaker, D._now + (int)(CallKeepSeconds / D._tick), call.Tick, call.Speaker);
                 _callsAnswered++;
             }
 
@@ -830,14 +835,32 @@ public sealed partial class TFDecider
                 // burns, the HUD flags him calling) or it is old (the Fable review, C4: stock's IsStable reads the patient wherever the beam is).
                 (_patientHealth, _patientMost) = (_panelHealth, _panelMost);
             }
-            if (_patientHealth >= 0 && _lastPatientSlot == _patient.Id.Slot && _lastPatientHealth >= 0 && _patientHealth < _lastPatientHealth)
+            if (_patientHealth >= 0 && _lastPatientSlot == _patient.Id.Slot && _lastPatientHealth >= 0 && _patientHealth < _lastPatientHealth && !OverhealDrain())
                 _patientHurtAt = D._now;
-            (_lastPatientSlot, _lastPatientHealth) = (_patient.Id.Slot, _patientHealth);
+            (_lastPatientSlot, _lastPatientHealth, _lastPatientAt) = (_patient.Id.Slot, _patientHealth, D._now);
             if ((_patient.Activity & ActorActivity.Firing) != 0)
                 _patientFiredAt = D._now;
             if (_patient.At.DistanceTo(_anchor) > AnchorRadius)
                 (_anchor, _runningUntil) = (_patient.At, D._now + (int)(RunningSeconds / D._tick));
         }
+
+        /// <summary>
+        /// Whether the patient's fall since the last reading is his overheal draining (stock's injury is a hit, GetTimeSinceLastInjury; the
+        /// drain is no hurt): over his most before and after, by no more than twice the drain allows in the time between
+        /// (tf_player_shared.cpp:2706-2712: the buffed half of his most over <see cref="OverhealDrainSeconds"/>), and a point.
+        /// </summary>
+        private bool OverhealDrain()
+        {
+            if (_patientMost <= 0 || _lastPatientHealth <= _patientMost || _patientHealth < _patientMost)
+                return false;
+            float most = OverhealShare * _patientMost / OverhealDrainSeconds * Seconds(_lastPatientAt) * 2f + 1f;
+            return _lastPatientHealth - _patientHealth <= most;
+        }
+
+        /// <summary>Stock's overheal: the buffed share over the most (1.5 x, tf_player_shared.cpp's GetMaxBuffedHealth) and its drain time (<c>tf_boost_drain_time</c> 15).</summary>
+        public const float OverhealShare = 0.5f, OverhealDrainSeconds = 15f;
+
+        private Tick _lastPatientAt;
 
         /// <summary>The crosshair's target ID (<see cref="TFTargetIdMeters"/>) when it shows player <paramref name="slot"/>: his health and most.</summary>
         private static bool TargetIdOf(TFHud hud, int slot, out int health, out int most)
@@ -1158,6 +1181,9 @@ public sealed partial class TFDecider
                 return;
             }
 
+            // C.6.1's charged push: the stock gun's full bar leading the enemy's, the patient in the beam (the coordinator's ruling,
+            // 2026-12-06), for the team stance's next decide at a rally.
+            _chargedToPush = _ready && !_releasing && _chargeType == UberCharge && InBeam() && UberLeads();
             if ((_charge >= TraceCharge || D.MedicTraceEvery) && D.MedicTrace is { } trace)
                 trace(PopTrace());
             if (_ready && !_releasing && HoldingMedigun && PopWanted())
@@ -1233,7 +1259,7 @@ public sealed partial class TFDecider
             }
 
             if (!_patient.Known || Carries(_patient))
-                return false;
+                return Held(HeldPatient, false);
             bool covered = (_patient.Conditions & ActorConditions.Invulnerable) != 0;
             if (!covered && TeamWiped())
             {
@@ -1244,19 +1270,38 @@ public sealed partial class TFDecider
             // The push (the user's ruling): the patient's fight (two enemies near him as he fires), his advance on an enemy ahead, or the
             // team's called push with an enemy known near him; each on a good Über target in the beam, with the team around him and the
             // Über leading (the Fable review of r5med, second round, findings 1 and 2: else the charge goes on the Medic alone, or a Scout).
-            if (!GoodTarget(_patient.Class) || !InBeam())
-                return Trade();
-            bool rally = RallyPushes() && EnemyAhead(AiVector.Zero), fight = Push();
+            if (!GoodTarget(_patient.Class))
+                return Held(HeldTarget, Trade());
+            if (!InBeam())
+                return Held(HeldBeam, Trade());
+            bool near = EnemyAhead(AiVector.Zero), rally = RallyPushes() && near, fight = Push();
             if (!fight && !Advance() && !rally)
-                return Trade();
-            if (TeamAround() && UberLeads())
+                return Held(near ? HeldNoPush : HeldNoEnemy, Trade());
+            bool team = TeamAround();
+            if (team && UberLeads())
             {
                 _popWhy = rally ? PopRallyPush : fight ? PopFightPush : PopAdvancePush;
                 return true;
             }
 
             _pushHeld++;
-            return Trade();
+            return Held(team ? HeldLead : HeldTeam, Trade());
+        }
+
+        /// <summary>
+        /// The first of the stock gun's push gates that said no on a ready decide, counted when nothing else pops the charge (lane r5med4:
+        /// which gate holds the push live): no patient (or a carrier), not a good Über target, not in the beam, no enemy known near him
+        /// (<see cref="EnemyAhead"/> in any direction), an enemy near but no fight, advance or called push, the team not around him, the lead.
+        /// </summary>
+        public const int HeldPatient = 0, HeldTarget = 1, HeldBeam = 2, HeldNoEnemy = 3, HeldNoPush = 4, HeldTeam = 5, HeldLead = 6;
+
+        private readonly long[] _heldBy = new long[7];
+
+        private bool Held(int gate, bool pops)
+        {
+            if (!pops)
+                _heldBy[gate]++;
+            return pops;
         }
 
         /// <summary>The rally's push: his own push in the team stance, or a push a teammate called within the push's join time.</summary>
@@ -1486,7 +1531,7 @@ public sealed partial class TFDecider
             (_seekHeld, _spawnSet) = (false, false);
             if (_charge >= 0.9f && died)
                 _dropped++;
-            (_patient, _heal, _caller, _charge, _readyWas, _popDue) = (default, default, default, 0f, false, false);
+            (_patient, _heal, _caller, _charge, _readyWas, _popDue, _chargedToPush) = (default, default, default, 0f, false, false, false);
             (_lastSelfHealth, _lastPatientHealth, _lastPatientSlot, _lookingSince) = (-1, -1, 0, default);
             // The next life's bar starts empty: no bubble is counted for the fall from this life's last reading (the Fable review, C7).
             _chargeWas = 0f;

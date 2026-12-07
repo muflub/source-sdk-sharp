@@ -366,6 +366,8 @@ public sealed class UiLoader : IUiClientEvents, IUiTextureSource, IDisposable
 
     public bool ViewportPanel(string name, bool show) => Current?.ViewportPanel(name, show) ?? false;
 
+    public bool UiToggle() => Current?.UiToggle() ?? false;
+
     /// <summary>The UI and its context, at the core's shutdown: a collectible context left loaded would hold the core's.</summary>
     public void Dispose()
     {

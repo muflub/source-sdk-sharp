@@ -113,6 +113,23 @@ public sealed class TFDemomanStickyJumpTests
         Assert.Equal(1, f.Decider.StickyJumpsBegun);
     }
 
+    /// <summary>
+    /// A respawn the game counts (the lives meter rising, a round's restart) ends his life, and a sticky of his still in the world
+    /// after it is counted again at once: the jump is refused for it at the respawn's decide too (review r5-cls round 2,
+    /// finding 3: the count is the view's, not the life's).
+    /// </summary>
+    [Fact]
+    public void AStickyStillOutAtARespawnIsCountedAfterIt()
+    {
+        var (f, book) = Standing();
+        ThingFacts[] trap = [Own(301, At + new AiVector(-600f, 0f, 0f))];
+        f.Hud = new TFHud(StockKit().Kit, [.. StockKit().Meters, new TFMeter(SourceSharp.Ai.TF2.Senses.TFLifeMeters.Life, 1f)], []);
+        Step(f, things: trap);
+        f.Hud = new TFHud(StockKit().Kit, [.. StockKit().Meters, new TFMeter(SourceSharp.Ai.TF2.Senses.TFLifeMeters.Life, 2f)], []);
+        Assert.False(BeginsStickyJump(f, Step(f, things: trap)));
+        Assert.Equal((1L, 2L), (f.Decider.Respawns, book.LinkRefusals(JumpLinkRefusal.StickiesOut)));
+    }
+
     /// <summary>With one of his own stickies out (a trap the detonation would set off) he does not jump, and the refusal is counted.</summary>
     [Fact]
     public void WithHisOwnStickiesOutHeDoesNotJump()

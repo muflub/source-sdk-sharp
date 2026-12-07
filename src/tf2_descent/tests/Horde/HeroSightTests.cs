@@ -100,6 +100,29 @@ public sealed class HeroSightTests
     }
 
     [Fact]
+    public void Past_the_budget_the_far_sights_look_answers_unseen_where_the_rules_answer_seen()
+    {
+        var (sight, world) = Rig(4, Centre(0));
+        world.Clear = Wall(512, 10_000);
+        for (int k = 0; k < 2; k++)
+            sight.CanSee(new AiVector(700 + k, 300, 0));
+        var past = new AiVector(900, 300, 0);
+
+        Assert.False(sight.LooksAt(past));
+        Assert.True(sight.CanSee(past));   // the control: the budget is spent
+    }
+
+    [Fact]
+    public void Within_the_budget_the_far_sights_look_is_the_rules_answer()
+    {
+        var (sight, world) = Rig(128, Centre(0));
+
+        Assert.True(sight.LooksAt(Centre(1)));
+        world.Clear = Wall(512, 10_000);
+        Assert.False(sight.LooksAt(Centre(2)));
+    }
+
+    [Fact]
     public void The_budget_comes_back_with_the_next_tick()
     {
         var (sight, world) = Rig(4, Centre(0));

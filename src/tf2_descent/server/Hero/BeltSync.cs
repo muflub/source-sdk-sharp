@@ -29,11 +29,25 @@ public sealed class BeltChannel(IUserMessageSender sender) : IBeltChannel
 /// who spawns is sent it again whatever was sent before; a level change forgets every
 /// cooldown and every send. Other players are never sent it.
 /// </summary>
+[HotReload(HotReload.Carried, "each hero's belt cooldown; the belt itself is sent again on a resync")]
 [SideService(Side.Server)]
 public sealed class BeltSync(TF2DescentRules rules, HeroBelt belt, Heroes heroes, HeroKeys keys, IItemLedger ledger,
                              IBeltChannel channel, IEngineEntities entities)
-    : IItemLedgerHook, IFrameLifecycle, IClientLifecycle, IPlayerSpawnHook, IGameLifecycle, IOrderedHook
+    : IItemLedgerHook, IFrameLifecycle, IClientLifecycle, IPlayerSpawnHook, IGameLifecycle, IOrderedHook, ISaveCustom, TF2.Descent.Server.Reload.IClientResync
 {
+    /// <summary>A hot reload (plan_descent_logic L35): each hero's belt cooldown, so a potion just drunk is not ready again.</summary>
+    void ISaveCustom.OnSave(ISaveWriter writer)
+    {
+        foreach (var (player, ready, length) in belt.Cooldowns)
+            writer.AddRow().Set("player", player).Set("ready", ready).Set("length", length);
+    }
+
+    void ISaveCustom.OnRestore(ISaveReader reader)
+    {
+        foreach (var row in reader.Rows)
+            belt.Carried(row.GetInt("player"), row.GetInt("ready"), row.GetInt("length"));
+    }
+
     /// <summary>TF2 Descent's belt block, after the equipment's (First + 400..402).</summary>
     public const int Order = ModStages.First + 813;
 
@@ -86,6 +100,13 @@ public sealed class BeltSync(TF2DescentRules rules, HeroBelt belt, Heroes heroes
         _sent.Remove(entIndex);
         _due.Remove(entIndex);
         belt.Forget(entIndex);
+    }
+
+    /// <summary>A hot reload (plan_descent_logic L35): his belt goes again, as at his activation.</summary>
+    public void Resync(int playerIndex)
+    {
+        _sent.Remove(playerIndex);
+        _due.Add(playerIndex);
     }
 
     public void OnSpawning(EntityHandle player, float now)

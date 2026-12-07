@@ -1,6 +1,7 @@
 using SourceSharp.Abi;
 
 using TF2.Descent.Server.Bestiary;
+using TF2.Descent.Shared;
 
 namespace TF2.Descent.Server.Horde;
 
@@ -25,6 +26,7 @@ namespace TF2.Descent.Server.Horde;
 /// the robot.
 /// </para>
 /// </summary>
+[HotReload(HotReload.Transient, "when an immunity was last told; one may be told again")]
 [SideService(Side.Server)]
 public sealed class RobotImmuneNotices(ClientMessages messages, IEngineEntities entities, IHordeClock clock, IHordeRules rules,
                                        IRobotFactsSource bodies)

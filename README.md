@@ -46,6 +46,8 @@ make ci-build                        # CI's native build in the sniper container
 make test                            # every test leg, reported separately
 make check                           # debug + test: what to run before a commit
 make run                             # build debug, launch, live-reload the web UI
+make hot                             # build only the running game's C# and hot-reload it
+make hot-watch                       # make hot on every C# change (docs/cli.md)
 make live-gate                       # load a map twice in one process, gate both
 make run-release                     # the release build
 make help                            # the rest

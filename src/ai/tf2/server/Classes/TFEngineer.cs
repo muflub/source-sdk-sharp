@@ -192,6 +192,21 @@ public sealed partial class TFDecider
         /// <summary>The points are looked at again this often (stock's 1-2 s <c>GetMyControlPoint</c> timer).</summary>
         public const float PointSeconds = 2f;
 
+        /// <summary>
+        /// A point captured or lost (lane r5evt, review S7) has him look at the points again at once, whatever he is doing:
+        /// stock clears the bot's point on <c>teamplay_point_captured</c> (<c>ClearMyControlPoint</c>, tf_bot.cpp:1669), so its
+        /// next ask chooses again, not out the rest of <see cref="PointSeconds"/>. On his way to build (no gun up: stock's
+        /// <c>CTFBotEngineerMoveToBuild</c>) he chooses his build spot again this long after it, "until contested point
+        /// changes to select a new build spot" (<c>m_fallBackTimer.Start( 0.2f )</c> in its <c>OnTerritoryLost</c> and
+        /// <c>OnTerritoryCaptured</c>, tf_bot_engineer_move_to_build.cpp:496-511).
+        /// </summary>
+        public const float FallBackSeconds = 0.2f;
+
+        /// <summary>Points read again by a capture or a loss (<c>engineer.point_clears</c>), and build spots chosen again on the way to build (<c>engineer.respots</c>).</summary>
+        private int _pointClears, _respots;
+
+        private Tick _respotAt = new(int.MaxValue);
+
         /// <summary>The class branch's score while he has a nest to look after: over the objectives' (0.5) and a fight he leaves to the gun.</summary>
         public const float NestUtility = 0.75f;
 
@@ -416,7 +431,25 @@ public sealed partial class TFDecider
             _exit = TFEngineerPanel.Read(hud, TFEngineerPanel.Exit);
             _placing = (int)(hud?.Meter(TFEngineerPanel.Placing, 0f) ?? 0f);
             Note();
+            if (D._lostNow || D._takenNow)
+            {
+                _pointAt = D._now;
+                _pointClears++;
+                if (!_sentry.Exists)
+                    _respotAt = D._now + (int)(FallBackSeconds / D._tick);
+            }
+
             ReadPoint();
+            if (D._now >= _respotAt)
+            {
+                _respotAt = new Tick(int.MaxValue);
+                if (!_sentry.Exists && _spot is not null)
+                {
+                    _spot = null;
+                    _respots++;
+                }
+            }
+
             Relocate();
             if (_dispenser.Exists)
                 _dispenserRetry = D._now + (int)(TFEngineerNest.DispenserRetrySeconds / D._tick);
@@ -1416,6 +1449,8 @@ public sealed partial class TFDecider
             into.Add(new("engineer.own_spawn_y", (long)_ownSpawn.Y));
             into.Add(new("engineer.enemy_spawn_y", (long)_enemySpawn.Y));
             into.Add(new("engineer.point_y", (long)_point.Y));
+            into.Add(new("engineer.point_clears", _pointClears));
+            into.Add(new("engineer.respots", _respots));
             into.Add(new("engineer.nobuild_zones", D._map.TeamZones.Count(z => z.Kind == ZoneKind.NoBuild)));
             into.Add(new("engineer.hurt_zones", D._map.TeamZones.Count(z => z.Kind == ZoneKind.Hurt)));
             into.Add(new("engineer.entrances_built", _entrancesBuilt));

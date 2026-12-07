@@ -33,6 +33,22 @@ public sealed class InventoryTests
     private static Held Stack(string baseId, int count) => New(R.ItemRules.Roller.Roll(Ctx(0, 1, table: "base:" + baseId, source: "craft"), 1) with { Count = count });
     private static Held Kit(string baseId) => New(R.ItemRules.Roller.Roll(Ctx(0, 1, table: "base:" + baseId, source: StartingKitRow.Source), 1));
 
+    /// <summary>Shovels (1x3) picked up until the next is refused: no shovel fits any more.</summary>
+    private static HeroInventory FillFull(HeroInventory hero, HeroSheet sheet)
+    {
+        int n = 0;
+        while (Inv.Pickup(hero, NoStash, sheet, Gear()) is { Ok: true } r)
+        {
+            hero = r.Hero;
+            n++;
+        }
+        Assert.True(n > 0 || hero.Backpack.Count > 0, "the stimulus: the backpack holds shovels");
+        return hero;
+    }
+
+    private static HeroInventory Holds(params (int Key, Held Item)[] items) =>
+        new() { Backpack = ImmutableSortedDictionary.CreateRange(items.Select(i => new KeyValuePair<int, Held>(i.Key, i.Item))) };
+
     private static HeroInventory Fill(HeroInventory hero, HeroSheet sheet, int count)
     {
         for (int i = 0; i < count; i++)
@@ -49,45 +65,99 @@ public sealed class InventoryTests
     //-------------------------------------------------------------------------
 
     [Fact]
-    public void The_backpack_holds_12_at_rank_0_and_40_at_rank_7()
+    public void The_backpack_is_10_wide_and_6_rows_at_rank_0_and_20_rows_at_rank_7()
     {
-        Assert.Equal(12, Inv.BackpackSlots(Sheet(pockets: 0)));
-        Assert.Equal(40, Inv.BackpackSlots(Sheet(pockets: 7)));
+        Assert.Equal(10, Inv.BackpackColumns);
+        Assert.Equal(60, Inv.BackpackCells(Sheet(pockets: 0)));
+        Assert.Equal(200, Inv.BackpackCells(Sheet(pockets: 7)));
     }
 
     [Fact]
-    public void Each_deep_pockets_rank_adds_exactly_4_and_ranks_past_the_last_add_nothing()
+    public void Each_deep_pockets_rank_adds_exactly_two_rows_and_ranks_past_the_last_add_nothing()
     {
         for (int rank = 0; rank < 7; rank++)
-            Assert.Equal(4, Inv.BackpackSlots(Sheet(pockets: rank + 1)) - Inv.BackpackSlots(Sheet(pockets: rank)));
-        Assert.Equal(40, Inv.BackpackSlots(Sheet(pockets: 9)));
+            Assert.Equal(20, Inv.BackpackCells(Sheet(pockets: rank + 1)) - Inv.BackpackCells(Sheet(pockets: rank)));
+        Assert.Equal(200, Inv.BackpackCells(Sheet(pockets: 9)));
     }
 
     [Fact]
-    public void The_stash_holds_20_at_rank_0_and_100_at_rank_5_each_rank_adding_16()
+    public void The_stash_is_10_wide_and_12_rows_at_rank_0_and_57_at_rank_5_each_rank_adding_9()
     {
-        Assert.Equal(20, Inv.StashSlots([Sheet(storage: 0)]));
-        Assert.Equal(100, Inv.StashSlots([Sheet(storage: 5)]));
+        Assert.Equal(10, Inv.StashColumns);
+        Assert.Equal(120, Inv.StashCells([Sheet(storage: 0)]));
+        Assert.Equal(570, Inv.StashCells([Sheet(storage: 5)]));
         for (int rank = 0; rank < 5; rank++)
-            Assert.Equal(16, Inv.StashSlots([Sheet(storage: rank + 1)]) - Inv.StashSlots([Sheet(storage: rank)]));
+            Assert.Equal(90, Inv.StashCells([Sheet(storage: rank + 1)]) - Inv.StashCells([Sheet(storage: rank)]));
     }
 
     [Fact]
     public void The_stash_holds_what_the_highest_storage_plan_rank_among_living_characters_buys()
     {
-        Assert.Equal(20 + 16 * 4, Inv.StashSlots([Sheet(storage: 2), Sheet(storage: 4), Sheet(storage: 1)]));
-        Assert.Equal(20 + 16 * 2, Inv.StashSlots([Sheet(storage: 2), Sheet(storage: 4) with { Fallen = true }]));
-        Assert.Equal(20, Inv.StashSlots([]));
+        Assert.Equal(120 + 90 * 4, Inv.StashCells([Sheet(storage: 2), Sheet(storage: 4), Sheet(storage: 1)]));
+        Assert.Equal(120 + 90 * 2, Inv.StashCells([Sheet(storage: 2), Sheet(storage: 4) with { Fallen = true }]));
+        Assert.Equal(120, Inv.StashCells([]));
+    }
+
+    /// <summary>
+    /// How many items of the gear a hero finds (drawn by drop weight) a grid holds, packed at the
+    /// first fit until twenty in a row find no place: the mean over <paramref name="trials"/> seeded fills.
+    /// </summary>
+    private static double Holds(int cells, int columns, int trials)
+    {
+        var gear = R.Content.ItemBases.Rows.Where(b => b.IsGear && b.DropWeight > 0).ToList();
+        int total = gear.Sum(b => b.DropWeight);
+        var rng = SeededRandom.For((ulong)cells, "grid capacity");
+        long held = 0;
+        for (int t = 0; t < trials; t++)
+        {
+            var grid = new InventoryGrid(columns, cells);
+            for (int misses = 0, id = 0; misses < 20; )
+            {
+                int roll = rng.Below(total);
+                var b = gear.First(g => (roll -= g.DropWeight) < 0);
+                var size = Inv.SizeOf(b.Id);
+                int at = grid.FirstFit(size);
+                if (at < 0)
+                {
+                    misses++;
+                    continue;
+                }
+                grid.Add(at, size, ++id);
+                held++;
+            }
+        }
+        return held / (double)trials;
+    }
+
+    /// <summary>
+    /// Each rank's grid holds at least the slots it held before sizes (12 + 4 a rank; 20 + 16 a
+    /// rank) of the gear a hero finds (decision 2 of 2026-12-06), and the backpack's rank 0 not
+    /// much more (the economy model's gates were measured at 12).
+    /// </summary>
+    [Fact]
+    public void Each_ranks_grid_holds_at_least_the_slots_it_held_before_sizes()
+    {
+        for (int rank = 0; rank <= 7; rank++)
+        {
+            double held = Holds(Inv.BackpackCells(Sheet(pockets: rank)), Inv.BackpackColumns, 100);
+            Assert.True(held >= 12 + 4 * rank, $"backpack rank {rank}: {held:F1}");
+        }
+        for (int rank = 0; rank <= 5; rank++)
+        {
+            double held = Holds(Inv.StashCells([Sheet(storage: rank)]), Inv.StashColumns, 30);
+            Assert.True(held >= 20 + 16 * rank, $"stash rank {rank}: {held:F1}");
+        }
+        Assert.InRange(Holds(Inv.BackpackCells(Sheet()), Inv.BackpackColumns, 100), 12, 15);
     }
 
     [Fact]
-    public void The_host_members_derive_capacity_from_the_sheets_bytes()
+    public void The_host_members_are_the_grids_cells_and_the_withdraw_only_keys_past_them()
     {
         var sheet = R.SheetCodec.Write(Sheet(pockets: 3, storage: 2));
         var other = R.SheetCodec.Write(Sheet(storage: 4));
 
-        Assert.Equal(24, R.BackpackSlots(sheet));
-        Assert.Equal(84, R.StashSlots([sheet, other]));
+        Assert.Equal(120 + 100, R.BackpackSlots(sheet));
+        Assert.Equal(480 + 100, R.StashSlots([sheet, other]));
     }
 
     //-------------------------------------------------------------------------
@@ -98,58 +168,76 @@ public sealed class InventoryTests
     public void A_respec_that_shrinks_the_backpack_leaves_its_overflow_withdraw_only_and_loses_nothing()
     {
         var big = Sheet(pockets: 7);
-        var hero = Fill(new HeroInventory(), big, 40);
+        var hero = FillFull(new HeroInventory(), big);                           // 6 shovels a column, 60
         var small = R.Heroes.Respec(big).Sheet;
 
-        Assert.Equal(12, Inv.BackpackSlots(small));
-        Assert.Equal(40, hero.Backpack.Count);                                    // nothing lost
-        Assert.Equal(28, Inv.Overflow(hero, small).Count);
+        Assert.Equal(60, Inv.BackpackCells(small));
+        Assert.Equal(60, hero.Backpack.Count);                                    // nothing lost
+        Assert.Equal(40, Inv.Overflow(hero, small).Count);                         // two a column stay on the grid
         Assert.Equal(InventoryRefusals.BackpackFull, Inv.Pickup(hero, NoStash, small, Gear()).Refusal);
-        Assert.Equal(InventoryRefusals.WithdrawOnly, Inv.Move(hero, NoStash, small, 3, 30).Refusal);
+        Assert.Equal(InventoryRefusals.WithdrawOnly, Inv.Move(hero, NoStash, small, 0, 80).Refusal);
     }
 
     [Fact]
-    public void An_item_in_a_withdraw_only_slot_can_be_dropped_sold_deposited_or_moved_down()
+    public void An_item_in_a_withdraw_only_place_can_be_dropped_sold_deposited_or_moved_onto_the_grid()
     {
-        var big = Sheet(pockets: 7);
-        var hero = Fill(new HeroInventory(), big, 13);   // slots 0..12
-        var small = Sheet(pockets: 0);                   // capacity 12: slot 12 is withdraw-only
-        hero = Inv.Drop(hero, NoStash, 0).Hero;          // a free slot below capacity
+        var small = Sheet(pockets: 0);                   // 60 cells: key 90 is off the grid
+        var hero = Holds((0, Gear()), (90, Gear()));
 
-        Assert.True(Inv.Drop(hero, NoStash, 12).Ok);
-        Assert.True(Inv.Sell(hero, NoStash, 12, 5).Ok);
-        Assert.True(Inv.Deposit(hero, NoStash, 20, 12).Ok);
-        var moved = Inv.Move(hero, NoStash, small, 12, 0);
-        Assert.True(moved.Ok);
+        Assert.Equal([90], Inv.Overflow(hero, small));
+        Assert.True(Inv.Drop(hero, NoStash, 90).Ok);
+        Assert.True(Inv.Sell(hero, NoStash, 90, 5).Ok);
+        Assert.True(Inv.Deposit(hero, NoStash, 120, 90).Ok);
+        var moved = Inv.Move(hero, NoStash, small, 90, 1);
+        Assert.True(moved.Ok, moved.Refusal);
         Assert.Empty(Inv.Overflow(moved.Hero, small));
     }
 
     [Fact]
-    public void A_swap_never_puts_an_item_into_a_withdraw_only_slot()
+    public void An_item_reaching_past_the_last_row_is_withdraw_only_and_keeps_its_cells_taken()
     {
-        var hero = Fill(new HeroInventory(), Sheet(pockets: 1), 13);
+        var small = Sheet(pockets: 0);                   // 6 rows: a shovel at row 4 reaches row 6
+        var hero = Holds((40, Gear()));
 
-        Assert.Equal(InventoryRefusals.WithdrawOnly, Inv.Move(hero, NoStash, Sheet(pockets: 0), 12, 3).Refusal);
+        Assert.Equal([40], Inv.Overflow(hero, small));
+        Assert.Equal(hero.Backpack[40].Id, Inv.BackpackGrid(hero, small).OwnerOf(50));
+        Assert.Null(Inv.BackpackGrid(hero, small).OwnerOf(51));   // the control: the cell beside it is free
+        Assert.Empty(Inv.Overflow(hero, Sheet(pockets: 1)));   // the grid grown back: it fits again
+    }
+
+    [Fact]
+    public void A_swap_never_puts_an_item_into_a_withdraw_only_place()
+    {
+        var hero = Holds((0, Gear()), (90, Gear()));
+
+        Assert.Equal(InventoryRefusals.WithdrawOnly, Inv.Move(hero, NoStash, Sheet(pockets: 0), 90, 0).Refusal);
+        Assert.True(Inv.Move(hero, NoStash, Sheet(pockets: 3), 90, 0).Ok);   // the control: on a grid that holds a shovel at key 90, they swap
     }
 
     [Fact]
     public void A_shrunk_stash_keeps_its_overflow_withdraw_only()
     {
         var stash = new StashState();
-        var hero = Fill(new HeroInventory(), Sheet(pockets: 7), 40);
-        int bigCap = Inv.StashSlots([Sheet(storage: 1)]);   // 36
-        for (int slot = 0; slot < 36; slot++)
+        int bigCap = Inv.StashCells([Sheet(storage: 1)]);              // 21 rows: 7 shovels a column, 70
+        while (stash.Slots.Count < 70)
         {
-            var r = Inv.Deposit(hero, stash, bigCap, slot);
-            Assert.True(r.Ok, r.Refusal);
-            (hero, stash) = (r.Hero, r.Stash);
+            var hero = FillFull(new HeroInventory(), Sheet(pockets: 7));
+            foreach (int key in hero.Backpack.Keys.ToList())
+            {
+                var r = Inv.Deposit(hero, stash, bigCap, key);
+                if (!r.Ok)
+                    break;
+                (hero, stash) = (r.Hero, r.Stash);
+            }
         }
-        int smallCap = Inv.StashSlots([Sheet(storage: 1) with { Fallen = true }]);   // the only planner fell: 20
+        int smallCap = Inv.StashCells([Sheet(storage: 1) with { Fallen = true }]);   // the only planner fell: 12 rows
 
-        Assert.Equal(36, stash.Slots.Count);
-        Assert.Equal(16, InventoryRules.StashOverflow(stash, smallCap).Count);
-        Assert.Equal(InventoryRefusals.StashFull, Inv.Deposit(hero, stash, smallCap, 36).Refusal);
-        Assert.True(Inv.Withdraw(Inv.Drop(hero, stash, 0).Hero, stash, Sheet(pockets: 7), 30).Ok);
+        Assert.Equal(70, stash.Slots.Count);
+        Assert.Equal(30, Inv.StashOverflow(stash, smallCap).Count);   // four a column stay on the grid
+        var full = FillFull(new HeroInventory(), Sheet());
+        int any = full.Backpack.Keys.First();
+        Assert.Equal(InventoryRefusals.StashFull, Inv.Deposit(full, stash, smallCap, any).Refusal);
+        Assert.True(Inv.Withdraw(Inv.Drop(full, stash, any).Hero, stash, Sheet(), Inv.StashOverflow(stash, smallCap)[0]).Ok);
     }
 
     //-------------------------------------------------------------------------
@@ -171,15 +259,15 @@ public sealed class InventoryTests
     [Fact]
     public void Equip_puts_the_item_on_and_the_replaced_one_where_it_came_from()
     {
-        var hero = Fill(new HeroInventory(), Sheet(), 2);
+        var hero = Fill(new HeroInventory(), Sheet(), 2);   // keys 0 and 30: a shovel is three rows tall
         hero = Inv.Equip(hero, NoStash, Sheet(), 0, "melee").Hero;
-        long second = hero.Backpack[1].Id;
+        long second = hero.Backpack[30].Id;
 
-        var r = Inv.Equip(hero, NoStash, Sheet(), 1, "melee");
+        var r = Inv.Equip(hero, NoStash, Sheet(), 30, "melee");
 
         Assert.True(r.Ok);
         Assert.Equal(second, r.Hero.Equipped["melee"].Id);
-        Assert.True(r.Hero.Backpack.ContainsKey(1));
+        Assert.True(r.Hero.Backpack.ContainsKey(30));
         Assert.Equal(2, r.Hero.Items.Count());
     }
 
@@ -305,7 +393,7 @@ public sealed class InventoryTests
     public void A_worn_item_a_full_backpack_cannot_take_leaves_the_kit_item_in_its_slot()
     {
         var kit = Kit("shovel");
-        var full = Fill(new HeroInventory(), Sheet(), Inv.BackpackSlots(Sheet()));
+        var full = FillFull(new HeroInventory(), Sheet());
         var hero = full with { Equipped = full.Equipped.Add("melee", kit) };
         var worn = new CorpseItem(Gear("shovel"), Equipped: "melee");
 
@@ -318,7 +406,7 @@ public sealed class InventoryTests
     [Fact]
     public void What_a_full_backpack_cannot_take_stays_on_the_corpse_with_its_place()
     {
-        var hero = Fill(new HeroInventory(), Sheet(), Inv.BackpackSlots(Sheet()));
+        var hero = FillFull(new HeroInventory(), Sheet());
         var worn = new CorpseItem(Gear("shovel"), Equipped: "melee");
         var loose = new CorpseItem(Gear("shovel"));
 
@@ -339,10 +427,10 @@ public sealed class InventoryTests
     {
         var hero = Fill(new HeroInventory(), Sheet(), 1);
         hero = Inv.Equip(hero, NoStash, Sheet(), 0, "melee").Hero;
-        hero = Fill(hero, Sheet(), 12);
+        hero = FillFull(hero, Sheet());
 
         Assert.Equal(InventoryRefusals.BackpackFull, Inv.Unequip(hero, NoStash, Sheet(), "melee").Refusal);
-        Assert.True(Inv.Unequip(Inv.Drop(hero, NoStash, 5).Hero, NoStash, Sheet(), "melee").Ok);
+        Assert.True(Inv.Unequip(Inv.Drop(hero, NoStash, hero.Backpack.Keys.Last()).Hero, NoStash, Sheet(), "melee").Ok);
     }
 
     //-------------------------------------------------------------------------
@@ -355,16 +443,18 @@ public sealed class InventoryTests
         var hero = new HeroInventory();
         for (int i = 0; i < 5; i++)
             hero = Inv.Pickup(hero, NoStash, Sheet(), Stack("health_small", 1)).Hero;
+        var potions = hero.Backpack.Keys.ToList();
         hero = Inv.Pickup(hero, NoStash, Sheet(), Gear()).Hero;
+        int gear = hero.Backpack.Keys.Except(potions).Single();
 
         for (int i = 0; i < 4; i++)
-            hero = Inv.ToBelt(hero, NoStash, i, i).Hero;
+            hero = Inv.ToBelt(hero, NoStash, potions[i], i).Hero;
 
         Assert.Equal(4, hero.Belt.Count);
-        Assert.Equal(InventoryRefusals.NoSuchSlot, Inv.ToBelt(hero, NoStash, 4, 4).Refusal);
+        Assert.Equal(InventoryRefusals.NoSuchSlot, Inv.ToBelt(hero, NoStash, potions[4], 4).Refusal);
         // The same potion on an occupied slot merges into its stack (HE8); another kind is refused (BeltRulesTests).
-        Assert.Equal(2, Inv.ToBelt(hero, NoStash, 4, 0).Hero.Belt[0].Item.Count);
-        Assert.Equal(InventoryRefusals.NotAPotion, Inv.ToBelt(Inv.FromBelt(hero, NoStash, Sheet(), 0).Hero, NoStash, 5, 0).Refusal);
+        Assert.Equal(2, Inv.ToBelt(hero, NoStash, potions[4], 0).Hero.Belt[0].Item.Count);
+        Assert.Equal(InventoryRefusals.NotAPotion, Inv.ToBelt(Inv.FromBelt(hero, NoStash, Sheet(), 0).Hero, NoStash, gear, 0).Refusal);
     }
 
     [Fact]
@@ -373,11 +463,11 @@ public sealed class InventoryTests
         var hero = Inv.Pickup(new HeroInventory(), NoStash, Sheet(), Stack("scrap", 70)).Hero;
         hero = Inv.Pickup(hero, NoStash, Sheet(), Stack("scrap", 50)).Hero;
 
-        var r = Inv.Stack(hero, NoStash, Sheet(), 1, 0);
+        var r = Inv.Stack(hero, NoStash, Sheet(), 10, 0);   // one cell each: keys 0 and 10, down the first column
 
         Assert.True(r.Ok);
-        Assert.Equal((100, 20), (r.Hero.Backpack[0].Item.Count, r.Hero.Backpack[1].Item.Count));
-        Assert.Equal(InventoryRefusals.NotStackable, Inv.Stack(r.Hero, NoStash, Sheet(), 1, 0).Refusal);
+        Assert.Equal((100, 20), (r.Hero.Backpack[0].Item.Count, r.Hero.Backpack[10].Item.Count));
+        Assert.Equal(InventoryRefusals.NotStackable, Inv.Stack(r.Hero, NoStash, Sheet(), 10, 0).Refusal);
     }
 
     [Fact]
@@ -385,10 +475,10 @@ public sealed class InventoryTests
     {
         var hero = Inv.Pickup(new HeroInventory(), NoStash, Sheet(), Stack("scrap", 1)).Hero;
         hero = Inv.Pickup(hero, NoStash, Sheet(), Stack("reclaimed", 1)).Hero;
-        hero = Fill(hero, Sheet(), 2);
+        hero = Fill(hero, Sheet(), 2);   // under the metals (key 20), then the next column (key 1)
 
-        Assert.Equal(InventoryRefusals.NotStackable, Inv.Stack(hero, NoStash, Sheet(), 1, 0).Refusal);
-        Assert.Equal(InventoryRefusals.NotStackable, Inv.Stack(hero, NoStash, Sheet(), 3, 2).Refusal);
+        Assert.Equal(InventoryRefusals.NotStackable, Inv.Stack(hero, NoStash, Sheet(), 10, 0).Refusal);
+        Assert.Equal(InventoryRefusals.NotStackable, Inv.Stack(hero, NoStash, Sheet(), 1, 20).Refusal);
     }
 
     //-------------------------------------------------------------------------
@@ -407,7 +497,7 @@ public sealed class InventoryTests
         Assert.True(bought.Ok);
         Assert.Equal(0, bought.Hero.Australium);
         Assert.Equal(InventoryRefusals.NotEnoughAustralium, Inv.Buy(rich with { Australium = price - 1 }, NoStash, Sheet(), item, price).Refusal);
-        Assert.Equal(InventoryRefusals.BackpackFull, Inv.Buy(Fill(rich, Sheet(), 12), NoStash, Sheet(), item, price).Refusal);
+        Assert.Equal(InventoryRefusals.BackpackFull, Inv.Buy(FillFull(rich, Sheet()), NoStash, Sheet(), item, price).Refusal);
     }
 
     [Fact]
@@ -430,9 +520,10 @@ public sealed class InventoryTests
     public void Buy_back_keeps_the_last_six_sales_and_the_oldest_leaves()
     {
         var hero = Fill(new HeroInventory(), Sheet(), 8);
-        var ids = hero.Backpack.Values.Select(h => h.Id).ToList();
+        var keys = hero.Backpack.OrderBy(p => p.Value.Id).Select(p => p.Key).ToList();
+        var ids = hero.Backpack.Values.Select(h => h.Id).Order().ToList();
         var left = new List<Held>();
-        for (int slot = 0; slot < 8; slot++)
+        foreach (int slot in keys)
         {
             var r = Inv.Sell(hero, NoStash, slot, 1);
             hero = r.Hero;
@@ -485,12 +576,16 @@ public sealed class InventoryTests
     [Fact]
     public void A_craft_whose_outputs_do_not_fit_is_refused_and_changes_nothing()
     {
-        var hero = Fill(new HeroInventory(), Sheet(), 11);
-        hero = Inv.Pickup(hero, NoStash, Sheet(), Stack("refined", 4)).Hero;   // 36 units in slot 11: full
-        var change = R.Craft("craft_item:shovel", [R.ItemRules.Codec.ToRolled(hero.Backpack[11].Item)], Ctx(0, 20), 1);
+        var hero = FillFull(new HeroInventory(), Sheet());
+        hero = Inv.Drop(hero, NoStash, hero.Backpack.Keys.Last()).Hero;          // three cells free in one column
+        hero = Inv.Pickup(hero, NoStash, Sheet(), Stack("refined", 4)).Hero;   // 36 units in one of them
+        hero = Inv.Pickup(hero, NoStash, Sheet(), Stack("scrap", 1)).Hero;
+        hero = Inv.Pickup(hero, NoStash, Sheet(), Stack("reclaimed", 1)).Hero;   // full: no shovel fits once the refined goes
+        int refined = hero.Backpack.Single(p => p.Value.Item.BaseId == "refined").Key;
+        var change = R.Craft("craft_item:shovel", [R.ItemRules.Codec.ToRolled(hero.Backpack[refined].Item)], Ctx(0, 20), 1);
         Assert.True(change.Produced.Count >= 2);   // the item and its change
 
-        var r = Inv.Apply(hero, NoStash, Sheet(), [11], change, [.. change.Produced.Select((_, k) => 2000L + k)]);
+        var r = Inv.Apply(hero, NoStash, Sheet(), [refined], change, [.. change.Produced.Select((_, k) => 2000L + k)]);
 
         Assert.Equal(InventoryRefusals.BackpackFull, r.Refusal);
         Assert.Same(hero, r.Hero);

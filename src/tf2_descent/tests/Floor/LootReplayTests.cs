@@ -73,7 +73,7 @@ public sealed class LootReplayTests
         var floorRig = new LootRig(ledger: ledger);
         var level = new RigLevel(Depth, Seed);
         var experience = new HeroExperience(heroes.Heroes, heroes.Sheets, heroes.Engine, heroes.Engine, new Party.OneParty(), new ClientMessages(heroes.Engine),
-                                            new Checkpoints(), heroes.Log);
+                                            new Checkpoints(), heroes.Log, heroes.Engine);
         // The two heroes are one party (WO9): a kill by either pays both.
         var parties = new TF2.Descent.Server.Party.InMemoryParties(rules, new Party.PartyChanges().Hooks);
         Assert.True((await parties.Make([nameA, nameB])).Ok);

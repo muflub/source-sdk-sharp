@@ -1,8 +1,10 @@
 using SourceSharp.Abi;
 using SourceSharp.Server;
+using SourceSharp.Shared;
 
 using TF2.Server.Entities.Ctf;
 using TF2.Shared;
+using TF2.Tests.Rules;
 
 using Xunit;
 
@@ -305,5 +307,23 @@ public sealed class FuncFlagDetectionZoneTests
         rig.Registry.Touch(red.Handle, carrier);
 
         Assert.Equal(0, zone.OnPickedUpFlag.FireCount);
+    }
+
+    /// <summary>
+    /// Lane r5evt, review T1: the zone's alarm event, fired by the zone itself as the first carrier enters, decodes through
+    /// its class.
+    /// </summary>
+    [Fact]
+    public void The_alarm_event_decodes_from_the_zone()
+    {
+        var rig = new CtfRig();
+        var bus = new LoopbackEvents();
+        ((ServiceContainer)rig.Registry.Services!).AddInstance<IEngineGameEvents>(bus);
+        List<FlagCarriedInDetectionZoneArgs> heard = bus.Hear<FlagCarriedInDetectionZoneEvent, FlagCarriedInDetectionZoneArgs>(new());
+        rig.Engine.Returns("Entities.IsValid", true);
+        var zone = rig.Spawn<FuncFlagDetectionZone>(FuncFlagDetectionZone.MapClass, CtfRig.Ground, ("alarm", "1"));
+        var (a, _) = Carriers(rig, rig.Flag(TFTeam.Red), rig.Flag(TFTeam.Blue));
+        rig.Registry.Touch(zone.Handle, a);
+        Assert.Single(heard);
     }
 }

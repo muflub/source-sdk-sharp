@@ -121,12 +121,20 @@ public sealed class ClientLifecycleDriver
 
     /// <summary>
     /// A hot reload put this driver under a running level: the clients in the
-    /// slots up to <paramref name="maxClients"/> are the ones it knows.
+    /// slots up to <paramref name="maxClients"/> are the ones it knows, and
+    /// each participant hears each of them carried
+    /// (<see cref="IClientLifecycle.OnClientCarried"/>).
     /// </summary>
     public void Carried(int maxClients)
     {
         for (int i = 1; i <= maxClients; i++)
+        {
             Occupy(i);
+            if (!_occupants.ContainsKey(i))
+                continue;
+            int slot = i;
+            Each("OnClientCarried", p => p.OnClientCarried(slot));
+        }
     }
 
     /// <summary>

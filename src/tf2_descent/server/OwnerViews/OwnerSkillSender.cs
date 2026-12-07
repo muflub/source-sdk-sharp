@@ -22,9 +22,10 @@ namespace TF2.Descent.Server.OwnerViews;
 /// changes (a rank bought, a level gained, a respec: the stats are derived
 /// again each time) and at each spawn; never the same bytes twice in a row.
 /// </summary>
+[HotReload(HotReload.Rebuilt, "the skills sent again on a resync")]
 [SideService(Side.Server)]
 public sealed class OwnerSkillSender(IUserMessageSender sender, Heroes heroes, TF2DescentRules rules)
-    : IHeroStatsWatcher, IPlayerSpawnHook, IClientLifecycle, IOrderedHook
+    : IHeroStatsWatcher, IPlayerSpawnHook, IClientLifecycle, IOrderedHook, TF2.Descent.Server.Reload.IClientResync
 {
     /// <summary>In TF2 Descent's owner-views block (UI3).</summary>
     public const int Order = ModStages.First + 1120;
@@ -45,6 +46,13 @@ public sealed class OwnerSkillSender(IUserMessageSender sender, Heroes heroes, T
     public void OnClientDisconnected(int entIndex) => _sent.Remove(entIndex);
 
     public void OnSpawning(EntityHandle player, float now) { }
+
+    /// <summary>A hot reload (plan_descent_logic L35): what his spawn sends, sent again.</summary>
+    public void Resync(int playerIndex)
+    {
+        if (heroes.Of(playerIndex) is { } hero && hero.Player != EntityHandle.None)
+            OnSpawned(hero.Player, 0f);
+    }
 
     public void OnSpawned(EntityHandle player, float now)
     {

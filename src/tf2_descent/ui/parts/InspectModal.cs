@@ -121,8 +121,10 @@ public sealed class InspectModal : UiPanel
                    .Round(Radius.M).Pad(Space.S, Space.S).Key(key))
         {
             ui.Text(captionToken, Text.Caption, Tone.TextMuted).Elide();
+            // Square: the engine's view of a turning model is framed by its
+            // bounding sphere, so a stretched plate would squash it.
             if (hasSurface)
-                ui.Texture(texture, Size.Fill, Size.Du(220));
+                ui.Texture(texture, Size.Du(220), Size.Du(220)).At(UiAnchor.Centre);
             if (wearer is { Length: > 0 })
                 using (ui.Row(Space.XS, Align.Centre))
                 {

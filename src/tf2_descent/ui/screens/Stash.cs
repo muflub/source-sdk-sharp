@@ -9,16 +9,17 @@ namespace TF2.Descent.Client.Ui.Screens;
 /// The stash screen (docs/plans/descent_ui.md §2.9): the account's shared
 /// locker (D4) beside the backpack. Two <see cref="ItemGrid"/>s — one panel
 /// instance, two <c>ui.Sub</c> keys — each under a capacity caption; the
-/// stash's caption carries the highest Storage Plan rank note (D4). Cells past
-/// the rolled capacity are the 2d withdraw-only tail (the grid draws them
-/// dimmed with the lock chip), so a click moves only what may move: a backpack
-/// cell inside its capacity deposits into the first free stash well; a stash
-/// cell withdraws into the first free backpack well; both through
-/// <see cref="IDescentItemActions.Move"/>.
-/// Move's indices are the owner-screen keying: backpack cells are
-/// [0, bpSpan) and stash cells [bpSpan, bpSpan + spSpan), each span the grid's
-/// total (max(CellCount, Capacity)) — the same number of cells
-/// <see cref="ItemGrid"/> draws, so a cell's index here is its index there.
+/// stash's caption carries the highest Storage Plan rank note (D4). Each item
+/// covers its size's cells (Diablo's stash); rows past the rolled capacity are
+/// the 2d withdraw-only tail (the grid draws them dimmed, the items with the
+/// lock chip). A click on a backpack item deposits it into the stash's first
+/// fit; a click on a stash item withdraws it into the backpack's first fit;
+/// both through <see cref="IDescentItemActions.Move"/>, and the server finds
+/// the place (a full locker is its refusal, on the status line).
+/// Move's indices are the owner-screen keying: backpack keys are
+/// [0, bpSpan) and stash keys [bpSpan, ...), bpSpan the backpack grid's
+/// <see cref="IDescentItemGridSource.KeySpan"/>, so an item's key here is its
+/// key there.
 /// </summary>
 public sealed class Stash : UiScreen, IUiWindowed
 {
@@ -76,6 +77,10 @@ public sealed class Stash : UiScreen, IUiWindowed
         // backpack cell reports [0, bpSpan), a stash cell [bpSpan, …).
         _useBackpack = DepositFromBackpack;
         _useStash = WithdrawFromStash;
+        _dropSizeBackpack = (kind, key) => kind == DragStash && Find(_stash, key) is { } it ? new GridDropSize(it.Width, it.Height, true, it.Item) : default;
+        _dropSizeStash = (kind, key) => kind == DragBackpack && Find(_backpack, key) is { } it ? new GridDropSize(it.Width, it.Height, true, it.Item) : default;
+        _dropBackpack = DropOnBackpack;
+        _dropStash = DropOnStash;
         _hoverBackpack = cell => { _lastHoverSide = 0; _actions.Hover(cell); };
         _hoverStash = cell => { _lastHoverSide = 1; _actions.Hover(BpSpan + cell); };
         // The slot's button hands the interface its own grid's cell; each
@@ -96,6 +101,39 @@ public sealed class Stash : UiScreen, IUiWindowed
 
     public ItemGrid Grid { get; }
 
+    /// <summary>The drags' kinds: an item of the backpack's locker, an item of the stash's.</summary>
+    public const int DragBackpack = 1, DragStash = 2;
+
+    private readonly Func<int, int, GridDropSize> _dropSizeBackpack;
+    private readonly Func<int, int, GridDropSize> _dropSizeStash;
+    private readonly Action<int, int, int> _dropBackpack;
+    private readonly Action<int, int, int> _dropStash;
+
+    /// <summary>The item keyed <paramref name="key"/> in a locker; null for none.</summary>
+    private static DescentGridItem? Find(IDescentItemGridSource source, int key)
+    {
+        for (int i = 0; i < source.ItemCount; i++)
+            if (source.Item(i).Key == key)
+                return source.Item(i);
+        return null;
+    }
+
+    /// <summary>A drag dropped on the backpack's locker: a backpack item moved there, a stash item withdrawn (the server puts it at the first fit).</summary>
+    public void DropOnBackpack(int kind, int key, int cell)
+    {
+        if (kind == DragBackpack && key != cell)
+            _actions.Move(key, cell);
+        else if (kind == DragStash)
+            WithdrawFromStash(key);
+    }
+
+    /// <summary>A drag dropped on the stash's locker: a backpack item deposited (the server puts it at the first fit; the stash has no moves of its own).</summary>
+    public void DropOnStash(int kind, int key, int cell)
+    {
+        if (kind == DragBackpack)
+            DepositFromBackpack(key);
+    }
+
     public override string Name => "stash";
 
     /// <summary>Closed on the client (Esc, its x): the server ends the window's session (the whole run's F27).</summary>
@@ -107,25 +145,22 @@ public sealed class Stash : UiScreen, IUiWindowed
 
     public string WindowId => "stash";
 
-    /// <summary>The grid's columns; the cell is <see cref="ItemSlot.SizeDu"/> wide.</summary>
-    public const int Columns = 8;
-
-    /// <summary>The grid's width: the cells with the grid's hairline gaps.</summary>
-    public const float GridDu = Columns * ItemSlot.SizeDu + (Columns - 1) * (float)Space.XS;
+    /// <summary>A locker's cell side: two ten-column grids and their panels side by side in the default window.</summary>
+    public const float CellDu = 44;
 
     /// <summary>Below this window width (du) the two lockers stack instead of standing side by side.</summary>
     public const float StackBelowDu = 980;
 
     /// <summary>
     /// Wide by default (1120 x 560 du, clamped to the screen): the side-by-side
-    /// pair is two 412 du grids plus their panels. The minimum keeps one grid
+    /// pair is two grids of 44 du cells plus their panels. The minimum keeps one grid
     /// and its panel honest; below 980 du the pair stacks and the default
     /// height grows to keep both grids (captions included) inside the body.
     /// </summary>
     public static UiWindowSpec Spec(float screenW, float screenH)
     {
         float w = MathF.Min(1120f, MathF.Round(screenW * 0.92f));
-        float h = MathF.Min(w < StackBelowDu ? 780f : 560f, MathF.Round(screenH * 0.92f));
+        float h = MathF.Min(w < StackBelowDu ? 780f : 720f, MathF.Round(screenH * 0.92f));
         return new UiWindowSpec(w, h, 560, 430, screenW, screenH, StackBelowDu);
     }
 
@@ -146,7 +181,7 @@ public sealed class Stash : UiScreen, IUiWindowed
             }
             else
             {
-                using (ui.Row(Space.L, Align.Start))
+                using (ui.Row(Space.L, Align.Start).Height(Size.Fill))
                 {
                     Side(ref ui, "#Descent_Stash_Backpack", _backpack, _useBackpack, _hoverBackpack, 0);
                     Side(ref ui, "#Descent_Stash_Stash", _stash, _useStash, _hoverStash, 1, _stash.StoragePlanRankShown);
@@ -161,10 +196,14 @@ public sealed class Stash : UiScreen, IUiWindowed
             if (!ui.Narrow && _status is { } st)
                 ui.Sub("status", _statusLine, new TownStatusProps(st.StatusToken, st.StatusData, st.StatusError));
 
-            if (_hover is { Hovering: true } && _tooltip is not null)
+            if (!ui.Dragging && _hover is { Hovering: true } && _tooltip is not null)   // none while a drag is in flight
             {
-                using (ui.Overlay("tip").AnchorTo(_lastHoverSide == 0 ? _bpAnchor : _spAnchor,
-                           UiAnchor.BottomRight, UiAnchor.TopRight).Inset(Space.None, Space.XS))
+                // At the pointer (the user's ruling of 2026-12-06); with none, hung from
+                // the item under it when one is, else from the side last hovered.
+                var (target, at, self) = Grid.TryHovered(ref ui, out var item)
+                    ? (item, UiAnchor.BottomRight, UiAnchor.TopLeft)
+                    : (_lastHoverSide == 0 ? _bpAnchor : _spAnchor, UiAnchor.BottomRight, UiAnchor.TopRight);
+                using (ui.Overlay("tip").AnchorToPointer(target, at, self).Inset(Space.None, Space.XS))
                     ui.Sub("itemtip", _tooltip);
             }
 
@@ -186,9 +225,10 @@ public sealed class Stash : UiScreen, IUiWindowed
                       Action<int> onUse, Action<int> onHover, int which, int planRank = -1)
     {
         var sideInspect = which == 0 ? _inspectBackpack : _inspectStash;
-        using (ui.Panel(Space.M, Space.S))
+        float gridDu = ItemGrid.WidthOf(source.Columns, CellDu);
+        using (ui.Panel(Space.M, Space.S).Height(ui.Narrow ? Size.Auto : Size.Fill))
         {
-            using (ui.Row(Space.S).Width(Size.Du(GridDu)))
+            using (ui.Row(Space.S).Width(Size.Du(gridDu)))
             {
                 ui.Text(nameToken, Text.Caption).Width(Size.Fill).Elide();
                 if (planRank >= 0)
@@ -196,18 +236,27 @@ public sealed class Stash : UiScreen, IUiWindowed
                     ui.Text("#Descent_Stash_PlanRank", Text.Caption, Tone.TextMuted);
                     ui.Number(planRank, Text.Caption, Tone.TextMuted);
                 }
-                ui.Text($"{source.CellCount} / {source.Capacity}", Text.Number,
-                        source.CellCount > source.Capacity ? Tone.Warning : Tone.TextMuted);
+                ui.Text($"{source.UsedCells} / {source.Capacity}", Text.Number,
+                        source.Overflow ? Tone.Warning : Tone.TextMuted);
             }
-            if (source.CellCount == 0 && !source.Overflow)
+            if (source.ItemCount == 0)
                 ui.EmptyState(UiShape.Lock, which == 0 ? "#Descent_Stash_BackpackEmpty" : "#Descent_Stash_Empty",
                               which == 0 ? "#Descent_Stash_BackpackEmptyBody" : "#Descent_Stash_EmptyBody")
-                    .Width(Size.Du(GridDu));
+                    .Width(Size.Du(gridDu));
             else
             {
-                // The grid box is this side's tooltip anchor.
-                var gridBox = ui.Sub(which, Grid,
-                    new ItemGridProps(source, Columns, onHover, onUse, sideInspect));
+                // The grid box is this side's tooltip anchor. A grid taller than the
+                // window (the stash's 12 rows and up) scrolls inside its panel;
+                // stacked narrow, each side shows six rows at a time.
+                UiBox gridBox;
+                using (ui.Scroll(which == 0 ? "bp-scroll" : "sp-scroll", Space.None)
+                         .Width(Size.Du(gridDu + (float)Space.M))
+                         .Height(ui.Narrow ? Size.Du(6 * (CellDu + ItemGrid.GapDu)) : Size.Fill))
+                    gridBox = ui.Sub(which, Grid, new ItemGridProps(source, onHover, onUse, sideInspect, CellDu: CellDu,
+                                                                    DragKind: which == 0 ? DragBackpack : DragStash,
+                                                                    DropSize: which == 0 ? _dropSizeBackpack : _dropSizeStash,
+                                                                    OnDrop: which == 0 ? _dropBackpack : _dropStash,
+                                                                    MoveByDrag: which == 0));
                 if (which == 0) _bpAnchor = gridBox; else _spAnchor = gridBox;
             }
         }
@@ -215,37 +264,21 @@ public sealed class Stash : UiScreen, IUiWindowed
 
     // ---- the moves (owner-screen keying; see the type's doc) -----------------
 
-    /// <summary>A click on a backpack cell: deposit into the first free stash well.</summary>
-    private void DepositFromBackpack(int cell)
+    /// <summary>A click on a backpack item: deposit it (the server puts it at the stash's first fit).</summary>
+    private void DepositFromBackpack(int key)
     {
-        // Past the rolled capacity the item may only leave towards the game (2d),
-        // never into the locker; the grid already dims those cells.
-        if (cell >= _backpack.Capacity || _backpack.Cell(cell) is null)
+        if (_backpack.Cell(key) is null)
             return;
-        int at = FirstFree(_stash, _stash.Capacity);
-        if (at < 0)
-            return;                                   // the locker is full: the item stays put
-        _actions.Move(cell, BpSpan + at);
+        _actions.Move(key, BpSpan);
     }
 
-    /// <summary>A click on a stash cell: withdraw into the first free backpack well.</summary>
-    private void WithdrawFromStash(int cell)
+    /// <summary>A click on a stash item: withdraw it (the server puts it at the backpack's first fit).</summary>
+    private void WithdrawFromStash(int key)
     {
-        if (_stash.Cell(cell) is null)
+        if (_stash.Cell(key) is null)
             return;
-        int at = FirstFree(_backpack, _backpack.Capacity);
-        if (at < 0)
-            return;                                   // no room in the backpack
-        _actions.Move(BpSpan + cell, at);
+        _actions.Move(BpSpan + key, 0);
     }
 
-    private int BpSpan => Math.Max(_backpack.CellCount, _backpack.Capacity);
-
-    private static int FirstFree(IDescentItemGridSource g, int limit)
-    {
-        for (int i = 0; i < limit; i++)
-            if (g.Cell(i) is null)
-                return i;
-        return -1;
-    }
+    private int BpSpan => _backpack.KeySpan;
 }

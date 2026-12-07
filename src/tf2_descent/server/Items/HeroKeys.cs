@@ -17,6 +17,16 @@ public sealed class HeroKeys(HostService host, PlayerService players, IConnected
     {
         if (host.Mode == HostingMode.Hosted)
             return players.ByEntity(entIndex)?.SteamId;
+        return Unhosted(clients, entIndex);
+    }
+
+    /// <summary>
+    /// The unhosted key of the client slot <paramref name="entIndex"/>: the engine's SteamID64, or
+    /// <c>slot&lt;n&gt;</c> with none; null for an empty slot. The unhosted save is named by it
+    /// (<see cref="Save.HeroSaveFiles"/>), for the sheets and the ledger alike.
+    /// </summary>
+    public static string? Unhosted(IConnectedClients clients, int entIndex)
+    {
         if (clients.UserId(entIndex) < 0)
             return null;
         ulong steam = clients.SteamId64(entIndex);

@@ -74,6 +74,7 @@ public interface ILootOnFloor
 /// level ends: a seat never outlives its level (client state outlives a
 /// level otherwise).
 /// </summary>
+[HotReload(HotReload.Rebuilt, "the server sends each seat the hero holds again when the reloaded client asks", By = typeof(TF2.Descent.Client.Reload.ResyncOnReload))]
 [SideService(Side.Client)]
 public sealed class LootOnFloor : ILootOnFloor, ILootSeatHook, IClientLevelHook, IOrderedHook
 {

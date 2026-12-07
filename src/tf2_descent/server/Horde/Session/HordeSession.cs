@@ -11,6 +11,7 @@ using TF2.Descent.Ai.Roster;
 using TF2.Descent.Ai.Senses;
 using TF2.Descent.Server.Horde.Motion;
 using TF2.Descent.Server.Horde.Senses;
+using TF2.Descent.Shared;
 
 namespace TF2.Descent.Server.Horde.Session;
 
@@ -38,6 +39,7 @@ namespace TF2.Descent.Server.Horde.Session;
 /// <c>Arrived</c> for its brain the next tick.
 /// </para>
 /// </summary>
+[HotReload(HotReload.Rebuilt, "the brains begin again and take each embodied robot up with its carried memory", By = typeof(TF2.Descent.Server.Horde.HordeService))]
 [SideService(Side.Server, As = [typeof(IHordeBrainHost), typeof(IHordeActors), typeof(IRobotTaunts)])]
 public sealed class HordeSession(IRobotMotion motion, IRobotActionSink actions, ISightWorld sightWorld, IHordeHeroes heroes,
                                  IHordeRules rules, IHordeClock clock, IHeroLandings landings, HordeWorkers workers,
@@ -296,6 +298,8 @@ public sealed class HordeSession(IRobotMotion motion, IRobotActionSink actions, 
                 $"[TF2Descent/Horde] STALLED FOLLOWER: robot {row} ({roster.Template(row)}, {roster.State(row)}) body {b} follows a path, not blocked, and has not moved for {(now - since) / clock.TicksPerSecond:0.0} s at ({at.X:0},{at.Y:0},{at.Z:0}); motion order {order}; tf2_descent_horde_path {row} and tf2_descent_horde_motion {row} say more\n"));
         }
     }
+
+    public ReadOnlySpan<HeroPose> HeroPoses => _poses.AsSpan(0, _brains is null ? 0 : _gathered);
 
     public ReadOnlySpan<SoundEvent> TakeFarSounds()
     {

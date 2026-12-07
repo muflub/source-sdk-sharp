@@ -4,10 +4,12 @@ using SourceSharp.Abi;
 using SourceSharp.Host.Contracts;
 using TF2.Descent.Rules;
 using TF2.Descent.Rules.Items;
+using TF2.Descent.Shared;
 
 namespace TF2.Descent.Server.Items;
 
 /// <summary>What the item commands print: a hero's inventory with each item's view, and an operation's answer.</summary>
+[HotReload(HotReload.Transient, "a constant table or a cache filled again on first ask")]
 [SideService(Side.Server)]
 public sealed class ItemReport(IGameRules rules)
 {
@@ -95,21 +97,24 @@ public sealed class InventoryCommand(IItemLedger ledger, HeroKeys keys, ItemRepo
     }
 }
 
-/// <summary><c>tf2_descent_drop &lt;slot&gt; &lt;backpack index&gt;</c>: drops a backpack item on the floor through the item ledger (dev).</summary>
+/// <summary>
+/// <c>tf2_descent_drop &lt;slot&gt; &lt;backpack index&gt;</c>: drops a backpack item through the
+/// item ledger onto the floor at the hero's feet, a floor drop he can take back (dev; the
+/// inventory's Drop, <see cref="Loot.IBackpackDrops"/>).
+/// </summary>
 [ConCommand("tf2_descent_drop",
-            Help = "tf2_descent_drop <player slot> <backpack index>: drop a backpack item onto the floor through the item ledger.",
+            Help = "tf2_descent_drop <player slot> <backpack index>: drop a backpack item onto the floor at the hero's feet through the item ledger.",
             Flags = ConVarFlags.Cheat)]
-public sealed class DropItemCommand(IItemLedger ledger, HeroKeys keys, ItemReport report, ILog log)
+public sealed class DropItemCommand(Loot.IBackpackDrops drops, Loot.ILootParty party, HeroKeys keys, ItemReport report, ILog log)
 {
     public void Execute([ArgRange(1, int.MaxValue)] int slot, [ArgRange(0, int.MaxValue)] int index)
     {
-        if (keys.Of(slot) is not { } hero)
+        if (keys.Of(slot) is not { } hero || party.Origin(slot) is not { } at)
         {
-            log.Warning($"[TF2Descent/Items] tf2_descent_drop: no hero in slot {slot}\n");
+            log.Warning($"[TF2Descent/Items] tf2_descent_drop: no living hero in slot {slot}\n");
             return;
         }
-        // The floor's entities are WO2's: until then a dev drop lies at the origin.
-        _ = Report(hero, index, ledger.Drop(hero, index, Vector.Zero));
+        _ = Report(hero, index, drops.Drop(hero, slot, index, at));
     }
 
     private async Task Report(string hero, int index, Task<LedgerResult> drop)

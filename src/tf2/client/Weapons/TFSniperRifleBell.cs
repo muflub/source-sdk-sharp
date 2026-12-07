@@ -6,6 +6,7 @@
 //=============================================================================//
 
 using SourceSharp.Abi;
+using SourceSharp.Client.Sounds;
 using SourceSharp.Client;
 using SourceSharp.Client.Standalone;
 using SourceSharp.Client.WeaponEffects;
@@ -35,7 +36,7 @@ namespace TF2.Client.Weapons;
 // (ClientModule's ResolveAll picks the side services up by their concrete
 // registration), and TFMedigunBeam holds the contract's one claim.
 [SideService(Side.Client)]
-public sealed class TFSniperRifleBell(TFSniperFullChargeBellConVar bell, IEngineSound engineSound,
+public sealed class TFSniperRifleBell(TFSniperFullChargeBellConVar bell, IClientEntitySounds sounds,
                                       IClientStandalones standalones, IEngineHud screen)
     : IWeaponDrawEffect
 {
@@ -67,7 +68,7 @@ public sealed class TFSniperRifleBell(TFSniperFullChargeBellConVar bell, IEngine
         // stays muted for the charge either way.
         _rung.Add(context.Weapon.Handle);
         if (bell.Value && standalones.GetByIndex(context.Owner) is { } player)
-            engineSound.EntityEmitSound(player.Handle, BellSound);
+            sounds.EmitFrom(player.Handle, BellSound);
     }
 
     public void ViewModelDrawn(in WeaponDrawContext context) { }

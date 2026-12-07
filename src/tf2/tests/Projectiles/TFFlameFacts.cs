@@ -161,10 +161,10 @@ internal sealed class FlameRig
                                        new ProjectileRig.FixedClasses(), Log,
                                        Engine, Owners, new TF2.Shared.Econ.AttributeHooks(),
                                        new ProjectileRig.Resupply(), Engine, Engine, new ProjectileRig.DirectoryView(),
-                                       Carriers, DeclaredConVars.Fresh<TF2.Server.TFPreroundPushFromDamageEnableConVar>(), new TF2.Tests.Rules.ListHooks<TF2.Server.Projectiles.ITFSelfBlastHook>());
+                                       Carriers, DeclaredConVars.Fresh<TF2.Server.TFPreroundPushFromDamageEnableConVar>(), new TF2.Tests.Rules.ListHooks<TF2.Server.Projectiles.ITFSelfBlastHook>(), new TF2.Tests.Rules.ListHooks<TF2.Server.Projectiles.ITFBlastHook>());
         Rocket = new TFRocket(Engine, Motion, blast, Owners, Engine, new TF2.Shared.Econ.AttributeHooks(),
                               new TFPlayerCarriers(), new RecordingEffectDispatch(), Engine,
-                              new ProjectileRig.RocketConditions());
+                              new ProjectileRig.RocketConditions(), new TF2.Tests.TempEnts.TFTempEntsSpy());
         Rocket.BindAreas(TestServices.Areas(Engine));
         Rocket.Handle = RocketHandle;
         // The trail writes need bound storage, as the registry gives.
@@ -173,7 +173,7 @@ internal sealed class FlameRig
 
         Pipebomb = new TFPipebomb(Engine, blast, Engine, Directory, Owners,
                                   new TF2.Shared.Econ.AttributeHooks(), Engine, Skins, Engine, Engine,
-                                  Engine, Scopes, HitGroups, Carriers, new ProjectileRig.FlareConditions());
+                                  Engine, Scopes, HitGroups, Carriers, new ProjectileRig.FlareConditions(), new TF2.Tests.TempEnts.TFTempEntsSpy());
         Pipebomb.BindAreas(TestServices.Areas(Engine));
         Pipebomb.Handle = PipebombHandle;
         Pipebomb.NetStates = NetStateBinding.AttachLocal(Pipebomb, Pipebomb.Handle,
@@ -186,7 +186,7 @@ internal sealed class FlameRig
         StickyVars.ForceToMove.Hold("0");
         StickyVars.ForceSleepTime.Hold("0");
         Stickybomb = new TFStickybomb(Engine, blast, Engine, StickyVars, Engine, Engine, Directory, Engine,
-                                      new PostSimulationQueue());
+                                      new PostSimulationQueue(), new TF2.Tests.TempEnts.TFTempEntsSpy(), Owners);
         Stickybomb.BindAreas(TestServices.Areas(Engine));
         Stickybomb.Handle = StickyHandle;
         Stickybomb.RegisteredKind = ScriptedEntityKind.Prop; // TakesDamage, as the registration says

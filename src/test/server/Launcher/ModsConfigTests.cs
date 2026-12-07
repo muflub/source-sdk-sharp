@@ -463,6 +463,35 @@ public class ModsConfigTests
     }
 
     [Fact]
+    public void Every_shipped_mod_is_reload_safe()
+    {
+        // tools/hot-reload refuses a managed reload of a mod that says it is
+        // not (docs/todo.md); tf2 flipped when tools/tf2-gate's hotreload step
+        // held, tf2_descent when a live hero's check did (both 2026-12-06).
+        var config = ModsConfig.Load(RepoLayout.Repo("game", "mods.yaml"));
+        Assert.True(config.Select("tf2").ReloadSafe);
+        Assert.True(config.Select("tf2_descent").ReloadSafe);
+        Assert.True(config.Select("test").ReloadSafe);
+    }
+
+    [Fact]
+    public void Reload_safe_replaces_the_defaults_and_is_true_when_nothing_says()
+    {
+        var config = ModsConfig.Parse("""
+            defaults:
+              game_dir: mods/{id}
+              reload_safe: false
+            mods:
+              a: {}
+              b:
+                reload_safe: true
+            """, Path);
+        Assert.False(config.Select("a").ReloadSafe);
+        Assert.True(config.Select("b").ReloadSafe);
+        Assert.True(ModsConfig.Parse(Minimal, Path).Select("test").ReloadSafe);
+    }
+
+    [Fact]
     public void An_encryption_key_replaces_the_defaults_as_the_other_scalars_do()
     {
         var config = ModsConfig.Parse("""

@@ -105,6 +105,11 @@ public sealed class TFServerWeaponOwners(TFPlayerCarriers carriers, TFRoundWinne
         => directory.Get(players.GetHandle(playerIndex)) is SsPlayer player
            && player.State.WaterLevel == GameMovement.WlEyes;
 
+    /// <summary>The movement state's water level over none: the feet in water.</summary>
+    public bool InWater(int playerIndex)
+        => directory.Get(players.GetHandle(playerIndex)) is SsPlayer player
+           && player.State.WaterLevel > GameMovement.WlNotInWater;
+
     public bool DuckingOf(int playerIndex)
         => directory.Get(players.GetHandle(playerIndex)) is SsPlayer p
            && (p.State.Flags & GameMovement.FlDucking) != 0;

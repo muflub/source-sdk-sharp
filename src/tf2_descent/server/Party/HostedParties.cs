@@ -2,6 +2,7 @@ using SourceSharp.Abi;
 using SourceSharp.Host.Sdk;
 
 using TF2.Descent.Rules;
+using TF2.Descent.Shared;
 
 namespace TF2.Descent.Server.Party;
 
@@ -18,6 +19,7 @@ namespace TF2.Descent.Server.Party;
 /// (each member may leave). Creating, inviting, accepting, leaving and kicking are the host's.
 /// The dev make is made of those calls.</para>
 /// </summary>
+[HotReload(HotReload.Transient, "hosted only: the hosting link starts again with the reloaded build, and a hosted reload is out of scope (L35)")]
 [SideService(Side.Server)]
 public sealed class HostedParties(IHostParties host, IHostedPartyNames names, TF2DescentRules rules, IHooks<IPartyHook> hooks, ILog log)
     : IParties

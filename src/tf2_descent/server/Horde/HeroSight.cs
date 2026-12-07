@@ -121,6 +121,17 @@ public sealed class HeroSight : IHeroSight
         return seen;
     }
 
+    public bool LooksAt(AiVector point)
+    {
+        if (_seen.TryGetValue(point, out bool known))
+            return known;
+
+        bool seen = Look(point, out bool final);
+        if (final)
+            _seen[point] = seen;
+        return seen && final;
+    }
+
     public bool CanSeeInto(int room)
     {
         if ((uint)room >= (uint)_roomKnown.Length)

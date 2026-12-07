@@ -133,7 +133,7 @@ public:
 
 	// Gets at the various data associated with a MDL
 	virtual void unused_GetStudioHdr() = 0;
-	virtual void unused_GetHardwareData() = 0;
+	virtual studiohwdata_t* GetHardwareData(MDLHandle_t handle) = 0;
 	virtual vcollide_t* GetVCollide(MDLHandle_t handle) = 0;
 	virtual unsigned char* GetAnimBlock(MDLHandle_t handle, int nBlock) = 0;
 	virtual void unused_GetVirtualModel() = 0;

@@ -1,0 +1,58 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="2560" height="1080" viewBox="0 0 2560 1080" data-scale="1">
+<clipPath id="c0"><rect x="1100" y="48" width="984" height="984"/></clipPath><g clip-path="url(#c0)" data-e="4">
+<rect x="1223" y="294" width="738" height="492" fill="#606a7a" fill-opacity="0.44" data-e="5"/>
+<rect x="1223.5" y="294.5" width="737" height="491" fill="none" stroke="#969eaa" stroke-opacity="0.75" stroke-width="1" data-e="5"/>
+<rect x="1223" y="494" width="628" height="92" fill="#606a7a" fill-opacity="0.44" data-e="6"/>
+<rect x="1223.5" y="494.5" width="627" height="91" fill="none" stroke="#969eaa" stroke-opacity="0.75" stroke-width="1" data-e="6"/>
+<rect x="1346" y="379" width="108" height="92" fill="#606a7a" fill-opacity="0.44" data-e="7"/>
+<rect x="1346.5" y="379.5" width="107" height="91" fill="none" stroke="#969eaa" stroke-opacity="0.75" stroke-width="1" data-e="7"/>
+<rect x="1502" y="379" width="108" height="92" fill="#606a7a" fill-opacity="0.44" data-e="8"/>
+<rect x="1502.5" y="379.5" width="107" height="91" fill="none" stroke="#969eaa" stroke-opacity="0.75" stroke-width="1" data-e="8"/>
+<rect x="1659" y="379" width="107" height="92" fill="#606a7a" fill-opacity="0.44" data-e="9"/>
+<rect x="1659.5" y="379.5" width="106" height="91" fill="none" stroke="#969eaa" stroke-opacity="0.75" stroke-width="1" data-e="9"/>
+<rect x="1346" y="609" width="108" height="92" fill="#606a7a" fill-opacity="0.44" data-e="10"/>
+<rect x="1346.5" y="609.5" width="107" height="91" fill="none" stroke="#969eaa" stroke-opacity="0.75" stroke-width="1" data-e="10"/>
+<rect x="1502" y="609" width="108" height="92" fill="#606a7a" fill-opacity="0.44" data-e="11"/>
+<rect x="1502.5" y="609.5" width="107" height="91" fill="none" stroke="#969eaa" stroke-opacity="0.75" stroke-width="1" data-e="11"/>
+<rect x="1659" y="609" width="107" height="92" fill="#606a7a" fill-opacity="0.44" data-e="12"/>
+<rect x="1659.5" y="609.5" width="106" height="91" fill="none" stroke="#969eaa" stroke-opacity="0.75" stroke-width="1" data-e="12"/>
+<rect x="1851" y="478" width="110" height="124" fill="#606a7a" fill-opacity="0.44" data-e="13"/>
+<rect x="1851.5" y="478.5" width="109" height="123" fill="none" stroke="#969eaa" stroke-opacity="0.75" stroke-width="1" data-e="13"/>
+<polygon points="1312.3,540.3 1314.5,538.1 1317.7,541.3 1317.7,545.8" fill="#ffb52e" fill-opacity="0.75" data-e="15"/>
+<polygon points="1317.7,545.8 1315.5,543.5 1323.5,534.6 1325.7,536.8" fill="#ffb52e" fill-opacity="0.75" data-e="15"/>
+<polygon points="1397.1,479.8 1398.4,475.6 1400,474 1401.6,475.6 1402.9,479.8" fill="#f2eee6" fill-opacity="0.75" data-e="17"/>
+<rect x="1397" y="480" width="6" height="8" fill="#f2eee6" fill-opacity="0.75" data-e="17"/>
+<rect x="1396" y="489" width="8" height="1" fill="#f2eee6" fill-opacity="0.75" data-e="17"/>
+<rect x="1547" y="480" width="10" height="4" fill="#000000" fill-opacity="0.41" data-e="19"/>
+<rect x="1555" y="480" width="10" height="4" fill="#000000" fill-opacity="0.41" data-e="19"/>
+<rect x="1554" y="473" width="4" height="10" fill="#000000" fill-opacity="0.41" data-e="19"/>
+<rect x="1554" y="481" width="4" height="10" fill="#000000" fill-opacity="0.41" data-e="19"/>
+<rect x="1548" y="481" width="8" height="2" fill="#f2eee6" fill-opacity="0.75" data-e="19"/>
+<rect x="1556" y="481" width="8" height="2" fill="#f2eee6" fill-opacity="0.75" data-e="19"/>
+<rect x="1555" y="474" width="2" height="8" fill="#f2eee6" fill-opacity="0.75" data-e="19"/>
+<rect x="1555" y="482" width="2" height="8" fill="#f2eee6" fill-opacity="0.75" data-e="19"/>
+<path transform="translate(1704 474) scale(0.67 0.67)" fill-rule="evenodd" fill="#f2eee6" fill-opacity="0.75" d="M2 8 H22 V21 H2 Z M8 3 H16 V8 H14 V5 H10 V8 H8 Z M11 10 H13 V13 H16 V15 H13 V18 H11 V15 H8 V13 H11 Z" data-icon="item_healthkit" data-rect="1704 474 16 16" data-e="21"/>
+<path transform="translate(1394 590) scale(0.65 0.67)" fill-rule="evenodd" fill="#f2eee6" fill-opacity="0.75" d="M4 3 H16 L17 5 V19 L16 21 H4 L3 19 V5 Z M3 8 H17 V10 H3 Z M3 14 H17 V16 H3 Z" data-icon="physics" data-rect="1394 590 13 16" data-e="23"/>
+<rect x="1559" y="592" width="3" height="3" fill="#f2eee6" fill-opacity="0.75" data-e="25"/>
+<rect x="1554" y="596" width="3" height="3" fill="#f2eee6" fill-opacity="0.75" data-e="25"/>
+<rect x="1559" y="596" width="3" height="3" fill="#f2eee6" fill-opacity="0.75" data-e="25"/>
+<rect x="1550" y="601" width="3" height="3" fill="#f2eee6" fill-opacity="0.75" data-e="25"/>
+<rect x="1554" y="601" width="3" height="3" fill="#f2eee6" fill-opacity="0.75" data-e="25"/>
+<rect x="1559" y="601" width="3" height="3" fill="#f2eee6" fill-opacity="0.75" data-e="25"/>
+<path transform="translate(1662 590) scale(0.67 0.67)" fill-rule="evenodd" fill="#f2eee6" fill-opacity="0.75" d="M5 5 H19 V22 H5 Z M9 2 H15 V5 H9 Z M13 8 L9 14 H12 L11 20 L15 12 H12 Z" data-icon="item_battery" data-rect="1662 590 16 16" data-e="27"/>
+<path transform="translate(1703 594) scale(0.34 0.33)" fill-rule="evenodd" fill="#f2eee6" fill-opacity="0.75" d="M2 7 L7 9 H44 C52 9 55 15 50 21 L47 19 C50 15 48 12 44 12 H7 L2 10 Z" data-icon="crowbar" data-rect="1703 594 19 8" data-e="29"/>
+<polygon points="1758.8,590.3 1762.7,594.2 1761.1,595.8 1757.2,591.9" fill="#f2eee6" fill-opacity="0.75" data-e="31"/>
+<polygon points="1756.3,592.9 1760.1,596.7 1752.4,604.4 1748.6,600.6" fill="#f2eee6" fill-opacity="0.75" data-e="31"/>
+<polygon points="1748,601.2 1751.8,605 1747,606" fill="#f2eee6" fill-opacity="0.75" data-e="31"/>
+<polygon points="1898,536.2 1900.5,536.2 1905,541.3 1905,544.5" fill="#ffb52e" fill-opacity="0.75" data-e="33"/>
+<polygon points="1905,541.3 1909.5,536.2 1912,536.2 1905,544.5" fill="#ffb52e" fill-opacity="0.75" data-e="33"/>
+<rect x="1272" y="532" width="3" height="3" fill="#ffb52e" fill-opacity="0.75" data-e="35"/>
+<rect x="1272" y="534" width="9" height="3" fill="#ffb52e" fill-opacity="0.75" data-e="37"/>
+<rect x="1272" y="536" width="15" height="3" fill="#ffb52e" fill-opacity="0.75" data-e="39"/>
+<rect x="1272" y="538" width="21" height="3" fill="#ffb52e" fill-opacity="0.75" data-e="41"/>
+<rect x="1272" y="540" width="21" height="3" fill="#ffb52e" fill-opacity="0.75" data-e="43"/>
+<rect x="1272" y="542" width="15" height="3" fill="#ffb52e" fill-opacity="0.75" data-e="45"/>
+<rect x="1272" y="544" width="9" height="3" fill="#ffb52e" fill-opacity="0.75" data-e="47"/>
+<rect x="1272" y="546" width="3" height="3" fill="#ffb52e" fill-opacity="0.75" data-e="49"/>
+</g>
+</svg>

@@ -1810,9 +1810,12 @@ void CShellClientDLL::ReloadFilesInList(IFileList* pFilesToReload)
 	m_Engines.m_pSoundEmitter->ReloadSoundEntriesInList(pFilesToReload);
 }
 
+// An Escape press, before the engine toggles its GameUI: managed decides
+// whether a screen of its own takes it (true keeps the GameUI as it is).
 bool CShellClientDLL::HandleUiToggle()
 {
-	return false;
+	IManagedUiClient* pUi = m_Managed.m_Areas.m_pUiClient;
+	return pUi && pUi->UiToggle() != 0;
 }
 
 bool CShellClientDLL::ShouldAllowConsole()

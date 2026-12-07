@@ -233,6 +233,11 @@ public sealed class ServerModule : ISideModule, IServerModule, IConVarHost, IHie
             locator => new Hooks<IPlayerMarkerHook>(locator, locator.Require<ILog>()));
         _services.AddFactory<IHooks<IAdminHook>>(
             locator => new Hooks<IAdminHook>(locator, locator.Require<ILog>()));
+        // The teamplay events' listeners (lane r5evt): TeamplayEventLink calls them as each event is dispatched. The
+        // link is built on first ask, which the lifecycle driver makes once the game events are registered (Initialize).
+        _services.AddFactory<IHooks<ITeamplayEventHook>>(
+            locator => new Hooks<ITeamplayEventHook>(locator, locator.Require<ILog>()));
+        _services.Add<TeamplayEventLink>();
 
         // This side's movement runner, over this module's engine
         // (plan_abi_hotreload D8): the player-command binding runs the
@@ -2340,7 +2345,9 @@ public sealed class ServerModule : ISideModule, IServerModule, IConVarHost, IHie
             log,
             locator.Require<IHooks<IPlayerComponentSource>>(),
             locator.Require<IEnginePlayers>(),
-            locator.Require<IGameClock>()));
+            locator.Require<IGameClock>(),
+            locator.Require<IEngineHost>(),
+            locator.Require<IEngineEntities>()));
         _lifecycle = new LifecycleDriver(Log, _services);
         _frames = new FrameDriver(Log, _services);
 
@@ -3335,6 +3342,10 @@ public sealed class ServerModule : ISideModule, IServerModule, IConVarHost, IHie
         reload.Put(LivenessMirror.ReloadSection, _liveness.Save(), 1);
         reload.Put(LevelReloadSection, System.Text.Encoding.UTF8.GetBytes(_currentMap), 1);
 
+        // The commands a packet queued that this frame has not run yet: a
+        // fresh queue lost them and the client's tick base ran ahead.
+        reload.Put(CommandsReloadSection, _playerCommands.SaveForReload(), 1);
+
         int rows = _entities.SaveForReload(reload);
 
         // AND THE STATE THAT IS NOT AN ENTITY'S -- the third tier. Every
@@ -3391,6 +3402,10 @@ public sealed class ServerModule : ISideModule, IServerModule, IConVarHost, IHie
             Log.Warning("[SourceSharp/Server] the carried liveness mirror was refused; every " +
                         "handle from before the reload crosses to the slot until it dies\n");
 
+        if (reload.Take(CommandsReloadSection) is { } commands && _playerCommands.RestoreAfterReload(commands) < 0)
+            Log.Warning("[SourceSharp/Server] the carried player command queues were refused; the " +
+                        "commands in flight at the reload are dropped\n");
+
         // THE ENTITIES FIRST, AND THE ORDER IS THE POINT. A participant's record
         // names entities by handle, and a handle is only worth re-checking once
         // the managed instance behind it is standing again -- ISaveReader.
@@ -3417,6 +3432,9 @@ public sealed class ServerModule : ISideModule, IServerModule, IConVarHost, IHie
 
     /// <summary>The section that carries which level is running across a hot reload.</summary>
     internal const string LevelReloadSection = "server.level";
+
+    /// <summary>The section that carries the player command queues across a hot reload.</summary>
+    internal const string CommandsReloadSection = "server.commands";
 
     /// <summary>This composition's view of the running level.</summary>
     internal ILevelInfo RunningLevel => _levelInfo;
@@ -4679,6 +4697,8 @@ public sealed class ServerModule : ISideModule, IServerModule, IConVarHost, IHie
     public void GetDuckRelease(int playerIndex, float curTime, bool inAir) => _movementRules.Rules.DuckRelease(playerIndex, curTime, inAir);
 
     public float GetChargeYawCap(int playerIndex, float yaw, float frametime, float tickInterval) => _movementRules.Rules.ChargeYawCap(playerIndex, yaw, frametime, tickInterval);
+
+    public WaterCheckRules? GetWaterCheck(int playerIndex) => _movementRules.Rules.WaterCheck(playerIndex);
 
     public Vector GetParachuteFallCap(int playerIndex, Vector velocity) => _movementRules.Rules.ParachuteFallCap(playerIndex, velocity);
 

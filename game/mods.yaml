@@ -76,6 +76,11 @@ mods:
     # print-name lookups and the server's precache reach the GAME paths; the
     # TF side reaches the same content through TFEncryption.Key).
     encryption_key: E2NcUkG2
+    # A managed reload carries TF2's player and weapons (the viewmodel stuck
+    # mid-deploy and switching dead were the user's, 2026-12-06): held by
+    # tools/tf2-gate's hotreload step (--steps join,teams,hotreload), green
+    # 3 of 3 when this flipped.
+    reload_safe: true
     # TF2's AI binding (plan_bots_teams_tf2 C.2) over the generic server
     # binding before it, as the test mod lists HL2MP's. SourceSharp.Ai.Store
     # is the bots' experience database (Part G, G.3): TF2's bots keep one,
@@ -92,6 +97,12 @@ mods:
     # TF2's sealed weapon scripts, as the tf2 row: a mod inherits only the
     # defaults, and this one runs TF2's assemblies over TF2's content.
     encryption_key: E2NcUkG2
+    # Reload-safe since 2026-12-06: Descent's level services are carried or
+    # rebuilt (plan_descent_logic L35) and TF2's player and weapons are carried
+    # (tools/tf2-gate's hotreload step); a live hero in the town kept his
+    # weapons, life, mana, belt and ammo across `make hot FORCE=1`. What a
+    # reload still loses is in docs/todo.md.
+    reload_safe: true
     # TF2's strings, as the tf2 row reads them (stock's chat and panel tokens),
     # and the TF2 mod's own UI strings (resource/tf2_english.txt, on the GAME
     # path through ../tf2): a hero's HUD and menus are TF2's.

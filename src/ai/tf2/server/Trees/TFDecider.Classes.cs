@@ -99,6 +99,20 @@ public sealed partial class TFDecider
         public virtual bool AvoidsSentries => true;
 
         /// <summary>
+        /// Whether the bot stops at a watched sentry's range's edge rather than walk its goal into it (<see cref="WalksIntoASentry"/>):
+        /// by default as it avoids sentries. A class walking a way round a sentry's fire into its range says no while it does
+        /// (lane r5sol6: the Soldier's walk to a corner, which still runs out of a gun that sees him).
+        /// </summary>
+        public virtual bool HoldsAtSentryEdges => AvoidsSentries;
+
+        /// <summary>
+        /// Whether a flag branch weighs a place inside a remembered sentry's range shy (<see cref="SentryWeight"/>): by default as the
+        /// class avoids sentries. A class whose leave to stay in a range is for one play's own steps says yes throughout (the
+        /// Soldier's corner stamp made Fetch unshy at the corner, and he cycled between them).
+        /// </summary>
+        public virtual bool ShiesFromSentryObjectives => AvoidsSentries;
+
+        /// <summary>
         /// Whether the bot flanks (round 2 §5, the Demoman's knights: "stay off teammates and hang on flank routes"; any class
         /// may answer it): this life's corridor is a way other than the shortest, the one fewest teammates are on
         /// (<see cref="Nav.TFRouteVariation"/>). The general play's: no.
@@ -162,6 +176,13 @@ public sealed partial class TFDecider
         public virtual void Count(List<KeyValuePair<string, long>> into)
         {
         }
+
+        /// <summary>
+        /// Whether the class has a charge that should take its team in now (the plan's C.6.1, ruled 2026-11-02: "a Medic bot at the rally
+        /// has Über ≥ 100 % ... they go"; for the Medic, his patient in the beam too): read by the team stance at a rally with the team
+        /// gathered, as of the class's last decide. None by default.
+        /// </summary>
+        public virtual bool ChargedToPush => false;
 
         /// <summary>The bot died: what the class forgets with a life.</summary>
         public virtual void Died()
@@ -241,6 +262,9 @@ public sealed partial class TFDecider
         // The general play's: decides whose team place read a teammate by his respawn glow (round 2's S11), once there is one.
         if (_glowDecides > 0)
             into.Add(new("team.glow_decides", _glowDecides));
+        // Respawns without a death that ended a life (a round's restart), once there is one.
+        if (Respawns > 0)
+            into.Add(new("life.respawns", Respawns));
         CountDash(into);
         CountConditions(into);
         Shared(into, "shared.ammo_trips", AmmoTrips);
@@ -256,6 +280,15 @@ public sealed partial class TFDecider
         Shared(into, "shared.teleporter_skips_no_walk", TeleporterSkipsNoWalk);
         Shared(into, "shared.seen_disguising", _memory.SeenDisguisings);
         Shared(into, "shared.buildings_fed", _memory.BuildingsFedCount);
+        // The round's and the points' events acted on (lane r5evt).
+        Shared(into, "shared.round_won_decides", RoundWonDecides);
+        Shared(into, "shared.round_lost_decides", RoundLostDecides);
+        Shared(into, "shared.points_lost_heard", LossesHeard);
+        Shared(into, "shared.points_taken_heard", TakesHeard);
+        Shared(into, "shared.contests_heard", ContestsHeard);
+        Shared(into, "shared.event_pulls", EventPulls);
+        Shared(into, "shared.stretches_ended", StretchesEnded);
+        Shared(into, "shared.time_pulls", TimePulls);
         SharedLong(into, "shared.teleporter_searches", TeleporterSearches);
         SharedLong(into, "shared.teleporter_expanded", TeleporterExpanded);
         SharedLong(into, "shared.teleporter_search_us", TeleporterSearchMicros);

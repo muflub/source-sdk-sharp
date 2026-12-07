@@ -1,0 +1,271 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1920" height="1080" viewBox="0 0 1920 1080" data-scale="1">
+<rect x="468" y="214" width="984" height="664" rx="20" fill="#000000" fill-opacity="0.17" data-e="2"/>
+<rect x="474" y="220" width="972" height="652" rx="14" fill="#000000" fill-opacity="0.43" data-e="2"/>
+<rect x="480" y="220" width="960" height="640" rx="8" fill="#111317" data-e="2"/>
+<rect x="480.5" y="220.5" width="959" height="639" rx="7.5" fill="none" stroke="#ffb52e" stroke-opacity="0.6" stroke-width="1" data-e="2"/>
+<rect x="1433" y="846" width="2" height="2" fill="#b2aea4" data-e="11"/>
+<rect x="1430" y="850" width="2" height="2" fill="#b2aea4" data-e="11"/>
+<rect x="1433" y="850" width="2" height="2" fill="#b2aea4" data-e="11"/>
+<rect x="1426" y="853" width="2" height="2" fill="#b2aea4" data-e="11"/>
+<rect x="1430" y="853" width="2" height="2" fill="#b2aea4" data-e="11"/>
+<rect x="1433" y="853" width="2" height="2" fill="#b2aea4" data-e="11"/>
+<rect x="496" y="226" width="928" height="40" rx="4" fill="#2c3038" fill-opacity="0.82" data-e="14"/>
+<rect x="508" y="236" width="4" height="20" rx="2" fill="#ffb52e" data-e="15"/>
+<text x="524" y="254.55" font-family="IBM Plex Sans Condensed" font-size="22" font-weight="600" fill="#f2eee6" xml:space="preserve" data-e="16">INVENTORY</text>
+<polygon points="1399.4,240 1410,250.6 1408.6,252 1398,241.4" fill="#b2aea4" data-e="19"/>
+<polygon points="1408.6,240 1410,241.4 1399.4,252 1398,250.6" fill="#b2aea4" data-e="19"/>
+<clipPath id="c0"><rect x="486" y="266" width="948" height="588"/></clipPath><g clip-path="url(#c0)" data-e="20">
+<text x="502" y="337.35" font-family="IBM Plex Sans Condensed" font-size="14" font-weight="500" fill="#b2aea4" xml:space="preserve" data-e="22">AUSTRALIUM</text>
+<polygon points="593.6,306 598.4,306 602,309.6 602,314.4 598.4,318 593.6,318 590,314.4 590,309.6" fill="#d6b64a" data-e="25"/>
+<text x="607" y="330.15" font-family="IBM Plex Sans Condensed" font-size="46" font-weight="700" fill="#000000" fill-opacity="0.6" xml:space="preserve" data-e="26">1043</text>
+<text x="606" y="329.15" font-family="IBM Plex Sans Condensed" font-size="46" font-weight="700" fill="#f2eee6" xml:space="preserve" data-e="26">1043</text>
+<rect x="502" y="358" width="112" height="48" rx="4" fill="#2c3038" fill-opacity="0.82" data-e="34"/>
+<rect x="502.5" y="358.5" width="111" height="47" rx="3.5" fill="none" stroke="#ffb52e" stroke-width="1" data-e="34"/>
+<rect x="502" y="358" width="2" height="48" fill="#5ead54" data-e="35"/>
+<rect x="538" y="362" width="40" height="40" fill="#ffffff" data-texture="4980" data-e="36"/>
+<rect x="502" y="404" width="112" height="2" rx="2" fill="#2c3038" fill-opacity="0.82" data-e="37"/>
+<rect x="502" y="404" width="92" height="2" rx="2" fill="#ffffff" fill-opacity="0.1" data-e="38"/>
+<rect x="502" y="434" width="112" height="48" rx="4" fill="#2c3038" fill-opacity="0.82" data-e="41"/>
+<rect x="502.5" y="434.5" width="111" height="47" rx="3.5" fill="none" stroke="#ffb52e" stroke-width="1" data-e="41"/>
+<rect x="502" y="434" width="2" height="48" fill="#9ba1a9" data-e="42"/>
+<rect x="538" y="438" width="40" height="40" fill="#ffffff" data-texture="4177" data-e="43"/>
+<rect x="502" y="480" width="112" height="2" rx="2" fill="#2c3038" fill-opacity="0.82" data-e="44"/>
+<rect x="502" y="480" width="62" height="2" rx="2" fill="#ffffff" fill-opacity="0.1" data-e="45"/>
+<rect x="502" y="510" width="112" height="48" rx="4" fill="#2c3038" fill-opacity="0.82" data-e="48"/>
+<rect x="502.5" y="510.5" width="111" height="47" rx="3.5" fill="none" stroke="#ffb52e" stroke-width="1" data-e="48"/>
+<rect x="502" y="510" width="2" height="48" fill="#9ba1a9" data-e="49"/>
+<rect x="538" y="514" width="40" height="40" fill="#ffffff" data-texture="1909" data-e="50"/>
+<rect x="502" y="556" width="112" height="2" rx="2" fill="#2c3038" fill-opacity="0.82" data-e="51"/>
+<rect x="502" y="556" width="65" height="2" rx="2" fill="#ffffff" fill-opacity="0.1" data-e="52"/>
+<rect x="626" y="358" width="136" height="200" rx="4" fill="#2c3038" fill-opacity="0.82" data-e="54"/>
+<rect x="626.5" y="358.5" width="135" height="199" rx="3.5" fill="none" stroke="#ffffff" stroke-opacity="0.1" stroke-width="1" data-e="54"/>
+<clipPath id="c1"><rect x="626" y="358" width="136" height="200"/></clipPath><g clip-path="url(#c1)" data-e="54">
+<rect x="626" y="358" width="136" height="200" fill="#ffffff" data-texture="4711" data-e="55"/>
+</g>
+<rect x="774" y="358" width="112" height="48" rx="4" fill="#2c3038" fill-opacity="0.82" data-e="59"/>
+<rect x="774.5" y="358.5" width="111" height="47" rx="3.5" fill="none" stroke="#ffb52e" stroke-width="1" data-e="59"/>
+<rect x="774" y="358" width="2" height="48" fill="#5ead54" data-e="60"/>
+<rect x="810" y="362" width="40" height="40" fill="#ffffff" data-texture="2910" data-e="61"/>
+<rect x="774" y="404" width="112" height="2" rx="2" fill="#2c3038" fill-opacity="0.82" data-e="62"/>
+<rect x="774" y="404" width="93" height="2" rx="2" fill="#ffffff" fill-opacity="0.1" data-e="63"/>
+<rect x="774" y="434" width="112" height="48" rx="4" fill="#2c3038" fill-opacity="0.82" data-e="66"/>
+<rect x="774.5" y="434.5" width="111" height="47" rx="3.5" fill="none" stroke="#ffb52e" stroke-width="1" data-e="66"/>
+<rect x="774" y="434" width="2" height="48" fill="#9ba1a9" data-e="67"/>
+<rect x="810" y="438" width="40" height="40" fill="#ffffff" data-texture="6059" data-e="68"/>
+<rect x="774" y="480" width="112" height="2" rx="2" fill="#2c3038" fill-opacity="0.82" data-e="69"/>
+<rect x="774" y="480" width="75" height="2" rx="2" fill="#ffffff" fill-opacity="0.1" data-e="70"/>
+<rect x="774" y="510" width="112" height="48" rx="4" fill="#2c3038" fill-opacity="0.82" data-e="73"/>
+<rect x="774.5" y="510.5" width="111" height="47" rx="3.5" fill="none" stroke="#ffb52e" stroke-width="1" data-e="73"/>
+<rect x="774" y="510" width="2" height="48" fill="#9ba1a9" data-e="74"/>
+<rect x="810" y="514" width="40" height="40" fill="#ffffff" data-texture="9830" data-e="75"/>
+<rect x="774" y="556" width="112" height="2" rx="2" fill="#2c3038" fill-opacity="0.82" data-e="76"/>
+<rect x="774" y="556" width="67" height="2" rx="2" fill="#ffffff" fill-opacity="0.1" data-e="77"/>
+<rect x="502" y="570" width="112" height="48" rx="4" fill="#2c3038" fill-opacity="0.82" data-e="81"/>
+<rect x="502.5" y="570.5" width="111" height="47" rx="3.5" fill="none" stroke="#ffb52e" stroke-width="1" data-e="81"/>
+<rect x="502" y="570" width="2" height="48" fill="#5ead54" data-e="82"/>
+<rect x="538" y="574" width="40" height="40" fill="#ffffff" data-texture="4393" data-e="83"/>
+<rect x="638" y="570" width="112" height="48" rx="4" fill="#2c3038" fill-opacity="0.82" data-e="86"/>
+<rect x="638.5" y="570.5" width="111" height="47" rx="3.5" fill="none" stroke="#ffffff" stroke-opacity="0.1" stroke-width="1" data-e="86"/>
+<rect x="687" y="593" width="14" height="10" fill="#b2aea4" data-e="87"/>
+<rect x="689" y="588" width="3" height="5" fill="#b2aea4" data-e="87"/>
+<rect x="696" y="588" width="3" height="5" fill="#b2aea4" data-e="87"/>
+<polygon points="689.2,588 691.2,585.2 696.8,585.2 698.8,588 696.4,588 691.6,588" fill="#b2aea4" data-e="87"/>
+<rect x="774" y="570" width="112" height="48" rx="4" fill="#2c3038" fill-opacity="0.82" data-e="90"/>
+<rect x="774.5" y="570.5" width="111" height="47" rx="3.5" fill="none" stroke="#ffffff" stroke-opacity="0.1" stroke-width="1" data-e="90"/>
+<rect x="823" y="593" width="14" height="10" fill="#b2aea4" data-e="91"/>
+<rect x="825" y="588" width="3" height="5" fill="#b2aea4" data-e="91"/>
+<rect x="832" y="588" width="3" height="5" fill="#b2aea4" data-e="91"/>
+<polygon points="825.2,588 827.2,585.2 832.8,585.2 834.8,588 832.4,588 827.6,588" fill="#b2aea4" data-e="91"/>
+<rect x="502" y="634" width="112" height="48" rx="4" fill="#2c3038" fill-opacity="0.82" data-e="95"/>
+<rect x="502.5" y="634.5" width="111" height="47" rx="3.5" fill="none" stroke="#ffb52e" stroke-width="1" data-e="95"/>
+<rect x="506" y="638" width="40" height="40" fill="#ffffff" data-texture="4762" data-e="98"/>
+<rect x="506" y="638" width="16" height="16" rx="2" fill="#0d0f13" fill-opacity="0.84" data-e="99"/>
+<text x="510" y="650.35" font-family="IBM Plex Sans" font-size="14" font-weight="400" fill="#b2aea4" xml:space="preserve" data-e="100">1</text>
+<rect x="529" y="659" width="17" height="19" rx="2" fill="#111317" data-e="101"/>
+<text x="533" y="673.35" font-family="IBM Plex Sans" font-size="14" font-weight="400" fill="#f2eee6" xml:space="preserve" data-e="102">3</text>
+<text x="550" y="653.35" font-family="IBM Plex Sans" font-size="14" font-weight="400" fill="#f2eee6" xml:space="preserve" data-e="103">Healing</text>
+<text x="550" y="672.35" font-family="IBM Plex Sans" font-size="14" font-weight="400" fill="#f2eee6" xml:space="preserve" data-e="103">Buff</text>
+<rect x="622" y="634" width="112" height="48" rx="4" fill="#2c3038" fill-opacity="0.82" data-e="104"/>
+<rect x="622.5" y="634.5" width="111" height="47" rx="3.5" fill="none" stroke="#ffb52e" stroke-width="1" data-e="104"/>
+<rect x="626" y="638" width="40" height="40" fill="#ffffff" data-texture="4838" data-e="107"/>
+<rect x="626" y="638" width="16" height="16" rx="2" fill="#0d0f13" fill-opacity="0.84" data-e="108"/>
+<text x="630" y="650.35" font-family="IBM Plex Sans" font-size="14" font-weight="400" fill="#b2aea4" xml:space="preserve" data-e="109">2</text>
+<rect x="649" y="659" width="17" height="19" rx="2" fill="#111317" data-e="110"/>
+<text x="653" y="673.35" font-family="IBM Plex Sans" font-size="14" font-weight="400" fill="#f2eee6" xml:space="preserve" data-e="111">1</text>
+<text x="670" y="662.35" font-family="IBM Plex Sans" font-size="14" font-weight="400" fill="#f2eee6" xml:space="preserve" data-e="112">Vitality</text>
+<rect x="502" y="690" width="112" height="48" rx="4" fill="#2c3038" fill-opacity="0.82" data-e="113"/>
+<rect x="502.5" y="690.5" width="111" height="47" rx="3.5" fill="none" stroke="#ffb52e" stroke-width="1" data-e="113"/>
+<rect x="506" y="694" width="40" height="40" fill="#ffffff" data-texture="4838" data-e="116"/>
+<rect x="506" y="694" width="16" height="16" rx="2" fill="#0d0f13" fill-opacity="0.84" data-e="117"/>
+<text x="510" y="706.35" font-family="IBM Plex Sans" font-size="14" font-weight="400" fill="#b2aea4" xml:space="preserve" data-e="118">3</text>
+<rect x="529" y="715" width="17" height="19" rx="2" fill="#111317" data-e="119"/>
+<text x="533" y="729.35" font-family="IBM Plex Sans" font-size="14" font-weight="400" fill="#f2eee6" xml:space="preserve" data-e="120">2</text>
+<text x="550" y="718.35" font-family="IBM Plex Sans" font-size="14" font-weight="400" fill="#f2eee6" xml:space="preserve" data-e="121">Vita</text>
+<rect x="622" y="690" width="112" height="48" rx="4" fill="#2c3038" fill-opacity="0.82" data-e="122"/>
+<rect x="622.5" y="690.5" width="111" height="47" rx="3.5" fill="none" stroke="#ffb52e" stroke-width="1" data-e="122"/>
+<rect x="626" y="694" width="16" height="16" rx="2" fill="#0d0f13" fill-opacity="0.84" data-e="125"/>
+<text x="630" y="706.35" font-family="IBM Plex Sans" font-size="14" font-weight="400" fill="#b2aea4" xml:space="preserve" data-e="126">4</text>
+<text x="902" y="392.35" font-family="IBM Plex Sans" font-size="14" font-weight="400" fill="#b2aea4" xml:space="preserve" data-e="129">Backpack</text>
+<text x="1280" y="406.15" font-family="IBM Plex Sans Condensed" font-size="46" font-weight="700" fill="#000000" fill-opacity="0.6" xml:space="preserve" data-e="131">28 / 60</text>
+<text x="1279" y="405.15" font-family="IBM Plex Sans Condensed" font-size="46" font-weight="700" fill="#b2aea4" xml:space="preserve" data-e="131">28 / 60</text>
+<rect x="902" y="426" width="64" height="32" rx="4" fill="#ffb52e" data-e="133"/>
+<rect x="902.5" y="426.5" width="63" height="31" rx="3.5" fill="none" stroke="#ffb52e" stroke-width="1" data-e="133"/>
+<text x="916" y="446.35" font-family="IBM Plex Sans" font-size="14" font-weight="400" fill="#1a1204" xml:space="preserve" data-e="134">Equip</text>
+<rect x="974" y="426" width="64" height="32" rx="4" fill="#2c3038" fill-opacity="0.82" data-e="135"/>
+<rect x="974.5" y="426.5" width="63" height="31" rx="3.5" fill="none" stroke="#ffffff" stroke-opacity="0.1" stroke-width="1" data-e="135"/>
+<text x="989" y="446.35" font-family="IBM Plex Sans" font-size="14" font-weight="400" fill="#f2eee6" xml:space="preserve" data-e="136">Move</text>
+<rect x="1046" y="426" width="64" height="32" rx="4" fill="#2c3038" fill-opacity="0.82" data-e="137"/>
+<rect x="1046.5" y="426.5" width="63" height="31" rx="3.5" fill="none" stroke="#ffffff" stroke-opacity="0.1" stroke-width="1" data-e="137"/>
+<text x="1062" y="446.35" font-family="IBM Plex Sans" font-size="14" font-weight="400" fill="#f2eee6" xml:space="preserve" data-e="138">Drop</text>
+<clipPath id="c2"><rect x="902" y="466" width="516" height="308"/></clipPath><g clip-path="url(#c2)" data-e="139">
+<rect x="1214" y="466" width="48" height="48" rx="4" fill="#0d0f13" fill-opacity="0.84" data-e="142"/>
+<rect x="1214.5" y="466.5" width="47" height="47" rx="3.5" fill="none" stroke="#ffffff" stroke-opacity="0.1" stroke-width="1" data-e="142"/>
+<rect x="1266" y="466" width="48" height="48" rx="4" fill="#0d0f13" fill-opacity="0.84" data-e="143"/>
+<rect x="1266.5" y="466.5" width="47" height="47" rx="3.5" fill="none" stroke="#ffffff" stroke-opacity="0.1" stroke-width="1" data-e="143"/>
+<rect x="1318" y="466" width="48" height="48" rx="4" fill="#0d0f13" fill-opacity="0.84" data-e="144"/>
+<rect x="1318.5" y="466.5" width="47" height="47" rx="3.5" fill="none" stroke="#ffffff" stroke-opacity="0.1" stroke-width="1" data-e="144"/>
+<rect x="1370" y="466" width="48" height="48" rx="4" fill="#0d0f13" fill-opacity="0.84" data-e="145"/>
+<rect x="1370.5" y="466.5" width="47" height="47" rx="3.5" fill="none" stroke="#ffffff" stroke-opacity="0.1" stroke-width="1" data-e="145"/>
+<rect x="1214" y="518" width="48" height="48" rx="4" fill="#0d0f13" fill-opacity="0.84" data-e="146"/>
+<rect x="1214.5" y="518.5" width="47" height="47" rx="3.5" fill="none" stroke="#ffffff" stroke-opacity="0.1" stroke-width="1" data-e="146"/>
+<rect x="1266" y="518" width="48" height="48" rx="4" fill="#0d0f13" fill-opacity="0.84" data-e="147"/>
+<rect x="1266.5" y="518.5" width="47" height="47" rx="3.5" fill="none" stroke="#ffffff" stroke-opacity="0.1" stroke-width="1" data-e="147"/>
+<rect x="1318" y="518" width="48" height="48" rx="4" fill="#0d0f13" fill-opacity="0.84" data-e="148"/>
+<rect x="1318.5" y="518.5" width="47" height="47" rx="3.5" fill="none" stroke="#ffffff" stroke-opacity="0.1" stroke-width="1" data-e="148"/>
+<rect x="1370" y="518" width="48" height="48" rx="4" fill="#0d0f13" fill-opacity="0.84" data-e="149"/>
+<rect x="1370.5" y="518.5" width="47" height="47" rx="3.5" fill="none" stroke="#ffffff" stroke-opacity="0.1" stroke-width="1" data-e="149"/>
+<rect x="1110" y="570" width="48" height="48" rx="4" fill="#0d0f13" fill-opacity="0.84" data-e="150"/>
+<rect x="1110.5" y="570.5" width="47" height="47" rx="3.5" fill="none" stroke="#ffffff" stroke-opacity="0.1" stroke-width="1" data-e="150"/>
+<rect x="1162" y="570" width="48" height="48" rx="4" fill="#0d0f13" fill-opacity="0.84" data-e="151"/>
+<rect x="1162.5" y="570.5" width="47" height="47" rx="3.5" fill="none" stroke="#ffffff" stroke-opacity="0.1" stroke-width="1" data-e="151"/>
+<rect x="1214" y="570" width="48" height="48" rx="4" fill="#0d0f13" fill-opacity="0.84" data-e="152"/>
+<rect x="1214.5" y="570.5" width="47" height="47" rx="3.5" fill="none" stroke="#ffffff" stroke-opacity="0.1" stroke-width="1" data-e="152"/>
+<rect x="1266" y="570" width="48" height="48" rx="4" fill="#0d0f13" fill-opacity="0.84" data-e="153"/>
+<rect x="1266.5" y="570.5" width="47" height="47" rx="3.5" fill="none" stroke="#ffffff" stroke-opacity="0.1" stroke-width="1" data-e="153"/>
+<rect x="1318" y="570" width="48" height="48" rx="4" fill="#0d0f13" fill-opacity="0.84" data-e="154"/>
+<rect x="1318.5" y="570.5" width="47" height="47" rx="3.5" fill="none" stroke="#ffffff" stroke-opacity="0.1" stroke-width="1" data-e="154"/>
+<rect x="1370" y="570" width="48" height="48" rx="4" fill="#0d0f13" fill-opacity="0.84" data-e="155"/>
+<rect x="1370.5" y="570.5" width="47" height="47" rx="3.5" fill="none" stroke="#ffffff" stroke-opacity="0.1" stroke-width="1" data-e="155"/>
+<rect x="1110" y="622" width="48" height="48" rx="4" fill="#0d0f13" fill-opacity="0.84" data-e="156"/>
+<rect x="1110.5" y="622.5" width="47" height="47" rx="3.5" fill="none" stroke="#ffffff" stroke-opacity="0.1" stroke-width="1" data-e="156"/>
+<rect x="1162" y="622" width="48" height="48" rx="4" fill="#0d0f13" fill-opacity="0.84" data-e="157"/>
+<rect x="1162.5" y="622.5" width="47" height="47" rx="3.5" fill="none" stroke="#ffffff" stroke-opacity="0.1" stroke-width="1" data-e="157"/>
+<rect x="1214" y="622" width="48" height="48" rx="4" fill="#0d0f13" fill-opacity="0.84" data-e="158"/>
+<rect x="1214.5" y="622.5" width="47" height="47" rx="3.5" fill="none" stroke="#ffffff" stroke-opacity="0.1" stroke-width="1" data-e="158"/>
+<rect x="1266" y="622" width="48" height="48" rx="4" fill="#0d0f13" fill-opacity="0.84" data-e="159"/>
+<rect x="1266.5" y="622.5" width="47" height="47" rx="3.5" fill="none" stroke="#ffffff" stroke-opacity="0.1" stroke-width="1" data-e="159"/>
+<rect x="1318" y="622" width="48" height="48" rx="4" fill="#0d0f13" fill-opacity="0.84" data-e="160"/>
+<rect x="1318.5" y="622.5" width="47" height="47" rx="3.5" fill="none" stroke="#ffffff" stroke-opacity="0.1" stroke-width="1" data-e="160"/>
+<rect x="1370" y="622" width="48" height="48" rx="4" fill="#0d0f13" fill-opacity="0.84" data-e="161"/>
+<rect x="1370.5" y="622.5" width="47" height="47" rx="3.5" fill="none" stroke="#ffffff" stroke-opacity="0.1" stroke-width="1" data-e="161"/>
+<rect x="1110" y="674" width="48" height="48" rx="4" fill="#0d0f13" fill-opacity="0.84" data-e="162"/>
+<rect x="1110.5" y="674.5" width="47" height="47" rx="3.5" fill="none" stroke="#ffffff" stroke-opacity="0.1" stroke-width="1" data-e="162"/>
+<rect x="1162" y="674" width="48" height="48" rx="4" fill="#0d0f13" fill-opacity="0.84" data-e="163"/>
+<rect x="1162.5" y="674.5" width="47" height="47" rx="3.5" fill="none" stroke="#ffffff" stroke-opacity="0.1" stroke-width="1" data-e="163"/>
+<rect x="1214" y="674" width="48" height="48" rx="4" fill="#0d0f13" fill-opacity="0.84" data-e="164"/>
+<rect x="1214.5" y="674.5" width="47" height="47" rx="3.5" fill="none" stroke="#ffffff" stroke-opacity="0.1" stroke-width="1" data-e="164"/>
+<rect x="1266" y="674" width="48" height="48" rx="4" fill="#0d0f13" fill-opacity="0.84" data-e="165"/>
+<rect x="1266.5" y="674.5" width="47" height="47" rx="3.5" fill="none" stroke="#ffffff" stroke-opacity="0.1" stroke-width="1" data-e="165"/>
+<rect x="1318" y="674" width="48" height="48" rx="4" fill="#0d0f13" fill-opacity="0.84" data-e="166"/>
+<rect x="1318.5" y="674.5" width="47" height="47" rx="3.5" fill="none" stroke="#ffffff" stroke-opacity="0.1" stroke-width="1" data-e="166"/>
+<rect x="1370" y="674" width="48" height="48" rx="4" fill="#0d0f13" fill-opacity="0.84" data-e="167"/>
+<rect x="1370.5" y="674.5" width="47" height="47" rx="3.5" fill="none" stroke="#ffffff" stroke-opacity="0.1" stroke-width="1" data-e="167"/>
+<rect x="1110" y="726" width="48" height="48" rx="4" fill="#0d0f13" fill-opacity="0.84" data-e="168"/>
+<rect x="1110.5" y="726.5" width="47" height="47" rx="3.5" fill="none" stroke="#ffffff" stroke-opacity="0.1" stroke-width="1" data-e="168"/>
+<rect x="1162" y="726" width="48" height="48" rx="4" fill="#0d0f13" fill-opacity="0.84" data-e="169"/>
+<rect x="1162.5" y="726.5" width="47" height="47" rx="3.5" fill="none" stroke="#ffffff" stroke-opacity="0.1" stroke-width="1" data-e="169"/>
+<rect x="1214" y="726" width="48" height="48" rx="4" fill="#0d0f13" fill-opacity="0.84" data-e="170"/>
+<rect x="1214.5" y="726.5" width="47" height="47" rx="3.5" fill="none" stroke="#ffffff" stroke-opacity="0.1" stroke-width="1" data-e="170"/>
+<rect x="1266" y="726" width="48" height="48" rx="4" fill="#0d0f13" fill-opacity="0.84" data-e="171"/>
+<rect x="1266.5" y="726.5" width="47" height="47" rx="3.5" fill="none" stroke="#ffffff" stroke-opacity="0.1" stroke-width="1" data-e="171"/>
+<rect x="1318" y="726" width="48" height="48" rx="4" fill="#0d0f13" fill-opacity="0.84" data-e="172"/>
+<rect x="1318.5" y="726.5" width="47" height="47" rx="3.5" fill="none" stroke="#ffffff" stroke-opacity="0.1" stroke-width="1" data-e="172"/>
+<rect x="1370" y="726" width="48" height="48" rx="4" fill="#0d0f13" fill-opacity="0.84" data-e="173"/>
+<rect x="1370.5" y="726.5" width="47" height="47" rx="3.5" fill="none" stroke="#ffffff" stroke-opacity="0.1" stroke-width="1" data-e="173"/>
+<rect x="902" y="466" width="100" height="152" rx="4" fill="#2c3038" fill-opacity="0.82" data-e="176"/>
+<rect x="902.5" y="466.5" width="99" height="151" rx="3.5" fill="none" stroke="#ffffff" stroke-opacity="0.1" stroke-width="1" data-e="176"/>
+<rect x="902" y="466" width="2" height="152" fill="#9ba1a9" data-e="177"/>
+<text x="910" y="484.35" font-family="IBM Plex Sans" font-size="14" font-weight="400" fill="#f2eee6" xml:space="preserve" data-e="178">Shotgun</text>
+<rect x="902" y="616" width="100" height="2" rx="2" fill="#2c3038" fill-opacity="0.82" data-e="179"/>
+<rect x="902" y="616" width="55" height="2" rx="2" fill="#ffffff" fill-opacity="0.1" data-e="180"/>
+<rect x="902" y="622" width="100" height="152" rx="4" fill="#2c3038" fill-opacity="0.82" data-e="183"/>
+<rect x="902.5" y="622.5" width="99" height="151" rx="3.5" fill="none" stroke="#ffffff" stroke-opacity="0.1" stroke-width="1" data-e="183"/>
+<rect x="902" y="622" width="2" height="152" fill="#5ead54" data-e="184"/>
+<text x="910" y="640.35" font-family="IBM Plex Sans" font-size="14" font-weight="400" fill="#f2eee6" xml:space="preserve" data-e="185">Medigun</text>
+<rect x="902" y="772" width="100" height="2" rx="2" fill="#2c3038" fill-opacity="0.82" data-e="186"/>
+<rect x="902" y="772" width="60" height="2" rx="2" fill="#ffffff" fill-opacity="0.1" data-e="187"/>
+<rect x="1006" y="466" width="48" height="152" rx="4" fill="#2c3038" fill-opacity="0.82" data-e="190"/>
+<rect x="1006.5" y="466.5" width="47" height="151" rx="3.5" fill="none" stroke="#ffffff" stroke-opacity="0.1" stroke-width="1" data-e="190"/>
+<rect x="1006" y="466" width="2" height="152" fill="#9ba1a9" data-e="191"/>
+<text x="1010" y="484.35" font-family="IBM Plex Sans" font-size="14" font-weight="400" fill="#f2eee6" xml:space="preserve" data-e="192">Bottle</text>
+<rect x="1006" y="616" width="48" height="2" rx="2" fill="#2c3038" fill-opacity="0.82" data-e="193"/>
+<rect x="1006" y="616" width="36" height="2" rx="2" fill="#ffffff" fill-opacity="0.1" data-e="194"/>
+<rect x="1006" y="622" width="100" height="152" rx="4" fill="#2c3038" fill-opacity="0.82" data-e="197"/>
+<rect x="1006.5" y="622.5" width="99" height="151" rx="3.5" fill="none" stroke="#ffffff" stroke-opacity="0.1" stroke-width="1" data-e="197"/>
+<rect x="1006" y="622" width="2" height="152" fill="#5ead54" data-e="198"/>
+<text x="1014" y="640.35" font-family="IBM Plex Sans" font-size="14" font-weight="400" fill="#f2eee6" xml:space="preserve" data-e="199">Fire Axe</text>
+<rect x="1006" y="772" width="100" height="2" rx="2" fill="#2c3038" fill-opacity="0.82" data-e="200"/>
+<rect x="1006" y="772" width="50" height="2" rx="2" fill="#ffffff" fill-opacity="0.1" data-e="201"/>
+<rect x="1058" y="466" width="48" height="152" rx="4" fill="#2c3038" fill-opacity="0.82" data-e="204"/>
+<rect x="1058.5" y="466.5" width="47" height="151" rx="3.5" fill="none" stroke="#ffffff" stroke-opacity="0.1" stroke-width="1" data-e="204"/>
+<rect x="1058" y="466" width="2" height="152" fill="#9ba1a9" data-e="205"/>
+<text x="1062" y="484.35" font-family="IBM Plex Sans" font-size="14" font-weight="400" fill="#f2eee6" xml:space="preserve" data-e="206">Wrench</text>
+<rect x="1058" y="616" width="48" height="2" rx="2" fill="#2c3038" fill-opacity="0.82" data-e="207"/>
+<rect x="1058" y="616" width="34" height="2" rx="2" fill="#ffffff" fill-opacity="0.1" data-e="208"/>
+<rect x="1110" y="466" width="100" height="100" rx="4" fill="#2c3038" fill-opacity="0.82" data-e="211"/>
+<rect x="1110.5" y="466.5" width="99" height="99" rx="3.5" fill="none" stroke="#ffffff" stroke-opacity="0.1" stroke-width="1" data-e="211"/>
+<rect x="1110" y="466" width="2" height="100" fill="#5ead54" data-e="212"/>
+<text x="1118" y="484.35" font-family="IBM Plex Sans" font-size="14" font-weight="400" fill="#f2eee6" xml:space="preserve" data-e="213">Revolver</text>
+<rect x="1110" y="564" width="100" height="2" rx="2" fill="#2c3038" fill-opacity="0.82" data-e="214"/>
+<rect x="1110" y="564" width="78" height="2" rx="2" fill="#ffffff" fill-opacity="0.1" data-e="215"/>
+</g>
+</g>
+<rect x="592" y="448" width="300" height="430" rx="4" fill="#111317" data-e="220"/>
+<rect x="592.5" y="448.5" width="299" height="429" rx="3.5" fill="none" stroke="#ffb52e" stroke-width="1" data-e="220"/>
+<clipPath id="c3"><rect x="592" y="448" width="300" height="430"/></clipPath><g clip-path="url(#c3)" data-e="220">
+<polygon points="603.6,468 608.4,468 612,471.6 612,476.4 608.4,480 603.6,480 600,476.4 600,471.6" fill="#5ead54" data-e="224"/>
+<text x="620" y="482.55" font-family="IBM Plex Sans Condensed" font-size="22" font-weight="600" fill="#5ead54" xml:space="preserve" data-e="225">Work Boots</text>
+<text x="600" y="507.35" font-family="IBM Plex Sans" font-size="14" font-weight="400" fill="#b2aea4" xml:space="preserve" data-e="226">ilvl 9 boots</text>
+<text x="601" y="535.45" font-family="IBM Plex Sans" font-size="18" font-weight="400" fill="#000000" fill-opacity="0.6" xml:space="preserve" data-e="228">+13%</text>
+<text x="600" y="534.45" font-family="IBM Plex Sans" font-size="18" font-weight="400" fill="#7ed66e" xml:space="preserve" data-e="228">+13%</text>
+<text x="655" y="535.45" font-family="IBM Plex Sans" font-size="18" font-weight="400" fill="#000000" fill-opacity="0.6" xml:space="preserve" data-e="229">Damage</text>
+<text x="654" y="534.45" font-family="IBM Plex Sans" font-size="18" font-weight="400" fill="#f2eee6" xml:space="preserve" data-e="229">Damage</text>
+<text x="601" y="563.45" font-family="IBM Plex Sans" font-size="18" font-weight="400" fill="#000000" fill-opacity="0.6" xml:space="preserve" data-e="231">+8</text>
+<text x="600" y="562.45" font-family="IBM Plex Sans" font-size="18" font-weight="400" fill="#7ed66e" xml:space="preserve" data-e="231">+8</text>
+<text x="627" y="563.45" font-family="IBM Plex Sans" font-size="18" font-weight="400" fill="#000000" fill-opacity="0.6" xml:space="preserve" data-e="232">Aim</text>
+<text x="626" y="562.45" font-family="IBM Plex Sans" font-size="18" font-weight="400" fill="#f2eee6" xml:space="preserve" data-e="232">Aim</text>
+<text x="600" y="586.35" font-family="IBM Plex Sans" font-size="14" font-weight="400" fill="#b2aea4" xml:space="preserve" data-e="234">Durability</text>
+<text x="669" y="586.35" font-family="IBM Plex Sans" font-size="14" font-weight="400" fill="#b2aea4" xml:space="preserve" data-e="235">30 / 40</text>
+<rect x="723" y="580" width="96" height="4" rx="2" fill="#2c3038" fill-opacity="0.82" data-e="236"/>
+<rect x="723" y="580" width="72" height="4" rx="2" fill="#ffffff" fill-opacity="0.1" data-e="237"/>
+<text x="600" y="609.35" font-family="IBM Plex Sans" font-size="14" font-weight="400" fill="#b2aea4" xml:space="preserve" data-e="238">Requires Brawn 14</text>
+<rect x="600" y="618" width="268" height="136" rx="4" fill="#0d0f13" fill-opacity="0.84" data-e="240"/>
+<rect x="670" y="622" width="128" height="128" fill="#ffffff" data-texture="31" data-e="241"/>
+<rect x="600" y="758" width="268" height="1" fill="#ffffff" fill-opacity="0.1" data-e="244"/>
+<text x="600" y="777.35" font-family="IBM Plex Sans" font-size="14" font-weight="400" fill="#b2aea4" xml:space="preserve" data-e="245">If removed</text>
+<text x="601" y="805.45" font-family="IBM Plex Sans" font-size="18" font-weight="400" fill="#000000" fill-opacity="0.6" xml:space="preserve" data-e="247">Grit</text>
+<text x="600" y="804.45" font-family="IBM Plex Sans" font-size="18" font-weight="400" fill="#f2eee6" xml:space="preserve" data-e="247">Grit</text>
+<text x="802" y="805.45" font-family="IBM Plex Sans" font-size="18" font-weight="400" fill="#000000" fill-opacity="0.6" xml:space="preserve" data-e="248">52</text>
+<text x="801" y="804.45" font-family="IBM Plex Sans" font-size="18" font-weight="400" fill="#b2aea4" xml:space="preserve" data-e="248">52</text>
+<text x="828" y="805.45" font-family="IBM Plex Sans" font-size="18" font-weight="400" fill="#000000" fill-opacity="0.6" xml:space="preserve" data-e="249">→</text>
+<text x="827" y="804.45" font-family="IBM Plex Sans" font-size="18" font-weight="400" fill="#b2aea4" xml:space="preserve" data-e="249">→</text>
+<text x="847" y="805.45" font-family="IBM Plex Sans" font-size="18" font-weight="400" fill="#000000" fill-opacity="0.6" xml:space="preserve" data-e="250">45</text>
+<text x="846" y="804.45" font-family="IBM Plex Sans" font-size="18" font-weight="400" fill="#e06258" xml:space="preserve" data-e="250">45</text>
+<text x="601" y="833.45" font-family="IBM Plex Sans" font-size="18" font-weight="400" fill="#000000" fill-opacity="0.6" xml:space="preserve" data-e="252">Life</text>
+<text x="600" y="832.45" font-family="IBM Plex Sans" font-size="18" font-weight="400" fill="#f2eee6" xml:space="preserve" data-e="252">Life</text>
+<text x="780" y="833.45" font-family="IBM Plex Sans" font-size="18" font-weight="400" fill="#000000" fill-opacity="0.6" xml:space="preserve" data-e="253">509</text>
+<text x="779" y="832.45" font-family="IBM Plex Sans" font-size="18" font-weight="400" fill="#b2aea4" xml:space="preserve" data-e="253">509</text>
+<text x="817" y="833.45" font-family="IBM Plex Sans" font-size="18" font-weight="400" fill="#000000" fill-opacity="0.6" xml:space="preserve" data-e="254">→</text>
+<text x="816" y="832.45" font-family="IBM Plex Sans" font-size="18" font-weight="400" fill="#b2aea4" xml:space="preserve" data-e="254">→</text>
+<text x="836" y="833.45" font-family="IBM Plex Sans" font-size="18" font-weight="400" fill="#000000" fill-opacity="0.6" xml:space="preserve" data-e="255">481</text>
+<text x="835" y="832.45" font-family="IBM Plex Sans" font-size="18" font-weight="400" fill="#e06258" xml:space="preserve" data-e="255">481</text>
+<text x="601" y="861.45" font-family="IBM Plex Sans" font-size="18" font-weight="400" fill="#000000" fill-opacity="0.6" xml:space="preserve" data-e="257">Armour</text>
+<text x="600" y="860.45" font-family="IBM Plex Sans" font-size="18" font-weight="400" fill="#f2eee6" xml:space="preserve" data-e="257">Armour</text>
+<text x="780" y="861.45" font-family="IBM Plex Sans" font-size="18" font-weight="400" fill="#000000" fill-opacity="0.6" xml:space="preserve" data-e="258">118</text>
+<text x="779" y="860.45" font-family="IBM Plex Sans" font-size="18" font-weight="400" fill="#b2aea4" xml:space="preserve" data-e="258">118</text>
+<text x="817" y="861.45" font-family="IBM Plex Sans" font-size="18" font-weight="400" fill="#000000" fill-opacity="0.6" xml:space="preserve" data-e="259">→</text>
+<text x="816" y="860.45" font-family="IBM Plex Sans" font-size="18" font-weight="400" fill="#b2aea4" xml:space="preserve" data-e="259">→</text>
+<text x="836" y="861.45" font-family="IBM Plex Sans" font-size="18" font-weight="400" fill="#000000" fill-opacity="0.6" xml:space="preserve" data-e="260">100</text>
+<text x="835" y="860.45" font-family="IBM Plex Sans" font-size="18" font-weight="400" fill="#e06258" xml:space="preserve" data-e="260">100</text>
+</g>
+</svg>

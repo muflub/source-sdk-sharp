@@ -23,6 +23,7 @@ public sealed record TownShow(
 /// goes to that player's client alone. Item views are the owner item's (the rules' view, so an
 /// unidentified ware carries its base, rarity and level and nothing else).
 /// </summary>
+[HotReload(HotReload.Transient, "a constant table or a cache filled again on first ask")]
 [SideService(Side.Server)]
 public sealed class TownSender(IUserMessageSender sender, OwnerItemViews views, TF2DescentRules rules)
 {
@@ -76,8 +77,9 @@ public sealed class TownSender(IUserMessageSender sender, OwnerItemViews views, 
     {
         int count = Math.Min(wares.Count, byte.MaxValue);
         sender.Send(new VendorList { List = (byte)list, Count = (byte)count }, player);
+        // A ware is a row of the vendor's list (2026-12-06): its slot is its place in the list.
         for (int i = 0; i < count; i++)
-            if (views.Of(wares[i].Item, sheet, stats, null) is { } item)
+            if (views.Of(wares[i].Item with { Place = ItemPlace.Backpack, Slot = i }, sheet, stats, null) is { } item)
                 sender.Send(VendorWare.Of(list, i, wares[i].Price, item), player);
     }
 

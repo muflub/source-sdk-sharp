@@ -10,10 +10,11 @@ namespace TF2.Descent.Rules.Inventory;
 public sealed record Held(long Id, ItemInstance Item);
 
 /// <summary>
-/// What one hero carries: the backpack by slot (one item a slot), the equipment by equipment
-/// slot id, the potion belt by index, Australium, and what vendors keep for buy-back (oldest
-/// first). Capacity is not stored: it is derived from the sheet each time
-/// (<see cref="InventoryRules.BackpackSlots(HeroSheet)"/>).
+/// What one hero carries: the backpack by the top-left cell each item covers (an item takes its
+/// size's cells, <see cref="InventoryRules.SizeOf(string)"/>), the equipment by equipment slot id,
+/// the potion belt by index, Australium, and what vendors keep for buy-back (oldest first).
+/// Capacity and which cells are taken are not stored: they are derived from the sheet and the
+/// sizes each time (<see cref="InventoryRules.BackpackCells(HeroSheet)"/>, <see cref="InventoryGrid"/>).
 /// </summary>
 public sealed record HeroInventory
 {
@@ -27,7 +28,7 @@ public sealed record HeroInventory
     public IEnumerable<Held> Items => Backpack.Values.Concat(Equipped.Values).Concat(Belt.Values);
 }
 
-/// <summary>The account's stash by slot (D4: shared by the account's characters; hardcore has its own).</summary>
+/// <summary>The account's stash by each item's top-left cell (D4: shared by the account's characters; hardcore has its own).</summary>
 public sealed record StashState
 {
     public ImmutableSortedDictionary<int, Held> Slots { get; init; } = ImmutableSortedDictionary<int, Held>.Empty;
@@ -90,14 +91,18 @@ public sealed record CorpseRecovery(HeroInventory Hero, IReadOnlyList<CorpseItem
 /// The inventory's rules (plan_descent_logic RU5; plan_tf2_rpg 2d; R4, R8, R13, D4), pure
 /// functions over an immutable state, so the host can replay them.
 /// <list type="bullet">
-/// <item><b>Capacity is derived, never stored.</b> The backpack's from the hero's
+/// <item><b>The backpack and the stash are grids</b> of a fixed width (plan_descent_logic,
+/// 2026-12-06): an item takes its size's cells and is keyed by its top-left cell; which cells are
+/// taken is derived, never stored (<see cref="InventoryGrid"/>).</item>
+/// <item><b>Capacity is derived, never stored.</b> The backpack's rows from the hero's
 /// <c>deep_pockets</c> rank, the stash's from the highest <c>storage_plan</c> rank among the
 /// account's living characters. Capacity can shrink (a respec); shrinking never destroys an
-/// item: a slot at or beyond capacity is <b>withdraw-only</b>, its item can be taken out
-/// (moved, equipped, dropped, sold, deposited) and nothing can be put in, until the overflow is
-/// cleared.</item>
+/// item: an item keyed at or beyond the grid, or reaching past its last row, is
+/// <b>withdraw-only</b>: it can be taken out (moved, equipped, dropped, sold, deposited) and
+/// nothing can be put in its place, until the overflow is cleared.</item>
 /// <item>Picking up, buying, buying back, unequipping, taking from the belt or the stash and
-/// receiving a craft's output all need a free slot below capacity, and are refused when full.</item>
+/// receiving a craft's output all go to the first fit (the columns left to right, each top to
+/// bottom), and are refused when nothing fits.</item>
 /// <item>Equip: the base's slot fits the equipment slot, the class may use it, the hero's level
 /// is at least the base's, it is identified, it is not unusable, and its attribute requirements
 /// are met by Now with what else is equipped. The item it replaces goes where it came from.</item>
@@ -125,40 +130,106 @@ public sealed class InventoryRules
     // Capacity (R13, D4)
     //-------------------------------------------------------------------------
 
-    /// <summary>Backpack capacity: base + perRank · the sheet's <c>deep_pockets</c> rank (12 to 40 as shipped).</summary>
-    public int BackpackSlots(HeroSheet sheet) =>
-        S.Backpack.At(sheet.SkillRanks.TryGetValue(S.Backpack.Skill, out var rank) ? rank : 0);
+    /// <summary>The backpack grid's cells: its width times its rows, base + per rank · the sheet's <c>deep_pockets</c> rank (80 to 220 as shipped).</summary>
+    public int BackpackCells(HeroSheet sheet) => S.Backpack.At(Rank(sheet, S.Backpack.Skill));
 
-    /// <summary>Stash capacity: base + perRank · the highest <c>storage_plan</c> rank among the living (not fallen) characters given (20 to 100 as shipped).</summary>
-    public int StashSlots(IEnumerable<HeroSheet> living) =>
-        S.Stash.At(living.Where(s => !s.Fallen).Select(s => s.SkillRanks.TryGetValue(S.Stash.Skill, out var r) ? r : 0).DefaultIfEmpty(0).Max());
+    /// <summary>The stash grid's cells, by the highest <c>storage_plan</c> rank among the living (not fallen) characters given (120 to 570 as shipped).</summary>
+    public int StashCells(IEnumerable<HeroSheet> living) =>
+        S.Stash.At(living.Where(s => !s.Fallen).Select(s => Rank(s, S.Stash.Skill)).DefaultIfEmpty(0).Max());
 
-    /// <summary>The backpack's items in withdraw-only slots: at or beyond capacity.</summary>
-    public IReadOnlyList<int> Overflow(HeroInventory hero, HeroSheet sheet)
+    /// <summary>
+    /// The backpack keys an item may sit on: the grid's cells and the withdraw-only keys past it
+    /// (<c>overflowSlots</c>), where a re-pack puts what no longer fits. The host's slot range
+    /// (<c>IGameRules.BackpackSlots</c>).
+    /// </summary>
+    public int BackpackKeys(HeroSheet sheet) => BackpackCells(sheet) + S.OverflowSlots;
+
+    /// <summary>The stash keys an item may sit on: the grid's cells and the withdraw-only keys past it (the host's <c>StashSlots</c>).</summary>
+    public int StashKeys(IEnumerable<HeroSheet> living) => StashCells(living) + S.OverflowSlots;
+
+    /// <summary>The backpack grid's width.</summary>
+    public int BackpackColumns => S.Backpack.Columns;
+
+    /// <summary>The stash grid's width.</summary>
+    public int StashColumns => S.Stash.Columns;
+
+    /// <summary>A vendor's stock grid's width.</summary>
+
+    private static int Rank(HeroSheet sheet, string skill) => sheet.SkillRanks.TryGetValue(skill, out var rank) ? rank : 0;
+
+    /// <summary>
+    /// The cells an item of <paramref name="baseId"/> takes (decision 1 of 2026-12-06): its base's
+    /// <c>size</c>, else its family's, else its kind's (inventory.json). An unknown base takes one cell.
+    /// </summary>
+    public ItemSize SizeOf(string baseId)
     {
-        int cap = BackpackSlots(sheet);
-        return [.. hero.Backpack.Keys.Where(k => k >= cap)];
+        if (!_content.ItemBases.TryGet(baseId, out var b))
+            return ItemSize.One;
+        if (b.Size is { } own)
+            return own;
+        if (b.Family is { } family && _content.Families.TryGet(family, out var f) && f.Size is { } bySize)
+            return bySize;
+        return S.KindSizes.TryGetValue(b.Kind, out var byKind) ? byKind : ItemSize.One;
     }
 
-    /// <summary>The stash's items in withdraw-only slots.</summary>
-    public static IReadOnlyList<int> StashOverflow(StashState stash, int capacity) => [.. stash.Slots.Keys.Where(k => k >= capacity)];
+    /// <summary>The cells <paramref name="item"/> takes.</summary>
+    public ItemSize SizeOf(ItemInstance item) => SizeOf(item.BaseId);
 
-    private static int Free(ImmutableSortedDictionary<int, Held> slots, int capacity)
+    private ItemSize Size(Held held) => SizeOf(held.Item.BaseId);
+
+    /// <summary>The backpack's occupancy for the hero's sheet.</summary>
+    public InventoryGrid BackpackGrid(HeroInventory hero, HeroSheet sheet) =>
+        InventoryGrid.Of(S.Backpack.Columns, BackpackCells(sheet), hero.Backpack, Size);
+
+    /// <summary>The stash's occupancy at <paramref name="stashCells"/> cells.</summary>
+    public InventoryGrid StashGrid(StashState stash, int stashCells) =>
+        InventoryGrid.Of(S.Stash.Columns, stashCells, stash.Slots, Size);
+
+    /// <summary>The keys of <paramref name="slots"/> whose item is withdraw-only in <paramref name="grid"/>: keyed off it, or reaching past it.</summary>
+    private IReadOnlyList<int> OffGrid(InventoryGrid grid, ImmutableSortedDictionary<int, Held> slots) =>
+        [.. slots.Where(p => !grid.Inside(p.Key, Size(p.Value))).Select(p => p.Key)];
+
+    /// <summary>The backpack's items that are withdraw-only: keyed at or beyond the grid, or reaching past its last row.</summary>
+    public IReadOnlyList<int> Overflow(HeroInventory hero, HeroSheet sheet) => OffGrid(BackpackGrid(hero, sheet), hero.Backpack);
+
+    /// <summary>The stash's withdraw-only items at <paramref name="stashCells"/> cells.</summary>
+    public IReadOnlyList<int> StashOverflow(StashState stash, int stashCells) => OffGrid(StashGrid(stash, stashCells), stash.Slots);
+
+    /// <summary>Where <paramref name="item"/> would go in the backpack (the first fit); -1 when nothing fits.</summary>
+    public int FreeSlot(HeroInventory hero, HeroSheet sheet, ItemInstance item) => BackpackGrid(hero, sheet).FirstFit(SizeOf(item));
+
+    /// <summary>
+    /// <paramref name="items"/> put in the backpack one after another, each at the first fit; null
+    /// when one of them does not fit (nothing is put in).
+    /// </summary>
+    public HeroInventory? Packed(HeroInventory hero, HeroSheet sheet, IEnumerable<Held> items)
     {
-        for (int i = 0; i < capacity; i++)
-            if (!slots.ContainsKey(i)) return i;
-        return -1;
+        var grid = BackpackGrid(hero, sheet);
+        var backpack = hero.Backpack;
+        foreach (var item in items)
+        {
+            var size = Size(item);
+            int at = grid.FirstFit(size);
+            if (at < 0)
+                return null;
+            grid.Add(at, size, item.Id);
+            backpack = backpack.Add(at, item);
+        }
+        return hero with { Backpack = backpack };
     }
 
-    /// <summary>The first free backpack slot below capacity; -1 when full.</summary>
-    public int FreeSlot(HeroInventory hero, HeroSheet sheet) => Free(hero.Backpack, BackpackSlots(sheet));
+    /// <summary>
+    /// The backpack and the stash re-packed (decision 5 of 2026-12-06): what a save keyed one item a
+    /// slot, or a place the host chose, overlaps under sizes moves to the first fit in key order,
+    /// and what fits nowhere goes to the withdraw-only keys past the grid. A backpack with no
+    /// overlap comes back as it was.
+    /// </summary>
+    public HeroInventory Repack(HeroInventory hero, HeroSheet sheet) =>
+        hero with { Backpack = InventoryGrid.Repack(S.Backpack.Columns, BackpackCells(sheet), BackpackKeys(sheet), hero.Backpack, Size) };
 
-    /// <summary>How many backpack slots below capacity are free.</summary>
-    public int FreeSlots(HeroInventory hero, HeroSheet sheet)
-    {
-        int cap = BackpackSlots(sheet);
-        return cap - hero.Backpack.Keys.Count(k => k < cap);
-    }
+    /// <summary>The stash re-packed as <see cref="Repack(HeroInventory, HeroSheet)"/> re-packs the backpack.</summary>
+    public StashState RepackStash(StashState stash, int stashCells) =>
+        stash with { Slots = InventoryGrid.Repack(S.Stash.Columns, stashCells, stashCells + S.OverflowSlots, stash.Slots, Size) };
 
     //-------------------------------------------------------------------------
     // The backpack
@@ -213,7 +284,7 @@ public sealed class InventoryRules
         {
             if (placed.Contains(c))
                 continue;
-            int slot = FreeSlot(hero, sheet);
+            int slot = FreeSlot(hero, sheet, c.Item.Item);
             if (slot < 0)
             {
                 left.Add(c);
@@ -224,22 +295,25 @@ public sealed class InventoryRules
             packed++;
         }
 
-        // The kit a death gave gives its places back (plan L26).
+        // The kit a death gave gives its places back (plan L26): the kit item takes the corpse item's
+        // cell when it fits there, else the first fit; with neither, the swap is not made.
         foreach (var (c, at) in packedAt)
         {
             if (c.Equipped is { } worn && hero.Equipped.TryGetValue(worn, out var kitWorn) && StartingKitRow.IsKit(kitWorn.Item))
             {
                 var others = hero.Equipped.Where(e => e.Key != worn).Select(e => new EquippedItem(e.Key, e.Value.Item)).ToList();
-                if (EquipRefusal(sheet, worn, c.Item.Item, others) is not null)
+                if (EquipRefusal(sheet, worn, c.Item.Item, others) is not null
+                    || Into(hero with { Backpack = hero.Backpack.Remove(at) }, sheet, kitWorn, at) is not { } kitIn)
                     continue;
-                hero = hero with { Equipped = hero.Equipped.SetItem(worn, c.Item), Backpack = hero.Backpack.SetItem(at, kitWorn) };
+                hero = kitIn with { Equipped = hero.Equipped.SetItem(worn, c.Item) };
                 equipped++;
                 packed--;
             }
             else if (c.Belt is { } index && hero.Belt.TryGetValue(index, out var kitPotion) && StartingKitRow.IsKit(kitPotion.Item)
-                     && _content.ItemBases[c.Item.Item.BaseId].Slot == S.BeltAccepts)
+                     && _content.ItemBases[c.Item.Item.BaseId].Slot == S.BeltAccepts
+                     && Into(hero with { Backpack = hero.Backpack.Remove(at) }, sheet, kitPotion, at) is { } potionIn)
             {
-                hero = hero with { Belt = hero.Belt.SetItem(index, c.Item), Backpack = hero.Backpack.SetItem(at, kitPotion) };
+                hero = potionIn with { Belt = hero.Belt.SetItem(index, c.Item) };
                 belted++;
                 packed--;
             }
@@ -247,13 +321,21 @@ public sealed class InventoryRules
         return new CorpseRecovery(hero, left, equipped, belted, packed);
     }
 
-    /// <summary>Picks an item up into the first free slot; refused when full (R4: loot is the picker's alone).</summary>
-    public InventoryResult Pickup(HeroInventory hero, StashState stash, HeroSheet sheet, Held item)
+    /// <summary>
+    /// <paramref name="item"/> into the backpack at <paramref name="preferred"/> when it fits there,
+    /// else at the first fit; null when it fits nowhere.
+    /// </summary>
+    private HeroInventory? Into(HeroInventory hero, HeroSheet sheet, Held item, int preferred = -1)
     {
-        int slot = FreeSlot(hero, sheet);
-        return slot < 0 ? Refuse(hero, stash, InventoryRefusals.BackpackFull)
-            : Done(hero with { Backpack = hero.Backpack.Add(slot, item) }, stash);
+        var grid = BackpackGrid(hero, sheet);
+        var size = Size(item);
+        int at = preferred >= 0 && grid.Fits(preferred, size) ? preferred : grid.FirstFit(size);
+        return at < 0 ? null : hero with { Backpack = hero.Backpack.Add(at, item) };
     }
+
+    /// <summary>Picks an item up into the first fit; refused when nothing fits (R4: loot is the picker's alone).</summary>
+    public InventoryResult Pickup(HeroInventory hero, StashState stash, HeroSheet sheet, Held item) =>
+        Into(hero, sheet, item) is { } after ? Done(after, stash) : Refuse(hero, stash, InventoryRefusals.BackpackFull);
 
     /// <summary>Drops the item in a backpack slot (withdraw-only slots included); it leaves.</summary>
     public InventoryResult Drop(HeroInventory hero, StashState stash, int slot) =>
@@ -261,18 +343,36 @@ public sealed class InventoryRules
             ? Done(hero with { Backpack = hero.Backpack.Remove(slot) }, stash, item)
             : Refuse(hero, stash, InventoryRefusals.NoItem);
 
-    /// <summary>Moves an item to another slot below capacity; swaps when both slots are below capacity and occupied.</summary>
+    /// <summary>
+    /// Moves an item so its top-left cell is <paramref name="to"/> (decision 4 of 2026-12-06). Onto
+    /// free cells it is placed. Onto exactly one item the two swap, the other taking the moved one's
+    /// key, when it fits there; onto more than one, or a swap that does not fit, it is refused
+    /// (<see cref="InventoryRefusals.Occupied"/>). Refused off the grid's right edge
+    /// (<see cref="InventoryRefusals.NoSuchSlot"/>), and past its last row or key
+    /// (<see cref="InventoryRefusals.WithdrawOnly"/>); a swap never puts an item into a withdraw-only place.
+    /// </summary>
     public InventoryResult Move(HeroInventory hero, StashState stash, HeroSheet sheet, int from, int to)
     {
-        int cap = BackpackSlots(sheet);
         if (!hero.Backpack.TryGetValue(from, out var item)) return Refuse(hero, stash, InventoryRefusals.NoItem);
         if (to < 0) return Refuse(hero, stash, InventoryRefusals.NoSuchSlot);
-        if (to >= cap) return Refuse(hero, stash, InventoryRefusals.WithdrawOnly);
+        var grid = BackpackGrid(hero, sheet);
+        if (to >= grid.Cells) return Refuse(hero, stash, InventoryRefusals.WithdrawOnly);
         if (from == to) return Done(hero, stash);
-        if (!hero.Backpack.TryGetValue(to, out var other))
-            return Done(hero with { Backpack = hero.Backpack.Remove(from).Add(to, item) }, stash);
-        if (from >= cap) return Refuse(hero, stash, InventoryRefusals.WithdrawOnly);   // a swap would put an item into a withdraw-only slot
-        return Done(hero with { Backpack = hero.Backpack.SetItem(from, other).SetItem(to, item) }, stash);
+        var size = Size(item);
+        if (to % grid.Columns + size.W > grid.Columns) return Refuse(hero, stash, InventoryRefusals.NoSuchSlot);
+        if (!grid.Inside(to, size)) return Refuse(hero, stash, InventoryRefusals.WithdrawOnly);
+        var under = grid.Under(to, size, item.Id);
+        if (under.Count == 0)
+            return grid.Fits(to, size, item.Id)
+                ? Done(hero with { Backpack = hero.Backpack.Remove(from).Add(to, item) }, stash)
+                : Refuse(hero, stash, InventoryRefusals.Occupied);
+        if (under.Count > 1) return Refuse(hero, stash, InventoryRefusals.Occupied);
+        var (otherKey, other) = hero.Backpack.First(p => p.Value.Id == under.First());
+        if (!grid.Inside(from, size)) return Refuse(hero, stash, InventoryRefusals.WithdrawOnly);   // a swap would put the other into a withdraw-only place
+        var backpack = hero.Backpack.Remove(from).Remove(otherKey).Add(to, item);
+        var after = InventoryGrid.Of(grid.Columns, grid.Cells, backpack, Size);
+        if (!after.Fits(from, Size(other))) return Refuse(hero, stash, InventoryRefusals.Occupied);
+        return Done(hero with { Backpack = backpack.Add(from, other) }, stash);
     }
 
     /// <summary>Merges the stack in <paramref name="from"/> into the stack in <paramref name="to"/> (below capacity), up to the base's stack size; what does not fit stays.</summary>
@@ -280,7 +380,7 @@ public sealed class InventoryRules
     {
         if (!hero.Backpack.TryGetValue(from, out var a) || !hero.Backpack.TryGetValue(to, out var b) || from == to)
             return Refuse(hero, stash, InventoryRefusals.NoItem);
-        if (to >= BackpackSlots(sheet)) return Refuse(hero, stash, InventoryRefusals.WithdrawOnly);
+        if (Overflow(hero, sheet).Contains(to)) return Refuse(hero, stash, InventoryRefusals.WithdrawOnly);
         int limit = _content.ItemBases[b.Item.BaseId].Stack;
         if (a.Item.BaseId != b.Item.BaseId || limit <= 1) return Refuse(hero, stash, InventoryRefusals.NotStackable);
         int moved = Math.Min(a.Item.Count, limit - b.Item.Count);
@@ -401,29 +501,30 @@ public sealed class InventoryRules
         return count == item.Count ? new([0], [], 0) : new([], [_items.Codec.ToRolled(item with { Count = item.Count - count })], 0);
     }
 
-    /// <summary>Equips the item in a backpack slot; the item it replaces takes its place (or the first free slot, if it came from a withdraw-only one).</summary>
+    /// <summary>
+    /// Equips the item in a backpack cell; the item it replaces takes its place when it fits there
+    /// (sizes differ), else the first fit; refused when it fits nowhere.
+    /// </summary>
     public InventoryResult Equip(HeroInventory hero, StashState stash, HeroSheet sheet, int from, string slot)
     {
         if (!hero.Backpack.TryGetValue(from, out var item)) return Refuse(hero, stash, InventoryRefusals.NoItem);
         var others = hero.Equipped.Where(e => e.Key != slot).Select(e => new EquippedItem(e.Key, e.Value.Item)).ToList();
         if (EquipRefusal(sheet, slot, item.Item, others) is { } why) return Refuse(hero, stash, why);
-        var backpack = hero.Backpack.Remove(from);
+        var after = hero with { Backpack = hero.Backpack.Remove(from) };
         if (hero.Equipped.TryGetValue(slot, out var old))
         {
-            int to = from < BackpackSlots(sheet) ? from : Free(backpack, BackpackSlots(sheet));
-            if (to < 0) return Refuse(hero, stash, InventoryRefusals.BackpackFull);
-            backpack = backpack.Add(to, old);
+            if (Into(after, sheet, old, from) is not { } placed) return Refuse(hero, stash, InventoryRefusals.BackpackFull);
+            after = placed;
         }
-        return Done(hero with { Backpack = backpack, Equipped = hero.Equipped.SetItem(slot, item) }, stash);
+        return Done(after with { Equipped = hero.Equipped.SetItem(slot, item) }, stash);
     }
 
-    /// <summary>Takes off what is in an equipment slot, into the first free backpack slot.</summary>
+    /// <summary>Takes off what is in an equipment slot, into the backpack's first fit.</summary>
     public InventoryResult Unequip(HeroInventory hero, StashState stash, HeroSheet sheet, string slot)
     {
         if (!hero.Equipped.TryGetValue(slot, out var item)) return Refuse(hero, stash, InventoryRefusals.NoItem);
-        int to = FreeSlot(hero, sheet);
-        if (to < 0) return Refuse(hero, stash, InventoryRefusals.BackpackFull);
-        return Done(hero with { Backpack = hero.Backpack.Add(to, item), Equipped = hero.Equipped.Remove(slot) }, stash);
+        if (Into(hero, sheet, item) is not { } after) return Refuse(hero, stash, InventoryRefusals.BackpackFull);
+        return Done(after with { Equipped = hero.Equipped.Remove(slot) }, stash);
     }
 
     /// <summary>
@@ -500,13 +601,12 @@ public sealed class InventoryRules
         return -1;
     }
 
-    /// <summary>Takes a potion off the belt into the first free backpack slot.</summary>
+    /// <summary>Takes a potion off the belt into the backpack's first fit.</summary>
     public InventoryResult FromBelt(HeroInventory hero, StashState stash, HeroSheet sheet, int index)
     {
         if (!hero.Belt.TryGetValue(index, out var item)) return Refuse(hero, stash, InventoryRefusals.NoItem);
-        int to = FreeSlot(hero, sheet);
-        if (to < 0) return Refuse(hero, stash, InventoryRefusals.BackpackFull);
-        return Done(hero with { Backpack = hero.Backpack.Add(to, item), Belt = hero.Belt.Remove(index) }, stash);
+        if (Into(hero, sheet, item) is not { } after) return Refuse(hero, stash, InventoryRefusals.BackpackFull);
+        return Done(after with { Belt = hero.Belt.Remove(index) }, stash);
     }
 
     /// <summary>
@@ -552,35 +652,37 @@ public sealed class InventoryRules
     // The stash
     //-------------------------------------------------------------------------
 
-    /// <summary>Moves an item from the backpack (any slot) into the first free stash slot below the stash's capacity.</summary>
-    public InventoryResult Deposit(HeroInventory hero, StashState stash, int stashCapacity, int from)
+    /// <summary>Moves an item from the backpack (any cell) into the stash grid's first fit at <paramref name="stashCells"/> cells.</summary>
+    public InventoryResult Deposit(HeroInventory hero, StashState stash, int stashCells, int from)
     {
         if (!hero.Backpack.TryGetValue(from, out var item)) return Refuse(hero, stash, InventoryRefusals.NoItem);
-        int to = Free(stash.Slots, stashCapacity);
+        int to = StashGrid(stash, stashCells).FirstFit(Size(item));
         if (to < 0) return Refuse(hero, stash, InventoryRefusals.StashFull);
         return Done(hero with { Backpack = hero.Backpack.Remove(from) }, stash with { Slots = stash.Slots.Add(to, item) });
     }
 
-    /// <summary>Moves an item from the stash (any slot, withdraw-only ones included) into the first free backpack slot.</summary>
+    /// <summary>Moves an item from the stash (any cell, withdraw-only ones included) into the backpack's first fit.</summary>
     public InventoryResult Withdraw(HeroInventory hero, StashState stash, HeroSheet sheet, int from)
     {
         if (!stash.Slots.TryGetValue(from, out var item)) return Refuse(hero, stash, InventoryRefusals.NoItem);
-        int to = FreeSlot(hero, sheet);
-        if (to < 0) return Refuse(hero, stash, InventoryRefusals.BackpackFull);
-        return Done(hero with { Backpack = hero.Backpack.Add(to, item) }, stash with { Slots = stash.Slots.Remove(from) });
+        if (Into(hero, sheet, item) is not { } after) return Refuse(hero, stash, InventoryRefusals.BackpackFull);
+        return Done(after, stash with { Slots = stash.Slots.Remove(from) });
     }
 
     //-------------------------------------------------------------------------
     // Vendors (buy, sell, buy-back)
     //-------------------------------------------------------------------------
 
-    /// <summary>Buys a vendor's item at its buy price (<see cref="PriceKind.Buy"/>): needs the Australium and a free slot.</summary>
-    public InventoryResult Buy(HeroInventory hero, StashState stash, HeroSheet sheet, Held item, long price)
+    /// <summary>
+    /// Buys a vendor's item at its buy price (<see cref="PriceKind.Buy"/>): needs the Australium and
+    /// room, at <paramref name="at"/> (the backpack cell a drag dropped it on, its top-left) when it
+    /// fits there, else at the first fit.
+    /// </summary>
+    public InventoryResult Buy(HeroInventory hero, StashState stash, HeroSheet sheet, Held item, long price, int at = -1)
     {
         if (hero.Australium < price) return Refuse(hero, stash, InventoryRefusals.NotEnoughAustralium);
-        int slot = FreeSlot(hero, sheet);
-        if (slot < 0) return Refuse(hero, stash, InventoryRefusals.BackpackFull);
-        return Done(hero with { Backpack = hero.Backpack.Add(slot, item), Australium = hero.Australium - price }, stash);
+        if (Into(hero, sheet, item, at) is not { } after) return Refuse(hero, stash, InventoryRefusals.BackpackFull);
+        return Done(after with { Australium = hero.Australium - price }, stash);
     }
 
     /// <summary>
@@ -600,19 +702,13 @@ public sealed class InventoryRules
         }, stash, gone);
     }
 
-    /// <summary>Buys back a sold item at the price it sold for: needs the Australium and a free slot.</summary>
+    /// <summary>Buys back a sold item at the price it sold for: needs the Australium and room (the first fit).</summary>
     public InventoryResult BuyBack(HeroInventory hero, StashState stash, HeroSheet sheet, int index, long price)
     {
         if (index < 0 || index >= hero.BuyBack.Count) return Refuse(hero, stash, InventoryRefusals.NoItem);
         if (hero.Australium < price) return Refuse(hero, stash, InventoryRefusals.NotEnoughAustralium);
-        int slot = FreeSlot(hero, sheet);
-        if (slot < 0) return Refuse(hero, stash, InventoryRefusals.BackpackFull);
-        return Done(hero with
-        {
-            Backpack = hero.Backpack.Add(slot, hero.BuyBack[index]),
-            BuyBack = hero.BuyBack.RemoveAt(index),
-            Australium = hero.Australium - price,
-        }, stash);
+        if (Into(hero, sheet, hero.BuyBack[index]) is not { } after) return Refuse(hero, stash, InventoryRefusals.BackpackFull);
+        return Done(after with { BuyBack = hero.BuyBack.RemoveAt(index), Australium = hero.Australium - price }, stash);
     }
 
     //-------------------------------------------------------------------------
@@ -621,9 +717,9 @@ public sealed class InventoryRules
 
     /// <summary>
     /// Applies an item operation's result to the backpack, all at once or not at all: the
-    /// inputs (backpack slots, in the order the operation was given them) it consumed leave, its
-    /// outputs (under <paramref name="ids"/>, one per output) fill the lowest free slots below
-    /// capacity, and its cost is paid. Refused when the outputs do not fit or the Australium
+    /// inputs (backpack cells, in the order the operation was given them) it consumed leave, its
+    /// outputs (under <paramref name="ids"/>, one per output) go to the first fit one after
+    /// another, and its cost is paid. Refused when the outputs do not fit or the Australium
     /// does not cover the cost.
     /// </summary>
     public InventoryResult Apply(HeroInventory hero, StashState stash, HeroSheet sheet, IReadOnlyList<int> inputs, ItemChange change,
@@ -635,14 +731,9 @@ public sealed class InventoryRules
             return Refuse(hero, stash, InventoryRefusals.NoItem);
         if (hero.Australium < change.Cost) return Refuse(hero, stash, InventoryRefusals.NotEnoughAustralium);
         var left = change.Consumed.Select(i => hero.Backpack[inputs[i]]).ToArray();
-        var backpack = hero.Backpack.RemoveRange(change.Consumed.Select(i => inputs[i]));
-        int cap = BackpackSlots(sheet);
-        for (int k = 0; k < change.Produced.Count; k++)
-        {
-            int slot = Free(backpack, cap);
-            if (slot < 0) return Refuse(hero, stash, InventoryRefusals.BackpackFull);
-            backpack = backpack.Add(slot, new Held(ids[k], _items.Codec.Instance(change.Produced[k])));
-        }
-        return Done(hero with { Backpack = backpack, Australium = hero.Australium - change.Cost }, stash, left);
+        var rest = hero with { Backpack = hero.Backpack.RemoveRange(change.Consumed.Select(i => inputs[i])) };
+        var outputs = change.Produced.Select((p, k) => new Held(ids[k], _items.Codec.Instance(p)));
+        if (Packed(rest, sheet, outputs) is not { } after) return Refuse(hero, stash, InventoryRefusals.BackpackFull);
+        return Done(after with { Australium = hero.Australium - change.Cost }, stash, left);
     }
 }

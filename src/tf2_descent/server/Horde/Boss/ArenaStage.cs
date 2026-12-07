@@ -2,6 +2,7 @@ using System.Globalization;
 
 using SourceSharp.Abi;
 using SourceSharp.Server;
+using TF2.Descent.Shared;
 
 namespace TF2.Descent.Server.Horde.Boss;
 
@@ -78,6 +79,7 @@ public interface IArenaPhase
 /// the brushes that stand in the way. The changes hold for the level (a boss reset does not undo them: the design is silent;
 /// this lane's choice). A level's end forgets everything: the next load's map stands as it ships.
 /// </summary>
+[HotReload(HotReload.Transient, "the arena's staged volumes fired are fired again from the boss's phase")]
 [SideService(Side.Server, As = [typeof(IArenaPhase)])]
 public sealed class ArenaStage(IArenaEntities entities, IArenaObstacles obstacles, IBossWorld world, IHordeRules rules, ILog log) : IArenaPhase, IGameLifecycle
 {

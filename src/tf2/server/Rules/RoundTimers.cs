@@ -46,6 +46,9 @@ public interface ITeamRoundTimer
     /// <summary>Stock <c>StartPaused()</c> (teamplay_round_timer.h:36): the map's <c>start_paused</c> key.</summary>
     bool StartPaused { get; }
 
+    /// <summary>Stock <c>IsTimerPaused</c>: the countdown is stopped (the HUD draws the time standing).</summary>
+    bool IsPaused { get; }
+
     /// <summary>Stock <c>ResumeTimer()</c> (teamplay_round_timer.cpp:1203): unpause at the seconds left.</summary>
     void ResumeTimer();
 

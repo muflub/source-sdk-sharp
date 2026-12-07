@@ -4,6 +4,7 @@ using SourceSharp.Shared;
 
 using TF2.Descent.Ai.Motion;
 using TF2.Descent.Ai.Roster;
+using TF2.Descent.Shared;
 
 namespace TF2.Descent.Server.Horde.Motion;
 
@@ -48,6 +49,7 @@ namespace TF2.Descent.Server.Horde.Motion;
 /// speed, rise). A parked or dead body has no motion: its order is dropped.
 /// </para>
 /// </summary>
+[HotReload(HotReload.Rebuilt, "each lent body taken up from where it stands when the horde resumes", By = typeof(TF2.Descent.Server.Horde.HordeService))]
 [SideService(Side.Server, As = [typeof(IRobotMotion), typeof(IRobotImpulse), typeof(IRobotMotionReports)])]
 public sealed class RobotMotion(IMotionWorld world) : IRobotMotion, IRobotImpulse, IRobotMotionReports
 {

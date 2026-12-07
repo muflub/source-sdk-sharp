@@ -138,6 +138,22 @@ public sealed class JumpLinkCacheTests : IDisposable
         Assert.NotEqual(key, JumpLinkCache.InputsKey(launcher, Limits(), new JumpSearchSettings(), places, [1, 3]));
     }
 
+    /// <summary>
+    /// The level's water is part of the key when a cell is wet (a link searched in a wade, or none from deep water), and a dry
+    /// table keeps the key it had with none, so a dry level's cached links still serve.
+    /// </summary>
+    [Fact]
+    public void TheLevelsWaterIsPartOfTheInputsKeyOnlyWhenACellIsWet()
+    {
+        JumpLauncher launcher = JumpLauncher.Rocket(RocketDamage, RocketRefire);
+        JumpPlacesSettings places = JumpPlacesSettings.Of(TFNavProfile.ModNumbers);
+        var search = new JumpSearchSettings();
+        string none = JumpLinkCache.InputsKey(launcher, Limits(), search, places, [1, 2]);
+        string dry = JumpLinkCache.InputsKey(launcher, Limits(), search, places, [1, 2], water: new JumpWater([JumpWaterAt.Dry, JumpWaterAt.Dry]));
+        string wet = JumpLinkCache.InputsKey(launcher, Limits(), search, places, [1, 2], water: new JumpWater([JumpWaterAt.Dry, new JumpWaterAt(40f, false)]));
+        Assert.Equal((true, false), (dry == none, wet == none));
+    }
+
     [Fact]
     public void APlaceToSkipIsPartOfTheInputsKeyOnlyWhenThereIsOne()
     {

@@ -295,7 +295,8 @@ public static partial class RoomDresser
         /// <summary>A band's pieces are tried this long along the wall and merged where they fit side by side.</summary>
         private const int BandPiece = 32;
 
-        private void Bands(TrimBands tb)
+        /// <summary>The bands up a wall, bottom to top: a skirting, a dado, belts up a tall wall, a beam under the roof.</summary>
+        private List<(float Z0, float Z1, float Proud, bool Solid)> BandRuns(TrimBands tb)
         {
             float top = room.Height - kit.WallDepth;
             var bands = new List<(float Z0, float Z1, float Proud, bool Solid)>();
@@ -308,7 +309,12 @@ public static partial class RoomDresser
                 bands.Add((z, z + tb.Belt, tb.Proud * 2, true));
             if (tb.Beam > 0)
                 bands.Add((top - tb.Beam, top, tb.Proud * 2, true));
+            return bands;
+        }
 
+        private void Bands(TrimBands tb)
+        {
+            var bands = BandRuns(tb);
             int added0 = brushes.Count;
             foreach (var (z0, z1, proud, solid) in bands)
             {

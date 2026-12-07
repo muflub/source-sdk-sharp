@@ -136,6 +136,13 @@ public sealed class TFSpyComponent(
 
     public int Order => 0;
 
+    /// <summary>A hot reload carried the player: taken up as at his activation (2026-12-06, TF2 live: left out, the slice was gone until his next one).</summary>
+    public bool AttachCarried(EntityHandle player)
+    {
+        Attach(player);
+        return true;
+    }
+
     public void Attach(EntityHandle player)
     {
         _player = player;

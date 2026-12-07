@@ -251,7 +251,7 @@ HOST_PACKAGES := $(HOST_ROOT)/bin/nupkg/SourceSharp.Host.Contracts.1.4.1.nupkg \
 
 PHONY_LOADPROF := loadprof loadprof-probe
 PHONY_TESTS := managed-test managed-legs descent-test tf2-test ai-test ai-jank
-.PHONY: $(PHONY_LOADPROF) $(PHONY_TESTS) host-pack mapformats-pack ai-nav ai-nav-tf ai-maps ai-maps-tf windows-cross dedicated join town descent descent-view descent-rooms descent-level descent-install descent-brightness descent-reach descent-budget mod-image local-hosted help setup debug release ci-build run run-snapshot run-debug headless run-release test test-fast test-slow managed-legs-fast managed-legs-slow managed-legs-mapgen mapgen-test cpp-test-slow test-full test-public cpp-test census-test oracle-test check check-public clean clean-sockets \        ui ui-watch ui-test ui-preview ui-icons ui-lint node map sandbox live-gate client-only-gate movemath-gate \
+.PHONY: $(PHONY_LOADPROF) $(PHONY_TESTS) host-pack mapformats-pack ai-nav ai-nav-tf ai-maps ai-maps-tf windows-cross dedicated join town descent descent-view descent-rooms descent-level descent-install descent-brightness descent-reach descent-budget mod-image local-hosted help setup debug release ci-build run run-snapshot hot-reload hot hot-watch run-debug headless run-release test test-fast test-slow managed-legs-fast managed-legs-slow managed-legs-mapgen mapgen-test cpp-test-slow test-full test-public cpp-test census-test oracle-test check check-public clean clean-sockets \        ui ui-watch ui-test ui-preview ui-icons ui-lint node map sandbox live-gate client-only-gate movemath-gate \
         sdk-census
 
 help:
@@ -283,6 +283,11 @@ help:
 	@echo "  make ci-build   CI's native build in the sniper container (+ GLIBC check)"
 	@echo "  make run        build debug, launch, and rebuild the UI as you edit"
 	@echo "  make run-debug  launch and wait for a C# debugger to attach"
+	@echo "  make hot [PID=n] [FORCE=1]          build only the running games' C# and hot-reload it into them (the C# loop: seconds)"
+	@echo "  make hot-watch [PID=n]              make hot on every C# change under src/; a native change says restart"
+	@echo "  make hot-reload [PID=n] [DRY_RUN=1] [FORCE=1]  put bin's managed build, as built, into the running make run / make descent game(s)"
+	@echo "                                       (tools/hot-reload: refuses native, Abi, host and ABI-table changes, and a mods.yaml"
+	@echo "                                       reload_safe: false mod (tf2, tf2_descent) but for UI-only, unless FORCE=1)"
 	@echo "  make run [RUN_MOD_ID=tf2]           launch another mod's directory (default: test)"
 	@echo "  make headless   run with no dialogs and assertions logged, not fatal"
 	@echo "  make run-release  build release and launch it"
@@ -462,6 +467,25 @@ run-snapshot:
 	@ln -sfn $(CURDIR)/$(GAME)/content "$(dir $(RUN_SNAP))/content"
 	@$(foreach sibling,$(filter-out $(RUN_MOD_ID),$(notdir $(wildcard $(CURDIR)/$(GAME)/mods/*))),ln -sfn $(CURDIR)/$(GAME)/mods/$(sibling) "$(RUN_SNAP)/$(sibling)";)
 	@echo "==> running against a snapshot in $(RUN_MOD) — rebuilding will not disturb it"
+
+# Puts bin's managed build into the games `make run` / `make descent` started
+# from this checkout: their snapshot's bin/managed is a copy, so a build alone
+# never reaches them. tools/hot-reload deploys the changed files by rename and
+# runs cs_sv_reload and cs_cl_reload, or refuses and says to restart (its
+# header says when). PID= picks one game; DRY_RUN=1 says what it would do.
+hot-reload:
+	@tools/hot-reload --config $(CONFIG) $(if $(PID),--pid $(PID)) $(if $(filter 1,$(DRY_RUN)),--dry-run) $(if $(filter 1,$(FORCE)),--force)
+
+# The C# loop: `make hot` builds only the managed projects the running games
+# load (their mods.yaml assemblies, the UI's, the dev API's: no native build,
+# no CMake, no web UI, no tests, no restore), restamps bin, then hot-reloads
+# them as above. `make hot-watch` does that on every C# change under src/ and
+# reports a native one as "restart needed", never building it.
+hot:
+	@DOTNET=$(DOTNET) tools/hot-reload --build --config $(CONFIG) $(if $(PID),--pid $(PID)) $(if $(filter 1,$(DRY_RUN)),--dry-run) $(if $(filter 1,$(FORCE)),--force)
+
+hot-watch:
+	@DOTNET=$(DOTNET) tools/hot-reload --watch --config $(CONFIG) $(if $(PID),--pid $(PID)) $(if $(filter 1,$(FORCE)),--force)
 
 # The launcher is run from bin/<config> and handed the mod with -game. It finds
 # libsteam_api.so beside itself, in the shared bin/linux64; without -game it

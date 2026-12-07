@@ -3,6 +3,7 @@ using System.Globalization;
 using SourceSharp.Abi;
 
 using TF2.Descent.Client.Content;
+using TF2.Descent.Client.Items;
 using TF2.Descent.Shared;
 
 namespace TF2.Descent.Client.Ui;
@@ -48,6 +49,9 @@ public abstract class PointerReport(IGameClock clock)
 
     public bool Active => clock.Now - _at <= HoldSeconds && clock.Now >= _at;
 
+    /// <summary>When the last report was made: of two pointers, the later one is under the mouse.</summary>
+    public float ReportedAt => _at;
+
     public void Report(int row, int other = -1)
     {
         Row = row;
@@ -68,10 +72,14 @@ public sealed class ItemPointer(IGameClock clock) : PointerReport(clock);
 [SideService(Side.Client)]
 public sealed class SkillPointer(IGameClock clock) : PointerReport(clock);
 
-/// <summary>The owner's item views in the screens' shape, named from the content the client embeds.</summary>
+/// <summary>The owner's item views in the screens' shape, named and pictured from the content the client embeds.</summary>
+[HotReload(HotReload.Transient, "the screen's own state, built again from the caches as it draws; a reload closes nothing the core's windows keep")]
 [SideService(Side.Client)]
-public sealed class ItemViewNames(DescentCatalog catalog)
+public sealed class ItemViewNames(DescentCatalog catalog, ItemIcons icons)
 {
+    // The values as a line shows them, made once each: a tooltip asks for its lines every frame.
+    private readonly Dictionary<(int Value, bool Percent), string> _shown = [];
+
     /// <summary>The name an item reads by: its unique's, else its base's; "" for a row the client does not have.</summary>
     public string NameOf(OwnerItemView item) =>
         DescentCatalog.At(catalog.Uniques, item.Unique)?.Name ?? DescentCatalog.At(catalog.Bases, item.Base)?.Name ?? "";
@@ -93,18 +101,39 @@ public sealed class ItemViewNames(DescentCatalog catalog)
             HasUnusual: rarity >= (int)DescentRarity.Unusual || item.Unusual >= 0,
             Broken: (item.Flags & ItemViewFlags.Broken) != 0,
             Inactive: (item.Flags & ItemViewFlags.Inactive) != 0 || unusable,
-            NegativeAffix: negative);
+            NegativeAffix: negative,
+            Icon: icons.Of(item.Base));
     }
 
     /// <summary>
     /// An affix line as the tooltip prints it: the affix's name and its value, a TF
-    /// multiplier as the percent it moves the number (1.08 is +8), any other stat as rolled.
+    /// multiplier as the percent it moves the number (1.08 is +8), any other stat as rolled;
+    /// the stat it moves, the value signed with % for a percent stat or a multiplier (a flag,
+    /// indestructible, shows no value), and whether the affix is a curse.
+    /// A TF multiplier under 1 that is no curse (reload time, time between shots, spread) is a
+    /// gain the stat's name words as one, as stock TF2's value_is_inverted_percentage does
+    /// ("14% faster reload time"): 0.86 reads +14 "Faster reload time".
     /// </summary>
     public DescentAffixLine Line(int affix, float value)
     {
         var row = DescentCatalog.At(catalog.Affixes, affix);
-        double shown = row is { TF: true } ? (value - 1) * 100 : value;
-        return new DescentAffixLine(row?.Name ?? "", (int)Math.Round(shown, MidpointRounding.AwayFromZero));
+        bool inverted = row is { TF: true, Cursed: false } && value < 1f;
+        double shown = row is { TF: true } ? (inverted ? 1 - value : value - 1) * 100 : value;
+        int rounded = (int)Math.Round(shown, MidpointRounding.AwayFromZero);
+        if (row is null)
+            return new DescentAffixLine("", rounded);
+        bool flag = row.Stat == "indestructible";
+        bool percent = row.TF || row.Stat.EndsWith("_pct", StringComparison.Ordinal);
+        return new DescentAffixLine(row.Name, rounded, DescentCatalog.AffixStatToken(row.Stat),
+                                    flag ? "" : Shown(rounded, percent), row.Cursed);
+    }
+
+    /// <summary>A line's value as shown: <c>+8</c>, <c>-14%</c>.</summary>
+    private string Shown(int value, bool percent)
+    {
+        if (!_shown.TryGetValue((value, percent), out var text))
+            _shown[(value, percent)] = text = Signed(value) + (percent ? "%" : "");
+        return text;
     }
 
     /// <summary>The family's name of an item's base, "" for none.</summary>

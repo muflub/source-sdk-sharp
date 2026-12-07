@@ -26,7 +26,8 @@ public sealed class StartingKitLedgerFacts
     /// <summary>
     /// SHA-256 over a new Soldier's backpack and belt (each slot, item id and the item's
     /// encoded bytes) from the server's hard-coded kit (StartingKit.cs as at 720e23724),
-    /// measured at f11970a1a.
+    /// measured at f11970a1a. The backpack's items are numbered in id order, as their slots
+    /// were before sizes put each at its first fit (2026-12-06): the items are what is held.
     /// </summary>
     private const string SoldierKitHash = "2b5886c868f90462347adb09b805cdf77c7f1a1b8d8f9b2e0d96ade707df7807";
 
@@ -34,7 +35,7 @@ public sealed class StartingKitLedgerFacts
     {
         var hero = (await ledger.Load(Hero)).Hero!;
         var text = new StringBuilder();
-        foreach (var (slot, held) in hero.Inventory.Backpack)
+        foreach (var (held, slot) in hero.Inventory.Backpack.Values.OrderBy(h => h.Id).Select((h, i) => (h, i)))
             text.Append("backpack ").Append(slot).Append(' ').Append(held.Id).Append(' ').Append(Convert.ToHexString(ItemCodec.Encode(held.Item))).Append('\n');
         foreach (var (slot, held) in hero.Inventory.Belt)
             text.Append("belt ").Append(slot).Append(' ').Append(held.Id).Append(' ').Append(Convert.ToHexString(ItemCodec.Encode(held.Item))).Append('\n');
@@ -64,7 +65,7 @@ public sealed class StartingKitLedgerFacts
 
         var hero = (await ledger.Load(Hero)).Hero!;
 
-        Assert.Equal(rules.StartingKit(classId).Backpack, hero.Inventory.Backpack.Values.Select(h => h.Item.BaseId));
+        Assert.Equal(rules.StartingKit(classId).Backpack, hero.Inventory.Backpack.Values.OrderBy(h => h.Id).Select(h => h.Item.BaseId));
         Assert.Equal(rules.StartingKit(classId).Belt, hero.Inventory.Belt.Values.Select(h => h.Item.BaseId));
         Assert.NotEmpty(hero.Inventory.Backpack);
     }

@@ -54,7 +54,7 @@ public class TempEntPathTests
         Assert.Contains("SourceSharp.Abi.TempEntReader.SlotVector", walked);
         Assert.Contains("SourceSharp.Abi.TempEntWriter.SlotVector", walked);
         Assert.Contains("SourceSharp.Client.TempEnts.ClientTempEnts.Dispatch", walked);
-        Assert.True(Declarations(Games).Count() == 47, $"{Declarations(Games).Count()} declarations");
+        Assert.True(Declarations(Games).Count() == 48, $"{Declarations(Games).Count()} declarations");
     }
 
     /// <summary>The census can see reflection at all: registration is where it is allowed to be.</summary>

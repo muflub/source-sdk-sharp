@@ -48,6 +48,18 @@ public interface IPlayerComponent
     /// reverse order, and after attach is attempted even if the attach threw.
     /// </summary>
     void Detach();
+
+    /// <summary>
+    /// A hot reload put a new composition under a player already in the game
+    /// (<see cref="IClientLifecycle.OnClientCarried"/>): no attach comes, and
+    /// the entities and records the component left stand where it left them.
+    /// A component that takes the player up again from those (adopting what it
+    /// made rather than making it twice) answers true and is ticked and
+    /// detached as if attached. The default answers false: the component is
+    /// left out until the player's next activation (a level change, a
+    /// reconnect), which is what every component had before this existed.
+    /// </summary>
+    bool AttachCarried(EntityHandle player) => false;
 }
 
 /// <summary>
@@ -98,8 +110,10 @@ public interface IPlayerComponentSource
 public sealed class PlayerComposites(ILog log,
                                      IHooks<IPlayerComponentSource> sources,
                                      IEnginePlayers players,
-                                     IGameClock clock)
-    : IGameLifecycle, IFrameLifecycle, IClientLifecycle
+                                     IGameClock clock,
+                                     IEngineHost host,
+                                     IEngineEntities entities)
+    : IGameLifecycle, IFrameLifecycle, IClientLifecycle, ISaveCustom
 {
     private sealed record Slot(EntityHandle Player, List<IPlayerComponent> Components);
 
@@ -183,6 +197,117 @@ public sealed class PlayerComposites(ILog log,
                             $"attach threw for {player}: {e}\n");
             }
         }
+    }
+
+    /// <summary>
+    /// A player a hot reload carried: each component is asked to take him up
+    /// (<see cref="IPlayerComponent.AttachCarried"/>), and the slot holds the
+    /// ones that did, and any that threw trying (a detach is owed to an
+    /// attempted attach). The rest come at his next activation.
+    /// </summary>
+    private void AttachCarried(int entIndex)
+    {
+        var player = players.GetHandle(entIndex);
+        if (player == EntityHandle.None || _byPlayer.ContainsKey(entIndex))
+            return;
+
+        var built = Build(player);
+        var taken = new List<IPlayerComponent>(built.Count);
+        var seen = new Dictionary<string, int>(StringComparer.Ordinal);
+        foreach (var c in built)
+        {
+            try
+            {
+                RestorePart(entIndex, c, seen);
+                if (c.AttachCarried(player))
+                    taken.Add(c);
+            }
+            catch (Exception e)
+            {
+                taken.Add(c);
+                log.Warning($"[SourceSharp/Composites] component {c.GetType().FullName} " +
+                            $"carried attach threw for {player}: {e}\n");
+            }
+        }
+
+        _byPlayer[entIndex] = new Slot(player, taken);
+        log.Msg($"[SourceSharp/Composites] player {entIndex} carried across the reload: {taken.Count} of " +
+                $"{built.Count} component(s) took him up; the rest attach at his next activation\n");
+    }
+
+    //---------------------------------------------------------------------
+    // What a component holds that its player's entities do not (2026-12-06,
+    // TF2 live): the conditions' durations and providers, a stun's stack, a
+    // blast jump in the air. A component that implements ISaveCustom writes a
+    // record at the reload's save; the composite keeps them by player, type
+    // and occurrence, and hands each back to its component of the new build
+    // before that component is asked to take the carried player up.
+    //---------------------------------------------------------------------
+
+    private const string PartPrefix = "c.";
+
+    private readonly Dictionary<(int, string, int), ReloadRow> _carriedParts = new();
+    private SavedHandles? _carriedHandles;
+
+    private static string TypeKey(IPlayerComponent component)
+        => component.GetType().FullName ?? component.GetType().Name;
+
+    void ISaveCustom.OnSave(ISaveWriter writer)
+    {
+        foreach (var (entIndex, slot) in _byPlayer)
+        {
+            var seen = new Dictionary<string, int>(StringComparer.Ordinal);
+            foreach (var component in slot.Components)
+            {
+                var live = component is Skipped skipped ? skipped.Was : component;
+                string type = TypeKey(live);
+                int nth = seen.TryGetValue(type, out int n) ? n : 0;
+                seen[type] = nth + 1;
+                if (live is not ISaveCustom custom)
+                    continue;
+
+                var record = new ReloadRecord(type);
+                try
+                {
+                    custom.OnSave(new SaveRecordAccess(record, type, log));
+                }
+                catch (Exception e)
+                {
+                    log.Warning($"[SourceSharp/Composites] component {type} OnSave threw for " +
+                                $"{slot.Player}: {e.Message}; its state is not carried across\n");
+                    continue;
+                }
+
+                if (record.IsEmpty)
+                    continue;
+
+                var row = writer.AddRow().Set("i", entIndex).Set("t", type).Set("n", nth);
+                ReloadRecordText.Flatten(record, PartPrefix, (k, v) => row.Set(k, v));
+            }
+        }
+    }
+
+    void ISaveCustom.OnRestore(ISaveReader reader)
+    {
+        _carriedParts.Clear();
+        _carriedHandles = new SavedHandles(host, entities);
+        foreach (var row in reader.Rows)
+            _carriedParts[(row.GetInt("i"), row.GetString("t"), row.GetInt("n"))] = row;
+    }
+
+    /// <summary>The carried record of <paramref name="component"/>, handed back before its AttachCarried.</summary>
+    private void RestorePart(int entIndex, IPlayerComponent component, Dictionary<string, int> seen)
+    {
+        string type = TypeKey(component);
+        int nth = seen.TryGetValue(type, out int n) ? n : 0;
+        seen[type] = nth + 1;
+        if (component is not ISaveCustom custom
+            || !_carriedParts.Remove((entIndex, type, nth), out var part)
+            || _carriedHandles is null)
+            return;
+
+        var record = ReloadRecordText.Unflatten(type, PartPrefix, part.Fields);
+        custom.OnRestore(new SaveRecordAccess(record, type, log, _carriedHandles));
     }
 
     private void DetachPlayer(int entIndex)
@@ -271,6 +396,7 @@ public sealed class PlayerComposites(ILog log,
     /// <summary>The skipped record: keeps the slot and the order, asks nothing, still detaches.</summary>
     private sealed class Skipped(IPlayerComponent was) : IPlayerComponent
     {
+        public IPlayerComponent Was => was;
         public int Order => was.Order;
         public void Attach(EntityHandle player) { }
         public void Tick(float now) { }
@@ -293,6 +419,8 @@ public sealed class PlayerComposites(ILog log,
     // players it composes. Unique among client participants is enforced by
     // ClientLifecycleDriver's own StageUniqueness check.
     void IClientLifecycle.OnClientActive(int entIndex) => AttachPlayer(entIndex);
+
+    void IClientLifecycle.OnClientCarried(int entIndex) => AttachCarried(entIndex);
 
     void IClientLifecycle.OnClientDisconnected(int entIndex) => DetachPlayer(entIndex);
 

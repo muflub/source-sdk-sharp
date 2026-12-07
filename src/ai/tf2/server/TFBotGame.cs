@@ -57,7 +57,10 @@ public sealed class TFBotGame(WeaponCatalog catalog, TFWeaponScripts scripts, TF
     {
         MapEntities level = placed.Read();
         _ends = TFCourseEnds.Of(level);
-        _hurt = HurtBrushesOf(mapName);
+        // The map file is read once here, for the Pyro's hurt brushes and the jumps' water brushes (review r5-cls finding 9).
+        byte[]? bsp = files.ReadGameFileBytes($"maps/{mapName}.bsp");
+        _hurt = HurtBrushesOf(bsp);
+        jumps?.LevelWater(mapName, WaterBrushesOf(bsp));
         return TFMapKnowledge.Build(mapName, level, weapons, _abilities, TFKnowledge.Bodies(Classes()));
     }
 
@@ -66,13 +69,21 @@ public sealed class TFBotGame(WeaponCatalog catalog, TFWeaponScripts scripts, TF
     /// cannot be read or is no map the read takes (not a bsp, a lump outside the file or one that does not unpack, a lump index or
     /// count out of range), and its zones then answer by their boxes.
     /// </summary>
-    internal TFHurtBrushes? HurtBrushesOf(string mapName)
+    internal TFHurtBrushes? HurtBrushesOf(string mapName) => HurtBrushesOf(files.ReadGameFileBytes($"maps/{mapName}.bsp"));
+
+    private static TFHurtBrushes? HurtBrushesOf(byte[]? bsp) => Parsed(bsp, static b => TFHurtBrushes.Read(b));
+
+    /// <summary>The level's water brushes from its map file (<see cref="TFWaterBrushes"/>), for the jumps: null as <see cref="HurtBrushesOf(string)"/>.</summary>
+    internal static TFWaterBrushes? WaterBrushesOf(byte[]? bsp) => Parsed(bsp, static b => TFWaterBrushes.Read(b));
+
+    /// <summary><paramref name="read"/> over the map file, or null when there is none or the read refuses it.</summary>
+    private static T? Parsed<T>(byte[]? bsp, Func<byte[], T> read) where T : class
     {
-        if (files.ReadGameFileBytes($"maps/{mapName}.bsp") is not { } bsp)
+        if (bsp is null)
             return null;
         try
         {
-            return TFHurtBrushes.Read(bsp);
+            return read(bsp);
         }
         catch (Exception e) when (e is SourceSharp.MapFormats.InvalidBspException or InvalidDataException or IOException or ArgumentException
                                        or OverflowException)

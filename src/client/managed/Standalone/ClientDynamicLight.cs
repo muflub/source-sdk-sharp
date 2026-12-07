@@ -216,6 +216,9 @@ public sealed class ClientDynamicLight : ClientStandaloneEntity, IDynamicLightSo
 
     public override void OnSpawn() => _lights.Add(this);
 
+    /// <summary>A client reload rebuilt this over the entity the engine kept: entered again.</summary>
+    public override void OnRestored() => _lights.Add(this);
+
     public override void OnRemoved() => _lights.Remove(this);
 
     public void UpdateLights()
@@ -330,6 +333,9 @@ public sealed class ClientSpotlightEnd : ClientStandaloneEntity, IDynamicLightSo
     private int Key => Index;
 
     public override void OnSpawn() => _lights.Add(this);
+
+    /// <summary>A client reload rebuilt this over the entity the engine kept: entered again.</summary>
+    public override void OnRestored() => _lights.Add(this);
 
     public override void OnRemoved() => _lights.Remove(this);
 

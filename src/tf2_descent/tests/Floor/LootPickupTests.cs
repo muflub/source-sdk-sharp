@@ -1,6 +1,7 @@
 using SourceSharp.Abi;
 
 using TF2.Descent.Rules.Inventory;
+using TF2.Descent.Rules.Items;
 using TF2.Descent.Server.Loot;
 using TF2.Descent.Shared;
 
@@ -113,6 +114,124 @@ public sealed class LootPickupTests
         Assert.Equal(25, r.Memory.Find(A)!.Inventory.Australium);
         Assert.True(drop.SeatOf(SlotA)!.Empty);
     }
+
+    /// <summary>
+    /// Australium taken plays MvM's money pickup where the drop lay (the user's
+    /// 2026-12-06 report: "no sound on money pickup"), as stock's currency pack
+    /// does (entity_currencypack.cpp:323-324).
+    /// </summary>
+    [Fact]
+    public void Walking_onto_Australium_plays_the_money_pickup_where_it_lay()
+    {
+        var r = new LootRig();
+        var drop = r.Drop(InRoom(0), australiumA: 25, itemA: false);
+
+        drop.Entity!.OnTouch(PlayerOf(SlotA));
+
+        var played = Assert.Single(r.Engine.Calls, c => c.Member.EndsWith("EmitSoundAtPosition", StringComparison.Ordinal));
+        Assert.Equal(LootFloor.PickupSound, played.ArgAs<string>(0));
+        Assert.Equal(drop.Position, played.ArgAs<Vector>(1));
+        Assert.Equal(1, r.Floor.PickupsHeard);
+    }
+
+    [Fact]
+    public async Task Taking_an_item_alone_plays_no_money_pickup()
+    {
+        var r = new LootRig();
+        var drop = r.Drop(InRoom(0));
+
+        Assert.Equal(TakeOutcome.Taken, await r.Floor.Take(drop, SlotA, touch: false));
+
+        Assert.DoesNotContain(r.Engine.Calls, c => c.Member.EndsWith("EmitSoundAtPosition", StringComparison.Ordinal));
+        Assert.Equal(0, r.Floor.PickupsHeard);
+    }
+
+    [Fact]
+    public void The_money_pickup_is_precached_before_the_level_s_entities()
+    {
+        var r = new LootRig();
+
+        ((IGameLifecycle)r.Floor).OnLevelInitPreEntity("tf2_descent-1-s1");
+
+        Assert.Contains(r.Engine.Calls, c => c.Member.EndsWith("PrecacheScriptSound", StringComparison.Ordinal)
+                                             && c.ArgAs<string>(0) == LootFloor.PickupSound);
+    }
+
+    /// <summary>
+    /// An item taken plays its TF2 pickup sound from the hero who took it (the
+    /// user's 2026-12-06 report "picking up a gift/drop makes no noise"; L32).
+    /// </summary>
+    [Fact]
+    public async Task Taking_an_item_plays_its_pickup_sound_from_the_taker()
+    {
+        var r = new LootRig();
+        var drop = r.Drop(InRoom(0));
+
+        Assert.Equal(TakeOutcome.Taken, await r.Floor.Take(drop, SlotA, touch: false));
+
+        var played = Assert.Single(ItemSoundsPlayed(r));
+        Assert.Equal(SlotA, played.ArgAs<int>(0));
+        Assert.Equal(PickupSoundFixtures.ShovelSound, played.ArgAs<string>(2));
+        Assert.Equal(1, r.Pickups.Heard);
+    }
+
+    [Fact]
+    public void A_use_fired_at_the_entity_plays_the_item_s_pickup_sound()
+    {
+        var r = new LootRig();
+        var drop = r.Drop(InRoom(0));
+
+        r.Registry.Input(drop.Entity!.Handle, "Use", "", 0f, PlayerOf(SlotA));
+
+        var played = Assert.Single(ItemSoundsPlayed(r));
+        Assert.Equal(SlotA, played.ArgAs<int>(0));
+        Assert.Equal(PickupSoundFixtures.ShovelSound, played.ArgAs<string>(2));
+    }
+
+    [Fact]
+    public async Task A_refused_take_plays_no_item_sound()
+    {
+        var r = new LootRig();
+        await r.Memory.Load(A);
+        while ((await r.Memory.Give(A, "shovel", 0, 1)).Ok) { }
+        var drop = r.Drop(InRoom(0));
+
+        Assert.Equal(TakeOutcome.Refused, await r.Floor.Take(drop, SlotA, touch: false));
+
+        Assert.Empty(ItemSoundsPlayed(r));
+        Assert.Equal(0, r.Pickups.Heard);
+    }
+
+    [Fact]
+    public void A_touch_of_Australium_plays_no_item_sound()
+    {
+        var r = new LootRig();
+        var drop = r.Drop(InRoom(0), australiumA: 25);
+
+        drop.Entity!.OnTouch(PlayerOf(SlotA));
+
+        Assert.Empty(ItemSoundsPlayed(r));
+        Assert.Single(r.Engine.Calls, c => c.Member.EndsWith("EmitSoundAtPosition", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Every_item_pickup_sound_is_precached_before_the_level_s_entities()
+    {
+        var r = new LootRig();
+
+        ((IGameLifecycle)r.Floor).OnLevelInitPreEntity("tf2_descent-1-s1");
+
+        var precached = r.Engine.Calls.Where(c => c.Member.EndsWith("PrecacheScriptSound", StringComparison.Ordinal))
+                                      .Select(c => c.ArgAs<string>(0)).ToHashSet(StringComparer.Ordinal);
+        Assert.Contains(PickupSoundFixtures.ShovelSound, precached);
+        Assert.Contains(PickupSoundFixtures.PotSound, precached);
+        Assert.Contains(ItemPickupSounds.Default, precached);
+        Assert.Contains(ItemPickupSounds.OfKind(ItemKinds.Potion)!, precached);
+        Assert.Superset(r.Pickups.All().ToHashSet(StringComparer.Ordinal), precached);
+    }
+
+    private static List<EngineCall> ItemSoundsPlayed(LootRig r) =>
+        [.. r.Engine.Calls.Where(c => c.Member == "Sound.EmitAmbientSound")];
 
     [Fact]
     public async Task A_touch_takes_no_item()

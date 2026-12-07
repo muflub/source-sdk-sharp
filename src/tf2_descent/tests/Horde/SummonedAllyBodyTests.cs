@@ -21,7 +21,7 @@ public sealed class SummonedAllyBodyTests
     /// <summary>A hero (seat 0) in room 0 of four empty rooms, and an ally of his standing in room 1.</summary>
     private static (HordeRig Rig, int Ally) AllyBeside(BodyPool? pool = null)
     {
-        var rig = new HordeRig(Row(4, markers: 0), pool: pool);
+        var rig = new HordeRig(Row(5, markers: 0), pool: pool);
         rig.HeroIn(0);
         int ally = rig.Roster.Summon("spy", 1.0, 1, new PackMarker(Centre(1), 0f), 9, 1, summoner: 0, expires: long.MaxValue - 1).Index;
         return (rig, ally);
@@ -69,7 +69,7 @@ public sealed class SummonedAllyBodyTests
     {
         var (rig, ally) = AllyBeside();
         rig.Embody(ally, 1);
-        rig.Heroes[0] = new HeroPlace(0, 3, Centre(3));
+        rig.Heroes[0] = new HeroPlace(0, 4, Centre(4));
         rig.Roster.SetPose(ally, 0, Centre(0), 0);
 
         rig.Step(30 * Second);
@@ -84,7 +84,7 @@ public sealed class SummonedAllyBodyTests
         var (rig, _) = AllyBeside();
         int robot = rig.Roster.Add("spy", 1.0, 0, new PackMarker(Centre(0), 0f), 10).Index;
         rig.Embody(robot, 2);
-        rig.Heroes[0] = new HeroPlace(0, 3, Centre(3));
+        rig.Heroes[0] = new HeroPlace(0, 4, Centre(4));
         rig.Roster.SetPose(robot, 0, Centre(0), 0);
 
         rig.Step(30 * Second);

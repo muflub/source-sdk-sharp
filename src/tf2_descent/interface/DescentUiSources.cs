@@ -34,10 +34,16 @@ public readonly record struct DescentItemView(
     bool HasUnusual,           // the Star chip; its name only when Identified
     bool Broken,               // durability 0: equipped, grants nothing (D21)
     bool Inactive,             // an unmet requirement: contributes nothing (C.3)
-    bool NegativeAffix);       // R28: at least one affix is a curse (red rows)
+    bool NegativeAffix,        // R28: at least one affix is a curse (red rows)
+    string Icon = "");         // L31: the TF2 backpack material its cell draws (…_large), "" for none: the name stands in
 
-/// <summary>One affix line of an item tooltip (never present on an unidentified view).</summary>
-public readonly record struct DescentAffixLine(string Name, int Value);
+/// <summary>
+/// One affix line of an item tooltip (never present on an unidentified view): the affix's name and
+/// value, and as the tooltip reads it, "+8 Aim": the stat it moves (a token), the value as shown
+/// (signed, with % for a percent or a TF multiplier; "" for a flag such as indestructible), and
+/// whether it is a curse (red; any other roll is green).
+/// </summary>
+public readonly record struct DescentAffixLine(string Name, int Value, string StatToken = "", string Shown = "", bool Cursed = false);
 
 // ---- HUD --------------------------------------------------------------------
 
@@ -56,6 +62,7 @@ public interface IDescentBelt
 {
     int SlotCount { get; }                       // 4
     string SlotName(int i);                      // ui.Data, "" for an empty slot
+    string SlotIcon(int i);                      // the potion's backpack material (L31), "" for none
     int SlotCountOf(int i);                      // remaining uses
     bool SlotReady { get; }                      // the shared cooldown
 }
@@ -68,6 +75,20 @@ public interface IDescentXp
     long XpToNext { get; }                       // round(100·L^2.2), from the server
     int AttributePoints { get; }
     int SkillPoints { get; }
+}
+
+/// <summary>The local hero's last level-up, for the HUD's flourish: the XP bar's pulse and the banner.</summary>
+public interface IDescentLevelUp
+{
+    float SinceLevelUp { get; }                  // seconds since it, on this level; negative when there was none
+    int LevelReached { get; }                    // the level it reached
+}
+
+/// <summary>The keys bound now to the windows a hero spends his points in; empty when unbound.</summary>
+public interface IDescentHeroKeys
+{
+    string CharSheetKey { get; }                 // stat points: the character sheet
+    string SkillTreeKey { get; }                 // skill points: the skill tree
 }
 
 /// <summary>One party member, as the HUD's frames and the party window show them (R26).</summary>
@@ -124,6 +145,16 @@ public enum DescentMapMarker : byte
     Portal,           // the town return
     Trap,
     Fountain,         // a healing fountain
+
+    // The town's stalls (its map: the town arm of the automap).
+    Shop,             // the Vendor's weapons
+    Identify,         // the Spy
+    Healer,           // the Medic's potions
+    Gambler,          // the Scout's crates
+    Stash,            // the stash locker
+    Repair,           // the Engineer's repair
+    Armourer,         // the Engineer's armour
+    Bench,            // the crafting bench
 }
 
 /// <summary>One attribute row of the sheet (C.1): base, rolled now, cap, and the pending +.</summary>
@@ -242,13 +273,29 @@ public interface IDescentEquipment
     bool SlotEarned(int i);
     DescentItemView? SlotItem(int i);             // null: empty
 }
-/// <summary>The shape both the backpack and the stash present to <see cref="Parts.ItemGrid"/>: a grid of cells.</summary>
+/// <summary>
+/// One item of a grid (plan_descent_logic, 2026-12-06): its key (the top-left cell it covers,
+/// row · columns + column; at or past the grid's capacity a withdraw-only key off the grid),
+/// how many cells wide and tall it is, what it is, and whether it is withdraw-only (keyed off
+/// the grid, or reaching past its last row: 2d's overflow).
+/// </summary>
+public readonly record struct DescentGridItem(int Key, int Width, int Height, DescentItemView Item, bool WithdrawOnly);
+
+/// <summary>
+/// The shape the backpack, the stash and a vendor's wares present to <see cref="Parts.ItemGrid"/>:
+/// a grid of a fixed width where each item covers its size's cells and is keyed by its top-left
+/// cell. Which cells are taken is the items' footprints; the source never says per cell.
+/// </summary>
 public interface IDescentItemGridSource
 {
-    int CellCount { get; }                        // filled cells (may exceed Capacity when Overflow)
-    int Capacity { get; }                         // the rolled capacity; cells past it read withdraw-only
-    bool Overflow { get; }                        // capacity &lt; CellCount: the tail is withdraw-only (2d)
-    DescentItemView? Cell(int i);                 // null: empty slot
+    int Columns { get; }                          // the grid's fixed width
+    int Capacity { get; }                         // the grid's cells (whole rows); a key past it is withdraw-only
+    int ItemCount { get; }                        // items held, the withdraw-only ones included
+    DescentGridItem Item(int i);                  // the i-th item, in no particular order
+    int UsedCells { get; }                        // the cells the items on the grid cover (the caption's count)
+    int KeySpan { get; }                          // max(Capacity, the highest key + 1): the keys a screen reserves for this grid
+    bool Overflow { get; }                        // an item is withdraw-only (2d)
+    DescentItemView? Cell(int key);               // the item keyed at this cell (its top-left); null for none
 }
 
  // (There is no backpack-only interface: the backpack is an
@@ -281,6 +328,54 @@ public interface IDescentItemHover
     DescentItemView CompareItem { get; }          // named in the compare row: what the delta is against
     int CompareAffixCount { get; }
     DescentAffixLine CompareAffix(int i);
+    long Price { get; }                           // a vendor's price for it, the tooltip's footer line; 0: none
+    bool PriceCovered { get; }                    // the purse covers the price
+}
+
+/// <summary>
+/// One number a previewed change moves: its name (a token), its value now and after as the
+/// sheet prints them, and whether after is the better (green; worse reads red).
+/// </summary>
+public readonly record struct DescentStatDelta(string NameToken, string Before, string After, bool Better);
+
+/// <summary>
+/// The item under the pointer, previewed (the tooltip's 3D view and stat changes): the
+/// engine's turning view of its model (a backend texture id; Has false while none is drawn,
+/// and for an item with no model), and what equipping it would do to the hero's own sheet,
+/// the server's numbers before and after: the lines that change, or the rules' refusal of
+/// the equip (<c>#Descent_Refused_*</c>, "" when it may be equipped). Waiting while the
+/// server has not answered for this item.
+/// </summary>
+public interface IDescentItemPreview
+{
+    bool Showing { get; }
+    bool Removing { get; }                        // the subject is worn: the changes are taking it off ("If removed")
+    bool HasView { get; }
+    int ViewTexture { get; }
+    bool Waiting { get; }
+    string RefusalToken { get; }
+    int DeltaCount { get; }
+    DescentStatDelta Delta(int i);
+}
+
+/// <summary>The character sheet's values a staged plan moves.</summary>
+public enum DescentSheetValue : byte
+{
+    Life, Mana, Armour, Crit, Damage, Resist,
+}
+
+/// <summary>
+/// The character sheet with its staged points applied, by the server's rules: for each value
+/// (a resistance by its index), whether the plan moves it, what it reads after as the sheet
+/// prints it, and whether that is the better. Active once points are staged and the server
+/// has answered for them; an unmoved value is drawn as it is.
+/// </summary>
+public interface IDescentSheetPreview
+{
+    bool Active { get; }
+    bool Moved(DescentSheetValue value, int index = 0);
+    string After(DescentSheetValue value, int index = 0);
+    bool Better(DescentSheetValue value, int index = 0);
 }
 
 // ---- the inspect modal ---------------------------------------------------------
@@ -414,9 +509,12 @@ public enum DescentVendorKind : byte
     Repair,         // Engineer's service stance (single / all)
     Gambling,       // Scout's crate stall
 }
-/// <summary>One vendor row: the ware as the 2i projection, its price in
-/// Australium, and whether the player can pay it (the row dims when not).</summary>
-public readonly record struct DescentWare(DescentItemView Item, long Price, bool Affordable);
+/// <summary>One vendor ware: the ware as the 2i projection, its price in
+/// Australium, whether the player can pay it (it dims when not), and where it
+/// sits in the vendor's grid: its top-left cell and its size in cells (the
+/// server's layout of the list, plan_descent_logic 2026-12-06).</summary>
+public readonly record struct DescentWare(DescentItemView Item, long Price, bool Affordable,
+                                          int Width = 1, int Height = 1);
 
 /// <summary>The vendor panel's data.</summary>
 public interface IDescentVendor
@@ -438,6 +536,10 @@ public interface IDescentVendor
 public interface IDescentVendorActions
 {
     void Buy(int wareIndex);
+
+    /// <summary>A ware dragged onto the player's grid: bought into <paramref name="cell"/>
+    /// (the footprint's top-left) when it fits there, else the first fit; the server decides.</summary>
+    void BuyAt(int wareIndex, int cell);
     void Sell(int wareIndex);
     void ServiceOne(int itemIndex);
     void ServiceAll();
@@ -575,11 +677,30 @@ public interface IDescentSheetHover : IDescentHintTip
     int HoverDerived { get; }
 }
 
-/// <summary>The skill tree's hover subject: the card id under the pointer;
-/// -1 is inactive.</summary>
-public interface IDescentSkillHover : IDescentHintTip
+/// <summary>
+/// The skill tree's hover subject, the skill tooltip's content (the user's ask of 2026-12-06:
+/// "this should say what the skill does or how it improves the char"): the card under the
+/// pointer (-1 for none), its name, rank and kind, what it does in words, its own numbers at
+/// this rank and the next (mana, cooldown, damage, the stats it grants: the server's, from the
+/// rules), the hero's sheet now and with the next rank (the server's preview of buying it), and
+/// why the next rank cannot be bought now.
+/// </summary>
+public interface IDescentSkillHover
 {
     int HoveredSkill { get; }
+    bool Active { get; }
+    string NameToken { get; }
+    string RankData { get; }                      // "1 / 5"
+    string KindToken { get; }
+    string DescriptionToken { get; }
+    bool AtMaxRank { get; }                       // no next rank: the numbers are this rank's alone
+    int EffectCount { get; }
+    DescentStatDelta Effect(int i);               // the skill's own number: this rank, the next
+    bool Waiting { get; }                         // the server has not answered yet
+    int DeltaCount { get; }
+    DescentStatDelta Delta(int i);                // the hero's sheet: now, with the next rank
+    string WhyToken { get; }                      // "#Descent_SkillWhy_NoPoints"; "" for none
+    string WhyData { get; }                       // the level a BelowLevel needs
 }
 
 /// <summary>The spellbook's hover subject: the known-spell index, or a scroll
@@ -589,10 +710,10 @@ public interface IDescentSpellHover : IDescentHintTip
     int HoveredSpell { get; }
 }
 
-/// <summary>The vendor's hover subject: the ware row under the pointer;
-/// -1 is inactive. Player items (backpack grid, service list) are items and
-/// ride <see cref="IDescentItemHover"/>'s tooltip instead.</summary>
-public interface IDescentVendorHover : IDescentHintTip
+/// <summary>The vendor's ware under the pointer, an item like any other: the ware tooltip's subject
+/// (the ItemTooltip, with its price as the footer line); <see cref="WareIndex"/> is the stock row,
+/// -1 for none.</summary>
+public interface IDescentVendorHover : IDescentItemHover
 {
     int WareIndex { get; }
 }

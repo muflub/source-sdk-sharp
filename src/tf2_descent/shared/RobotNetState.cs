@@ -107,4 +107,10 @@ public partial class RobotWeaponNetState
     public const string ClassName = "tf2_descent_robot_weapon";
 
     public partial short OwnerIndex { get; set; }
+
+    /// <summary>
+    /// The flamethrower burns (a Pyro robot's run of flames, <c>RobotAttacks</c>' roar): the client
+    /// draws stock's flame at the gun's muzzle while it is set.
+    /// </summary>
+    public partial bool Flame { get; set; }
 }

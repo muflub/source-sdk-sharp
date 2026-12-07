@@ -411,6 +411,56 @@ public sealed class TFPyroPushTests
     }
 
     /// <summary>
+    /// A railing 20 u high at the rim (review r5pyr2, finding 5): the body leaves level at 592 u/s and 100 u/s up and is 5.8 u up
+    /// at the rail, under a step's 18 u from the rail's top. The rail's column rises 20 u from the rim's, more than a walkable
+    /// slope rises in a column, so it is a kerb, and an airborne body stops against it and falls back on the rim.
+    /// </summary>
+    [Fact]
+    public void ALowRailingAtTheRimStopsTheAirborneBody()
+    {
+        var f = new TFField(seed: SeedOf(TFPyroClass.Stock), weapons: Weapons, tune: Sure, floor: Strips((0f, 2224f, 0f)), zones: KillPlane,
+                            jumps: new LevelJumps(Space(x => x < 2224f ? 0f : x < 2240f ? 20f : -1500f))) { Hud = Kit() };
+        ActorFacts heavy = Drawn(Enemy, HeavyAt, TFField.Blue);
+        for (int n = 0; n < 10; n++)
+            f.StepDrawn(Pyro(PyroAt), TFField.Ctf(), heavy);
+        Assert.Equal(0L, Counter(f, "pyro.env_shoves"));
+    }
+
+    /// <summary>
+    /// Past the rim a 45-degree slope, each 16 u column's floor (its highest solid) 16 u over the last one's, under a hurt zone from
+    /// 48 u on: the low body meets the slope's first column 16 u over the rim's, a rise a walkable slope makes, so it is no wall,
+    /// and the body goes on up the slope into the zone (a few units' tolerance there would stop it at the rim).
+    /// </summary>
+    [Fact]
+    public void AWalkableSlopePastTheRimIsNoWallToTheAirborneBody()
+    {
+        TeamZone[] hurt = [new TeamZone(0, ZoneKind.Hurt, new AiVector(2272f, -1000f, -100f), new AiVector(2600f, 1500f, 600f))];
+        var f = new TFField(seed: SeedOf(TFPyroClass.Stock), weapons: Weapons, tune: Sure, floor: Strips((0f, 2224f, 0f)), zones: hurt,
+                            jumps: new LevelJumps(Space(x => x < 2224f ? 0f : (MathF.Floor((x - 2224f) / 16f) + 1f) * 16f))) { Hud = Kit() };
+        ActorFacts heavy = Drawn(Enemy, HeavyAt, TFField.Blue);
+        for (int n = 0; n < 10; n++)
+            f.StepDrawn(Pyro(PyroAt), TFField.Ctf(), heavy);
+        Assert.True(Counter(f, "pyro.env_shoves") > 0);
+    }
+
+    /// <summary>
+    /// Past the rim column floors rising 17 u a column, as a walkable slope's 16.3 u reads once each floor is rounded up to the
+    /// unit, under the same hurt zone: no wall, the body goes on up into the zone (review r5-cls finding 16: 17 is over 16.3
+    /// without the unit's slack).
+    /// </summary>
+    [Fact]
+    public void ASlopeWhoseFloorsRoundUpIsNoWallToTheAirborneBody()
+    {
+        TeamZone[] hurt = [new TeamZone(0, ZoneKind.Hurt, new AiVector(2272f, -1000f, -100f), new AiVector(2600f, 1500f, 600f))];
+        var f = new TFField(seed: SeedOf(TFPyroClass.Stock), weapons: Weapons, tune: Sure, floor: Strips((0f, 2224f, 0f)), zones: hurt,
+                            jumps: new LevelJumps(Space(x => x < 2224f ? 0f : (MathF.Floor((x - 2224f) / 16f) + 1f) * 17f))) { Hud = Kit() };
+        ActorFacts heavy = Drawn(Enemy, HeavyAt, TFField.Blue);
+        for (int n = 0; n < 10; n++)
+            f.StepDrawn(Pyro(PyroAt), TFField.Ctf(), heavy);
+        Assert.True(Counter(f, "pyro.env_shoves") > 0);
+    }
+
+    /// <summary>
     /// Past the edge a roof 100 u down over a room whose floor cell is 600 u down: the body lands on the roof, no fall shove
     /// (review r5pyr, finding 4: the floor over open air is the higher of the cell below and the solid).
     /// </summary>

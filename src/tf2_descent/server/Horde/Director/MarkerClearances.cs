@@ -3,6 +3,7 @@ using SourceSharp.Ai;
 
 using TF2.Descent.Ai.Level;
 using TF2.Descent.Server.Horde.Motion;
+using TF2.Descent.Shared;
 
 namespace TF2.Descent.Server.Horde.Director;
 
@@ -30,6 +31,7 @@ public interface IMarkerClearances
 /// probe's middle got, plus the probe's half. A marker standing in solid holds nothing.
 /// Eight sweeps a marker, once a level.
 /// </summary>
+[HotReload(HotReload.Transient, "the last measure, measured again when the horde resumes")]
 [SideService(Side.Server, As = [typeof(IMarkerClearances)])]
 public sealed class MarkerClearances(IMotionWorld world, IHordeRules rules) : IMarkerClearances
 {

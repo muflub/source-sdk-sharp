@@ -32,6 +32,7 @@ namespace TF2.Descent.Server.Horde.Boss;
 /// </list>
 /// A new level starts it over (the controller is a new one).
 /// </summary>
+[HotReload(HotReload.Transient, "the encounter is found again from the carried roster: an engaged fight's phase and bars start again from the boss's life")]
 [SideService(Side.Server)]
 public sealed class BossEncounter(IHordeRules rules, IHordeHeroes heroes, IBossWorld world, IBossAdds adds, RobotMotion motion, ArenaStage stage, ILog log)
     : IHordeTicker, IOrderedHook, IGameLifecycle

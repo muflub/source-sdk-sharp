@@ -37,5 +37,9 @@
     <Compile Include="..\..\test\common\NotOnCiFactAttribute.cs" Link="common\NotOnCiFactAttribute.cs" />
     <Compile Include="..\..\test\common\DeclaredConVars.cs" Link="common\DeclaredConVars.cs" />
     <Compile Include="..\..\test\common\DeclaredConVars.Client.cs" Link="common\DeclaredConVars.Client.cs" />
+    <!-- The character view's pose facts build their models (CharacterViewTests): the builder writes bytes, read as the client's StudioHdr. -->
+    <Compile Include="..\..\test\common\StudioHdrBuilder.cs" Link="common\StudioHdrBuilder.cs" />
+    <Compile Include="..\..\test\common\StudioHdrBuilder.Query.cs" Link="common\StudioHdrBuilder.Query.cs" />
+    <Compile Include="..\..\test\common\StudioHdrBuilder.Procedural.cs" Link="common\StudioHdrBuilder.Procedural.cs" />
   </ItemGroup>
 </Project>

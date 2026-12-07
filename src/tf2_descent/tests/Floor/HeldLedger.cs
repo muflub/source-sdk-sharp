@@ -29,6 +29,9 @@ internal sealed class HeldLedger
     public Func<KillDrop, DropResult>? Drops { get; set; }
 
     public List<TaskCompletionSource<LedgerResult>> Claims { get; } = [];
+
+    /// <summary>Every backpack drop asked, held until the fact answers it.</summary>
+    public List<TaskCompletionSource<LedgerResult>> BackpackDrops { get; } = [];
     public List<(KillDrop Kill, TaskCompletionSource<DropResult> Answer)> KillDrops { get; } = [];
     public List<string> Asked { get; } = [];
 
@@ -59,6 +62,10 @@ internal sealed class HeldLedger
                     var claim = new TaskCompletionSource<LedgerResult>();
                     o.Claims.Add(claim);
                     return claim.Task;
+                case nameof(IItemLedger.Drop):
+                    var dropped = new TaskCompletionSource<LedgerResult>();
+                    o.BackpackDrops.Add(dropped);
+                    return dropped.Task;
                 case nameof(IItemLedger.CollectAustralium):
                     return Task.FromResult(new LedgerResult(true, null, null, null));
                 case nameof(IItemLedger.KillDrop):

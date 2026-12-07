@@ -108,13 +108,15 @@ public sealed class TFRocket : FlyingProjectile, ITFOwnedProjectile
     private readonly ITempEnts Temps;
     private readonly IEnginePrecache Precache;
     private readonly ITFPlayerConditions Conditions;
+    private readonly ITFTempEnts TFTemps;
 
     public TFRocket(IEngineEntityPhysics physics, EntityMotion motion, TFBlastApplier blastApplier,
                     ITFWeaponOwners owners, IEnginePlayers players, AttributeHooks attributes,
                     TFPlayerCarriers carriers, ITempEnts temps, IEnginePrecache precache,
-                    ITFPlayerConditions conditions)
+                    ITFPlayerConditions conditions, ITFTempEnts tfTemps)
         : base(physics, motion)
     {
+        TFTemps = tfTemps;
         Blast = blastApplier;
         Owners = owners;
         Players = players;
@@ -268,6 +270,11 @@ public sealed class TFRocket : FlyingProjectile, ITFOwnedProjectile
         => Entities.IsPlayer(toucher)
            && TFProjectileDefs.OwnTeamWithinPass(Players, Shooter, toucher, Motion.SecondsSinceLaunch(Handle));
 
+    /// <summary>The struck surface's normal, told by the flight just before the touch; zero until it strikes one.</summary>
+    private Vector _struckNormal;
+
+    protected override void OnStruckSurface(Vector normal, EntityHandle struck) => _struckNormal = normal;
+
     protected override void Impact(EntityHandle hit)
     {
         // CTFBaseRocket::Explode (tf_weaponbase_rocket.cpp:426) sets the
@@ -275,11 +282,30 @@ public sealed class TFRocket : FlyingProjectile, ITFOwnedProjectile
         // hit is the touch; the stun check rides between the radius
         // (:496) and the blast (:509) as stock orders them.
         DirectVictim = hit;
+        Explosion(hit);
         float radius = Radius(hit);
         StunOnImpact(hit);
         ExplodeAt(Origin, radius, Damage,
                   selfRadius: TFProjectileDefs.RocketRadiusForRocketJumps, selfBaseDamage: _selfBaseDamage,
                   fullDamage: Damage, directVictim: hit);
+    }
+
+    /// <summary>
+    /// The blast seen and heard, <c>Explode</c>'s <c>TE_TFExplosion</c>
+    /// (<c>tf_weaponbase_rocket.cpp:438-479</c>): to the PVS of where it went off,
+    /// pulled a unit out of the surface along its normal (:434-437), with the
+    /// rocket's weapon id, the struck edict, and the first launcher's item
+    /// definition (<c>GetOriginalLauncher</c>, :460-463). The blast itself stays
+    /// at the touch's origin, where the damage has always been measured from.
+    /// The attribute arms that swap the particle (the Halloween spell's
+    /// <c>halloween_pumpkin_explosions</c>, the jumper's <c>no_self_blast_dmg</c>)
+    /// wait with the rest of those items' looks.
+    /// </summary>
+    private void Explosion(EntityHandle hit)
+    {
+        Vector at = Origin + _struckNormal;
+        TFTemps.Explosion(TeFilters.Pvs(at), 0f, at, _struckNormal, Weapon, TFExplosions.Struck(Entities, hit),
+                          TFExplosions.DefinitionOf(Owners.ItemOf(_launcherOwnerIndex, _launcherName)));
     }
 
     /// <summary>
@@ -428,13 +454,15 @@ public sealed class TFPipebomb : ScriptedEntity, ITFOwnedProjectile
     private readonly DamageHitGroups HitGroups;
     private readonly TFPlayerCarriers Carriers;
     private readonly ITFPlayerConditions Conditions;
+    private readonly ITFTempEnts TFTemps;
 
     public TFPipebomb(IEngineEntityPhysics physics, TFBlastApplier blast, IEnginePlayers players,
                       IEntityDirectory directory, ITFWeaponOwners owners, AttributeHooks attributes,
                       IEngineWorldQuery world, IServerSkins skins, IGameClock clock, IEngineFrame frame,
                       IEngineDamage damage, TFDamageScopes scopes, DamageHitGroups hitGroups,
-                      TFPlayerCarriers carriers, ITFPlayerConditions conditions)
+                      TFPlayerCarriers carriers, ITFPlayerConditions conditions, ITFTempEnts tfTemps)
     {
+        TFTemps = tfTemps;
         Physics = physics;
         Blast = blast;
         Players = players;
@@ -946,6 +974,9 @@ public sealed class TFPipebomb : ScriptedEntity, ITFOwnedProjectile
         DamageType bits = PipebombMode == TFProjectileDefs.GrenadeModeCannonball
             ? TFWeaponDamageTypes.Of(TFWeaponId.Cannon)
             : TFWeaponDamageTypes.Of(TFWeaponId.GrenadeDemoman);
+        TFExplosions.Send(TFTemps, Entities, Origin, ExplosionTrace(touched: directVictim != EntityHandle.None),
+                          PipebombMode == TFProjectileDefs.GrenadeModeCannonball ? TFWeaponId.Cannon : TFWeaponId.GrenadeDemoman,
+                          TFExplosions.DefinitionOf(Owners.ItemOf(_ownerIndex, WeaponName)));
         Blast.Apply(Origin, TFBlast.Of(damage, BlastRadius, bits),
                     Attribution(), Handle,
                     ignored: Handle, Weapon, WeaponName, Critical, directVictim,
@@ -965,6 +996,29 @@ public sealed class TFPipebomb : ScriptedEntity, ITFOwnedProjectile
         => Attributes.Float(Radius, "mult_explosion_radius", Owners.ItemOf(_ownerIndex, WeaponName));
 
     private EntityHandle Attribution() => Entities.IsValid(_thrower) ? _thrower : Handle;
+
+    /// <summary>
+    /// The trace the blast's look is placed from: a touch's is <c>PipebombTouch</c>'s
+    /// line along the velocity, 32 behind to 32 ahead, <c>MASK_SOLID</c>
+    /// (tf_weapon_grenade_pipebomb.cpp:731-748); the fuse's <c>Detonate</c>'s line
+    /// from 8 above to 24 below, <c>MASK_SHOT_HULL</c> (tf_weaponbase_grenadeproj.cpp:467-470).
+    /// </summary>
+    private TraceResult ExplosionTrace(bool touched)
+    {
+        if (touched)
+        {
+            Vector velocity = Entities.GetVelocity(Handle);
+            if (velocity.Length > 0f)
+            {
+                Vector dir = velocity.Normalized;
+                Vector spot = Origin - dir * 32f;
+                return World.TraceLine(spot, spot + dir * 64f, TraceMask.Solid, Handle);
+            }
+        }
+
+        Vector from = Origin + new Vector(0f, 0f, 8f);
+        return World.TraceLine(from, from + new Vector(0f, 0f, -32f), TraceMask.ShotHull, Handle);
+    }
 }
 
 /// <summary>
@@ -1004,6 +1058,19 @@ public sealed class TFStickybomb : ScriptedEntity, ITFOwnedProjectile
     private readonly IEngineWorldQuery World;
     private readonly IEntityDirectory Directory;
     private readonly IEngineFrame Frame;
+    private readonly ITFTempEnts TFTemps;
+    private readonly ITFWeaponOwners Owners;
+
+    /// <summary>
+    /// The stick's impact normal, kept for the blast's look (<c>m_bUseImpactNormal</c>,
+    /// <c>m_vecImpactNormal</c>, tf_weapon_grenade_pipebomb.cpp:934-937): the
+    /// collision's surface normal negated, set by a collision's stick, gone when
+    /// a blow moves the bomb (:1064-1066). Null for none.
+    /// </summary>
+    private Vector? _impactNormal;
+
+    /// <summary>The surface normal of the collision being handled, for a stick it causes.</summary>
+    private Vector _collisionNormal;
 
     /// <summary>
     /// Every dependency is injected: the server's composition registers the
@@ -1013,8 +1080,10 @@ public sealed class TFStickybomb : ScriptedEntity, ITFOwnedProjectile
     public TFStickybomb(IEngineEntityPhysics physics, TFBlastApplier blast, IEnginePlayers players,
                         TFStickybombConVars convars, IGameClock clock, IEngineWorldQuery world,
                         IEntityDirectory directory, IEngineFrame frame,
-                        PostSimulationQueue postSimulation)
+                        PostSimulationQueue postSimulation, ITFTempEnts tfTemps, ITFWeaponOwners owners)
     {
+        TFTemps = tfTemps;
+        Owners = owners;
         Physics = physics;
         Blast = blast;
         Players = players;
@@ -1147,6 +1216,7 @@ public sealed class TFStickybomb : ScriptedEntity, ITFOwnedProjectile
             return;
 
         bool mine = index == 0;
+        _collisionNormal = new Vector(-ev.NormalX, -ev.NormalY, -ev.NormalZ);
         uint other = mine ? ev.Entity1 : ev.Entity0;
 
         if (other == PhysicsEvent.NoEntity)
@@ -1169,6 +1239,7 @@ public sealed class TFStickybomb : ScriptedEntity, ITFOwnedProjectile
         if (Clock.Now <= _minSleepTime)
             return;
 
+        _impactNormal = _collisionNormal;
         Stick();
     }
 
@@ -1186,7 +1257,10 @@ public sealed class TFStickybomb : ScriptedEntity, ITFOwnedProjectile
             return;
 
         if (Entities.GetIndex(toucher) == 0 || SticksTo(toucher))
+        {
+            _impactNormal = _collisionNormal;
             Stick();
+        }
     }
 
     /// <summary>
@@ -1346,6 +1420,9 @@ public sealed class TFStickybomb : ScriptedEntity, ITFOwnedProjectile
         // The pipebomb will re-stick to the ground after this time expires.
         _minSleepTime = Clock.Now + ConVars.ForceSleepTime.Value;
         _stuck = false;
+
+        // It has moved the data is no longer valid (:1064-1066).
+        _impactNormal = null;
         return 1;
     }
 
@@ -1599,6 +1676,20 @@ public sealed class TFStickybomb : ScriptedEntity, ITFOwnedProjectile
     public override void OnRemoved() => _tray?.Unregister(_trayOwner, this);
 
     /// <summary>
+    /// The blast's look, <c>Detonate</c>'s trace from 8 above to 24 below
+    /// (<c>MASK_SHOT_HULL</c>, tf_weaponbase_grenadeproj.cpp:467-470) into
+    /// <c>Explode</c>'s <c>TE_TFExplosion</c> (:361-382): a stuck bomb's
+    /// impact normal stands in for the trace's (<c>UseImpactNormal</c>).
+    /// </summary>
+    private void Explosion()
+    {
+        Vector from = Origin + new Vector(0f, 0f, 8f);
+        TraceResult trace = World.TraceLine(from, from + new Vector(0f, 0f, -32f), TraceMask.ShotHull, Handle);
+        TFExplosions.Send(TFTemps, Entities, Origin, trace, Weapon, TFExplosions.DefinitionOf(Owners.ItemOf(_trayOwner, WeaponName)),
+                          normalOverride: _impactNormal);
+    }
+
+    /// <summary>
     /// The fuse goes: with no arming gate — the removed ninth sticky's
     /// "explode NOW" (<c>tf_weapon_pipebomblauncher.cpp:388</c>) runs through
     /// the same Detonate, and stock's arming check lives in the launcher's
@@ -1630,6 +1721,7 @@ public sealed class TFStickybomb : ScriptedEntity, ITFOwnedProjectile
         DamageType bits = TFWeaponDamageTypes.Of(Weapon);
         if (PipebombMode == TFProjectileDefs.GrenadeModeRemoteDetonate)
             bits = TFProjectileDefs.YoungStickyBits(bits, Clock.Now - _createdAt);
+        Explosion();
         Blast.Apply(Origin, TFBlast.Of(FullDamage, GetDamageRadius(), bits),
                     Entities.IsValid(_thrower) ? _thrower : Handle, Handle, ignored: Handle,
                     Weapon, WeaponName, Critical, directVictim: EntityHandle.None,

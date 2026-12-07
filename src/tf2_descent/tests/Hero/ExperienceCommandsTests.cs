@@ -34,7 +34,7 @@ public sealed class ExperienceCommandsTests
             Assert.Null(rig.Sheets.Leased(HeroRig.Index, "76561197960287931", null, "soldier", "Jane"));
         rig.Engine.Returns("Players.IsAlive", true);
         var hero = rig.Join()!;
-        var xp = new HeroExperience(rig.Heroes, rig.Sheets, rig.Engine, rig.Engine, new Party.OneParty(), new ClientMessages(rig.Engine), new NoCheckpoints(), rig.Log);
+        var xp = new HeroExperience(rig.Heroes, rig.Sheets, rig.Engine, rig.Engine, new Party.OneParty(), new ClientMessages(rig.Engine), new NoCheckpoints(), rig.Log, rig.Engine);
         return (rig, hero, new HeroXpCommand(Cheats, rig.Heroes, xp, rig.Host, rig.Rules, rig.Log));
     }
 
@@ -108,7 +108,7 @@ public sealed class ExperienceCommandsTests
         var rig = new ServerHordeRig(begin: false);
         var horde = new HordeService(new Mode(), new Levels(), rig.Spawner, new Clock(), rig.Parking,
                                      new HordeCensus(rig.Spawner, rig.Parking, rig.Log), new HordeTickTimer(), rig.Log,
-                                     new MarkerClearances(rig.World, new RigRules()), new FixedParty(1), rig.Nav());
+                                     new MarkerClearances(rig.World, new RigRules()), new FixedParty(1), rig.Nav(), new TF2.Descent.Server.Level.LevelMemory(rig.Log), rig.Registry);
         horde.OnLevelReady("tf2_descent-1-s1");
         Assert.True(horde.Current!.Begun);
         var told = new Told();

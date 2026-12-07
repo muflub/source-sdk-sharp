@@ -1,5 +1,6 @@
 using SourceSharp.Abi;
 using SourceSharp.Ai;
+using TF2.Descent.Shared;
 
 namespace TF2.Descent.Server.Horde.Session;
 
@@ -25,6 +26,7 @@ public sealed class HordeAiRecordConVar : BoolConVar { }
 /// leaves the process's thread count where it was, and twenty levels do not
 /// mean twenty pools. Disposed (stopped) with the server's mod services.
 /// </summary>
+[HotReload(HotReload.Rebuilt, "the worker pool, disposed with the build before and started again by the session", By = typeof(TF2.Descent.Server.Horde.HordeService))]
 [SideService(Side.Server)]
 public sealed class HordeWorkers : IDisposable
 {

@@ -383,6 +383,7 @@ internal sealed class FakeTimer : ITeamRoundTimer
     public bool ShowInHud { get; set; } = true;
     public bool IsDisabled { get; set; }
     public bool StartPaused { get; set; }
+    public bool IsPaused { get; set; }
     public int ResumeCalls { get; private set; }
     public void SetShowInHud(bool show) => ShowInHud = show;
     public void InputShowInHud(bool show) => ShowInHud = show;

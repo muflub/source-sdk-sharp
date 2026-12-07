@@ -15,6 +15,7 @@ namespace TF2.Descent.Client.Boss;
 /// outlives a level as every client service does (memory: client-state-outlives-level), so a
 /// level's end clears it.
 /// </summary>
+[HotReload(HotReload.Transient, "the boss bar is sent again by the encounter's next tick; empty until then")]
 [SideService(Side.Client, As = [typeof(IDescentBoss)])]
 public sealed class BossBarSource : IDescentBoss, IBossBarHook, IClientLevelHook, IOrderedHook
 {

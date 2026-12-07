@@ -4,6 +4,7 @@ using SourceSharp.Server;
 using TF2.Descent.Server.Mode;
 using TF2.Server.Player;
 using TF2.Shared;
+using TF2.Descent.Shared;
 
 namespace TF2.Descent.Server.Hero;
 
@@ -12,6 +13,7 @@ namespace TF2.Descent.Server.Hero;
 /// enters at its attach and leaves at its detach. What other server code asks
 /// for a hero's stats, mana and sheet.
 /// </summary>
+[HotReload(HotReload.Rebuilt, "each carried player's hero takes him up over his hero entity", By = typeof(TF2.Descent.Server.Hero.HeroComponent))]
 [SideService(Side.Server)]
 public sealed class Heroes
 {

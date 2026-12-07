@@ -240,6 +240,7 @@ public static class FurnitureSounds
 /// parked entity's handle, so the transmit rule's question costs one array
 /// read.
 /// </summary>
+[HotReload(HotReload.Rebuilt, "the carried pool is parked again", By = typeof(TF2.Descent.Server.Furniture.FurnitureService))]
 [SideService(Side.Server)]
 public sealed class FurnitureParking
 {

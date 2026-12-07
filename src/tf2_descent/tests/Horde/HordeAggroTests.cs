@@ -13,10 +13,12 @@ namespace TF2.Descent.Tests.Horde;
 
 /// <summary>
 /// How near the horde notices a hero (the aggro lane, 2026-11-15: "the ai seems to trigger from too
-/// far away and ambush the player all at once"): sight within about a room's reach, in its cone or
-/// very close behind, never through a wall, shortened by a dark room unless his lamp lights him;
-/// hearing that stops at the room beyond an open door; a robot that sees him calls only its own
-/// pack; a room waking makes nobody hunt. Every number is horde.json's <c>senses</c>.
+/// far away and ambush the player all at once"; widened to two rooms by L28, 2026-12-06: "enemies
+/// should activate if they can see or hear you even from a room or two away"): sight within two
+/// rooms, in its cone or very close behind, never through a wall, shortened by a dark room unless
+/// his lamp lights him; hearing that stops two rooms from the sound; a robot that sees him calls
+/// only its own pack; a room waking makes nobody hunt. Every number is horde.json's <c>senses</c>
+/// (the two-room arms are <see cref="HordeWakeTests"/>).
 /// </summary>
 public sealed class HordeAggroTests
 {
@@ -50,17 +52,18 @@ public sealed class HordeAggroTests
     // ------------------------------------------------------------------ the numbers
 
     [Fact]
-    public void A_robot_sees_about_a_rooms_reach()
+    public void A_robot_sees_about_two_rooms_and_no_farther()
     {
-        Assert.InRange(Senses.Sight.Range, 600, 1200);
+        Assert.InRange(Senses.Sight.Range, 2048, 4096);
+        Assert.Equal(2, Senses.Sight.Rooms);
     }
 
     [Fact]
-    public void Gunfire_carries_about_a_room_and_a_step_only_a_few_paces()
+    public void Gunfire_carries_about_two_rooms_and_a_step_only_a_few_paces()
     {
-        Assert.InRange(Senses.Hearing.Gunfire, 600, 1500);
+        Assert.InRange(Senses.Hearing.Gunfire, 2048, 6144);
         Assert.InRange(Senses.Hearing.Footstep, 50, 300);
-        Assert.Equal(1, Senses.Hearing.Rooms);
+        Assert.Equal(2, Senses.Hearing.Rooms);
     }
 
     // ------------------------------------------------------------------ sight
@@ -170,10 +173,10 @@ public sealed class HordeAggroTests
         Assert.True(rig.Brains.Vision.Holds(body, 0));
     }
 
-    /// <summary>A robot facing west from the east edge of room 1, a dark room (light 15) of a row of three rooms wide enough for its range; its feet.</summary>
+    /// <summary>A robot facing west from the east edge of room 1, a dark room (light 15) of a row of three rooms wide enough for half its range; its feet.</summary>
     private static (BrainRig Rig, int Body, float Range, AiVector At) DarkRig()
     {
-        const float wide = 2048;
+        const float wide = 4096;
         var rooms = Enumerable.Range(0, 3).Select(i => new HordeRoom(i, At(i * wide, 0, 0), At((i + 1) * wide, wide, 256), [], i == 1 ? 15f : 100f));
         var doors = Enumerable.Range(0, 2).Select(a => new HordeDoor(a, a + 1, At((a + 1) * wide, wide / 2), At(1, 0, 0), 64));
         var rig = new BrainRig(HordeLevel.Create(7, 3, rooms, doors));
@@ -201,10 +204,10 @@ public sealed class HordeAggroTests
     }
 
     [Fact]
-    public void A_sound_two_rooms_away_is_not_heard_however_loud()
+    public void A_sound_three_rooms_away_is_not_heard_however_loud()
     {
         var rig = new BrainRig();
-        var id = rig.Robot(Centre(2));
+        var id = rig.Robot(Centre(3));
         rig.Lend(id);
         rig.Tick();
         rig.Sounds.Add(new HordeSound(SoundKind.Gunfire, Centre(0), 50000f, 1, 0));
@@ -266,7 +269,9 @@ public sealed class HordeAggroTests
         var id = rig.Robot(At(540, 256));
         rig.Lend(id);
         rig.Tick();
-        rig.Sounds.Add(new HordeSound(SoundKind.Gunfire, At(490, 256), 50000f, 1, 0));
+        // Loud enough for the 50 units through the wall many times over, short of the walk round through room 2's doors.
+        Assert.True(rig.Level.PathDistance(0, At(490, 256), 1, At(540, 256)) > 400f * 1.25f, "the control: the walk round is beyond the reach");
+        rig.Sounds.Add(new HordeSound(SoundKind.Gunfire, At(490, 256), 400f, 1, 0));
         rig.Tick();
 
         Assert.Equal(0, rig.Brains.SoundsHeard);
@@ -313,13 +318,13 @@ public sealed class HordeAggroTests
     }
 
     [Fact]
-    public void A_far_robot_two_rooms_from_a_sound_does_not_hear_it()
+    public void A_far_robot_three_rooms_from_a_sound_does_not_hear_it()
     {
         var level = Row(4, markers: 0);
         var roster = RobotRoster.Create(TheRules, BrainRig.Tps);
         roster.Load(level, 1);
-        var near = roster.Add("soldier", 1.0, 1, new PackMarker(Centre(1), 0f), 42);
-        var farther = roster.Add("soldier", 1.0, 2, new PackMarker(Centre(2), 0f), 43);
+        var near = roster.Add("soldier", 1.0, 2, new PackMarker(Centre(2), 0f), 42);
+        var farther = roster.Add("soldier", 1.0, 3, new PackMarker(Centre(3), 0f), 43);
         var far = FarSimulation.For(TheRules.Content.Horde, level, BrainRig.Tps);
 
         far.Tick(roster, new NoSight(), [new SoundEvent(0, Centre(0), 50000f, 1, SoundKind.Gunfire)], 100);
@@ -333,6 +338,8 @@ public sealed class HordeAggroTests
         public bool CanSee(AiVector point) => false;
 
         public bool CanSeeInto(int room) => false;
+
+        public bool LooksAt(AiVector point) => false;
     }
 
     // ------------------------------------------------------------------ the pack call

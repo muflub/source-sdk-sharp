@@ -82,6 +82,8 @@ public sealed class ClientEntityFetches : IClientEngineAdapters
 
         // The second cameras' render targets (lane camproto).
         services.AddInstance<IViewTargets>(new ClientViewTargets(areas.Require<IViewClientArea>()));
+        services.AddInstance<IItemViewTargets>(new ClientItemViewTargets(areas.Require<IViewClientArea>()));
+        services.AddInstance<ICharacterViewTargets>(new ClientCharacterViewTargets(areas.Require<IViewClientArea>()));
 
         // The client mode's layout (C7, the viewport system's Init).
         services.AddInstance<IClientModeLayout>(new ClientModeLayoutSlot(areas.Require<IUiClientArea>()));
@@ -166,7 +168,7 @@ public sealed class ClientEntityFetches : IClientEngineAdapters
         services.AddInstance<IFxSuppression>(fx);
 
         // The client-side effect list's carry-out (cluster 3).
-        services.AddInstance<IFxRender>(new ClientFxRenderSlots(areas.Require<IFxClientArea>()));
+        services.AddInstance<IFxRender>(new ClientFxRenderSlots(areas.Require<IFxClientArea>(), new FxQuadNormalMender(engine.Log)));
         services.AddInstance<IFxSpriteDraw>(new ClientFxSpriteDrawSlots(areas.Require<IFxClientArea>()));
         services.AddInstance<IFxPrecache>(new ClientFxPrecacheSlots(areas.Require<IFxClientArea>()));
 

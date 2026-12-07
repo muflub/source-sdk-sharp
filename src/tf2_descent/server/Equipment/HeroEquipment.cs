@@ -13,6 +13,7 @@ using TF2.Shared;
 using TF2.Shared.Econ;
 
 using TFItem = TF2.Server.Econ.ItemInstance;
+using TF2.Descent.Shared;
 
 namespace TF2.Descent.Server.Gear;
 
@@ -53,6 +54,7 @@ public sealed record HeroGear(
 /// row, Stock quality, no rolled attribute. An empty weapon slot is empty in TF2 too.</item>
 /// </list>
 /// </summary>
+[HotReload(HotReload.Transient, "warnings said once a process; one may be said again")]
 [SideService(Side.Server)]
 public sealed class HeroEquipment(
     IItemLedger ledger,
@@ -173,11 +175,17 @@ public sealed class HeroEquipment(
     /// The TF item an equipped weapon is handed to TF2 as; null for an empty slot, an item
     /// with no TF row (armour) or a row the schema does not know (said once on the log).
     /// </summary>
-    public TFItem? TFItemOf(HeroGear gear, string equipmentSlot)
+    public TFItem? TFItemOf(HeroGear gear, string equipmentSlot) =>
+        gear.In(equipmentSlot) is { } held ? TFItemOf(held.Id, held.Item, gear.Result, equipmentSlot) : null;
+
+    /// <summary>
+    /// The TF item <paramref name="item"/> is handed to TF2 as in <paramref name="equipmentSlot"/>, the
+    /// equipment resolved as <paramref name="resolved"/> (the slot's state and TF attributes; a preview's
+    /// resolution as well as the live one); null for an item with no TF row or one the schema does not know.
+    /// </summary>
+    public TFItem? TFItemOf(long id, TF2.Descent.Rules.Items.ItemInstance item, EquipmentResult resolved, string equipmentSlot)
     {
-        if (gear.In(equipmentSlot) is not { } held)
-            return null;
-        var row = rules.Content.ItemBases[held.Item.BaseId];
+        var row = rules.Content.ItemBases[item.BaseId];
         if (row.TFItem is not { Length: > 0 } tfRow)
             return null;
         if (schema.Item(tfRow) is not { } definition)
@@ -187,17 +195,17 @@ public sealed class HeroEquipment(
             return null;
         }
 
-        bool stock = gear.Result.State(equipmentSlot).FiresAsStock;
+        bool stock = resolved.State(equipmentSlot).FiresAsStock;
         var attributes = new List<AttributeValue>();
         if (!stock)
         {
-            foreach (var grant in gear.Result.TFAttributes)
+            foreach (var grant in resolved.TFAttributes)
             {
                 if (grant.Slot == equipmentSlot && AttributeOf(grant) is { } value)
                     attributes.Add(value);
             }
         }
-        return new TFItem(unchecked((ulong)held.Id), definition, Quality(stock ? 0 : held.Item.Rarity, definition), attributes);
+        return new TFItem(unchecked((ulong)id), definition, Quality(stock ? 0 : item.Rarity, definition), attributes);
     }
 
     /// <summary>

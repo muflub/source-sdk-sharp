@@ -124,6 +124,7 @@ public sealed class HostingServicesTests
         public int ClientLifecycleOrder => ModStages.First + 1;
         public string? OnClientConnecting(string name, string address) { Seen.Add("connecting " + name); return name == "banned" ? "no" : null; }
         public void OnClientActive(int entIndex) => Seen.Add("active " + entIndex);
+        public void OnClientCarried(int entIndex) => Seen.Add("carried " + entIndex);
         public void OnClientDisconnected(int entIndex) => Seen.Add("left " + entIndex);
     }
 
@@ -317,9 +318,20 @@ public sealed class HostingServicesTests
         var (driver, watcher, _, _) = Driver();
 
         driver.Carried(8);
+        watcher.Seen.Clear();
         driver.Disconnected(2);
 
         Assert.Equal(["left 1"], watcher.Seen);
+    }
+
+    [Fact]
+    public void After_a_hot_reload_each_client_in_a_slot_is_heard_carried_and_no_empty_slot_is()
+    {
+        var (driver, watcher, _, _) = Driver();
+
+        driver.Carried(8);
+
+        Assert.Equal(["carried 1", "carried 3"], watcher.Seen);
     }
 
     [Fact]

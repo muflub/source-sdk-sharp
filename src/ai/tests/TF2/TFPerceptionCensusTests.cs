@@ -132,4 +132,41 @@ public sealed class TFPerceptionCensusTests
                         IlCallCensus.Callers(m => m.Name is "Health" or "GetHealth" or "get_Health" && m.DeclaringType?.FullName is
                                                       "TF2.Server.Entities.Items.ITFMapPlayers" or "SourceSharp.Abi.IEngineEntities"
                                                       or "TF2.Shared.Player.PlayerResourceNetState" or "TF2.Server.Player.ITFPlayerResupply", Binding));
+
+    /// <summary>
+    /// The rules' state no client is sent (reviews Q2, R1): the active mode (its trains and game type, on the interface or a
+    /// concrete mode), the objective entities, a control point master and its keyvalues (<c>switch_teams</c>, mini-rounds),
+    /// and the rules' own answer. A client has their sum, the replicated <c>tf_attack_defend_map</c> the rules set (TF2's
+    /// TFAttackDefenseMode), so nothing in the binding calls a member these types declare.
+    /// </summary>
+    private static readonly Type[] ServerRules =
+    [
+        typeof(global::TF2.Server.Rules.IActiveTeamRoundMode), typeof(global::TF2.Server.Rules.ITeamRoundMode),
+        typeof(global::TF2.Server.Entities.IObjectiveEntities), typeof(global::TF2.Server.Entities.TeamControlPointMaster),
+        typeof(global::TF2.Server.Entities.TeamControlPointMasterVars), typeof(global::TF2.Server.Rules.TFAttackDefenseMode),
+    ];
+
+    /// <summary>A member of one of <see cref="ServerRules"/> or a type built on one (a concrete mode, the entities' lookup).</summary>
+    private static bool ReadsServerRules(MethodBase m) => m.DeclaringType is { } t && ServerRules.Any(r => r.IsAssignableFrom(t));
+
+    /// <summary>
+    /// No reader in the binding calls the rules' server-side inputs, and the rules' meter is built from the replicated convar
+    /// alone: injected, its constructor's parameters are all it can read.
+    /// </summary>
+    [Fact]
+    public void TheRulesMeterReadsTheReplicatedConVarNotTheRulesInputs()
+    {
+        Assert.Empty(IlCallCensus.Callers(ReadsServerRules, Binding));
+        Assert.Equal([typeof(global::TF2.Shared.TFAttackDefendMapConVar)],
+                     Assert.Single(typeof(TFRulesMeters).GetConstructors()).GetParameters().Select(p => p.ParameterType));
+    }
+
+    /// <summary>
+    /// The standing control (review R1): the same census over TF2's server, where the rules read those inputs, finds the
+    /// rules' port among its callers, so the deny above can fail.
+    /// </summary>
+    [Fact]
+    public void TheServerRulesCensusSeesTheRulesReadThem()
+        => Assert.Contains(typeof(global::TF2.Server.Rules.TFAttackDefenseMode).FullName!,
+                           IlCallCensus.Callers(ReadsServerRules, typeof(global::TF2.Server.Rules.TFAttackDefenseMode).Assembly));
 }

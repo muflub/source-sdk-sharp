@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Runtime.InteropServices;
 
 using SourceSharp.Abi;
+using TF2.Descent.Shared;
 
 namespace TF2.Descent.Server.Horde;
 
@@ -12,6 +13,7 @@ namespace TF2.Descent.Server.Horde;
 /// around each tick while switched on, into arrays made once, so measuring
 /// allocates nothing. Off by default; <c>tf2_descent_horde_time</c> drives it.
 /// </summary>
+[HotReload(HotReload.Transient, "the timing samples, a dev readout")]
 [SideService(Side.Server)]
 public sealed class HordeTickTimer
 {

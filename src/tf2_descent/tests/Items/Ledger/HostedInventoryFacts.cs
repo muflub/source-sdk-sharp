@@ -230,10 +230,10 @@ public sealed class HostedInventoryFacts
         long first = await Put(Roll("rocket_launcher", 1));
         Assert.True((await _ledger.Equip(A, SlotOf(first), "primary")).Ok);
         long second = await Put(Roll("rocket_launcher", 2));
-        int cap = R.Inventory.BackpackSlots(Held.Sheet);
-        for (ulong s = 10; Held.Inventory.Backpack.Count < cap; s++)
-            await Put(Roll("shovel", s));
-        Assert.Equal(-1, R.Inventory.FreeSlot(Held.Inventory, Held.Sheet));
+        // Filled with launchers: nothing of a launcher's size fits any more.
+        for (ulong s = 10; R.Inventory.BackpackGrid(Held.Inventory, Held.Sheet).FirstFit(R.Inventory.SizeOf("rocket_launcher")) >= 0; s++)
+            await Put(Roll("rocket_launcher", s));
+        Assert.Equal(-1, R.Inventory.BackpackGrid(Held.Inventory, Held.Sheet).FirstFit(R.Inventory.SizeOf("rocket_launcher")));
         int cell = SlotOf(second);
 
         var swap = await _ledger.Equip(A, cell, "primary");

@@ -17,7 +17,7 @@ namespace TF2.Descent.Server.Horde;
 [ConCommand("tf2_descent_horde", Flags = ConVarFlags.Cheat,
             Help = "tf2_descent_horde [robot]: the horde's roster, pool and census; with a robot row, that robot and its body")]
 public sealed class HordeCommand(HordeService horde, HordeCensus census, RobotHitTally hits, Session.HordeSession ai, Attacks.RobotAttacks attacks,
-                                  IHordeClock clock, ILog log)
+                                  IHordeClock clock, ILog log, ITeams teams, IHordeHeroes gather, IPlayerDirectory directory, IEnginePlayers players)
 {
     public void Execute(int robot = -1)
     {
@@ -65,6 +65,9 @@ public sealed class HordeCommand(HordeService horde, HordeCensus census, RobotHi
                     $"; last hit {h.Robot} body {h.Body} dealt {h.Dealt:0.###} {h.DamageType} ({h.Bits}) took {h.Taken:0.###} left {h.LifeLeft:0.###} killed {h.Killed} group {h.HitGroup}");
         }
         log.Msg(sb.Append('\n').ToString());
+        int gathered = gather.Gather(c.Level!, new HeroPlace[HordeController.MaxHeroes], new HeroEye[HordeController.MaxHeroes]);
+        var known = string.Join(", ", directory.All.Select(p => $"{p.Player} team {players.GetTeam(p.Player)} alive {players.IsAlive(p.Player)}"));
+        log.Msg($"[TF2Descent/Horde] heroes now: {teams.Players((int)Mode.DescentMode.HeroTeam).Count} on the heroes' team, {gathered} gathered; players known [{known}]\n");
         log.Msg($"[TF2Descent/Horde] {census.Line(c)}\n");
         log.Msg($"[TF2Descent/Horde] {ai.Line()}\n");
         log.Msg(string.Create(CultureInfo.InvariantCulture,
@@ -118,6 +121,29 @@ public sealed class HordeWakeCommand(HordeService horde, ILog log)
 
         c.Roster!.WakeRoom(room);
         log.Msg($"[TF2Descent/Horde] wake: room {room} is awake\n");
+    }
+}
+
+/// <summary>
+/// <c>tf2_descent_horde_door &lt;door&gt; &lt;0|1&gt;</c>: closes a door of the level to the horde's hearing (1), a
+/// sound's walk through it then longer by horde.json's <c>senses.hearing.closedDoor</c>, or opens it (0) (L28,
+/// 2026-12-06). No generated level's doorway closes yet: this is how a closed one is tried live.
+/// </summary>
+[ConCommand("tf2_descent_horde_door", Flags = ConVarFlags.Cheat,
+            Help = "tf2_descent_horde_door <door> <0|1>: close a door of the level to the horde's hearing (1) or open it (0)")]
+public sealed class HordeDoorCommand(HordeService horde, IHordeRules rules, ILog log)
+{
+    public void Execute(int door, int closed)
+    {
+        if (horde.Current is not { Begun: true } c || (uint)door >= (uint)c.Level!.Doors.Length)
+        {
+            log.Msg($"[TF2Descent/Horde] door: no door {door}\n");
+            return;
+        }
+
+        c.Level.SetDoorClosed(door, closed != 0 ? (float)rules.Rules.Content.Horde.Senses.Hearing.ClosedDoor : 0f);
+        var d = c.Level.Doors[door];
+        log.Msg($"[TF2Descent/Horde] door: door {door} (rooms {d.RoomA} and {d.RoomB}) is {(c.Level.DoorClosed(door) ? "closed" : "open")} to the horde's hearing\n");
     }
 }
 

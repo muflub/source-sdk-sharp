@@ -355,6 +355,12 @@ south). A feature refuses a ledge without 114 of clear air above it.
   rule (an alcove, a ledge, a floor under a deck, a chamber whose roof is out
   of a ceiling lamp's reach), hanging the theme's lamp that lights most of it
   where it fits, of any of its kinds (`Lamps`, `TallLamps`, `CoverLamps`).
+  A wall lamp hangs at its kind's `WallHeight`, else the highest height down
+  to 104 over its floor whose light is `RoomDresser.WallLampClearance` (48)
+  under any solid or trim band over it along its wall (a light held 48 or
+  more out from the wall is exempt); the wall rows of the route's lamps skip
+  a row that is not clear. Lamps hung 24 under the dado burned it and the
+  wall over it white (level 1 seed 1's split room, 2026-12-06).
   Floor clutter stands only in rooms, never in a hallway (`corridor` or
   `junction`).
 - **Structure and placed pieces** (`Dressing/RoomDresser.Structure.cs`, the

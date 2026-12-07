@@ -92,6 +92,36 @@ public sealed class BodyPool
         _holder[lease.Body] = RobotId.None;
     }
 
+    /// <summary>
+    /// Each body's serial and holder, for a hot reload (plan_descent_logic L35): what
+    /// <see cref="LoadImage"/> reads back into a pool of the same size.
+    /// </summary>
+    public void SaveImage(BinaryWriter w)
+    {
+        w.Write(_poolBodies);
+        w.Write(LastBody);
+        for (int b = 1; b <= LastBody; b++)
+        {
+            w.Write(_serial[b]);
+            w.Write(_holder[b].Index);
+            w.Write(_holder[b].Serial);
+        }
+    }
+
+    /// <summary>Reads an image <see cref="SaveImage"/> wrote; throws <see cref="InvalidDataException"/> for a pool of another size, before anything is written.</summary>
+    public void LoadImage(BinaryReader r)
+    {
+        int pool = r.ReadInt32(), last = r.ReadInt32();
+        if (pool != _poolBodies || last != LastBody)
+            throw new InvalidDataException($"a pool image of {pool} pool bodies, {last} in all; this pool has {_poolBodies} and {LastBody}");
+        for (int b = 1; b <= LastBody; b++)
+        {
+            _serial[b] = r.ReadInt32();
+            int index = r.ReadInt32(), serial = r.ReadInt32();
+            _holder[b] = new RobotId(index, serial);
+        }
+    }
+
     private int Check(int body)
     {
         if (body < 1 || body > LastBody)

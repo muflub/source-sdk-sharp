@@ -1675,4 +1675,62 @@ public sealed class TFEngineerPlayTests
         Assert.True(movedAt >= 0, "jostled, he walked at the first work stand for 45 s");
         Assert.True(movedAt * step >= TFEngineerPatienceSeconds - 1f, $"another stand at {movedAt * step} s, before the patience");
     }
+
+    /// <summary>His own point P1 (red's, blue may take it); after its loss, P2 (red's, blue may take it now), elsewhere across.</summary>
+    private static ObjectiveKnowledge FrontMoves(bool lost)
+    {
+        var p1 = new AiVector(3100f, 256f, 0f);
+        var p2 = new AiVector(400f, 128f, 0f);
+        int blue = 1 << TFField.Blue;
+        return new ObjectiveKnowledge(lost
+            ? [new Objective(1, ObjectiveKind.Capture, TFField.Blue, 0, ObjectiveState.Locked, p1), new Objective(2, ObjectiveKind.Capture, TFField.Red, blue, ObjectiveState.Open, p2)]
+            : [new Objective(1, ObjectiveKind.Capture, TFField.Red, blue, ObjectiveState.Open, p1), new Objective(2, ObjectiveKind.Capture, TFField.Red, 0, ObjectiveState.Locked, p2)]);
+    }
+
+    /// <summary>
+    /// Lane r5evt, review S7: a point lost has him look at the points again at once, as stock's <c>ClearMyControlPoint</c>
+    /// (tf_bot.cpp:1669) makes its next ask choose again: on the decide the loss is heard he builds by the new point.
+    /// Without the event he still builds by the old one then, out the rest of his two-second look. The front moves just
+    /// after a look (24 decides in, at tick 144).
+    /// </summary>
+    [Fact]
+    public void APointLostHasHimLookAtThePointsAgainAtOnce()
+    {
+        static (long PointY, long Clears) Run(bool heard)
+        {
+            var f = Field(Hud());
+            for (int i = 0; i < 24; i++)
+                f.Step(Engineer(Far), FrontMoves(lost: false));
+            Assert.Equal(256L, Counter(f, "engineer.point_y"));
+            AiEvent lost = AiEvent.Game(AiEventKind.PointCaptured, f.Bot, new Tick(f.Tick + DecideSchedule.Period), 0, TFField.Blue);
+            f.StepHearing(Engineer(Far), FrontMoves(lost: true), heard ? [lost] : []);
+            return (Counter(f, "engineer.point_y"), Counter(f, "engineer.point_clears"));
+        }
+
+        Assert.Equal((128L, 1L), Run(heard: true));
+        Assert.Equal((256L, 0L), Run(heard: false));
+    }
+
+    /// <summary>
+    /// Review S7: on his way to build (no gun up) a loss has him choose his build spot again 0.2 s on (stock's
+    /// <c>CTFBotEngineerMoveToBuild</c> fall-back timer); with his gun up it does not.
+    /// </summary>
+    [Theory]
+    [InlineData(false, 1L)]
+    [InlineData(true, 0L)]
+    public void APointLostHasHimChooseHisBuildSpotAgainOnlyOnHisWayToBuild(bool gunUp, long respots)
+    {
+        AiVector sentry = new(3000f, 256f, 0f);
+        var f = Field(gunUp ? Hud(0, Row(TFEngineerPanel.Sentry, sentry, level: 3, max: 216, health: 216)) : Hud());
+        for (int i = 0; i < 24; i++)
+            f.Step(Engineer(Far), FrontMoves(lost: false));
+        // On his way to build he holds a spot to build at; with his gun up the spot is the one he built at, or none.
+        if (!gunUp)
+            Assert.NotEqual(0L, Counter(f, "engineer.spot_x"));
+        AiEvent lost = AiEvent.Game(AiEventKind.PointCaptured, f.Bot, new Tick(f.Tick + DecideSchedule.Period), 0, TFField.Blue);
+        f.StepHearing(Engineer(Far), FrontMoves(lost: true), [lost]);
+        for (int i = 0; i < 4; i++)
+            f.Step(Engineer(Far), FrontMoves(lost: true));
+        Assert.Equal(respots, Counter(f, "engineer.respots"));
+    }
 }

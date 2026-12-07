@@ -63,4 +63,47 @@ public sealed partial class LanguageTokensTests
             foreach (var p in a.PerPoint)
                 Assert.True(tokens.ContainsKey(Catalog.StatToken(p.Stat)), $"{Catalog.StatToken(p.Stat)} is in the language file");
     }
+
+    [Fact]
+    public void Every_stat_an_affix_moves_has_its_tooltip_name()
+    {
+        var tokens = Tokens();
+        int seen = 0;
+
+        foreach (var affix in new Catalog().Affixes)
+        {
+            Assert.True(tokens.ContainsKey(Catalog.AffixStatToken(affix.Stat)), $"{Catalog.AffixStatToken(affix.Stat)} is in the language file");
+            seen++;
+        }
+        Assert.True(seen > 0, "the content has affixes");
+    }
+
+    [Fact]
+    public void Every_skill_description_is_in_the_language_file_as_the_content_spells_it()
+    {
+        var tokens = Tokens();
+        var rules = TF2.Descent.Tests.Items.ItemFixtures.NewRules();
+
+        foreach (var skill in new Catalog().Skills)
+            Assert.Equal(rules.Skills.Skill(skill.Id).Description, tokens.GetValueOrDefault(skill.DescriptionToken));
+    }
+
+    [Fact]
+    public void Every_stat_a_skill_grants_has_its_name_and_the_client_lists_them_in_the_rules_order()
+    {
+        var tokens = Tokens();
+        var rules = TF2.Descent.Tests.Items.ItemFixtures.NewRules();
+        int seen = 0;
+
+        foreach (var skill in new Catalog().Skills)
+        {
+            Assert.Equal(TF2.Descent.Rules.Skills.SkillRules.StatsOf(rules.Skills.Skill(skill.Id)), skill.Stats);
+            foreach (var stat in skill.Stats)
+            {
+                Assert.True(tokens.ContainsKey(Catalog.StatToken(stat)), $"{Catalog.StatToken(stat)} is in the language file");
+                seen++;
+            }
+        }
+        Assert.True(seen > 0, "the skills grant stats");
+    }
 }

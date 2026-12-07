@@ -8,8 +8,12 @@ namespace TF2.Descent.Client.Ui.Screens;
 /// The inventory (D4, R29): the paper doll and the backpack in one window,
 /// 960×640. Left, TF2's silhouette as ItemSlot cells - the weapon column, the
 /// hat/body/feet column, the trinket+amulet cluster; unearned slots read as
-/// Lock-marked outlines. Right, the backpack as an ItemGrid of 48-du cells in
-/// 8 columns, the withdraw-only tail dimmed (2d). The belt strip rides along
+/// Lock-marked outlines; with the character view wired, the hero as he looks
+/// (his model, weapon and cosmetics, running and firing as he turns) stands between
+/// the weapon and body columns, the trinkets in a row under them. Right, the backpack as an ItemGrid: a grid of the
+/// width the content sets, each item drawn once over its size's cells
+/// (Diablo's backpack), the cells as big as the width allows up to 48 du,
+/// the withdraw-only tail dimmed (2d). The belt strip rides along
 /// the bottom like the HUD draws it, Australium sits top-right, and the
 /// tooltip is the ItemTooltip part in an overlay anchored near the hovered
 /// slot, so it reads over the busy grid. Clicks go to IDescentItemActions:
@@ -17,13 +21,14 @@ namespace TF2.Descent.Client.Ui.Screens;
 /// The doll's cells are the belt's width (112 du), so an item's name reads
 /// whole over two lines. A row under the bag's caption picks what a click on
 /// a bag cell does: equip it (the default), move it (a click picks the item
-/// up, framed in the accent; a click on another cell puts it there, swapping
-/// with what is in it; a belt slot takes a potion in hand, or is picked up
+/// up, framed in the accent, and the cells it would cover follow the pointer,
+/// tinted for fits or refused; a click puts its top-left there, swapping
+/// with the one item under it; a belt slot takes a potion in hand, or is picked up
 /// for a bag cell to take it back), or drop it at the hero's feet. The toolkit has no
 /// drag and no second button, so the mode is the context. The window's
 /// status line (the last notice: a refusal's reason) sits along the bottom.
 /// Narrow (a dragged-narrow window): the doll stacks above the backpack and
-/// the grid thins to the columns the width allows.
+/// the grid's cells shrink to the width (never under a click target).
 /// </summary>
 public sealed class Inventory(
     UiWindows windows,
@@ -40,7 +45,8 @@ public sealed class Inventory(
     IDescentInspect? inspect = null,
     IDescentInspectActions? inspectActions = null,
     IDescentItemDrop? drop = null,
-    StatusRow? status = null) : UiScreen, IUiWindowed
+    StatusRow? status = null,
+    CharacterViewport? character = null) : UiScreen, IUiWindowed
 {
     /// <summary>A doll cell's width: the belt's slot, room for a name on two lines.</summary>
     public const float DollCellDu = BeltStrip.SlotDu;
@@ -59,13 +65,29 @@ public sealed class Inventory(
 
     private Action<int>? _onCell;
     private Action<int>? _onBelt;
+    private Func<int, int, GridDropSize>? _bagDropSize;
+    private Action<int, int, int>? _onBagDrop;
+    private Action<int, int, int>? _onBeltDrop;
+
+    /// <summary>The drags' kinds: an item of the bag, a doll slot's item, a belt slot's potion.</summary>
+    public const int DragBag = 1, DragDoll = 2, DragBelt = 3;
 
     public override string Name => "inventory";
     /// <summary>The viewport panel the server opens this screen with (VGUIMenu): <c>descent_&lt;screen&gt;</c> (plan_descent_logic UI1).</summary>
     public override string? Panel => "descent_inventory";
     public string WindowId => "inventory";
-    private const float ColumnDu = ItemSlot.SizeDu + (float)Space.XS;
     private const float DollColumnDu = DollCellDu + (float)Space.M;
+
+    /// <summary>The character view's width between the doll's weapon and body columns: what the
+    /// window's width spares beside a bag of 48-du cells (the user's ask of 2026-12-06).</summary>
+    public const float CharacterDu = 136;
+
+    /// <summary>The character view's height beside the bag; stacked it is the three cells' height.</summary>
+    public const float CharacterTallDu = 200;
+
+    /// <summary>The doll's width: with the character view, the weapon column, the view and the
+    /// body column, the trinkets under them; without, three columns of cells.</summary>
+    private float DollWidthDu => character is null ? 3 * DollColumnDu - (float)Space.M : 2 * DollColumnDu + CharacterDu;
     private readonly Action<int>? _onCellHover = actions is null ? null : new Action<int>(actions.Hover);
     private UiBox _anchor;
     private bool _hasAnchor;
@@ -108,16 +130,36 @@ public sealed class Inventory(
             // The grid thins to the width when the window is dragged narrow;
             // the body then stacks doll over backpack.
             float bodyW = ui.DesignWidth - 2 * UiWindowWidget.Ring - 2 * (float)Space.L;
-            // Beside the wide doll the bag takes the columns the rest of the width holds, up to 8.
-            float bagW = ui.Narrow ? bodyW : bodyW - (3 * DollColumnDu - (float)Space.M) - (float)Space.L;
-            int cols = Math.Clamp((int)((bagW + (float)Space.XS) / ColumnDu), 4, 8);
-            var props = new ItemGridProps(backpack, cols, _onCellHover, actions is null ? null : CellAction(), _inspectActions,
-                                          Picked, UseEmpty: Mode == CellMode.Move && (Picked >= 0 || PickedBelt >= 0));
+            // Beside the wide doll the bag's cells take what the rest of the width holds, up to 48 du;
+            // where its fixed width does not fit beside the doll even at the smallest cell, it stacks.
+            float besideW = bodyW - DollWidthDu - (float)Space.L;
+            bool stacked = ui.Narrow || besideW < ItemGrid.WidthOf(backpack.Columns, ItemGrid.MinCellDu);
+            float bagW = stacked ? bodyW : besideW;
+            // Dragging works in every mode beside the clicks: an item within the bag moves, onto a
+            // doll slot it equips, onto a belt slot it belts; a doll item or a belt potion dragged
+            // onto the bag comes off (the server puts it where it fits).
+            var props = new ItemGridProps(backpack, _onCellHover, actions is null ? null : CellAction(), _inspectActions,
+                                          Picked, UseEmpty: Mode == CellMode.Move && (Picked >= 0 || PickedBelt >= 0),
+                                          CellDu: ItemGrid.CellFor(backpack.Columns, bagW),
+                                          DragKind: actions is null ? 0 : DragBag,
+                                          DropSize: actions is null ? null : BagDropSize(),
+                                          OnDrop: actions is null ? null : BagDrop());
 
             UiBox bagBox;
-            if (ui.Narrow)
+            if (stacked)
             {
-                DollRow(ref ui);
+                // The belt beside the doll where both fit, so the bag keeps the height.
+                if (bodyW >= DollWidthDu + (float)Space.M + 2 * BeltStrip.SlotDu + (float)Space.L)
+                    using (ui.Row(Space.L, Align.Start).Width(Size.Fill))
+                    {
+                        DollRow(ref ui, false);
+                        BeltRow(ref ui);
+                    }
+                else
+                {
+                    DollRow(ref ui, false);
+                    BeltRow(ref ui);
+                }
                 BagCaption(ref ui);
                 ModeRow(ref ui);
                 using (ui.Scroll("bagscroll", Space.None).Size(Size.Fill, Size.Fill))
@@ -125,9 +167,15 @@ public sealed class Inventory(
             }
             else
             {
+                // The doll with the belt under it on the left, the bag the whole height on the
+                // right: a rank-0 bag shows whole, a bigger one scrolls.
                 using (ui.Row(Space.L, Align.Start).Size(Size.Fill, Size.Fill))
                 {
-                    DollRow(ref ui);
+                    using (ui.Column(Space.L, Align.Start))
+                    {
+                        DollRow(ref ui, true);
+                        BeltRow(ref ui);
+                    }
                     using (ui.Column(Space.S, Align.Stretch))
                     {
                         BagCaption(ref ui);
@@ -138,28 +186,22 @@ public sealed class Inventory(
                 }
             }
 
-            // The potion belt along the bottom, centred, the HUD's strip; in the move mode its
-            // slots take a potion from the bag or give one back (the whole run's F20).
-            using (ui.Row(Space.None, Align.Centre).Width(Size.Fill))
-                ui.Sub("belt", belt, Mode == CellMode.Move && actions is not null
-                    ? new BeltStripProps(BeltAction(), PickedBelt)
-                    : default(BeltStripProps));
             if (status is not null)
                 ui.Sub("status", status);
 
             // The tooltip last: the overlay draws above the grid it covers,
-            // anchored to the hovered doll slot, or to the bag when the grid
-            // (whose cells the ItemGrid part owns) is what the pointer is on.
-            // The bag box's right edge sits near the window's right, so the
-            // bag-anchored panel hangs leftward from it (its top right on the
-            // box's bottom right) and stays on screen at every scale; a
-            // hovered doll slot is far from the edges and hangs rightward.
-            if (hover.Hovering)
+            // its top-left at the pointer (the user's ruling of 2026-12-06),
+            // flipped to the pointer's left and/or above at the screen's edge.
+            // With no pointer (a sample) it hangs from the hovered doll slot or
+            // bag item, else from the bag (its top right on the bag's bottom right).
+            // None while a drag is in flight: the dragged item is what the pointer carries.
+            if (hover.Hovering && !ui.Dragging)
             {
-                var (at, self) = _hasAnchor
-                    ? (UiAnchor.BottomRight, UiAnchor.TopLeft)
-                    : (UiAnchor.BottomRight, UiAnchor.TopRight);
-                using (ui.Overlay("tip").AnchorTo(_hasAnchor ? _anchor : bagBox, at, self)
+                bool onItem = grid.TryHovered(ref ui, out var item);
+                var (target, at, self) = _hasAnchor ? (_anchor, UiAnchor.BottomRight, UiAnchor.TopLeft)
+                                       : onItem ? (item, UiAnchor.BottomRight, UiAnchor.TopLeft)
+                                       : (bagBox, UiAnchor.BottomRight, UiAnchor.TopRight);
+                using (ui.Overlay("tip").AnchorToPointer(target, at, self)
                            .Inset(Space.None, Space.XS))
                     ui.Sub("itemtip", tooltip);
             }
@@ -177,10 +219,53 @@ public sealed class Inventory(
         }
     }
 
-    /// <summary>TF2's silhouette: weapons | body | trinkets+amulet, three
-    /// columns of ItemSlot cells.</summary>
-    private void DollRow(ref UiFrame ui)
+    /// <summary>The potion belt, the HUD's strip; in the move mode its slots take a potion from
+    /// the bag or give one back (the whole run's F20).</summary>
+    private void BeltRow(ref UiFrame ui)
     {
+        using (ui.Row(Space.None, Align.Centre).Width(Size.Fill))
+            ui.Sub("belt", belt, actions is null ? default(BeltStripProps)
+                : new BeltStripProps(Mode == CellMode.Move ? BeltAction() : null, Mode == CellMode.Move ? PickedBelt : -1,
+                                     DragBelt, BeltDrop()));
+    }
+
+    /// <summary>TF2's silhouette: with the character view, the hero framed by his weapons on
+    /// the left and his hat, body and feet on the right, the trinkets and the amulet in a row
+    /// under them (<paramref name="tall"/> beside the bag: the view taller than the three cells,
+    /// which spread down it); without, weapons | body | trinkets+amulet, three columns of
+    /// ItemSlot cells.</summary>
+    private void DollRow(ref UiFrame ui, bool tall)
+    {
+        if (character is not null)
+        {
+            float viewH = tall ? CharacterTallDu : 3 * ItemSlot.SizeDu + 2 * (float)Space.XS;
+            using (ui.Column(Space.M, Align.Start).Width(Size.Du(DollWidthDu)))
+            {
+                using (ui.Row(Space.M, Align.Start))
+                {
+                    using (ui.Column(Space.XS, Align.Start).Height(Size.Du(viewH)).Align(Align.SpaceBetween, Align.Start))
+                    {
+                        DollCell(ref ui, IndexOf(DescentEquipSlot.Primary));
+                        DollCell(ref ui, IndexOf(DescentEquipSlot.Secondary));
+                        DollCell(ref ui, IndexOf(DescentEquipSlot.Melee));
+                    }
+                    ui.Sub("character", character, new CharacterViewportProps(CharacterDu, viewH));
+                    using (ui.Column(Space.XS, Align.Start).Height(Size.Du(viewH)).Align(Align.SpaceBetween, Align.Start))
+                    {
+                        DollCell(ref ui, IndexOf(DescentEquipSlot.Hat));
+                        DollCell(ref ui, IndexOf(DescentEquipSlot.Body));
+                        DollCell(ref ui, IndexOf(DescentEquipSlot.Feet));
+                    }
+                }
+                using (ui.Row(Space.M, Align.Start).Width(Size.Fill).Align(Align.SpaceBetween, Align.Start))
+                {
+                    DollCell(ref ui, IndexOf(DescentEquipSlot.Trinket1));
+                    DollCell(ref ui, IndexOf(DescentEquipSlot.Trinket2));
+                    DollCell(ref ui, IndexOf(DescentEquipSlot.Amulet));
+                }
+            }
+            return;
+        }
         using (ui.Row(Space.M, Align.Start))
         {
             using (ui.Column(Space.XS, Align.Start))
@@ -213,6 +298,17 @@ public sealed class Inventory(
         var item = equip.SlotItem(i);
         bool earned = equip.SlotEarned(i);
         var box = ui.Box().Size(Size.Du(DollCellDu), Size.Du(ItemSlot.SizeDu)).Key(i);
+        // A worn item drags off to the bag; a bag item dropped here is equipped (the server
+        // puts it in the slot its base takes).
+        if (actions is not null && item is not null)
+        {
+            // Taken where the hand holds it (the grab, from the slot's last place).
+            if (ui.TryLastRect(box, out var held))
+                ui.DragSource(box, DragDoll, i, held);
+            else
+                ui.DragSource(box, DragDoll, i);
+        }
+        var dollDrop = actions is null ? default : ui.DropTarget(box);
         var hit = ui.Interact(box);
         if (hit.Hovered)
         {
@@ -229,9 +325,14 @@ public sealed class Inventory(
                                                    _inspectActions, DollCellDu));
         if (hit.Clicked && item is not null)
             actions?.Use(-1 - i);
+        if (dollDrop.Dropped && dollDrop.Payload.Kind == DragBag)
+            actions?.Use(dollDrop.Payload.Value);
+        // A doll item being dragged, under the pointer.
+        if (ui.Dragging && ui.DragPayload.Kind == DragDoll && ui.DragPayload.Value == i && item is { } worn)
+            ItemGrid.Ghost(ref ui, slot, worn, 1, 1, DollCellDu);
     }
 
-    /// <summary>The backpack's caption row: name, count over capacity, and the
+    /// <summary>The backpack's caption row: name, cells used over the grid's cells, and the
     /// withdraw-only flag when the bag has spilled past its roll (2d).</summary>
     private void BagCaption(ref UiFrame ui)
     {
@@ -239,7 +340,7 @@ public sealed class Inventory(
         {
             ui.Text("#Descent_Inv_Backpack", Text.Caption, Tone.TextMuted);
             ui.Flex();
-            ui.Text($"{backpack.CellCount} / {backpack.Capacity}", Text.Number,
+            ui.Text($"{backpack.UsedCells} / {backpack.Capacity}", Text.Number,
                 backpack.Overflow ? Tone.Warning : Tone.TextMuted);
             if (backpack.Overflow)
                 ui.Text("#Descent_Inv_Overflow", Text.Caption, Tone.Warning);
@@ -310,6 +411,40 @@ public sealed class Inventory(
 
     /// <summary>Not a describe method: the belt action is made once, on first need.</summary>
     private Action<int> BeltAction() => _onBelt ??= OnBeltSlot;
+
+    /// <summary>What a doll item or a belt potion dragged onto the bag takes there: one cell, shown where it is dropped; the server puts it at the first fit.</summary>
+    private Func<int, int, GridDropSize> BagDropSize() =>
+        _bagDropSize ??= (kind, value) => kind is DragDoll or DragBelt ? new GridDropSize(1, 1, true) : default;
+
+    /// <summary>A drag dropped on the bag: a bag item moved there, a doll item taken off, a belt potion taken off into the cell.</summary>
+    private Action<int, int, int> BagDrop() => _onBagDrop ??= OnBagDrop;
+
+    /// <summary>A drag dropped on a belt slot: a bag potion belted there.</summary>
+    private Action<int, int, int> BeltDrop() => _onBeltDrop ??= OnBeltDrop;
+
+    /// <summary>A drag dropped on the bag at <paramref name="cell"/> (see <see cref="BagDrop"/>).</summary>
+    public void OnBagDrop(int kind, int value, int cell)
+    {
+        switch (kind)
+        {
+            case DragBag when value != cell:
+                actions?.Move(value, cell);
+                break;
+            case DragDoll:
+                actions?.Use(-1 - value);
+                break;
+            case DragBelt:
+                actions?.OffBelt(value, cell);
+                break;
+        }
+    }
+
+    /// <summary>A drag dropped on belt slot <paramref name="beltSlot"/>: a bag potion goes onto it.</summary>
+    public void OnBeltDrop(int kind, int value, int beltSlot)
+    {
+        if (kind == DragBag)
+            actions?.ToBelt(value, beltSlot);
+    }
 
     /// <summary>A mode chip's width: three and their gaps fit the bag's narrowest (four-column) width.</summary>
     private const float ChipDu = 64;

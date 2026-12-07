@@ -307,6 +307,29 @@ public:
 	// last view drawn into it): 1 read, 0 refused.
 	virtual int32_t ReadViewTarget(int32_t nTarget, int32_t nWidth, int32_t nHeight, uint8_t* pOut,
 								   int32_t nOutBytes) = 0;
+	// One model drawn alone into a view target at this frame's render, as the
+	// setup says: 1 queued, 0 refused (no such target, a model that is not a
+	// studio model, a size outside the target).
+	virtual int32_t ItemViewQueue(int32_t nTarget, const char* pszModel, const SourceSharpItemViewSetup* pSetup) = 0;
+	// A model's bounds at rest (mins, maxs; its hitboxes where the rest pose puts
+	// them, else its render bounds), loading it if it is not: 1, or 0 for a model
+	// that does not load.
+	virtual int32_t ItemViewBounds(const char* pszModel, float* pOutMinsMaxs) = 0;
+	// The item draws since load, the last one's and the slowest one's main-thread
+	// time in microseconds, and the draws refused at the render (a model gone).
+	virtual int32_t ItemViewStats(int32_t* pOut4) = 0;
+	// Several models drawn together into a view target at this frame's render,
+	// under the setup's camera and light (its model origin, angles, skin and body
+	// unread): each part posed by the bones it names, which the caller built. 1
+	// queued, 0 refused (no such target, too many parts or bones, a part whose name
+	// or bones lie outside their buffers, a size outside the target).
+	virtual int32_t CharacterViewQueue(int32_t nTarget, const SourceSharpItemViewSetup* pSetup,
+									   const SourceSharpCharacterViewPart* pParts, int32_t nParts, const char* pNames,
+									   int32_t nNameBytes, const float* pBones, int32_t nBoneFloats) = 0;
+	// The character draws since load, the last one's and the slowest one's
+	// main-thread time in microseconds, and the parts refused at the render (a
+	// model gone, or one whose bone count is not the model's).
+	virtual int32_t CharacterViewStats(int32_t* pOut4) = 0;
 };
 
 // User messages: managed reads the payload and decides; the rest carry out stock hooks.

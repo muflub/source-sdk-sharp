@@ -65,6 +65,7 @@ public interface ITownWorld
 }
 
 /// <summary>The engine's <see cref="ITownWorld"/>: the host's mode, the entity list, a floor trace, the stall entities, VGUIMenu, the console.</summary>
+[HotReload(HotReload.Transient, "the town's stalls, not carried yet: a reload in the town leaves its vendors standing with no stall until the next town visit")]
 [SideService(Side.Server, As = [typeof(ITownWorld)])]
 public sealed class EngineTownWorld(HostService host, HeroKeys keys, Heroes heroes, IEngineEntities entities, IEngineWorldQuery world,
                                     IEntityDirectory directory, IUserMessageSender messages, IGameClock clock, IServerConsole console,

@@ -320,6 +320,18 @@ Pop (stock `:631-701`, then ours):
     in the beam on the fight or on the advance at an enemy in sight within 900 u (the coordinator's ruling on the Fable
     review's finding 4), without the team or the lead (2026-12-06: the fight alone was true on no full-bar decide in a
     traced cp_granary run);
+  - the charged push (C.6.1, ruled 2026-11-02; lane r5med4; gated by the coordinator, 2026-12-06): a Medic in the team stance
+    standing within 384 u of the rally he holds, his stock-gun Über full and leading, his patient in the beam and two of the team
+    (`TFDecider.RallyLeast`) gathered there, calls the push there and goes (`ClassPlay.ChargedToPush`); the team at the rally goes
+    with him and the rally pop above takes the first enemy known near. The team stance exists only on a points level, so on CTF
+    there is no charged push: the push ruling is not built there. Live at 19aba81980 (cp_granary, dedicated ts 1, a Stock Medic,
+    Heavy, Soldier, Pyro and Demoman a team, 6 and 12 runs) "no enemy known near the patient" held 68 to 96 % of the full-bar
+    decides held past the beam (decide-weighted: a few long full bars weigh most; team 0.5 to 21 %, no push 2 to 7 %, lead 1 to
+    4 %), and the Medic gathered at a rally on 21 % of them: the full bar did not take the team to the fight. A/B of the gated
+    call, 39deba578a against 24a689992d (the same with the call off; 12 cp_granary runs an arm, interleaved; the tool has no seed
+    option, the bots' seeds come from their names, the same in both arms): the call fired 5 times in 12 runs, push pops 5 of 9
+    against 2 of 8, and no measured difference in objective progress (points changed a run 3.92 against 3.58, p 0.48; captures
+    8.17 against 7.33, p 0.56);
   - the save, for the stock gun, the Quick-Fix and the Vaccinator: stock's (the patient under half, the Medic under 50 and
     hurt, under 25), and the team being wiped: an enemy in sight and two teammates dead within 1,000 u in the last 3 s, or
     one dead with calling teammates (at or under 75 % within 1,000 u) making three.

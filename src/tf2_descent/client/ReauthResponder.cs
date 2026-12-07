@@ -8,6 +8,7 @@ namespace TF2.Descent.Client;
 /// Steam auth session ticket for the gateway's game server, cancelling the
 /// one before it, and sends it back as a <see cref="TicketReply"/>.
 /// </summary>
+[HotReload(HotReload.Transient, "the last Steam ticket's handle; the next ask makes a new one")]
 [SideService(Side.Client)]
 public sealed class ReauthResponder(ISteamAuthTickets tickets, IEngineNetworking network, ILog log) : IReauthHook
 {

@@ -13,6 +13,7 @@ using TF2.Shared.Econ;
 namespace TF2.Descent.Client.Items;
 
 /// <summary>The particle system each Unusual effect shows (unusual_effects.json's <c>particle</c>), by the effect's index, read once from the embedded table.</summary>
+[HotReload(HotReload.Transient, "a constant table or a cache filled again on first ask")]
 [SideService(Side.Client)]
 public sealed class UnusualParticleNames(DescentCatalog catalog)
 {
@@ -49,6 +50,7 @@ public sealed class UnusualParticleNames(DescentCatalog catalog)
 /// player's Unusual particle slots, <see cref="FirstSlot"/> on. The engine stops every system at
 /// a level's end, so the level shutdown forgets what ran.
 /// </summary>
+[HotReload(HotReload.Transient, "re-read from the entities and the caches every frame")]
 [SideService(Side.Client)]
 public sealed class HeroUnusualEffects(IClientStandalones standalones, IEngineEntities entities, ItemSchema schema,
                                        TFAttachedParticles particles, TFWearerSight sight, UnusualParticleNames names,

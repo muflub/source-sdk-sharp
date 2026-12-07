@@ -109,6 +109,23 @@ public class WorldFogTests
         Assert.Equal(0.75f, fog.MaxDensity);
     }
 
+    /// <summary>
+    /// A hot reload's carried level is written at once, not at the next
+    /// client update: the reload runs after the frame's update, so the frame
+    /// went out with whatever the carry left (2026-12-06, TF2 live).
+    /// </summary>
+    [Fact]
+    public void ACarriedLevelIsPolledAtOnce()
+    {
+        var registry = WithFog(FogEnt, MasterFlag, ("fogenable", "1"), ("fogstart", "512"));
+        var fog = new WorldFog(registry);
+
+        ((IGameLifecycle)fog).OnLevelCarried("ctf_2fort");
+
+        Assert.Equal(1, fog.Polls);
+        Assert.True(fog.Current.Valid);
+    }
+
     [Fact]
     public void AControllerWithNoMasterFlagIsStillTheMapsFog()
     {

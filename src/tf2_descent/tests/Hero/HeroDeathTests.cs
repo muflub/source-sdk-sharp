@@ -190,6 +190,50 @@ public sealed class HeroDeathTests
         Assert.Equal(rig.Ledger.Corpse(rig.Key(A))!.Items.Count, grave.Value.State.Items);
     }
 
+    /// <summary>
+    /// A hero killed in the air leaves his gravestone on the floor below, not hanging where he fell
+    /// (the user, 2026-12-06: "death marker should be placed on ground").
+    /// </summary>
+    [Fact]
+    public void A_hero_killed_in_the_air_leaves_his_corpse_on_the_floor_below()
+    {
+        var rig = new DownedRig();
+        rig.Corpses.Floor = 16f;
+        var inTheAir = new Vector(There.X, There.Y, 140f);
+        rig.Clock.Origins[PlayerOf(A)] = inTheAir;
+
+        rig.Hit(A, 500);
+        rig.RunTo(1200);
+
+        var grave = Assert.Single(rig.Corpses.Standing);
+        Assert.Equal(new Vector(There.X, There.Y, 16f), grave.Value.At);
+        Assert.Equal(new Vector(There.X, There.Y, 16f), rig.Graves.Of(rig.Key(A))!.At);
+    }
+
+    /// <summary>
+    /// A loot that recovers nothing for a full backpack says so, and how many items stay on the
+    /// body: it read "Recovered 0 item(s)" beside a corpse still holding everything.
+    /// </summary>
+    [Fact]
+    public async Task A_loot_into_a_full_backpack_says_what_stays_on_the_body()
+    {
+        var rig = new DownedRig();
+        rig.Clock.Origins[PlayerOf(A)] = There;
+        rig.Hit(A, 500);
+        rig.RunTo(1200);
+        rig.Clock.Respawn(PlayerOf(A));
+        while ((await rig.Ledger.Give(rig.Key(A), "shovel", 0, 1)).Ok) { }
+        int onTheBody = rig.Ledger.Corpse(rig.Key(A))!.Items.Count;
+
+        await rig.Graves.Use(A);
+
+        var said = rig.Messages.Calls.Where(c => c.Member == "UserMessages.Send" && (string)c.Arg(0)! == "TF2.Descent:notice")
+            .Select(c => System.Text.Encoding.UTF8.GetString((byte[])c.Arg(4)!)).Last();
+        Assert.Contains("backpack is full", said);
+        Assert.Contains($"{rig.Ledger.Corpse(rig.Key(A))!.Items.Count} stay on your body", said);
+        Assert.True(onTheBody > 0, "the stimulus: the body held items");
+    }
+
     [Fact]
     public async Task His_use_within_96_units_takes_his_items_back_and_the_empty_corpse_goes()
     {
@@ -401,9 +445,10 @@ public sealed class HeroDeathTests
         int corpse = rig.Ledger.Corpse(rig.Key(A))!.Items.Count;
         // While he walked back he took up a shovel and filled his backpack: the corpse's
         // shovel can go neither to its old slot nor to the backpack; the rest goes back.
-        int room = rig.Heroes.Rules.Inventory.BackpackSlots(rig.Hero(A).Sheet!);
-        for (int i = 0; i < room; i++)
-            Assert.True((await rig.Ledger.Give(rig.Key(A), "shovel", 0, 1)).Ok);
+        int given = 0;
+        while ((await rig.Ledger.Give(rig.Key(A), "shovel", 0, 1)).Ok)
+            given++;
+        Assert.True(given > 0, "the stimulus: shovels went into the backpack");
         Assert.True((await rig.Ledger.Equip(rig.Key(A), 0, "melee")).Ok);
         Assert.True((await rig.Ledger.Give(rig.Key(A), "shovel", 0, 1)).Ok);
 

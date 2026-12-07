@@ -1,3 +1,5 @@
+using TF2.Shared;
+
 namespace SourceSharp.Ai.TF2.Trees;
 
 /// <summary>A bot's stance on a control-point level (lane Gc): none off such a level, else the points or the team.</summary>
@@ -107,8 +109,200 @@ public sealed partial class TFDecider
     private int _matesPlaced, _matesOnPoint;
     private Tick _jumpSeen;
 
-    /// <summary>The stance's own stream, drawn from the bot's seed, so the tree's draws are what they were.</summary>
-    private void StartPoints(ulong seed) => _pointsRng = new AiRandom(seed ^ 0x5446_5054UL);
+    /// <summary>The stance's own stream, drawn from the bot's seed, so the tree's draws are what they were; and the lost point's.</summary>
+    private void StartPoints(ulong seed)
+    {
+        _pointsRng = new AiRandom(seed ^ 0x5446_5054UL);
+        _lostRng = new AiRandom(seed ^ 0x5446_4C53UL);
+    }
+
+    // ------------------------------------------------------------------ the points' events (lane r5evt)
+
+    /// <summary>
+    /// How long a point the team just lost keeps the bot on the next one: stock's <c>m_justLostPointTimer</c>, started at
+    /// 10 to 20 seconds on <c>teamplay_point_captured</c> by another team (<c>CTFBot::FireGameEvent</c>, tf_bot.cpp:1680-1682)
+    /// and read by its defenders (<c>WasPointJustLost</c>: tf_bot_defend_point.cpp:67-71, "fall back and stand on the next
+    /// point to defend against a rush"; tf_bot_defend_point_block_capture.cpp:47-51).
+    /// </summary>
+    public const float JustLostMinSeconds = 10f, JustLostSpreadSeconds = 10f;
+
+    private AiRandom _lostRng = null!;
+
+    /// <summary>The tick of this life's first decide alive: a loss told before it started no stretch for this life.</summary>
+    private Tick _lifeBegan;
+
+    /// <summary>
+    /// A life ended, by a death or a respawn with none (a class changed alive, a round's restart; reviews N2, P3): stock's
+    /// <c>CTFBot::Spawn</c> invalidates the just-lost timer and clears the bot's point (tf_bot.cpp:1336, :1346), so neither
+    /// outlives a spawn. A respawn alive begins the new life at this decide; after a death, the first decide alive sets it again.
+    /// </summary>
+    private void PointsDied()
+    {
+        _justLostUntil = default;
+        (_defendPick, _defendPickUntil) = (int.MinValue, default);
+        _lifeBegan = _now;
+    }
+    private int _lostSeen, _takenSeen, _contestsSeen;
+    private Tick _justLostUntil;
+    private bool _lostNow, _takenNow, _contestNow;
+
+    /// <summary>Whether the bot's team lost a point within its just-lost stretch (<see cref="JustLostMinSeconds"/>).</summary>
+    public bool JustLostPoint => _now < _justLostUntil;
+
+    /// <summary>Losses, captures and capture starts the bot heard and acted on (each once): for the facts and the counters.</summary>
+    public int LossesHeard { get; private set; }
+
+    public int TakesHeard { get; private set; }
+
+    public int ContestsHeard { get; private set; }
+
+    /// <summary>Pulls to the points an event made (a capture begun, a point just lost), and stretches a capture or a loss ended.</summary>
+    public int EventPulls { get; private set; }
+
+    public int StretchesEnded { get; private set; }
+
+    /// <summary>
+    /// Every decide alive, first: what the bot's memory was told of the points since the last (<see cref="BotMemory.PointsLost"/>,
+    /// <see cref="BotMemory.PointsTaken"/>, <see cref="BotMemory.Contests"/>), each once; a loss starts the just-lost stretch
+    /// from the tick it was told.
+    /// </summary>
+    private void NotePointEvents()
+    {
+        bool lost = _memory.PointsLost != _lostSeen;
+        bool taken = _memory.PointsTaken != _takenSeen;
+        bool contest = _memory.Contests != _contestsSeen;
+        (_lostSeen, _takenSeen, _contestsSeen) = (_memory.PointsLost, _memory.PointsTaken, _memory.Contests);
+        // An event acts as it is heard, not at the bot's next life (review S2): heard while dead, it is stale by the
+        // respawn and does nothing then, as a dead stock bot's behaviours are gone. The just-lost stretch runs from the tick
+        // the loss was told, and only within the life it was heard in: stock's timer starts while the bot is dead too, but
+        // CTFBot::Spawn invalidates it (tf_bot.cpp:1336; review N2), so a loss heard dead starts none.
+        _lostNow = lost && Fresh(_memory.LastPointLost.When);
+        _takenNow = taken && Fresh(_memory.LastPointTaken.When);
+        _contestNow = contest && Fresh(_memory.LastContest.When);
+        if (lost || taken)
+            _defendPickUntil = _now;
+        if (lost)
+        {
+            LossesHeard++;
+            if (_memory.LastPointLost.When >= _lifeBegan)
+                _justLostUntil = _memory.LastPointLost.When + (int)((JustLostMinSeconds + _lostRng.NextFloat() * JustLostSpreadSeconds) / _tick);
+        }
+
+        if (taken)
+            TakesHeard++;
+        if (contest)
+            ContestsHeard++;
+    }
+
+    /// <summary>How long after it was told a point's event still acts: the next decides' worth, so one heard while dead is not acted on at the respawn.</summary>
+    public const float EventFreshSeconds = 0.5f;
+
+    private bool Fresh(Tick told) => (_now - told) * _tick <= EventFreshSeconds;
+
+    /// <summary>
+    /// How long a drawn own point is held before it is drawn again: stock's <c>m_evaluateControlPointTimer</c>, 1 to 2 s
+    /// (<c>CTFBot::GetMyControlPoint</c>, tf_bot.cpp:1979).
+    /// </summary>
+    public const float DefendPickMinSeconds = 1f, DefendPickSpreadSeconds = 1f;
+
+    private readonly List<Objective> _defendSet = new();
+    private int _defendPick = int.MinValue;
+    private Tick _defendPickUntil;
+
+    /// <summary>Whether the team may capture no point now (no course stage): only then does stock's bot defend (below).</summary>
+    private bool NothingToCapture => _courseStage is null;
+
+    /// <summary>
+    /// Stock's <c>bOnOffense</c> (tf_bot.cpp:1986): an attack/defend level and the bot on blue. The level is the rules'
+    /// <c>IsAttackDefenseMode</c> as a client is told it (<c>tf_attack_defend_map</c>, the HUD meter
+    /// <see cref="Senses.TFRulesMeters.AttackDefend"/>; review P2).
+    /// </summary>
+    internal bool OnOffense => _self.Team == (int)TFTeam.Blue && (_lastHud?.Meter(Senses.TFRulesMeters.AttackDefend, 0f) ?? 0f) != 0f;
+
+    // ------------------------------------------------------------------ the round timer (review S9)
+
+    /// <summary>
+    /// Stock's two timer lines: an attacker pushes for the point with under <c>tf_bot_offense_must_push_time</c> (120 s) left
+    /// (tf_bot_capture_point.cpp:19, :74; tf_bot_seek_and_destroy.cpp:86, "Time to push for the objective"), a defender
+    /// stays by its point with <c>tf_bot_defense_must_defend_time</c> (300 s) or less (tf_bot_defend_point.cpp:30, :162).
+    /// </summary>
+    public const float OffenseMustPushSeconds = 120f, DefenseMustDefendSeconds = 300f;
+
+    /// <summary>
+    /// Stock's <c>CTFBot::GetTimeLeftToCapture</c> (tf_bot.cpp:2275-2286): the round timer's seconds left, as the bot's HUD
+    /// last showed it with a timer event and counted down since (<see cref="BotMemory.RoundTimeLeft"/>); 0 with no timer, as
+    /// stock answers. On a level with a hill (KOTH) stock reads the enemy's hill timer, which no event carries: infinite
+    /// there, so no timer line moves anyone.
+    /// </summary>
+    public float TimeLeftToCapture
+        => _view.Objectives is { } o && o.All.Any(x => x.Kind == ObjectiveKind.Hold) ? float.PositiveInfinity : _memory.RoundTimeLeft(_now);
+
+    /// <summary>
+    /// An attacker short of time: the team may capture a point and under <see cref="OffenseMustPushSeconds"/> is left, the
+    /// setup over. During the setup the HUD timer is the setup's, and stock's capturer waits for the gates whatever it reads
+    /// (<c>CTFBotCapturePoint::Update</c>, tf_bot_capture_point.cpp:39-46).
+    /// </summary>
+    private bool MustPush => !NothingToCapture && !InSetup && TimeLeftToCapture < OffenseMustPushSeconds;
+
+    /// <summary>The HUD's objectives say the round is in its setup (every TF2 objective carries the round's setup).</summary>
+    private bool InSetup => _view.Objectives is { } o && o.All.Any(x => x.Setup);
+
+    /// <summary>A defender short of time: nothing to capture and <see cref="DefenseMustDefendSeconds"/> or less left.</summary>
+    private bool MustDefend => NothingToCapture && TimeLeftToCapture <= DefenseMustDefendSeconds;
+
+    /// <summary>
+    /// The points stance's attacker pushing for its capture (stock's <c>isPushingToCapture</c> by the timer,
+    /// tf_bot_capture_point.cpp:70-75): it stops for no enemy it sees (no hunt), and is in a hurry, so it neither retreats nor
+    /// runs a health or ammo errand (<c>ShouldRetreat</c> NO and <c>ShouldHurry</c> YES under the push time, :213, :226).
+    /// </summary>
+    private bool PushingToCapture => _onPoints && _stance == TFStance.Points && MustPush && _pointsGoal is { } g && g.OwnerTeam != _self.Team;
+
+    /// <summary>Whether the timer pulls a bot in the team stance to the points: an attacker short of time, a defender short of time with an own point to stand on.</summary>
+    private bool PulledByTime() => MustPush || (MustDefend && NextOwnPoint() is not null);
+
+    /// <summary>The time left to capture as the bot's last decide alive read it, for the measurement route.</summary>
+    internal float LastTimeLeft { get; private set; } = float.PositiveInfinity;
+
+    /// <summary>Pulls to the points the timer made: for the facts and the counters.</summary>
+    public int TimePulls { get; private set; }
+
+    /// <summary>
+    /// The own point a defender stands on while the team has just lost one: stock's <c>SelectPointToDefend</c> draws one at
+    /// random from the defend vector, the own points the enemy may capture now (<c>tf_bot.cpp:1950-1965</c>), and holds it
+    /// <see cref="DefendPickMinSeconds"/> to that plus <see cref="DefendPickSpreadSeconds"/>, a capture or a loss clearing
+    /// it (<c>ClearMyControlPoint</c>, :1669). Drawn from the lost point's own stream; null with no such point.
+    /// </summary>
+    private Objective? NextOwnPoint()
+    {
+        _defendSet.Clear();
+        Objective? held = null;
+        foreach (Objective o in _view.Objectives!.All)
+        {
+            if (o.Kind != ObjectiveKind.Capture || o.OwnerTeam != _self.Team || (o.MayAct & EnemyBits) == 0 || o.State == ObjectiveState.Locked)
+                continue;
+            _defendSet.Add(o);
+            if (o.Id == _defendPick)
+                held = o;
+        }
+
+        if (_defendSet.Count == 0)
+            return null;
+        if (held is not null && _now < _defendPickUntil)
+            return held;
+        Objective pick = _defendSet[_lostRng.NextInt(_defendSet.Count)];
+        _defendPick = pick.Id;
+        _defendPickUntil = _now + (int)((DefendPickMinSeconds + _lostRng.NextFloat() * DefendPickSpreadSeconds) / _tick);
+        return pick;
+    }
+
+    /// <summary>
+    /// Whether an event pulls a bot in the team stance to the points: a capture begun since the last decide (stock's
+    /// <c>CTFBotSeekAndDestroy::OnTerritoryContested</c>, "Defending the point", tf_bot_seek_and_destroy.cpp:232-235: its
+    /// roaming ends at any contest), or a point just lost while the team has nothing to capture and an own point is left to
+    /// stand on (stock's defenders alone read <c>WasPointJustLost</c>: tf_bot_defend_point.cpp:68,
+    /// tf_bot_defend_point_block_capture.cpp:48; a bot with a point to capture goes for it, tf_bot_scenario_monitor.cpp:272-275).
+    /// </summary>
+    private bool PulledByEvent() => _contestNow || (JustLostPoint && NothingToCapture && NextOwnPoint() is not null);
 
     /// <summary>Whether this decide's level is a points level for the bot (control points, no flag, no course ends, a teammate on its scoreboard).</summary>
     public bool OnPoints => _onPoints;
@@ -173,6 +367,8 @@ public sealed partial class TFDecider
     /// </summary>
     private void ReadPoints()
     {
+        NotePointEvents();
+        LastTimeLeft = TimeLeftToCapture;
         NotePointsJump();
         NoteOpening();
         _onPoints = _onCourse && _ends.IsEmpty && KnowsTeammate();
@@ -193,15 +389,31 @@ public sealed partial class TFDecider
         bool quit = _now < _courseQuitUntil;
         // Gathering or pushing, the stretch holds and no pull moves the bot.
         bool playing = _stance == TFStance.Team && InTeamPlay;
+        // A point captured or lost ends a team stance's stretch (stock's seek-and-destroy gives up on either,
+        // tf_bot_seek_and_destroy.cpp:239-249): a defender a loss pulls to the points (PulledByEvent, the defender's
+        // just-lost fall-back), anyone else chooses again.
+        bool ended = (_takenNow || _lostNow) && _stance == TFStance.Team && !playing;
         if (_stance == TFStance.None || (_now >= _stanceUntil && !playing))
         {
-            LastPointsChance = PointsChance(_p.FightDrive, _p.EscortDrive, _matesPlaced, _matesOnPoint);
-            TakeStance(_pointsRng.NextFloat() < LastPointsChance && !quit ? TFStance.Points : TFStance.Team);
+            ChooseStance(quit);
         }
-        else if (_stance == TFStance.Team && !quit && !playing && Pulled())
+        else if (_stance == TFStance.Team && !quit && !playing && (Pulled() || PulledByEvent() || PulledByTime()))
         {
             StancePulls++;
+            if (!Pulled())
+            {
+                if (PulledByEvent())
+                    EventPulls++;
+                else
+                    TimePulls++;
+            }
+
             TakeStance(TFStance.Points);
+        }
+        else if (ended)
+        {
+            StretchesEnded++;
+            ChooseStance(quit);
         }
 
         if (_stance == TFStance.Points && quit)
@@ -220,6 +432,13 @@ public sealed partial class TFDecider
             PointsStanceDecides++;
         else
             TeamStanceDecides++;
+    }
+
+    /// <summary>The stance's choice: the points at <see cref="PointsChance"/>, unless the stage is given up.</summary>
+    private void ChooseStance(bool quit)
+    {
+        LastPointsChance = PointsChance(_p.FightDrive, _p.EscortDrive, _matesPlaced, _matesOnPoint);
+        TakeStance(_pointsRng.NextFloat() < LastPointsChance && !quit ? TFStance.Points : TFStance.Team);
     }
 
     /// <summary>A stance for a new stretch; a change from another counts.</summary>
@@ -264,7 +483,9 @@ public sealed partial class TFDecider
 
     /// <summary>
     /// The points stance's goal: the nearest own point being taken; else the nearest own point the enemy may capture with
-    /// an enemy the bot sees on it; else the Course branch's stage.
+    /// an enemy the bot sees on it; else, while the team may capture none and has just lost a point (<see cref="JustLostPoint"/>)
+    /// or is short of time (<see cref="MustDefend"/>), an own point the enemy may capture (<see cref="NextOwnPoint"/>: stock's
+    /// defender); else the Course branch's stage.
     /// </summary>
     private void ReadPointsGoal()
     {
@@ -283,7 +504,7 @@ public sealed partial class TFDecider
                 (contestedD, contested) = (d, o);
         }
 
-        _pointsGoal = taken ?? contested ?? _courseStage;
+        _pointsGoal = taken ?? contested ?? (NothingToCapture && (JustLostPoint || MustDefend) ? NextOwnPoint() : null) ?? _courseStage;
         _pointsGoalOwn = _pointsGoal is { } g && g.OwnerTeam == _self.Team;
     }
 

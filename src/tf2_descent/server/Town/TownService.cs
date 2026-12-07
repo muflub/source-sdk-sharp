@@ -46,6 +46,7 @@ public static class TownRefusals
 /// what it shows follows every change to the hero's items and his price stats, and a vendor's
 /// stock follows the rules' restock.
 /// </summary>
+[HotReload(HotReload.Transient, "the town's vendors and open windows, not carried yet: a reload in the town needs a trip back to it")]
 [SideService(Side.Server)]
 public sealed class TownService(
     ITownWorld world,
@@ -302,7 +303,7 @@ public sealed class TownService(
 
         var show = new TownShow(stall, Math.Max(0, session.Stall), session.Screen, stall?.Stance ?? TownStance.Weapons,
                                 stock, buyBack, kind, quotes, repairAll,
-                                rules.Inventory.StashSlots([h.Sheet]), StorageRank(h),
+                                rules.Inventory.StashCells([h.Sheet]), StorageRank(h),
                                 session.Screen == TownScreen.Craft ? CraftQuoteOf(h) : null,
                                 session.Screen == TownScreen.Depth ? DepthRowsOf(player) : null,
                                 session.Screen == TownScreen.Crate ? Odds() : null, opened);
@@ -504,11 +505,28 @@ public sealed class TownService(
         }
     }
 
-    public Task<LedgerResult?> Buy(int player, long stockId)
+    /// <summary>
+    /// The item a ware of <paramref name="player"/>'s open shop is, by its stock id (what the Buy tab
+    /// sends); null with no shop open or no such ware. Asks nothing of the player's reach: a
+    /// preview of the ware is no purchase.
+    /// </summary>
+    public async Task<TF2.Descent.Rules.Items.ItemInstance?> WareOf(int player, long stockId)
+    {
+        if (!_sessions.TryGetValue(player, out var session) || session.Stall < 0 || world.HeroOf(player) is not { } key)
+            return null;
+        var stall = TownStalls.All[session.Stall];
+        if (!IsShop(stall))
+            return null;
+        var stock = await ledger.Stock(key, stall.Vendor!, Restock);
+        return stock.Items.FirstOrDefault(w => w.Id == stockId)?.Item;
+    }
+
+    /// <summary>A ware into the backpack, at <paramref name="at"/> (a drag's drop cell) when it fits there, else the first fit.</summary>
+    public Task<LedgerResult?> Buy(int player, long stockId, int at = -1)
     {
         if (Gate(player, Shop) is not { } g)
             return Task.FromResult<LedgerResult?>(null);
-        return Run(player, "buy", () => ledger.Buy(g.Key, g.Stall!.Vendor!, stockId),
+        return Run(player, "buy", () => ledger.Buy(g.Key, g.Stall!.Vendor!, stockId, at),
                    r => (Added(r) is { } a ? NameOf(a.Item) : Changed(r) is { } joined ? NameOf(joined.Item) : "", stockId));   // a potion that joined a belt stack is a change
     }
 
@@ -704,4 +722,17 @@ public static class TownStatusTokens
         TF2.Descent.Rules.Economy.CraftRefusals.NotIdentified, TF2.Descent.Rules.Economy.CraftRefusals.AlreadyIdentified,
         TF2.Descent.Rules.Economy.CraftRefusals.CannotUpgrade, TF2.Descent.Rules.Economy.CraftRefusals.NotSalvageable,
     ];
+}
+
+/// <summary>The item a ware of a player's open shop is, by its stock id: what a preview of a ware asks.</summary>
+public interface IWareItems
+{
+    Task<TF2.Descent.Rules.Items.ItemInstance?> WareOf(int player, long stockId);
+}
+
+/// <summary>The town's wares as <see cref="IWareItems"/>.</summary>
+[SideService(Side.Server, As = [typeof(IWareItems)])]
+public sealed class TownWares(TownService town) : IWareItems
+{
+    public Task<TF2.Descent.Rules.Items.ItemInstance?> WareOf(int player, long stockId) => town.WareOf(player, stockId);
 }

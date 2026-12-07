@@ -73,10 +73,13 @@ public static class TFSniperClass
     /// <summary>
     /// The index of a watch's first spot (stock's band leads the list, <paramref name="stock"/> long, of <paramref name="n"/>).
     /// A lone Sniper's is drawn by <paramref name="draw"/> (its slot and a coin) among the band, else among the list. With more
-    /// Snipers on the team, by the bot's <paramref name="rank"/> among them: the first ranks share the band (as many as it has
-    /// spots), the rest the list past it, each rank on its own residue so no two meet, and <paramref name="coin"/> picks which
-    /// of its rank's spots, so the first Sniper does not start at the band's first spot every life (review r5-snp2; the r3
-    /// review's finding 4: with one band spot, every Sniper of a team drew it).
+    /// Snipers on the team, by the bot's <paramref name="rank"/> among them alone, never by how many it counts: a rank under
+    /// the band's length takes the band's spot that far on from the team's <paramref name="coin"/>, a later rank the list past
+    /// the band likewise. The coin is the team's (<see cref="TeamCoin"/>: every Sniper of a team draws the same), so two ranks
+    /// never meet whatever each counts (review b22 S5: three Snipers and a band of six, slot 2 counting three and slot 5 two,
+    /// met one time in six when each rank's spots were strided by its count and picked by a coin of its own), and the band's
+    /// first rank does not start at its first spot for every team and objective (review r5-snp2; the r3 review's finding 4:
+    /// with one band spot, every Sniper of a team drew it).
     /// </summary>
     public static int FirstSpot(int stock, int n, int draw, int rank, int snipers, int coin = 0)
     {
@@ -84,14 +87,81 @@ public static class TFSniperClass
             return 0;
         if (snipers <= 1)
             return draw % (stock > 0 ? stock : n);
-        int inBand = Math.Min(snipers, stock);
-        // Each rank's spots are rank, rank + stride, ... while inside its part of the list, so every band spot is some rank's.
-        if (rank < inBand)
-            return rank + coin % ((stock - 1 - rank) / inBand + 1) * inBand;
-        int rest = snipers - inBand, past = n - stock, i = rank - inBand;
-        if (past <= 0 || rest <= 0)
-            return rank % n;
-        return rest > past ? stock + i % past : stock + i + coin % ((past - 1 - i) / rest + 1) * rest;
+        if (rank < stock)
+            return (rank + coin) % stock;
+        int past = n - stock;
+        return past <= 0 ? (rank + coin) % n : stock + (rank - stock + coin) % past;
+    }
+
+    /// <summary>A teammate Sniper seen this recently, this near a spot on the flat, takes it (<see cref="Takes"/>; ours: two arrivals' slack, half the spots' separation).</summary>
+    public const float TakenSeenSeconds = 5f, TakenReach = 96f;
+
+    /// <summary>
+    /// Whether a teammate Sniper takes a spot: alive (not <paramref name="dead"/>), seen <paramref name="secondsSinceSeen"/> ago,
+    /// no more than <see cref="TakenSeenSeconds"/>, at <paramref name="seenAt"/>, within <see cref="TakenReach"/> of
+    /// <paramref name="spot"/> on the flat.
+    /// </summary>
+    public static bool Takes(bool dead, float secondsSinceSeen, AiVector seenAt, AiVector spot)
+        => !dead && secondsSinceSeen <= TakenSeenSeconds
+           && (seenAt.X - spot.X) * (seenAt.X - spot.X) + (seenAt.Y - spot.Y) * (seenAt.Y - spot.Y) <= TakenReach * TakenReach;
+
+    /// <summary>
+    /// The spot drawn among <paramref name="n"/>, from <paramref name="start"/> on, in stock's order (tf_bot_sniper_lurk.cpp:321-400):
+    /// a free spot near, then a free spot anywhere, then any, the last one taken too (stock's doubling up, :381-384); never the
+    /// one held (<paramref name="was"/>, unless it is the only one) or one <paramref name="skip"/> rules out. A spot is
+    /// <paramref name="far"/> past the near reach and <paramref name="taken"/> where a teammate Sniper stands (stock: a hint
+    /// another bot owns). -1 when none is left.
+    /// </summary>
+    public static int PickSpot(int n, int start, int was, Func<int, bool> skip, Func<int, bool> far, Func<int, bool> taken)
+    {
+        for (int pass = 0; pass < 3; pass++)
+        {
+            for (int k = 0; k < n; k++)
+            {
+                int i = (start + k) % n;
+                if ((i == was && n > 1) || skip(i) || (pass == 0 && far(i)) || (pass < 2 && taken(i)))
+                    continue;
+                return i;
+            }
+        }
+
+        return -1;
+    }
+
+    /// <summary>The first spots of the team's other ranks (every rank under <paramref name="snipers"/> but <paramref name="rank"/>), under the team's <paramref name="coin"/>.</summary>
+    public static int[] OthersFirstSpots(int stock, int n, int rank, int snipers, int coin)
+        => [.. Enumerable.Range(0, Math.Max(snipers, 0)).Where(r => r != rank).Select(r => FirstSpot(stock, n, 0, r, snipers, coin))];
+
+    /// <summary>
+    /// A first draw whose rank's own spot (<paramref name="start"/>) was given up on this level: a spot no other rank's first draw
+    /// owns, not the next index, which is the next rank's (review r5-cls round 2, finding 2). -1 when the rank's spot stands, the
+    /// bot is a lone Sniper, or no such spot is left (the caller then draws as ever).
+    /// </summary>
+    public static int FirstDrawPastGivenUp(int stock, int n, int start, int rank, int snipers, int coin, Func<int, bool> skip, Func<int, bool> far,
+                                           Func<int, bool> taken)
+    {
+        if (snipers <= 1 || n <= 0 || !skip(start))
+            return -1;
+        int[] owned = OthersFirstSpots(stock, n, rank, snipers, coin);
+        return PickSpot(n, start, -1, i => skip(i) || Array.IndexOf(owned, i) >= 0, far, taken);
+    }
+
+    /// <summary>
+    /// The first-spot coin a team's Snipers share (<see cref="FirstSpot"/>), drawn from the team and the spot list's cells, which
+    /// each of them works out alike from the level and the watched objective: it rests on nothing one of them knows and another
+    /// may not. Never negative.
+    /// </summary>
+    public static int TeamCoin(int team, ReadOnlySpan<int> cells)
+    {
+        ulong h = (ulong)(uint)team * 0x9E3779B97F4A7C15UL;
+        foreach (int c in cells)
+        {
+            h ^= (ulong)(uint)c * 0xBF58476D1CE4E5B9UL;
+            h = (h << 27 | h >> 37) * 0x94D049BB133111EBUL;
+        }
+
+        h ^= h >> 31;
+        return (int)(h % 65536UL);
     }
 
     /// <summary>A body with a Medic beside it is guessed overhealed by this much (ours: stock's overheal is +50 %).</summary>
@@ -118,7 +188,7 @@ public sealed partial class TFDecider
         public const float SpotArrive = 48f, SpotArriveHeight = 72f;
 
         /// <summary>
-        /// A walk to a spot on which the bot moves less than this in this long gives the spot up for the life (ours); one that
+        /// A walk to a spot on which the bot moves less than this in this long gives the spot up for the level (ours); one that
         /// moves but gets no nearer by it for <see cref="SpotDetourPatience"/> too (a route round, 2fort's stairs, first leads away).
         /// </summary>
         public const float SpotProgressUnits = 64f, SpotWalkPatience = 8f, SpotDetourPatience = 30f;
@@ -206,7 +276,12 @@ public sealed partial class TFDecider
 
         // The spot.
         private readonly Dictionary<(int, int, int, bool), ImmutableArray<TFSniperSpot>> _spotCache = new();
-        private readonly HashSet<int> _givenUp = new();
+
+        // Spots whose walk was given up, kept for the level, not the life (the decider, and this play with it, is made again at a
+        // level's start and at a navigation change): a team's ranks are placed by a coin the team shares (TeamCoin), so a rank's
+        // spot is the same every life, and one the walk cannot reach would cost every life its give-up (review r5-cls finding 4:
+        // cp_granary's two spots 384 u up, walked to for 45 s in every run).
+        private readonly HashSet<int> _unreachable = new();
         private Tick _watchSince, _walkSince, _walkMovedAt, _walkLastAt = new(-100000);
         private AiVector _walkAnchor;
         private float _walkBest = float.PositiveInfinity;
@@ -214,6 +289,12 @@ public sealed partial class TFDecider
         private AiVector _spotsFor;
         private bool _spotsAttack, _spotsMade;
         private int _spotPick = -1;
+
+        // What the watch's first spot was drawn by (the rank, and whether the bot knew a team of Snipers: what FirstSpot reads of
+        // the count), and whether the bot is still on its way to that first spot.
+        private (int Rank, bool Team) _drawnFor;
+        private bool _firstDraw;
+        private long _firstRedraws;
         private bool _atSpot;
         private Tick _lastEnemyAt, _leaveAt;
         private bool _spotHadTargets;
@@ -462,16 +543,29 @@ public sealed partial class TFDecider
             _ => 1f,
         };
 
+        /// <summary>Watches of an own point a Sniper not on offense defends (<c>sniper.defend_watches</c>).</summary>
+        private long _defendWatches;
+
         public override float PlaceUtility()
         {
             Read();
             return RifleKind < 0 || SpotNow() is null ? 0f : PlaceWeight;
         }
 
-        /// <summary>The objective the Sniper watches: the point in play, the middle between the flags, else the enemy's spawn.</summary>
+        /// <summary>The objective the Sniper watches: an own point to defend when not on offense, the point in play, the middle between the flags, else the enemy's spawn.</summary>
         private bool Watched(out AiVector watch, out bool attack)
         {
             attack = D.Role == TFTeamRole.Attack;
+            // Stock's GetMyControlPoint for a Sniper not on offense (tf_bot.cpp:1988-1996, review N4): a point to defend
+            // comes first, drawn from those the enemy may take (SelectPointToDefend), and the lurk is about it
+            // (tf_bot_sniper_lurk.cpp:469).
+            if (D._onPoints && !D.OnOffense && D.NextOwnPoint() is { } own)
+            {
+                (watch, attack) = (own.Position, false);
+                _defendWatches++;
+                return true;
+            }
+
             if (D._onPoints && D._pointsGoal is { } goal)
             {
                 (watch, attack) = (goal.Position, !D._pointsGoalOwn);
@@ -580,6 +674,16 @@ public sealed partial class TFDecider
                 _atSpot = false;
                 _leaveAt = default;
             }
+            else if (_firstDraw && DrawnBy() != _drawnFor)
+            {
+                // The team's Snipers changed before this one reached its first spot (a teammate joined, or his row or his body
+                // showed his class): the first spot is drawn again for them. At a map's first spawn every Sniper draws before the
+                // scoreboard tells it of the others (live: each redrew at least once in every run), and one that kept such a
+                // draw met a teammate's ranked spot (cp_granary, three Snipers a team: 1 of 24 teams at 87da5e9965).
+                _spotPick = -1;
+                PickSpot(near: null);
+                _firstRedraws++;
+            }
 
             return Spot;
         }
@@ -596,7 +700,7 @@ public sealed partial class TFDecider
         }
 
         /// <summary>
-        /// Draws the spot to go to: another than the one held, not one given up this life, within 500 u of <paramref name="near"/>
+        /// Draws the spot to go to: another than the one held, not one given up on this level, within 500 u of <paramref name="near"/>
         /// when it is given and one is; the first draw of a watch by <see cref="TFSniperClass.FirstSpot"/>, so a team's Snipers start apart.
         /// </summary>
         private void PickSpot(AiVector? near)
@@ -605,34 +709,65 @@ public sealed partial class TFDecider
             foreach (TFSniperSpot s in _spots)
                 stock += s.StockBand ? 1 : 0;
             int start;
+            Func<int, bool> skip = i => _unreachable.Contains(_spots[i].Cell);
+            Func<int, bool> far = i => near is { } at && _spots[i].At.DistanceTo(at) > 500f, taken = i => Taken(_spots[i].At);
+            best = -1;
             if (was < 0)
             {
                 (int rank, int snipers) = TeamSnipers();
-                int draw = D._bot.Slot + _rng.NextInt(2);
-                // A coin for a team's Snipers only, so a lone Sniper's draws are what they were.
-                start = TFSniperClass.FirstSpot(stock, n, draw, rank, snipers, snipers > 1 ? _rng.NextInt(1 << 16) : 0);
+                _drawnFor = (rank, snipers > 1);
+                int draw = D._bot.Slot + _rng.NextInt(2), coin = snipers > 1 ? TeamCoin() : 0;
+                start = TFSniperClass.FirstSpot(stock, n, draw, rank, snipers, coin);
+                best = TFSniperClass.FirstDrawPastGivenUp(stock, n, start, rank, snipers, coin, skip, far, taken);
             }
             else
             {
                 start = _rng.NextInt(Math.Max(1, n));
             }
 
-            for (int pass = 0; pass < 2 && best < 0; pass++)
-            {
-                for (int k = 0; k < n; k++)
-                {
-                    int i = (start + k) % n;
-                    if ((i == was && n > 1) || _givenUp.Contains(_spots[i].Cell))
-                        continue;
-                    if (pass == 0 && near is { } at && _spots[i].At.DistanceTo(at) > 500f)
-                        continue;
-                    best = i;
-                    break;
-                }
-            }
+            _firstDraw = was < 0;
 
+            if (best < 0)
+                best = TFSniperClass.PickSpot(n, start, was, skip, far, taken);
             _spotPick = best;
             (_walkBest, _walkSince, _walkMovedAt, _walkAnchor) = (float.PositiveInfinity, D._now, D._now, D._self.Origin);
+        }
+
+        /// <summary>
+        /// Whether a teammate Sniper stands at <paramref name="spot"/>: one alive, seen in the last <see cref="TFSniperClass.TakenSeenSeconds"/>
+        /// within <see cref="TFSniperClass.TakenReach"/> of it on the flat (<see cref="TFSniperClass.Takes"/>). Stock skips a hint another bot owns; ours has no owner to read, so
+        /// a teammate seen holding the spot is what takes it (live: a relocation drew the spot a teammate held, the most of the
+        /// shared spots in r5cls's batch).
+        /// </summary>
+        private bool Taken(AiVector spot)
+        {
+            Blackboard board = D._memory.Board;
+            for (int s = 0; s < board.Slots; s++)
+            {
+                KnownActor a = board.Actor(s);
+                if (!a.Known || a.Id == D._bot || !D._memory.IsFriend(a) || a.ClassBelieved != (int)TFClass.Sniper || !a.EverSeen)
+                    continue;
+                if (TFSniperClass.Takes(a.Dead, Seconds(a.LastSeenTick), a.LastSeenPos, spot))
+                    return true;
+            }
+
+            return false;
+        }
+
+        /// <summary>What <see cref="TFSniperClass.FirstSpot"/> reads of the team's Snipers: the bot's rank, and whether it knows a team of them.</summary>
+        private (int Rank, bool Team) DrawnBy()
+        {
+            (int rank, int snipers) = TeamSnipers();
+            return (rank, snipers > 1);
+        }
+
+        /// <summary>The team's first-spot coin over the spot list (<see cref="TFSniperClass.TeamCoin"/>).</summary>
+        private int TeamCoin()
+        {
+            Span<int> cells = stackalloc int[_spots.Length];
+            for (int i = 0; i < cells.Length; i++)
+                cells[i] = _spots[i].Cell;
+            return TFSniperClass.TeamCoin(D._self.Team, cells);
         }
 
         /// <summary>
@@ -705,10 +840,12 @@ public sealed partial class TFDecider
                 _atSpot = false;
             if (!_atSpot && !Reached(spot.At))
             {
-                // A walk that gets no nearer for a while gives the spot up for the life (the code review's C4). The walk's clocks
+                // A walk that gets no nearer for a while gives the spot up for the level (the code review's C4). The walk's clocks
                 // run only while it walks: back from a fight or a heal, they start again, or the fight's time counted as a stall.
                 float d = D._self.Origin.DistanceTo(spot.At);
-                if (Seconds(_walkLastAt) > WalkGapSeconds)
+                // A walk held by the round (frozen, or a setup on the HUD: the gates shut) is no walk: its clocks start when it is let go,
+                // so nothing is given up, nor kept for the level, behind a shut gate (review r5-cls round 2, finding 2).
+                if (Seconds(_walkLastAt) > WalkGapSeconds || D.RoundHeld)
                     (_walkBest, _walkSince, _walkMovedAt, _walkAnchor) = (d, D._now, D._now, D._self.Origin);
                 _walkLastAt = D._now;
                 if (d < _walkBest - SpotProgressUnits)
@@ -718,7 +855,10 @@ public sealed partial class TFDecider
                 // Given up on a stall (the bot does not move: the code review's C4), or on a detour that never comes nearer.
                 if (Seconds(_walkMovedAt) > SpotWalkPatience || Seconds(_walkSince) > SpotDetourPatience)
                 {
-                    _givenUp.Add(spot.Cell);
+                    _unreachable.Add(spot.Cell);
+                    // Never every spot: with all of them given up, the level's memory starts again.
+                    if (_spots.All(x => _unreachable.Contains(x.Cell)))
+                        _unreachable.Clear();
                     SpotsGivenUp++;
                     Relocate(near: false);
                     if (Spot is not { } next)
@@ -734,6 +874,9 @@ public sealed partial class TFDecider
             if (!_atSpot)
             {
                 (_atSpot, _lastEnemyAt, _spotHadTargets, _boredDrawn) = (true, D._now, false, false);
+                // Arrived: the first draw is over, and a teammate Sniper's coming or going no longer moves the bot off its spot
+                // (review r5-cls finding 10: a heal or a knock-back that took it off left the redraw armed for the life).
+                _firstDraw = false;
                 (_park, _parkUntil, _behindAt) = (spot.Watch, D._now, After(BehindDelay()));
             }
 
@@ -1281,7 +1424,6 @@ public sealed partial class TFDecider
             (_jarForCrit, _aimAirborne) = (false, false);
             _spotsMade = false;
             _spotCache.Clear();
-            _givenUp.Clear();
             BowDied(died);
             // A slot cleared and made again between two decides must not hide the next hit's attacker (the review's L8).
             _takenFrom.Clear();
@@ -1290,6 +1432,7 @@ public sealed partial class TFDecider
         public override void Count(List<KeyValuePair<string, long>> into)
         {
             into.Add(new("sniper.zooms", _zooms));
+            into.Add(new("sniper.defend_watches", _defendWatches));
             into.Add(new("sniper.rifle_shots", _rifleShots));
             into.Add(new("sniper.scoped_shots", _scopedShots));
             into.Add(new("sniper.charged_shots", _chargedShots));
@@ -1308,6 +1451,7 @@ public sealed partial class TFDecider
             into.Add(new("sniper.crit_jars", _critJars));
             into.Add(new("sniper.crit_swings", _critSwings));
             into.Add(new("sniper.crit_jar_closes", _critJarCloses));
+            into.Add(new("sniper.first_redraws", _firstRedraws));
             into.Add(new("sniper.melee_kills", _meleeKills));
             into.Add(new("sniper.crit_kills", _critKills));
             into.Add(new("sniper.airborne_decides", _airborneDecides));

@@ -14,6 +14,7 @@ namespace SourceSharp.Ai.Tests.Chat;
 /// flight, then stops and is unloaded. It must be collected; the serializer would
 /// have kept it, as it did the routes' (<c>NoAiRouteCallsTheSerializer</c>).
 /// </summary>
+[Collection(SourceSharp.Tests.ProcessWide.Name)]
 public sealed class ChatUnloadTests
 {
     private sealed class AiCopyContext() : AssemblyLoadContext("ChatUnload", isCollectible: true)

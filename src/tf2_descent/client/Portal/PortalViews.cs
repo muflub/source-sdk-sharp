@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using SourceSharp.Abi;
 using SourceSharp.Client;
 using SourceSharp.Client.Interop;
+using TF2.Descent.Shared;
 
 namespace TF2.Descent.Client.Portal;
 
@@ -38,6 +39,7 @@ public interface IPortalViews
     IReadOnlyDictionary<int, string> Names { get; }
 }
 
+[HotReload(HotReload.Transient, "a portal's picture is captured again when next asked")]
 [SideService(Side.Client, As = [typeof(IPortalViews)])]
 public sealed class PortalViews(IModInfo mod, IFxRender fx, ILog log) : IPortalViews, IClientLevelHook, IOrderedHook
 {

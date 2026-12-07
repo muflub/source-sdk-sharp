@@ -18,8 +18,27 @@ public sealed class ItemLedger(
     InMemoryItemLedger memory,
     HostedItemLedger hosted,
     HeroKeys keys,
-    ILog log) : IItemLedger, IGameLifecycle, IClientLifecycle, IHeroJoinHook, IOrderedHook
+    ILog log,
+    Level.LevelMemory levels) : IItemLedger, IGameLifecycle, IClientLifecycle, IHeroJoinHook, IOrderedHook, ISaveCustom
 {
+    /// <summary>
+    /// A hot reload (plan_descent_logic L35) carries the ledger in play, every item with its id
+    /// (<see cref="ItemLedgerBase.SaveImage"/>): the reloaded build's heroes hold what they held,
+    /// and the floor's drops, the corpses and the HUD still name items the ledger holds.
+    /// </summary>
+    void ISaveCustom.OnSave(ISaveWriter writer)
+    {
+        writer.Write("hosted", host.Mode == HostingMode.Hosted);
+        Current.SaveImage(writer);
+    }
+
+    void ISaveCustom.OnRestore(ISaveReader reader)
+    {
+        if (!reader.Has("hosted"))
+            return;
+        (reader.ReadBool("hosted") ? (ItemLedgerBase)hosted : memory).LoadImage(reader);
+    }
+
     /// <summary>The join hook's place (the ledger is its one member today).</summary>
     public int HookOrder => ModStages.First + 7;
 
@@ -50,11 +69,23 @@ public sealed class ItemLedger(
             : $"[TF2Descent] item ledger: in-memory (unhosted), session seed 0x{memory.SessionSeed:X}\n");
     }
 
-    /// <summary>A new level: the last level's floor and offers are gone; heroes stay.</summary>
+    /// <summary>
+    /// A new level: the last level's floor and offers are gone; heroes stay. Unhosted, a level left
+    /// before gets its floor back as it was left (L27).
+    /// </summary>
     public void OnLevelInit(string mapName)
     {
         memory.NewLevel();
         hosted.NewLevel();
+        if (host.Mode != HostingMode.Hosted && levels.Kept(mapName)?.LedgerFloor is { } floor)
+            memory.RestoreFloor(floor);
+    }
+
+    /// <summary>Unhosted, a level left keeps its floor for re-entry (L27): what the ledger holds of it.</summary>
+    public void OnLevelShutdown()
+    {
+        if (host.Mode != HostingMode.Hosted && levels.Leaving() is { } kept)
+            kept.LedgerFloor = memory.KeepFloor();
     }
 
     /// <summary>Unhosted, a hero is loaded (made, with the starting kit, the first time) as their client becomes active.</summary>
@@ -100,7 +131,7 @@ public sealed class ItemLedger(
     public Task<LedgerResult> Deposit(string hero, int from) => Current.Deposit(hero, from);
     public Task<LedgerResult> Withdraw(string hero, int stashSlot) => Current.Withdraw(hero, stashSlot);
     public Task<VendorAnswer> Stock(string hero, string vendor, long restock = 0) => Current.Stock(hero, vendor, restock);
-    public Task<LedgerResult> Buy(string hero, string vendor, long stockId) => Current.Buy(hero, vendor, stockId);
+    public Task<LedgerResult> Buy(string hero, string vendor, long stockId, int at = -1) => Current.Buy(hero, vendor, stockId, at);
     public Task<LedgerResult> Sell(string hero, string vendor, int slot) => Current.Sell(hero, vendor, slot);
     public Task<LedgerResult> BuyBack(string hero, string vendor, int index) => Current.BuyBack(hero, vendor, index);
     public Task<LedgerResult> Identify(string hero, int slot) => Current.Identify(hero, slot);
@@ -114,6 +145,7 @@ public sealed class ItemLedger(
     public Task<IReadOnlyList<FloorItem>> RecoverFloor(string hero, Vector position) => Current.RecoverFloor(hero, position);
     public LedgerCorpse? Corpse(string hero) => Current.Corpse(hero);
     public IReadOnlyList<string> CorpsesLost() => Current.CorpsesLost();
+    public IReadOnlyList<string> CorpsesLost(Func<string, bool> which) => Current.CorpsesLost(which);
     public LedgerCorpse? LostAndFound(string hero) => Current.LostAndFound(hero);
     public long? ReclaimFee(string hero) => Current.ReclaimFee(hero);
     public Task<LedgerResult> Reclaim(string hero) => Current.Reclaim(hero);

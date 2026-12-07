@@ -179,7 +179,11 @@ public sealed class VendorListMessage(IHooks<ITownHook>? hooks) : IUserMessage<V
     }
 }
 
-/// <summary>One ware, read off the wire: its list, its place in it, the price, and the item as a buyer may see it before buying.</summary>
+/// <summary>
+/// One ware, read off the wire: its list, its place in it, the price, and the item as a buyer may
+/// see it before buying; the item's <see cref="OwnerItemView.Slot"/> is its top-left cell in the
+/// vendor's grid (the rules' layout, decision 2 of 2026-12-06).
+/// </summary>
 public sealed record VendorWareView(TownList List, int Index, long Price, OwnerItemView Item);
 
 /// <summary>
@@ -208,13 +212,16 @@ public partial struct VendorWare
 
     public partial byte Unmet { get; set; }
 
+    /// <summary>The ware's top-left cell in the vendor's grid (the rules' layout of the list).</summary>
+    public partial short Cell { get; set; }
+
     [UserMessageArray(MaxCount = OwnerItem.MaxAffixes)]
     public partial byte[] Affixes { get; set; }
 
     [UserMessageArray(MaxCount = OwnerItem.MaxAffixes)]
     public partial float[] Values { get; set; }
 
-    /// <summary>A ware carrying an owner item's view (its id, base, rarity and the rest).</summary>
+    /// <summary>A ware carrying an owner item's view (its id, base, rarity and the rest; its slot is the ware's cell).</summary>
     public static VendorWare Of(TownList list, int index, long price, OwnerItem item) => new()
     {
         List = (byte)list,
@@ -231,6 +238,7 @@ public partial struct VendorWare
         Unusual = item.Unusual,
         Unique = item.Unique,
         Unmet = item.Unmet,
+        Cell = item.Slot,
         Affixes = item.Affixes,
         Values = item.Values,
     };
@@ -242,7 +250,7 @@ public partial struct VendorWare
         var affixes = new (int, float)[Math.Min(ids.Length, values.Length)];
         for (int i = 0; i < affixes.Length; i++)
             affixes[i] = (ids[i], values[i]);
-        var item = new OwnerItemView(Id, ItemContainer.Backpack, -1, Base, Rarity, ItemLevel, (ItemViewFlags)Flags,
+        var item = new OwnerItemView(Id, ItemContainer.Backpack, Cell, Base, Rarity, ItemLevel, (ItemViewFlags)Flags,
                                      Durability, MaxDurability, Count, Unusual - 1, Unique - 1, Unmet, affixes);
         return new VendorWareView((TownList)List, Index, Price, item);
     }

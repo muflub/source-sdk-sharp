@@ -4,6 +4,7 @@ using SourceSharp.Server;
 using TF2.Descent.Server.Horde;
 using TF2.Descent.Server.Mode;
 using TF2.Server.Combat;
+using TF2.Descent.Shared;
 
 namespace TF2.Descent.Server.Hero;
 
@@ -35,6 +36,7 @@ public sealed class HordeTemplateOf(IKillRoster horde, IEntityDirectory director
 /// robot that put him down (<see cref="Downed"/>). Any other death (a fall, a
 /// suicide) is not this member's.
 /// </summary>
+[HotReload(HotReload.Transient, "who a robot downed, for a death's name; a death after the reload names the robot generically")]
 [SideService(Side.Server)]
 public sealed class RobotKillerNames(IDescentModeState mode, IRobotTemplateOf robots, IEngineEntities entities)
     : ITFKillerNames, IGameLifecycle, IOrderedHook

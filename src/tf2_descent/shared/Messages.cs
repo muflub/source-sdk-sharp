@@ -93,6 +93,38 @@ public sealed class InstanceMessage(IHooks<IInstanceHook>? hooks) : IUserMessage
         hooks?.Each(nameof(IInstanceHook.OnInstance), h => h.OnInstance(kind, depth));
     }
 }
+
+/// <summary>The local hero gained a level: the HUD's flourish starts.</summary>
+public interface ILevelUpHook
+{
+    /// <param name="level">The level the hero reached (the last of several gained at once).</param>
+    void OnLevelUp(int level);
+}
+
+/// <summary>
+/// A level-up's payload (<c>level_up</c>): to the hero who levelled, once for each pay that
+/// gained a level, sent with the level-up itself, so a re-join or a level change repeats nothing.
+/// </summary>
+public partial struct LevelUp
+{
+    public partial byte Level { get; set; }
+}
+
+[UserMessage(Name)]
+public sealed class LevelUpMessage(IHooks<ILevelUpHook>? hooks) : IUserMessage<LevelUp>
+{
+    /// <summary>For a side that registers the declaration without dispatching it.</summary>
+    public LevelUpMessage() : this(null) { }
+
+    public const string Name = "level_up";
+
+    public void OnReceived(LevelUp message)
+    {
+        int level = message.Level;
+        hooks?.Each(nameof(ILevelUpHook.OnLevelUp), h => h.OnLevelUp(level));
+    }
+}
+
 /// <summary>The client is told which level comes next, so it can fetch the map before the hop.</summary>
 public interface INextLevelHook
 {
@@ -199,6 +231,16 @@ public sealed class ReauthMessage(IHooks<IReauthHook>? hooks) : IUserMessage<Rea
 
         hooks?.Each(nameof(IReauthHook.OnReauth), h => h.OnReauth(nonce, id));
     }
+}
+
+/// <summary>
+/// A client's ask after its own hot reload (plan_descent_logic L35): one SourceSharp net
+/// message from the client under <see cref="Key"/>, no payload, answered by the server sending
+/// the player every view again (the server's <c>ClientResync</c>).
+/// </summary>
+public static class ResyncMessage
+{
+    public const string Key = "tf2_descent:resync";
 }
 
 /// <summary>

@@ -4,6 +4,7 @@ using SourceSharp.Ai.TF2.Jump;
 using SourceSharp.Ai.TF2.Knowledge;
 using SourceSharp.Ai.TF2.Trees;
 using SourceSharp.Ai.Tests.Nav;
+using SourceSharp.Ai.TF2.Senses;
 using Xunit;
 
 namespace SourceSharp.Ai.Tests.TF2;
@@ -135,21 +136,33 @@ public sealed class TFCourseEndsTests
         Assert.Equal((false, 1, 1), (f.Decider.EndReached(1), f.Decider.EndTarget, f.Decider.CourseEndLives));
     }
 
+    /// <summary>A HUD whose one meter is the bot's lives (<see cref="TFLifeMeters.Life"/>) at <paramref name="life"/>.</summary>
+    private static TFHud Lives(int life) => new([], [new TFMeter(TFLifeMeters.Life, life)], []);
+
+    /// <summary>
+    /// A respawn the game counts (the lives meter rises from 1 to 2: a round's restart respawns the bot alive) forgets the ends,
+    /// as the decider ends the life (review r5-cls round 2, finding 3: one detector, the game's count).
+    /// </summary>
     [Fact]
-    public void PutOnItsTeamsSpawnByTheGameTheBotForgetsTheEndsAndWalkingThereItDoesNot()
+    public void ARespawnTheGameCountsForgetsTheEnds()
     {
         var (f, _, _) = Course();
+        f.Hud = Lives(1);
         f.Step(Bot(Floor(Ends[1])), Hub());
-        // A round's restart: on its spawn from 1,900 u away a decide later.
+        f.Hud = Lives(2);
         f.Step(Bot(TFField.RedSpawn), Hub());
         Assert.Equal((false, 1), (f.Decider.EndReached(1), f.Decider.CourseEndLives));
+    }
 
-        // The controls: moved as fast to a place off the spawn, then walked onto it.
-        var (g, _, _) = Course();
-        g.Step(Bot(Floor(Ends[1])), Hub());
-        g.Step(Bot(TFField.RedSpawn + new AiVector(200f, 0f, 0f)), Hub());
-        g.Step(Bot(TFField.RedSpawn), Hub());
-        Assert.Equal((true, 0), (g.Decider.EndReached(1), g.Decider.CourseEndLives));
+    /// <summary>Put on its team's spawn with the lives unchanged (a teleport, a fast move), the bot keeps the ends.</summary>
+    [Fact]
+    public void PutOnItsSpawnWithoutARespawnTheBotKeepsTheEnds()
+    {
+        var (f, _, _) = Course();
+        f.Hud = Lives(1);
+        f.Step(Bot(Floor(Ends[1])), Hub());
+        f.Step(Bot(TFField.RedSpawn), Hub());
+        Assert.Equal((true, 0), (f.Decider.EndReached(1), f.Decider.CourseEndLives));
     }
 
     [Fact]

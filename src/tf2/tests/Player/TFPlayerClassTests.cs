@@ -145,6 +145,7 @@ public sealed class TFPlayerClassTests
             c => Assert.IsType<TFRespawnOverride>(c),
             c => Assert.IsType<TFBuffRageTicker>(c),
             c => Assert.IsType<TFHypeDrain>(c),
+            c => Assert.IsType<TFKitCarry>(c),                                            // the kit rebuilt at a hot reload's take-up, before the attribute slices
             c => Assert.IsType<TFPlayerAttributes>(c),
             c => Assert.IsType<TFAttributeListMirror>(c),                                 // the attribute lists after the runtime list's expiry (45)
             c => Assert.IsType<TFAmmoPoolMirror>(c),

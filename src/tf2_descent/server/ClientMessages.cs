@@ -4,6 +4,7 @@ using SourceSharp.Abi;
 namespace TF2.Descent.Server;
 
 /// <summary>Sends TF2.Descent.Shared's messages to one client (by entity index) or to all (0).</summary>
+[HotReload(HotReload.Transient, "which arrival and way-down notices this level told; a reload may tell one again")]
 [SideService(Side.Server)]
 public sealed class ClientMessages(IUserMessageSender messages)
 {
@@ -104,6 +105,10 @@ public sealed class ClientMessages(IUserMessageSender messages)
             Entity = (short)Math.Clamp(robotEntity, 0, short.MaxValue),
             DamageType = damageType is >= 0 and < 255 ? (byte)damageType : (byte)255,
         }, entIndex);
+
+    /// <summary>The hero in <paramref name="entIndex"/> reached <paramref name="level"/>: his HUD's level-up flourish.</summary>
+    public void LevelUp(int entIndex, int level)
+        => messages.Send(new Shared.LevelUp { Level = (byte)Math.Clamp(level, 0, byte.MaxValue) }, entIndex);
 
     public void Instance(int entIndex, string kind, int depth)
         => messages.Send(new Shared.Instance { Kind = kind, Depth = Shared.Instance.DepthOf(depth) }, entIndex);

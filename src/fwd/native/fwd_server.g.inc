@@ -2397,7 +2397,7 @@ static void *const s_ShimStandaloneClientSlots[] = {
 static const SSForwarderTable s_ShimStandaloneClientTable = { s_ShimStandaloneClientSlots, 27 };
 
 //-----------------------------------------------------------------------------
-// ShimViewClient: 34 forwarder(s) over IShimViewClient.
+// ShimViewClient: 39 forwarder(s) over IShimViewClient.
 //-----------------------------------------------------------------------------
 // void IShimViewClient::ConNPrintf( void *, int32_t, const char * )
 static void SSFwd_ShimViewClient_ConNPrintf( IShimViewClient *self, void * a0, int32_t a1, const char * a2 ) { self->ConNPrintf( a0, a1, a2 ); }
@@ -2467,6 +2467,16 @@ static int32_t SSFwd_ShimViewClient_ClientSolidEntities( IShimViewClient *self, 
 static int32_t SSFwd_ShimViewClient_ClientClipHullToEntities( IShimViewClient *self, const float * a0, const float * a1, const float * a2, const float * a3, int32_t a4, const int32_t * a5, int32_t a6, SourceSharpMoveTraceResult * a7 ) { return self->ClientClipHullToEntities( a0, a1, a2, a3, a4, a5, a6, a7 ); }
 // int32_t IShimViewClient::ReadViewTarget( int32_t, int32_t, int32_t, uint8_t *, int32_t )
 static int32_t SSFwd_ShimViewClient_ReadViewTarget( IShimViewClient *self, int32_t a0, int32_t a1, int32_t a2, uint8_t * a3, int32_t a4 ) { return self->ReadViewTarget( a0, a1, a2, a3, a4 ); }
+// int32_t IShimViewClient::ItemViewQueue( int32_t, const char *, const SourceSharpItemViewSetup * )
+static int32_t SSFwd_ShimViewClient_ItemViewQueue( IShimViewClient *self, int32_t a0, const char * a1, const SourceSharpItemViewSetup * a2 ) { return self->ItemViewQueue( a0, a1, a2 ); }
+// int32_t IShimViewClient::ItemViewBounds( const char *, float * )
+static int32_t SSFwd_ShimViewClient_ItemViewBounds( IShimViewClient *self, const char * a0, float * a1 ) { return self->ItemViewBounds( a0, a1 ); }
+// int32_t IShimViewClient::ItemViewStats( int32_t * )
+static int32_t SSFwd_ShimViewClient_ItemViewStats( IShimViewClient *self, int32_t * a0 ) { return self->ItemViewStats( a0 ); }
+// int32_t IShimViewClient::CharacterViewQueue( int32_t, const SourceSharpItemViewSetup *, const SourceSharpCharacterViewPart *, int32_t, const char *, int32_t, const float *, int32_t )
+static int32_t SSFwd_ShimViewClient_CharacterViewQueue( IShimViewClient *self, int32_t a0, const SourceSharpItemViewSetup * a1, const SourceSharpCharacterViewPart * a2, int32_t a3, const char * a4, int32_t a5, const float * a6, int32_t a7 ) { return self->CharacterViewQueue( a0, a1, a2, a3, a4, a5, a6, a7 ); }
+// int32_t IShimViewClient::CharacterViewStats( int32_t * )
+static int32_t SSFwd_ShimViewClient_CharacterViewStats( IShimViewClient *self, int32_t * a0 ) { return self->CharacterViewStats( a0 ); }
 
 static void *const s_ShimViewClientSlots[] = {
 	reinterpret_cast< void * >( &SSFwd_ShimViewClient_ConNPrintf ),
@@ -2503,9 +2513,14 @@ static void *const s_ShimViewClientSlots[] = {
 	reinterpret_cast< void * >( &SSFwd_ShimViewClient_ClientSolidEntities ),
 	reinterpret_cast< void * >( &SSFwd_ShimViewClient_ClientClipHullToEntities ),
 	reinterpret_cast< void * >( &SSFwd_ShimViewClient_ReadViewTarget ),
+	reinterpret_cast< void * >( &SSFwd_ShimViewClient_ItemViewQueue ),
+	reinterpret_cast< void * >( &SSFwd_ShimViewClient_ItemViewBounds ),
+	reinterpret_cast< void * >( &SSFwd_ShimViewClient_ItemViewStats ),
+	reinterpret_cast< void * >( &SSFwd_ShimViewClient_CharacterViewQueue ),
+	reinterpret_cast< void * >( &SSFwd_ShimViewClient_CharacterViewStats ),
 };
 
-static const SSForwarderTable s_ShimViewClientTable = { s_ShimViewClientSlots, 34 };
+static const SSForwarderTable s_ShimViewClientTable = { s_ShimViewClientSlots, 39 };
 
 //-----------------------------------------------------------------------------
 // ShimUserMessagesClient: 2 forwarder(s) over IShimUserMessagesClient.

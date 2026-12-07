@@ -24,13 +24,13 @@ internal static class TFSniperFixture
 
     /// <summary>Steps with the objectives as <paramref name="objectives"/> says per decide, standing the bot on its goal when it walks.</summary>
     public static AiVector Walk(TFField f, int decides, Func<int, ObjectiveKnowledge> objectives, AiVector from, int weapon = TFSniperPlayTests.Rifle,
-                                Func<int, ActorFacts[]>? seen = null, TFHud? hud = null)
+                                Func<int, ActorFacts[]>? seen = null, TFHud? hud = null, int team = Red)
     {
         AiVector at = from;
         for (int n = 0; n < decides; n++)
         {
             f.Hud = hud ?? TFSniperPlayTests.Kit();
-            f.StepDrawn(TFSniperPlayTests.Me(at, weapon), objectives(n), seen?.Invoke(n) ?? []);
+            f.StepDrawn(TFSniperPlayTests.Me(at, weapon) with { Team = team }, objectives(n), seen?.Invoke(n) ?? []);
             if (f.Decider.Doing.HasGoal && f.Decider.Doing.Verdict is "to a sniper spot" or "leaving the spot")
                 at = f.Decider.Doing.Goal;
         }

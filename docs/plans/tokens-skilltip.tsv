@@ -1,0 +1,6 @@
+# The skill tooltip's lines (2026-12-06): stats a skill grants that the sheet never named.
+Descent_Stat_lamp_radius_pct	Lamp radius %
+Descent_Stat_lamp_brightness_pct	Lamp brightness %
+Descent_SkillTip_Rank	This rank, then the next
+Descent_SkillTip_AtMax	At its highest rank
+Descent_SkillTip_If_Learned	With the next rank

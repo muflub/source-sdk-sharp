@@ -1,0 +1,1430 @@
+#!/usr/bin/env python3
+"""tools/hot-reload -- put this tree's managed build into a running game, no restart.
+
+    tools/hot-reload [--build | --watch] [--config debug] [--pid N] [--dry-run] [--force] [--timeout S]
+    tools/hot-reload --self-test | --host-fingerprint
+    make hot [PID=N] [FORCE=1]               --build: build the games' C#, then reload
+    make hot-watch [PID=N]                   --watch: make hot on every C# change under src/
+    make hot-reload [PID=N] [DRY_RUN=1] [FORCE=1]   reload bin's build as it stands
+
+--build (make hot) builds only the managed projects the running games load:
+their mods' mods.yaml assemblies, the UI's (UiLoader.Assemblies) and the dev
+API's, through one traversal project (bin/obj/hot) under `dotnet msbuild`, the
+Makefile's MSBuild settings (its long-lived MSBuild server) and no restore; no
+native build, CMake, web UI or tests. Then tools/build-stamp restamps bin.
+--watch polls src/ and vendor/ (0.5 s), waits for the edits to settle, and runs
+one --build cycle per change, one line each; a native change (C/C++, CMake,
+vendor/) is reported as "restart needed" and never built.
+
+WHY A BUILD NEVER REACHES A RUNNING GAME BY ITSELF. `make run` and `make
+descent` play from a per-run snapshot (the Makefile's run-snapshot,
+tools/.run/<id>/mod): its bin/managed is a COPY of bin/<config>/bin/managed,
+because MSBuild writes its output in place and would corrupt the assemblies of
+a game running from it; bin/linux64 is hard links, which a rebuild replaces by
+rename. A managed reload (cs_sv_reload, cs_cl_reload) reads the snapshot, so
+it reloads what the game started with until somebody copies the new build in.
+
+WHAT THIS DOES, for each game launched from THIS checkout (a live process
+whose -game resolves into this tree's tools/.run/*/mod), or the one --pid
+names (the engine's pid or its source# launcher's):
+
+  1. Refuses, saying why and to restart, when the change from the game's build
+     to bin's holds anything a reload cannot swap:
+       - native libraries: the snapshot's bin/linux64 against bin's, by content;
+       - SourceSharp.Abi and SourceSharp.Bootstrap (and SourceSharp.Mods, which
+         the Bootstrap loads): by SOURCE, `git diff <game> <bin> -- src/abi
+         src/host src/mods ...`, because their bytes differ from build to
+         build; the Abi is loaded once per side and never reloaded, the
+         Bootstrap is the host;
+       - the generated ABI tables' sources (docs/engineapi-areas.tsv,
+         docs/managed-interfaces.tsv), vendor/ and Directory.Build.props;
+     The host sources are compared by the stamps' `host=` fingerprints
+     (tools/build-stamp: every file under them, committed or not) when both
+     builds carry one, so a build of an edited tree (make hot's) is judged
+     exactly; else by commit, refusing a dirty build. Also refused: bin's
+     build older than the game's, or off its line.
+     And a mod whose mods.yaml row says `reload_safe: false` (none of the
+     shipped mods since 2026-12-06: tf2's weapons and Descent's levels, both
+     seen broken live by the user that day, are carried now; docs/todo.md
+     names what a reload still loses), for any change but a UI-only one,
+     unless --force. The refusal names the restart command and the
+     override; --force reloads and says what it risked.
+     The game's build is its dev API status (build.managed.commit), else the
+     snapshot's own stamp (bin/managed/sourcesharp.build); bin's is
+     bin/<config>/bin/managed/sourcesharp.build.
+  2. Backs up a Descent game's unhosted saves (<tree mod dir>/descent_save/
+     *.json, found as HeroSaveFiles.ModDirOf finds it) to
+     <file>.hot-reload-<UTC time> beside each: Descent carries no in-memory
+     state across a reload, heroes and items load from the save after one.
+  3. Copies each changed managed file (dll, pdb, deps.json, data) into the
+     snapshot under a temporary name and renames it over the old one, never
+     writing in place. SourceSharp.Abi.* and SourceSharp.Bootstrap.* stay.
+  4. Sends cs_sv_reload, waits for "server: managed reload complete" in the
+     game's console.log, then cs_cl_reload and "client: managed reload
+     complete" (a dedicated server has no client). A refusal, a FAILED reload,
+     fewer entities restored than saved, a dead process or no line within
+     --timeout is reported loudly and exits non-zero.
+  5. Confirms the dev API status now reports bin's managed commit.
+
+A UI-ONLY CHANGE (every changed file is one of the UI's own assemblies:
+UiLoader.Assemblies and the mod's mods.yaml client_ui) is deployed and left to
+the UI, which swaps itself (cs_ui_autoreload): no reload command, on any mod.
+This waits for its "[SourceSharp/Ui] deploy changed ...: UI only" line, and
+leaves the snapshot's stamp naming what the server and client still run.
+
+One summary line per game. Exit 0 when every game was reloaded or was already
+current, 1 when any was refused or failed, 2 when no game was found.
+
+--dry-run says what it would do and touches nothing: no file, no command.
+"""
+
+import argparse
+import filecmp
+import hashlib
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+STAMP = 'sourcesharp.build'
+DEFAULT_API_DIR = '/tmp/sourcesharp-debug-api'
+LAUNCHER = 'source#'
+DESCENT_MOD = 'tf2_descent'
+SAVE_DIR = 'descent_save'
+
+# Loaded once per process (the Abi by each side's root, the Bootstrap and its
+# Mods by the host): a new copy in the snapshot would never be loaded, and a
+# changed one would be loaded beside the old by nothing, so they never move.
+KEPT_PREFIXES = ('SourceSharp.Abi.', 'SourceSharp.Bootstrap.')
+
+# What a reload cannot swap, read from the source because those assemblies'
+# bytes differ between any two builds.
+HOST_SOURCES = (
+    ('src/abi', 'SourceSharp.Abi, loaded once per side and never reloaded'),
+    ('src/host', 'the host: SourceSharp.Bootstrap and the native host'),
+    ('src/mods', 'SourceSharp.Mods, loaded by the Bootstrap'),
+    ('docs/engineapi-areas.tsv', 'the forwarder tables (generated ABI)'),
+    ('docs/managed-interfaces.tsv', 'the managed tables (generated ABI)'),
+    ('vendor', 'the Valve headers the DLLs build from'),
+    ('Directory.Build.props', 'every assembly\'s build settings, the Abi\'s too'),
+)
+
+# The UI's own load context (UiLoader.Assemblies, src/client/managed/Ui/UiLoader.cs):
+# a deploy that changes only these, plus a mod's mods.yaml client_ui, the UI
+# swaps by itself (cs_ui_autoreload), with no reload command.
+CORE_UI_ASSEMBLIES = ('SourceSharp.Client.Ui.Toolkit', 'SourceSharp.Client.Ui', 'SourceSharp.Client.Ui.Host')
+ASSEMBLY_SUFFIXES = ('.deps.json', '.runtimeconfig.json', '.dll', '.pdb', '.xml')
+
+# Why a mod mods.yaml calls not reload-safe (reload_safe: false) is so: the
+# declaration decides, this only explains it (docs/todo.md, "What a managed
+# reload still loses in TF2 and Descent").
+UNSAFE_WHY = {
+    'tf2': 'TF2 weapons (the viewmodel and its deploy state) do not survive a managed reload yet',
+    'tf2_descent': 'TF2 weapons (the viewmodel and its deploy state) and Descent\'s levels (horde, level memory, '
+                   'furniture, corpses: a depth level\'s robots freeze) do not survive a managed reload yet',
+}
+
+RELOAD_LINE = re.compile(
+    r'\[SourceSharp\] (server|client): managed reload complete -- (-?\d+) entity\(ies\) saved, (-?\d+) restored')
+REFUSED_LINE = re.compile(r'\[SourceSharp\] (server|client): (reload REFUSED.*|nothing to reload.*)')
+FAILED_LINE = re.compile(r'\[SourceSharp\] (server|client): managed reload FAILED.*')
+UI_LINE = re.compile(r'\[SourceSharp/Ui\] deploy changed (.*): (UI only|that needs the full client reload.*)')
+
+
+class Refused(Exception):
+    pass
+
+
+# --------------------------------------------------------------------------
+# Finding the games.
+
+class Game:
+    def __init__(self, pid, launcher_pid, snapshot, game_dir, socket, dedicated):
+        self.pid = pid                    # the engine process: owns the dev API socket
+        self.launcher_pid = launcher_pid  # its source#, or None
+        self.snapshot = snapshot          # <tree>/tools/.run/<id>/mod
+        self.game_dir = game_dir          # the engine's -game: the snapshot, or an -instance dir of links to it
+        self.socket = socket
+        self.dedicated = dedicated
+
+    @property
+    def console_log(self):
+        return os.path.join(self.game_dir, 'console.log')
+
+    def alive(self, proc='/proc'):
+        return os.path.isdir(os.path.join(proc, str(self.pid)))
+
+
+def _write(path, data):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, 'w') as f:
+        f.write(data)
+
+
+def _read(path, mode='rb'):
+    try:
+        with open(path, mode) as f:
+            return f.read()
+    except OSError:
+        return None
+
+
+def _argv(proc, pid):
+    raw = _read(os.path.join(proc, pid, 'cmdline'))
+    if not raw:
+        return []
+    return [a.decode('utf-8', 'replace') for a in raw.rstrip(b'\0').split(b'\0')]
+
+
+def _environ(proc, pid):
+    raw = _read(os.path.join(proc, pid, 'environ')) or b''
+    env = {}
+    for item in raw.split(b'\0'):
+        k, eq, v = item.decode('utf-8', 'replace').partition('=')
+        if eq:
+            env[k] = v
+    return env
+
+
+def _ppid(proc, pid):
+    stat = _read(os.path.join(proc, pid, 'stat'), 'r') or ''
+    # pid (comm) state ppid ...: comm may hold spaces and parentheses.
+    tail = stat.rpartition(')')[2].split()
+    return int(tail[1]) if len(tail) > 1 and tail[1].isdigit() else None
+
+
+def snapshot_of(game_dir, root):
+    """The snapshot mod dir under ROOT/tools/.run that GAME_DIR plays from, or None."""
+    run_dir = os.path.realpath(os.path.join(root, 'tools', '.run'))
+    bin_dir = os.path.realpath(os.path.join(game_dir, 'bin'))
+    snap = os.path.dirname(bin_dir)
+    if os.path.basename(snap) != 'mod' or os.path.dirname(os.path.dirname(snap)) != run_dir:
+        return None
+    return snap
+
+
+def discover(root, proc='/proc'):
+    """The live games whose -game plays from ROOT's tools/.run snapshots."""
+    engines, launchers = {}, {}
+    try:
+        pids = [p for p in os.listdir(proc) if p.isdigit()]
+    except OSError:
+        return []
+    for pid in pids:
+        argv = _argv(proc, pid)
+        if '-game' not in argv:
+            continue
+        at = argv.index('-game')
+        if at + 1 >= len(argv):
+            continue
+        game_dir = argv[at + 1]
+        if not os.path.isabs(game_dir):
+            try:
+                game_dir = os.path.join(os.readlink(os.path.join(proc, pid, 'cwd')), game_dir)
+            except OSError:
+                continue
+        snap = snapshot_of(game_dir, root)
+        if snap is None:
+            continue
+        comm = (_read(os.path.join(proc, pid, 'comm'), 'r') or '').strip()
+        record = (int(pid), argv, game_dir, snap)
+        if comm == LAUNCHER or os.path.basename(argv[0]) == LAUNCHER:
+            launchers[int(pid)] = record
+        elif any(os.path.basename(a) == LAUNCHER for a in argv):
+            continue     # a wrapper around the launcher (make run's tools/displays.py wrap -- ./source# ...)
+        else:
+            engines[int(pid)] = record
+    games = []
+    for pid, (_, argv, game_dir, snap) in sorted(engines.items()):
+        parent = _ppid(proc, str(pid))
+        launcher = launchers.get(parent)
+        api_dir = _environ(proc, str(pid)).get('DEBUG_API_DIR') or DEFAULT_API_DIR
+        dedicated = '-dedicated' in argv or (launcher is not None and '-dedicated' in launcher[1])
+        games.append(Game(pid, parent if launcher else None, snap, game_dir,
+                          os.path.join(api_dir, '%d.sock' % pid), dedicated))
+    return games
+
+
+# --------------------------------------------------------------------------
+# The game's dev API.
+
+class Api:
+    """The game's dev API over its unix socket, as tools/debug-api talks to it."""
+
+    def __init__(self, socket):
+        self.socket = socket
+
+    def _curl(self, *args, timeout=15):
+        if not os.path.exists(self.socket):
+            raise OSError('no dev API socket at %s' % self.socket)
+        out = subprocess.run(['curl', '-s', '--max-time', str(timeout), '--unix-socket', self.socket] + list(args),
+                             capture_output=True, text=True)
+        if out.returncode != 0:
+            raise OSError('curl exit %d on %s' % (out.returncode, self.socket))
+        return out.stdout
+
+    def status(self):
+        return json.loads(self._curl('http://localhost/status'))
+
+    def command(self, text):
+        return self._curl('-X', 'POST', 'http://localhost/command', '--data-binary', text)
+
+
+def managed_build(status):
+    """(commit, dirty) of the managed half a status names, or None when it names none."""
+    half = ((status or {}).get('build') or {}).get('managed') or {}
+    if not half.get('commit'):
+        return None
+    return half['commit'], half.get('dirty')
+
+
+# --------------------------------------------------------------------------
+# Builds, commits and files.
+
+def read_stamp(path):
+    """The key=value build stamp tools/build-stamp writes, or {}."""
+    text = _read(path, 'r')
+    out = {}
+    for line in (text or '').splitlines():
+        k, eq, v = line.partition('=')
+        if eq:
+            out[k.strip()] = v.strip()
+    return out
+
+
+def _stamp_dirty(stamp):
+    return {'0': False, '1': True}.get(stamp.get('dirty'))
+
+
+def _git_env():
+    # A caller's GIT_DIR or GIT_INDEX_FILE would point every question below at another tree.
+    return {k: v for k, v in os.environ.items() if not k.startswith('GIT_')}
+
+
+def git(root, *args):
+    out = subprocess.run(['git', '-C', root] + list(args), capture_output=True, text=True, env=_git_env())
+    return out.returncode, out.stdout.strip()
+
+
+def resolve(root, commit):
+    rc, out = git(root, 'rev-parse', '--verify', '--quiet', commit + '^{commit}')
+    return out if rc == 0 and out else None
+
+
+def _files(top):
+    """Relative paths of every regular file under TOP."""
+    out = []
+    for d, _dirs, names in os.walk(top):
+        for n in names:
+            p = os.path.join(d, n)
+            if os.path.isfile(p) and not os.path.islink(p):
+                out.append(os.path.relpath(p, top))
+    return sorted(out)
+
+
+def _same(a, b):
+    try:
+        sa, sb = os.stat(a), os.stat(b)
+    except OSError:
+        return False
+    if (sa.st_dev, sa.st_ino) == (sb.st_dev, sb.st_ino):
+        return True
+    if sa.st_size != sb.st_size:
+        return False
+    # The snapshot's copy keeps bin's mtime (cp -a; a deploy copies with it), and a build rewrites
+    # what it changes: the same size and mtime are the same file without reading 100 MB of it.
+    if sa.st_mtime_ns == sb.st_mtime_ns:
+        return True
+    return filecmp.cmp(a, b, shallow=False)
+
+
+def native_changes(snap_native, bin_native):
+    """The files of bin/linux64 that differ between the snapshot and bin, either way."""
+    ours, theirs = set(_files(snap_native)), set(_files(bin_native))
+    return sorted(n for n in ours | theirs
+                  if n not in ours or n not in theirs
+                  or not _same(os.path.join(snap_native, n), os.path.join(bin_native, n)))
+
+
+def managed_changes(snap_managed, bin_managed):
+    """The managed files to deploy: bin's that the snapshot lacks or holds other bytes of; Abi and Bootstrap stay."""
+    out = []
+    for rel in _files(bin_managed):
+        if os.path.basename(rel).startswith(KEPT_PREFIXES):
+            continue
+        if not _same(os.path.join(bin_managed, rel), os.path.join(snap_managed, rel)):
+            out.append(rel)
+    # The stamp last: the game's own record of its build moves after the build does.
+    return sorted(out, key=lambda r: (r == STAMP, r))
+
+
+def tree_mod_dir(snapshot):
+    """The tree's bin/<config>/mods/<id> behind a snapshot, along its gameinfo.txt links (HeroSaveFiles.ModDirOf)."""
+    d = os.path.abspath(snapshot)
+    for _ in range(8):
+        mods = os.path.dirname(d)
+        if os.path.basename(mods) == 'mods' and os.path.isfile(os.path.join(os.path.dirname(mods), 'mods.yaml')):
+            return d
+        info = os.path.join(d, 'gameinfo.txt')
+        if not os.path.islink(info):
+            break
+        d = os.path.dirname(os.path.normpath(os.path.join(d, os.readlink(info))))
+    return os.path.abspath(snapshot)
+
+
+def mod_settings(mods_yaml, mod_id):
+    """What mods.yaml says of MOD_ID, over its `defaults`: assemblies per side, client_ui and reload_safe."""
+    text = _read(mods_yaml, 'r') or ''
+    blocks = {'defaults': [], 'mod': []}
+    cur, in_mods = None, False
+    for line in text.splitlines():
+        bare = line.split('#', 1)[0].rstrip()
+        if not bare.strip():
+            continue
+        indent = len(bare) - len(bare.lstrip())
+        if indent == 0:
+            in_mods = bare == 'mods:'
+            cur = 'defaults' if bare == 'defaults:' else None
+        elif in_mods and indent == 2:
+            cur = 'mod' if bare.strip() == mod_id + ':' else None
+        elif cur:
+            blocks[cur].append(bare)
+
+    def read(lines):
+        out = {}
+        for l in lines:
+            m = re.match(r'\s*(server|client|client_ui):\s*\[(.*)\]\s*$', l)
+            if m:
+                out[m.group(1)] = [a.strip().strip('"\'') for a in m.group(2).split(',') if a.strip()]
+            m = re.match(r'\s*reload_safe:\s*(\S+)\s*$', l)
+            if m:
+                out['reload_safe'] = m.group(1).lower() == 'true'
+        return out
+
+    merged = dict(read(blocks['defaults']), **read(blocks['mod']))
+    return {'server': merged.get('server', []), 'client': merged.get('client', []),
+            'client_ui': merged.get('client_ui', []), 'reload_safe': merged.get('reload_safe', True)}
+
+
+def mod_client_ui(mods_yaml, mod_id):
+    return mod_settings(mods_yaml, mod_id)['client_ui']
+
+
+def restart_command(mod_id, status=None):
+    """The command that starts MOD_ID's game again from this tree's build."""
+    if mod_id == DESCENT_MOD:
+        return 'make descent'
+    m = (status or {}).get('map')
+    return 'make run RUN_MOD_ID=%s%s' % (mod_id, ' MAP=%s' % m if m else '')
+
+
+def host_fingerprint(root):
+    """A hash of HOST_SOURCES as they stand in ROOT, tracked or not, committed or not; None when git cannot say."""
+    out = subprocess.run(['git', '-C', root, 'ls-files', '-co', '--exclude-standard', '-z', '--']
+                         + [s for s, _ in HOST_SOURCES], capture_output=True, env=_git_env())
+    if out.returncode != 0:
+        return None
+    h = hashlib.sha1()
+    for rel in sorted(set(r for r in out.stdout.decode('utf-8', 'replace').split('\0') if r)):
+        data = _read(os.path.join(root, rel))
+        h.update(rel.encode() + b'\0' + (hashlib.sha1(data).digest() if data is not None else b'-'))
+    return h.hexdigest()[:16]
+
+
+def assembly_of(rel):
+    """The assembly a managed file belongs to (SourceSharp.Client.Ui.dll -> SourceSharp.Client.Ui), or None for data."""
+    if os.sep in rel:
+        return None
+    for suffix in ASSEMBLY_SUFFIXES:
+        if rel.endswith(suffix):
+            return rel[:-len(suffix)]
+    return None
+
+
+# --------------------------------------------------------------------------
+# The plan for one game.
+
+class Plan:
+    def __init__(self):
+        self.refusals = []
+        self.deploy = []
+        self.game_commit = self.bin_commit = None
+        self.game_source = ''
+        self.mod_dir = None
+        self.mod_id = ''
+        self.saves = []
+        self.ui_only = False
+        self.risk = None      # why a reload of this mod is unsafe, when --force went past it
+        self.game_dirty = self.bin_dirty = None
+        self.sides = ('server', 'client')
+
+
+def plan_for(game, root, config, status, force=False):
+    p = Plan()
+    bin_dir = os.path.join(root, 'bin', config, 'bin')
+    snap_bin = os.path.join(game.snapshot, 'bin')
+    p.mod_dir = tree_mod_dir(game.snapshot)
+
+    bin_stamp = read_stamp(os.path.join(bin_dir, 'managed', STAMP))
+    snap_stamp = read_stamp(os.path.join(snap_bin, 'managed', STAMP))
+    bin_dirty = _stamp_dirty(bin_stamp)
+    held = managed_build(status)
+    if held:
+        game_commit, game_dirty = held
+        p.game_source = 'status'
+    else:
+        game_commit, game_dirty = snap_stamp.get('commit'), _stamp_dirty(snap_stamp)
+        p.game_source = 'snapshot stamp'
+    p.game_dirty, p.bin_dirty = game_dirty, bin_dirty
+
+    # Which host sources each build had: the stamps' fingerprints when both carry one (a dirty
+    # tree's edits are in it), else the commits, which only a clean build names truly.
+    game_host, bin_host = snap_stamp.get('host'), bin_stamp.get('host')
+    fingerprinted = bool(game_host and bin_host)
+    if not bin_stamp.get('commit'):
+        p.refusals.append('bin/%s has no build stamp (%s): build it first' % (config, STAMP))
+    elif bin_dirty is not False and not fingerprinted:
+        p.refusals.append('bin/%s\'s build is %s and names no host fingerprint: rebuild (make hot), or commit'
+                          % (config, 'dirty' if bin_dirty else 'of unknown cleanliness'))
+    if not game_commit:
+        p.refusals.append('the game names no build (no status, no stamp in its snapshot)')
+    elif game_dirty is not False and not fingerprinted:
+        p.refusals.append('the game\'s build (%s) was %s and names no host fingerprint, so its Abi and host '
+                          'cannot be compared; restart it' % (game_commit, 'dirty' if game_dirty else 'of unknown cleanliness'))
+    if fingerprinted and game_host != bin_host:
+        p.refusals.append('the host sources changed since the game\'s build (%s; host %s -> %s)'
+                          % (', '.join(s for s, _ in HOST_SOURCES), game_host, bin_host))
+
+    game_full = resolve(root, game_commit) if game_commit else None
+    bin_full = resolve(root, bin_stamp['commit']) if bin_stamp.get('commit') else None
+    p.game_commit, p.bin_commit = game_full or game_commit, bin_full or bin_stamp.get('commit')
+    if game_commit and not game_full:
+        p.refusals.append('the game\'s commit %s is not in this tree' % game_commit)
+    if bin_stamp.get('commit') and not bin_full:
+        p.refusals.append('bin\'s commit %s is not in this tree' % bin_stamp['commit'])
+    if game_full and bin_full and game_full != bin_full:
+        if git(root, 'merge-base', '--is-ancestor', game_full, bin_full)[0] != 0:
+            p.refusals.append('bin\'s build (%s) is older than the game\'s (%s) or off its line: rebuild at a descendant'
+                              % (bin_full[:10], game_full[:10]))
+        rc, out = git(root, 'diff', '--name-only', game_full, bin_full, '--', *[s for s, _ in HOST_SOURCES])
+        if rc != 0:
+            p.refusals.append('git diff %s..%s failed' % (game_full[:10], bin_full[:10]))
+        for path, why in HOST_SOURCES:
+            hits = [f for f in out.splitlines() if f == path or f.startswith(path + '/')]
+            if hits:
+                p.refusals.append('%s changed (%s: %s%s)' % (path, why, ', '.join(hits[:3]),
+                                                            ' +%d more' % (len(hits) - 3) if len(hits) > 3 else ''))
+    elif game_full and game_full == bin_full and snap_stamp.get('built', '') > bin_stamp.get('built', ''):
+        p.refusals.append('bin\'s build (%s) is older than the game\'s (%s)'
+                          % (bin_stamp.get('built'), snap_stamp.get('built')))
+
+    native = native_changes(os.path.join(snap_bin, 'linux64'), os.path.join(bin_dir, 'linux64'))
+    if native:
+        p.refusals.append('native libraries differ from the game\'s (%s%s)'
+                          % (', '.join(native[:4]), ' +%d more' % (len(native) - 4) if len(native) > 4 else ''))
+
+    p.deploy = managed_changes(os.path.join(snap_bin, 'managed'), os.path.join(bin_dir, 'managed'))
+    p.mod_id = os.path.basename(p.mod_dir)
+    settings = mod_settings(os.path.join(os.path.dirname(os.path.dirname(p.mod_dir)), 'mods.yaml'), p.mod_id)
+    ui = set(CORE_UI_ASSEMBLIES) | set(settings['client_ui'])
+    code = [r for r in p.deploy if r != STAMP]
+    p.ui_only = bool(code) and all(assembly_of(r) in ui for r in code)
+    if p.ui_only:
+        # The UI swaps itself; the game's stamp keeps naming what its server and client run.
+        p.deploy = code
+    elif code and not settings['reload_safe']:
+        why = '%s is not reload-safe (mods.yaml reload_safe: false): %s' % (
+            p.mod_id, UNSAFE_WHY.get(p.mod_id, 'some of its state does not survive a managed reload yet (docs/todo.md)'))
+        if force:
+            p.risk = why
+        else:
+            p.refusals.append('%s. Restart to pick it up (%s), or reload anyway with --force (make hot FORCE=1), '
+                              'accepting that' % (why, restart_command(p.mod_id, status)))
+    if code and not p.ui_only:
+        names = {assembly_of(r) for r in code}
+        sides = side_assemblies(root, os.path.join(os.path.dirname(os.path.dirname(p.mod_dir)), 'mods.yaml'), p.mod_id)
+        if sides and None not in names and names <= (sides['server'] | sides['client']):
+            p.sides = tuple(x for x in ('server', 'client') if names & sides[x])
+    if p.mod_id == DESCENT_MOD:
+        save_dir = os.path.join(p.mod_dir, SAVE_DIR)
+        if os.path.isdir(save_dir):
+            p.saves = sorted(os.path.join(save_dir, n) for n in os.listdir(save_dir)
+                             if n.endswith('.json') and os.path.isfile(os.path.join(save_dir, n)))
+    return p
+
+
+# --------------------------------------------------------------------------
+# Doing it.
+
+def backup_saves(saves, now=None):
+    stamp = time.strftime('%Y%m%dT%H%M%SZ', time.gmtime(now))
+    out = []
+    for path in saves:
+        dst = '%s.hot-reload-%s' % (path, stamp)
+        shutil.copy2(path, dst)
+        out.append(dst)
+    return out
+
+
+def deploy(files, bin_managed, snap_managed):
+    """Each file to a temporary name beside its place, then renamed over it: never written in place."""
+    for rel in files:
+        src, dst = os.path.join(bin_managed, rel), os.path.join(snap_managed, rel)
+        os.makedirs(os.path.dirname(dst), exist_ok=True)
+        tmp = os.path.join(os.path.dirname(dst), '.%s.hot-reload-%d' % (os.path.basename(dst), os.getpid()))
+        try:
+            shutil.copy2(src, tmp)
+            os.replace(tmp, dst)
+        finally:
+            if os.path.exists(tmp):
+                os.unlink(tmp)
+
+
+def _log_size(path):
+    try:
+        return os.path.getsize(path)
+    except OSError:
+        return 0
+
+
+RESTAMP_LINE = re.compile(r'\[SourceSharp\] server: (\d+) stamped entity\(ies\) checked, (\d+) reshaped and re-stamped')
+
+
+def wait_reload(game, side, since, timeout, proc='/proc', poll=0.05, restamped=None):
+    """(ok, message) for SIDE's reload, read from the console.log past offset SINCE; RESTAMPED, a list,
+    takes the server's count of reshaped entities (a layout moved: the client must reload too)."""
+    deadline = time.monotonic() + timeout
+    while True:
+        try:
+            with open(game.console_log, 'rb') as f:
+                f.seek(since)
+                text = f.read().decode('utf-8', 'replace')
+        except OSError:
+            text = ''
+        for line in text.splitlines():
+            m = RESTAMP_LINE.search(line)
+            if m and restamped is not None:
+                restamped.append(int(m.group(2)))
+            m = RELOAD_LINE.search(line)
+            if m and m.group(1) == side:
+                saved, restored = int(m.group(2)), int(m.group(3))
+                if restored < saved:
+                    return False, '%s: %d of %d saved entities did NOT come back (%s)' % (
+                        side, saved - max(restored, 0), saved, line.strip())
+                return True, '%s %d/%d' % (side, restored, saved)
+            m = REFUSED_LINE.search(line) or FAILED_LINE.search(line)
+            if m and m.group(1) == side:
+                return False, line.strip()
+        if not game.alive(proc):
+            return False, '%s: the game (pid %d) died during the reload; see %s' % (side, game.pid, game.console_log)
+        if time.monotonic() >= deadline:
+            return False, '%s: no "%s: managed reload complete" line in %s within %ss' % (
+                side, side, game.console_log, timeout)
+        time.sleep(poll)
+
+
+def send(api, text, attempts=40, pause=0.25):
+    """Sends a console command, retrying while the dev API comes back (a server reload restarts it)."""
+    for i in range(attempts):
+        try:
+            api.command(text)
+            return True
+        except (OSError, ValueError):
+            if i + 1 < attempts:
+                time.sleep(pause)
+    return False
+
+
+def reload_game(game, api, timeout, proc='/proc', sides=('server', 'client')):
+    """(ok, [messages]): SIDES in order (server first), each waited for in the console log. A server
+    reload that re-stamps a layout takes the client with it: an old client refuses the new payloads."""
+    notes = []
+    commands = {'server': 'cs_sv_reload', 'client': 'cs_cl_reload'}
+    todo = [x for x in ('server', 'client') if x in sides and not (x == 'client' and game.dedicated)]
+    i = 0
+    while i < len(todo):
+        side = todo[i]
+        i += 1
+        since = _log_size(game.console_log)
+        t0 = time.monotonic()
+        if not send(api, commands[side]):
+            return False, notes + ['%s: could not send %s through %s' % (side, commands[side], game.socket)]
+        t1 = time.monotonic()
+        restamped = []
+        ok, msg = wait_reload(game, side, since, timeout, proc, restamped=restamped)
+        notes.append('%s in %.1f s (sent in %.1f)' % (msg, time.monotonic() - t0, t1 - t0) if ok else msg)
+        if not ok:
+            return False, notes
+        if side == 'server' and 'client' not in todo and not game.dedicated and any(restamped):
+            notes.append('a layout moved (%d entities re-stamped): the client reloads too' % max(restamped))
+            todo.append('client')
+    if 'client' not in todo and not game.dedicated:
+        notes.append('client kept (none of its assemblies changed)')
+    if 'server' not in todo:
+        notes.append('server kept (none of its assemblies changed)')
+    return True, notes
+
+
+def confirm(api, want, attempts=50, pause=0.1):
+    """The managed commit status reports, once it is WANT or the attempts run out."""
+    got = None
+    for i in range(attempts):
+        try:
+            held = managed_build(api.status())
+            got = held[0] if held else None
+        except (OSError, ValueError):
+            got = None
+        if got and want.startswith(got):
+            return True, got
+        if i + 1 < attempts:
+            time.sleep(pause)
+    return False, got
+
+
+def wait_ui(game, since, timeout, proc='/proc', poll=0.25):
+    """(ok, message): the UI's watcher classifying the deploy, read from the console.log past SINCE."""
+    deadline = time.monotonic() + timeout
+    while True:
+        try:
+            with open(game.console_log, 'rb') as f:
+                f.seek(since)
+                text = f.read().decode('utf-8', 'replace')
+        except OSError:
+            text = ''
+        for line in text.splitlines():
+            m = UI_LINE.search(line)
+            if m:
+                if m.group(2) == 'UI only':
+                    return True, 'UI reloaded itself (%s)' % m.group(1)
+                return False, line.strip()
+        if not game.alive(proc):
+            return False, 'the game (pid %d) died; see %s' % (game.pid, game.console_log)
+        if time.monotonic() >= deadline:
+            return False, ('no "[SourceSharp/Ui] deploy changed" line in %s within %ss (cs_ui_autoreload 0? '
+                           'the HUD not painting?)' % (game.console_log, timeout))
+        time.sleep(poll)
+
+
+def run_one(game, root, config, dry_run, timeout, api=None, proc='/proc', out=print, force=False, on_deployed=None):
+    """Plans, refuses or reloads one game; prints its summary line. True when it ended well."""
+    rel = os.path.relpath(game.snapshot, root)
+    head = 'pid %d (%s)' % (game.pid, rel)
+    api = api or Api(game.socket)
+    try:
+        status = api.status()
+    except (OSError, ValueError) as e:
+        status = None
+        if not dry_run:
+            out('%s: REFUSED: its dev API does not answer (%s); start it with -debugapi -debugapisocket' % (head, e))
+            return False
+    p = plan_for(game, root, config, status, force)
+    short = lambda c: (c or '?')[:8]
+    if p.refusals:
+        out('%s: REFUSED, restart it to take bin/%s (%s -> %s): %s'
+            % (head, config, short(p.game_commit), short(p.bin_commit), '; '.join(p.refusals)))
+        return False
+    if not p.deploy:
+        out('%s: current: running %s, bin/%s holds nothing newer' % (head, short(p.game_commit), config))
+        return True
+    if not os.path.isfile(game.console_log) and not dry_run:
+        out('%s: REFUSED: no %s to read the reload from (launch with -condebug)' % (head, game.console_log))
+        return False
+    if p.ui_only and game.dedicated:
+        out('%s: current: only the client UI changed, and a dedicated server has none' % head)
+        return True
+    if dry_run and p.ui_only:
+        out('%s: would deploy %d UI file(s) (%s); the UI reloads itself, no reload command'
+            % (head, len(p.deploy), ', '.join(p.deploy)))
+        return True
+    if p.ui_only:
+        since = _log_size(game.console_log)
+        deploy(p.deploy, os.path.join(root, 'bin', config, 'bin', 'managed'), os.path.join(game.snapshot, 'bin', 'managed'))
+        if on_deployed:
+            on_deployed()
+        ok, msg = wait_ui(game, since, timeout, proc)
+        if not ok:
+            out('%s: UI DEPLOY FAILED after deploying %d file(s): %s' % (head, len(p.deploy), msg))
+            return False
+        out('%s: UI only: %d file(s) deployed, no reload command; %s' % (head, len(p.deploy), msg))
+        return True
+    forced = '; FORCED past: %s' % p.risk if p.risk else ''
+    if dry_run:
+        out('%s: would reload %s -> %s: deploy %d file(s) (%s%s)%s, then %s%s'
+            % (head, short(p.game_commit), short(p.bin_commit), len(p.deploy), ', '.join(p.deploy[:6]),
+               ' +%d more' % (len(p.deploy) - 6) if len(p.deploy) > 6 else '',
+               ', back up %d save(s)' % len(p.saves) if p.saves else '',
+               ' + '.join({'server': 'cs_sv_reload', 'client': 'cs_cl_reload'}[x] for x in p.sides
+                          if not (x == 'client' and game.dedicated)), forced))
+        return True
+    backups = backup_saves(p.saves)
+    deploy(p.deploy, os.path.join(root, 'bin', config, 'bin', 'managed'), os.path.join(game.snapshot, 'bin', 'managed'))
+    ok, notes = reload_game(game, api, timeout, proc, p.sides)
+    saves = ', %d save(s) backed up' % len(backups) if backups else ''
+    if not ok:
+        out('%s: RELOAD FAILED after deploying %d file(s)%s: %s%s' % (head, len(p.deploy), saves, '; '.join(notes), forced))
+        return False
+    t0 = time.monotonic()
+    good, got = confirm(api, p.bin_commit)
+    notes.append('status confirmed in %.1f s' % (time.monotonic() - t0))
+    if not good:
+        out('%s: RELOADED BUT status reports managed %s, not %s: %s' % (head, got, short(p.bin_commit), '; '.join(notes)))
+        return False
+    out('%s: reloaded %s -> %s: %d file(s)%s; %s%s' % (head, short(p.game_commit), short(p.bin_commit), len(p.deploy),
+                                                       saves, ', '.join(notes), forced))
+    return True
+
+
+# --------------------------------------------------------------------------
+# make hot: build only the managed code the running games load.
+
+# Loaded by name, not listed in mods.yaml (DebugApiLoader, DebugApiClientLoader).
+DEBUG_API_ASSEMBLIES = ('Debug.Api.Server', 'Debug.Api.Client')
+
+# The Makefile's MSBuild settings (it exports them; a direct run takes the same).
+MSBUILD_ENV = {'DOTNET_CLI_USE_MSBUILD_SERVER': 'true', 'DOTNET_CLI_TELEMETRY_OPTOUT': '1', 'DOTNET_NOLOGO': '1',
+               'MSBUILDTERMINALLOGGER': 'off'}
+
+
+def _references(csproj):
+    text = _read(csproj, 'r') or ''
+    out = []
+    for ref in re.findall(r'<ProjectReference\s+Include="([^"]+)"', text):
+        out.append(os.path.normpath(os.path.join(os.path.dirname(csproj), ref.replace('\\', '/'))))
+    return out
+
+
+def side_assemblies(root, mods_yaml, mod_id):
+    """{'server': names, 'client': names}: every assembly each side loads, by its roots' project references;
+    None when a root has no project (then nothing can be said and both sides reload)."""
+    st = mod_settings(mods_yaml, mod_id)
+    index = csproj_index(root)
+    roots = {'server': list(st['server']) + ['Debug.Api.Server'],
+             'client': list(st['client']) + list(st['client_ui']) + list(CORE_UI_ASSEMBLIES) + ['Debug.Api.Client']}
+    out = {}
+    for side, names in roots.items():
+        if any(n not in index for n in names if not n.startswith('Debug.Api.')):
+            return None
+        seen, stack = set(), [index[n] for n in names if n in index]
+        while stack:
+            proj = stack.pop()
+            if proj in seen:
+                continue
+            seen.add(proj)
+            stack += [r for r in _references(proj) if os.path.isfile(r)]
+        out[side] = {os.path.basename(x)[:-len('.csproj')] for x in seen}
+    return out
+
+
+def csproj_index(root):
+    """Assembly name -> csproj under src/ (each project is named for its assembly)."""
+    out = {}
+    for d, dirs, names in os.walk(os.path.join(root, 'src')):
+        dirs[:] = [x for x in dirs if x not in ('node_modules', 'obj', 'bin')]
+        for n in names:
+            if n.endswith('.csproj'):
+                out.setdefault(n[:-len('.csproj')], os.path.join(d, n))
+    return out
+
+
+def hot_projects(root, mods):
+    """(csproj paths, names with no project): what MODS' games load, from mods.yaml, the UI's and the dev API's."""
+    names = set(CORE_UI_ASSEMBLIES) | set(DEBUG_API_ASSEMBLIES)
+    for mod in mods:
+        st = mod_settings(os.path.join(root, 'game', 'mods.yaml'), mod)
+        names |= set(st['server']) | set(st['client']) | set(st['client_ui'])
+    index = csproj_index(root)
+    return sorted(index[n] for n in names if n in index), sorted(n for n in names if n not in index)
+
+
+def traversal(root, config, mods, projects):
+    """A project building PROJECTS in parallel, under bin/obj/hot (no Directory.Build.props reaches a bare Project)."""
+    path = os.path.join(root, 'bin', 'obj', 'hot', '%s-%s.proj' % (config, '+'.join(sorted(mods)) or 'none'))
+    items = ''.join('    <HotProject Include="%s" />\n' % pr for pr in projects)
+    text = ('<Project>\n  <ItemGroup>\n%s  </ItemGroup>\n  <Target Name="Build">\n'
+            '    <MSBuild Projects="@(HotProject)" Targets="Build" BuildInParallel="true" />\n'
+            '  </Target>\n</Project>\n' % items)
+    if _read(path, 'r') != text:
+        _write(path, text)
+    return path
+
+
+def build(root, config, mods, dotnet=None):
+    """(ok, seconds, message): builds MODS' managed projects into bin/<config>, incrementally, no restore; restamps."""
+    projects, missing = hot_projects(root, mods)
+    if not projects:
+        return False, 0.0, 'no project to build for %s' % ', '.join(mods)
+    proj = traversal(root, config, mods, projects)
+    dotnet = dotnet or os.environ.get('DOTNET') or os.path.expanduser('~/.dotnet/dotnet')
+    env = dict(os.environ)
+    for k, v in MSBUILD_ENV.items():
+        env.setdefault(k, v)
+    t0 = time.monotonic()
+    out = subprocess.run([dotnet, 'msbuild', proj, '-nologo', '-v:q', '-m', '-t:Build',
+                          '-p:Configuration=%s' % ('Release' if config == 'release' else 'Debug')],
+                         capture_output=True, text=True, env=env, cwd=root)
+    seconds = time.monotonic() - t0
+    if out.returncode != 0:
+        errors = [l.strip() for l in (out.stdout + out.stderr).splitlines() if ': error ' in l]
+        hint = ' (no restore was run: make %s once)' % config if any('NETSDK1004' in e for e in errors) else ''
+        return False, seconds, 'build FAILED%s: %s' % (hint, '; '.join(sorted(set(errors))[:3]) or out.stdout[-400:])
+    stamp = subprocess.run([os.path.join(root, 'tools', 'build-stamp'),
+                            os.path.join(root, 'bin', config, 'bin', 'managed', STAMP)], capture_output=True)
+    if stamp.returncode != 0:
+        return False, seconds, 'built, but tools/build-stamp failed'
+    return True, seconds, 'built %d project(s)%s' % (len(projects), ' (no project for %s)' % ', '.join(missing)
+                                                     if missing else '')
+
+
+def games_for(root, pid):
+    games = discover(root)
+    if pid is not None:
+        games = [g for g in games if pid in (g.pid, g.launcher_pid)]
+    return games
+
+
+def hot_cycle(root, config, games, force, timeout, dry_run=False, do_build=True):
+    """One make-hot cycle over GAMES: (ok, [lines])."""
+    lines = []
+    mods = sorted({os.path.basename(tree_mod_dir(g.snapshot)) for g in games})
+    if do_build and not dry_run:
+        ok, seconds, msg = build(root, config, mods)
+        lines.append('%s in %.1f s' % (msg, seconds))
+        if not ok:
+            return False, lines
+    elif do_build:
+        projects, _ = hot_projects(root, mods)
+        lines.append('would build %d project(s) for %s' % (len(projects), ', '.join(mods)))
+    ok = True
+    for g in games:
+        t0 = time.monotonic()
+        said = []
+        ok &= run_one(g, root, config, dry_run, timeout, force=force, out=said.append)
+        lines += ['%s (%.1f s)' % (l, time.monotonic() - t0) for l in said]
+    return ok, lines
+
+
+# Under src/ (and vendor/, the root's Directory.Build.props): what a watch reacts to.
+WATCH_MANAGED = ('.cs', '.csproj', '.props', '.targets')
+WATCH_NATIVE = ('.cpp', '.cc', '.c', '.h', '.hpp', '.inl', '.cmake')
+
+
+def watch_scan(root):
+    out = {}
+    tops = [os.path.join(root, 'src'), os.path.join(root, 'vendor')]
+    for top in tops:
+        for d, dirs, names in os.walk(top):
+            dirs[:] = [x for x in dirs if x not in ('node_modules', 'obj', 'bin', 'dist', '.git')]
+            for n in names:
+                if n.endswith(WATCH_MANAGED + WATCH_NATIVE) or n == 'CMakeLists.txt':
+                    try:
+                        st = os.stat(os.path.join(d, n))
+                    except OSError:
+                        continue
+                    out[os.path.relpath(os.path.join(d, n), root)] = (st.st_mtime_ns, st.st_size)
+    for n in ('Directory.Build.props',):
+        try:
+            st = os.stat(os.path.join(root, n))
+            out[n] = (st.st_mtime_ns, st.st_size)
+        except OSError:
+            pass
+    return out
+
+
+def classify(changed):
+    """(managed, native) of the changed paths."""
+    native = [c for c in changed if c.endswith(WATCH_NATIVE) or os.path.basename(c) == 'CMakeLists.txt'
+              or c.startswith('vendor/')]
+    managed = [c for c in changed if c not in native and c.endswith(WATCH_MANAGED)]
+    return managed, native
+
+
+def watch(root, config, pid, force, timeout, interval=0.5, settle=0.4, out=print, cycles=None, scan=watch_scan,
+          cycle=None):
+    """Watches src/ for changes; a managed one runs a make-hot cycle, a native one is reported, never built."""
+    cycle = cycle or (lambda games: hot_cycle(root, config, games, force, timeout))
+    seen = scan(root)
+    out('[hot] watching %s/src for C# changes (native changes are reported, not built); Ctrl-C stops' % root)
+    done = 0
+    while cycles is None or done < cycles:
+        time.sleep(interval)
+        now = scan(root)
+        if now == seen:
+            continue
+        while True:          # debounce: until a look finds nothing new
+            time.sleep(settle)
+            again = scan(root)
+            if again == now:
+                break
+            now = again
+        changed = sorted(k for k in set(now) | set(seen) if now.get(k) != seen.get(k))
+        seen = now
+        done += 1
+        managed, native = classify(changed)
+        stamp = time.strftime('%H:%M:%S')
+        if native:
+            out('[hot %s] restart needed: native change (%s%s): make %s, then restart the game; not built'
+                % (stamp, ', '.join(native[:3]), ' +%d' % (len(native) - 3) if len(native) > 3 else '', config))
+            continue
+        if not managed:
+            continue
+        games = games_for(root, pid)
+        if not games:
+            out('[hot %s] %s changed; no game from this tree is running (make run / make descent)'
+                % (stamp, ', '.join(managed[:3])))
+            continue
+        t0 = time.monotonic()
+        ok, lines = cycle(games)
+        out('[hot %s] %s%s: %s; %.1f s edit to running' % (
+            stamp, ', '.join(managed[:3]), ' +%d' % (len(managed) - 3) if len(managed) > 3 else '',
+            ' | '.join(lines), time.monotonic() - t0))
+    return 0
+
+
+def main(argv):
+    ap = argparse.ArgumentParser(prog='tools/hot-reload', description=__doc__.split('\n')[0])
+    ap.add_argument('--config', default=os.environ.get('CONFIG') or 'debug')
+    ap.add_argument('--pid', type=int, help='the game to reload: its engine pid or its source# pid')
+    ap.add_argument('--dry-run', action='store_true')
+    ap.add_argument('--force', action='store_true',
+                    help='reload a mod mods.yaml calls not reload-safe (tf2, tf2_descent) anyway')
+    ap.add_argument('--build', action='store_true', help='first build the running games\' managed projects (make hot)')
+    ap.add_argument('--watch', action='store_true', help='watch src/ and run a --build cycle on each C# change')
+    ap.add_argument('--timeout', type=float, default=120.0, help='seconds to wait for each side\'s reload')
+    ap.add_argument('--host-fingerprint', action='store_true', help='print the host sources\' fingerprint (tools/build-stamp)')
+    ap.add_argument('--self-test', action='store_true')
+    a = ap.parse_args(argv)
+    if a.self_test:
+        return self_test()
+    if a.host_fingerprint:
+        f = host_fingerprint(ROOT)
+        if not f:
+            return 1
+        print(f)
+        return 0
+    if a.watch:
+        try:
+            return watch(ROOT, a.config, a.pid, a.force, a.timeout, out=lambda line: print(line, flush=True))
+        except KeyboardInterrupt:
+            return 0
+    games = games_for(ROOT, a.pid)
+    if not games:
+        print('hot-reload: no game launched from %s%s (make run / make descent play from tools/.run snapshots)'
+              % (ROOT, '' if a.pid is None else ' with pid %d' % a.pid), file=sys.stderr)
+        return 2
+    t0 = time.monotonic()
+    ok, lines = hot_cycle(ROOT, a.config, games, a.force, a.timeout, a.dry_run, do_build=a.build)
+    for l in lines:
+        print(l)
+    if a.build and not a.dry_run:
+        print('hot: %.1f s from make hot to running' % (time.monotonic() - t0))
+    return 0 if ok else 1
+
+
+# --------------------------------------------------------------------------
+# Self-test: a fake tree, snapshot, game and dev API.
+
+class FakeApi:
+    """A dev API whose reload commands write (or, told to, do not write) the lines a game would."""
+
+    def __init__(self, game, snap_managed, write_lines=True, restored_short=0, restamp=0):
+        self.game, self.snap_managed = game, snap_managed
+        self.write_lines, self.restored_short, self.restamp = write_lines, restored_short, restamp
+        self.sent = []
+
+    def status(self):
+        st = read_stamp(os.path.join(self.snap_managed, STAMP))
+        return {'build': {'managed': {'commit': st.get('commit', ''), 'dirty': _stamp_dirty(st)}}}
+
+    def command(self, text):
+        self.sent.append(text)
+        side = {'cs_sv_reload': 'server', 'cs_cl_reload': 'client'}.get(text)
+        if side and self.write_lines:
+            with open(self.game.console_log, 'a') as f:
+                f.write('[SourceSharp] %s: reloading managed assemblies\n' % side)
+                if side == 'server':
+                    f.write('[SourceSharp] server: 10 stamped entity(ies) checked, %d reshaped and re-stamped\n'
+                            % self.restamp)
+                f.write('[SourceSharp] %s: managed reload complete -- 10 entity(ies) saved, %d restored\n'
+                        % (side, 10 - self.restored_short))
+        return ''
+
+
+FIXTURE_MODS_YAML = """default_mod: test
+defaults:
+  assemblies:
+    server: [SourceSharp.Server]
+    client: [SourceSharp.Client]
+mods:
+  test:
+    assemblies:
+      client_ui: [SourceSharp.Ai.Ui]
+  tf2:
+    reload_safe: false
+    assemblies:
+      client_ui: [TF2.Client.Ui]
+  tf2_descent:
+    reload_safe: false   # a comment
+    assemblies:
+      server: [SourceSharp.Server, TF2.Server, TF2.Descent.Server]
+      client_ui: [TF2.Client.Ui, TF2.Descent.Client.Ui]   # a comment
+"""
+
+# Each side's projects: a shared assembly both load, and the UI's.
+FIXTURE_PROJECTS = {
+    'src/shared/SourceSharp.Shared.csproj': [],
+    'src/server/managed/SourceSharp.Server.csproj': ['..\\..\\shared\\SourceSharp.Shared.csproj'],
+    'src/client/managed/SourceSharp.Client.csproj': ['../../shared/SourceSharp.Shared.csproj'],
+    'src/client/ui/toolkit/SourceSharp.Client.Ui.Toolkit.csproj': [],
+    'src/client/ui/screens/SourceSharp.Client.Ui.csproj': ['../toolkit/SourceSharp.Client.Ui.Toolkit.csproj'],
+    'src/client/ui/host/SourceSharp.Client.Ui.Host.csproj': ['../screens/SourceSharp.Client.Ui.csproj'],
+    'src/tf2/server/TF2.Server.csproj': [], 'src/tf2/ui/TF2.Client.Ui.csproj': [],
+    'src/tf2_descent/server/TF2.Descent.Server.csproj': [], 'src/tf2_descent/ui/TF2.Descent.Client.Ui.csproj': [],
+    'src/ai/ui/SourceSharp.Ai.Ui.csproj': [],
+}
+
+SERVER_CHANGE = {'SourceSharp.Server.dll': 'server-new', 'SourceSharp.Server.pdb': 'pdb-new', 'fonts/b.ttf': 'new font'}
+UI_CHANGE = {'SourceSharp.Client.Ui.dll': 'ui-new', 'SourceSharp.Client.Ui.pdb': 'ui-pdb-new',
+             'TF2.Descent.Client.Ui.dll': 'dui-new'}
+
+
+def _fixture(tmp, change=None, bin_dirty='0', native_differs=False, bin_older=False, mod='test',
+             managed_new=None, dedicated=False, mods_yaml=None, game_host=None, bin_host=None, same_commit=False,
+             game_built='2026-12-06T10:00:00Z', bin_built='2026-12-06T11:00:00Z'):
+    """A tree at commit A (the game's build) and commit B (bin's), with a snapshot of A's bin."""
+    root = os.path.join(tmp, 'tree')
+    g = lambda *a: subprocess.run(['git', '-C', root, '-c', 'user.name=t', '-c', 'user.email=t@t',
+                                   '-c', 'commit.gpgsign=false'] + list(a),
+                                  check=True, capture_output=True, env=_git_env())
+    os.makedirs(root)
+    subprocess.run(['git', 'init', '-q', root], check=True, capture_output=True, env=_git_env())
+    _write(os.path.join(root, 'src/abi/Abi.cs'), 'abi 1\n')
+    _write(os.path.join(root, 'src/server/managed/S.cs'), 'server 1\n')
+    _write(os.path.join(root, '.gitignore'), '/bin/\n/tools/.run/\n')
+    for proj, refs in FIXTURE_PROJECTS.items():
+        _write(os.path.join(root, proj), '<Project Sdk="Microsoft.NET.Sdk">\n%s</Project>\n'
+               % ''.join('  <ItemGroup><ProjectReference Include="%s" /></ItemGroup>\n' % r for r in refs))
+    g('add', '-A')
+    g('commit', '-q', '-m', 'A')
+    a = git(root, 'rev-parse', 'HEAD')[1]
+    _write(os.path.join(root, 'src/server/managed/S.cs'), 'server 2\n')
+    if change:
+        _write(os.path.join(root, change), 'changed\n')
+    g('add', '-A')
+    g('commit', '-q', '-m', 'B')
+    b = git(root, 'rev-parse', 'HEAD')[1]
+    game_c, bin_c = (b, a) if bin_older else (a, b)
+    if same_commit:
+        game_c = bin_c = b
+
+    def stamp(commit, dirty, host, built):
+        return 'branch=x\ncommit=%s\ndirty=%s\n%sbuilt=%s\n' % (commit[:8], dirty, 'host=%s\n' % host if host else '', built)
+
+    game = os.path.join(root, 'bin/debug')
+    _write(os.path.join(game, 'mods.yaml'), FIXTURE_MODS_YAML if mods_yaml is None else mods_yaml)
+    _write(os.path.join(game, 'mods', mod, 'gameinfo.txt'), 'gameinfo\n')
+    _write(os.path.join(game, 'mods', mod, SAVE_DIR, 'slot1.json'), '{"hero":1}\n')
+    os.symlink('../../bin', os.path.join(game, 'mods', mod, 'bin'))
+    managed = os.path.join(game, 'bin/managed')
+    for name, data in (('SourceSharp.Server.dll', 'server-old'), ('SourceSharp.Server.pdb', 'pdb-old'),
+                       ('SourceSharp.Abi.dll', 'abi-old'), ('SourceSharp.Bootstrap.dll', 'boot-old'),
+                       ('SourceSharp.Client.Ui.dll', 'ui-old'), ('SourceSharp.Client.Ui.pdb', 'ui-pdb-old'),
+                       ('TF2.Descent.Client.Ui.dll', 'dui-old'), ('fonts/a.ttf', 'font'),
+                       ('SourceSharp.Client.dll', 'client'), ('SourceSharp.Shared.dll', 'shared')):
+        _write(os.path.join(managed, name), data)
+    _write(os.path.join(managed, STAMP), stamp(game_c, '0' if not game_host else bin_dirty, game_host, game_built))
+    _write(os.path.join(game, 'bin/linux64/libserver.so'), 'native')
+
+    # The snapshot, as run-snapshot makes it: links beside bin, managed copied, linux64 hard linked.
+    snap = os.path.join(root, 'tools/.run/1-1/mod')
+    os.makedirs(os.path.join(snap, 'bin/linux64'))
+    os.symlink(os.path.join(game, 'mods', mod, 'gameinfo.txt'), os.path.join(snap, 'gameinfo.txt'))
+    shutil.copytree(managed, os.path.join(snap, 'bin/managed'))
+    os.link(os.path.join(game, 'bin/linux64/libserver.so'), os.path.join(snap, 'bin/linux64/libserver.so'))
+
+    # Then bin is rebuilt at B: managed rewritten in place (as MSBuild does), native by rename.
+    for name, data in (SERVER_CHANGE if managed_new is None else managed_new).items():
+        _write(os.path.join(managed, name), data)
+    _write(os.path.join(managed, 'SourceSharp.Abi.dll'), 'abi-new-bytes')
+    _write(os.path.join(managed, 'SourceSharp.Bootstrap.dll'), 'boot-new-bytes')
+    _write(os.path.join(managed, STAMP), stamp(bin_c, bin_dirty, bin_host, bin_built))
+    if native_differs:
+        so = os.path.join(game, 'bin/linux64/libserver.so')
+        _write(so + '.new', 'native-2')
+        os.replace(so + '.new', so)
+    _write(os.path.join(snap, 'console.log'), 'booted\n')
+    return root, snap, Game(424242, None, snap, snap, os.path.join(tmp, 'none.sock'), dedicated=dedicated)
+
+
+def self_test():
+    checks = failed = 0
+
+    def ck(label, cond, detail=''):
+        nonlocal checks, failed
+        checks += 1
+        print('  %-5s %s%s' % ('ok' if cond else 'FAIL', label, ('   -- ' + detail) if detail and not cond else ''))
+        if not cond:
+            failed += 1
+
+    def attempt(**kw):
+        """Runs one fixture through run_one; what it said, sent and left behind."""
+        tmp = tempfile.mkdtemp(prefix='hot-reload-st-')
+        try:
+            api_kw = {k: kw.pop(k) for k in ('write_lines', 'restored_short', 'restamp') if k in kw}
+            dry = kw.pop('dry_run', False)
+            force = kw.pop('force', False)
+            ui_line = kw.pop('ui_line', None)
+            mod = kw.get('mod', 'test')
+            root, snap, game = _fixture(tmp, **kw)
+            # The game is "alive" while its pid dir is in the fake /proc.
+            proc = os.path.join(tmp, 'proc')
+            os.makedirs(os.path.join(proc, str(game.pid)))
+            api = FakeApi(game, os.path.join(snap, 'bin/managed'), **api_kw)
+            lines = []
+            watched = ('SourceSharp.Server.dll', 'SourceSharp.Abi.dll', 'SourceSharp.Client.Ui.dll', 'fonts/b.ttf', STAMP)
+            inode = lambda n: os.stat(os.path.join(snap, 'bin/managed', n)).st_ino
+            before = {n: inode(n) for n in ('SourceSharp.Server.dll', 'SourceSharp.Abi.dll',
+                                            'SourceSharp.Client.Ui.dll', STAMP)}
+            before_stamp = open(os.path.join(snap, 'bin/managed', STAMP)).read()
+
+            def watcher():
+                # The game's UI watcher, as UiLoader.CheckDeploy logs a deploy it classified.
+                if ui_line:
+                    with open(game.console_log, 'a') as f:
+                        f.write('[SourceSharp/Ui] deploy changed SourceSharp.Client.Ui: %s\n' % ui_line)
+
+            ok = run_one(game, root, 'debug', dry, timeout=1.0, api=api, proc=proc, out=lines.append,
+                         force=force, on_deployed=watcher)
+            after = {}
+            for n in watched:
+                p = os.path.join(snap, 'bin/managed', n)
+                after[n] = (os.stat(p).st_ino, open(p).read()) if os.path.exists(p) else None
+            saves = os.listdir(os.path.join(root, 'bin/debug/mods', mod, SAVE_DIR))
+            leftovers = [n for _d, _s, ns in os.walk(snap) for n in ns if '.hot-reload-' in n]
+            return dict(ok=ok, lines=lines, sent=api.sent, before=before, after=after, saves=saves,
+                        leftovers=leftovers, before_stamp=before_stamp)
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+
+    # The accepted input first: every refusal below differs from this one only by its subject.
+    r = attempt()
+    ck('a managed-only change is reloaded', r['ok'], repr(r['lines']))
+    ck('it sends cs_sv_reload then cs_cl_reload', r['sent'] == ['cs_sv_reload', 'cs_cl_reload'], repr(r['sent']))
+    ck('the changed dll lands by RENAME (a new inode, the new bytes)',
+       r['after']['SourceSharp.Server.dll'] is not None
+       and r['after']['SourceSharp.Server.dll'][1] == 'server-new'
+       and r['after']['SourceSharp.Server.dll'][0] != r['before']['SourceSharp.Server.dll'],
+       repr((r['before'], r['after'])))
+    ck('a new data file in a subdirectory is deployed', (r['after']['fonts/b.ttf'] or (0, ''))[1] == 'new font')
+    ck('SourceSharp.Abi is left as the game loaded it',
+       r['after']['SourceSharp.Abi.dll'] == (r['before']['SourceSharp.Abi.dll'], 'abi-old'), repr(r['after']))
+    ck('the build stamp moves with the build', r['after'][STAMP][1] != r['before_stamp'],
+       repr((r['before_stamp'], r['after'][STAMP])))
+    ck('no temporary file is left behind', not r['leftovers'], repr(r['leftovers']))
+    ck('a mod other than Descent has its save left alone', not any('.hot-reload-' in n for n in r['saves']),
+       repr(r['saves']))
+    ck('the summary names both sides\' counts', any('server 10/10' in l and 'client 10/10' in l for l in r['lines']),
+       repr(r['lines']))
+    r = attempt(dedicated=True)
+    ck('a dedicated server reloads its server side only', r['ok'] and r['sent'] == ['cs_sv_reload'], repr(r['sent']))
+    r = attempt(managed_new={'SourceSharp.Server.dll': 'server-new', 'SourceSharp.Server.pdb': 'pdb-new'})
+    ck('a server-only change reloads the server alone and says the client was kept',
+       r['ok'] and r['sent'] == ['cs_sv_reload'] and any('client kept' in l for l in r['lines']), repr(r))
+    r = attempt(managed_new={'SourceSharp.Server.dll': 'server-new'}, restamp=3)
+    ck('... unless the server re-stamped a layout: then the client reloads too',
+       r['ok'] and r['sent'] == ['cs_sv_reload', 'cs_cl_reload'] and any('3 entities re-stamped' in l for l in r['lines']),
+       repr(r))
+    r = attempt(managed_new={'SourceSharp.Client.dll': 'client-new'})
+    ck('a client-only change reloads the client alone',
+       r['ok'] and r['sent'] == ['cs_cl_reload'] and any('server kept' in l for l in r['lines']), repr(r))
+    r = attempt(managed_new={'SourceSharp.Shared.dll': 'shared-new'})
+    ck('a change to an assembly both sides load reloads both',
+       r['ok'] and r['sent'] == ['cs_sv_reload', 'cs_cl_reload'], repr(r))
+    r = attempt(managed_new={'Unknown.Thing.dll': 'x'})
+    ck('an assembly no side is known to load reloads both', r['ok'] and r['sent'] == ['cs_sv_reload', 'cs_cl_reload'],
+       repr(r))
+
+    def refused(label, needle, **kw):
+        r = attempt(**kw)
+        ck(label, not r['ok'] and not r['sent'] and any('REFUSED' in l and needle in l for l in r['lines'])
+           and r['after']['SourceSharp.Server.dll'][1] == 'server-old', repr(r['lines']))
+
+    refused('a native library change is refused, nothing deployed or sent', 'native libraries differ',
+            native_differs=True)
+    refused('an Abi source change is refused', 'src/abi changed', change='src/abi/Abi.cs')
+    refused('a host (Bootstrap) source change is refused', 'src/host changed', change='src/host/managed/Entry.cs')
+    refused('a generated ABI table change is refused', 'docs/engineapi-areas.tsv changed',
+            change='docs/engineapi-areas.tsv')
+    refused('a vendor/ change is refused', 'vendor changed', change='vendor/public/x.h')
+    refused('a dirty bin build is refused', 'dirty', bin_dirty='1')
+    refused('a bin build of unknown cleanliness is refused', 'unknown cleanliness', bin_dirty='?')
+    refused('a bin build older than the game\'s is refused', 'older than the game', bin_older=True)
+    refused('a tf2 game\'s managed change is refused: TF2 weapons do not survive', 'TF2 weapons', mod='tf2')
+    refused('a tf2_descent game\'s is refused: weapons and Descent\'s levels', 'Descent\'s levels', mod='tf2_descent')
+    refused('the refusal says why, how to restart and how to override',
+            'reload_safe: false', mod='tf2_descent')
+    r = attempt(mod='tf2_descent')
+    ck('... naming the restart command and --force',
+       any('Restart to pick it up (make descent)' in l and '--force (make hot FORCE=1)' in l for l in r['lines']),
+       repr(r['lines']))
+    r = attempt(mod='tf2_descent', mods_yaml=FIXTURE_MODS_YAML.replace('reload_safe: false   # a comment',
+                                                                       'reload_safe: true'))
+    ck('the declaration decides: tf2_descent with reload_safe: true is reloaded',
+       r['ok'] and r['sent'] == ['cs_sv_reload', 'cs_cl_reload'], repr(r['lines']))
+
+    # A dirty build (make hot's, from an edited tree) is judged by the stamps' host fingerprints.
+    r = attempt(bin_dirty='1', same_commit=True, game_host='aaaa', bin_host='aaaa')
+    ck('a dirty build whose host fingerprint matches the game\'s is reloaded',
+       r['ok'] and r['sent'] == ['cs_sv_reload', 'cs_cl_reload'], repr(r['lines']))
+    refused('a dirty build whose host fingerprint differs is refused', 'host sources changed',
+            bin_dirty='1', same_commit=True, game_host='aaaa', bin_host='bbbb')
+    refused('a build at the game\'s commit but built before it is refused', 'older than the game',
+            bin_dirty='1', same_commit=True, game_host='aaaa', bin_host='aaaa',
+            game_built='2026-12-06T12:00:00Z', bin_built='2026-12-06T11:00:00Z')
+
+    r = attempt(mod='tf2_descent', force=True)
+    ck('--force reloads a tf2_descent game and says what it risked',
+       r['ok'] and r['sent'] == ['cs_sv_reload', 'cs_cl_reload']
+       and any('FORCED past' in l and 'Descent\'s levels' in l for l in r['lines']), repr(r['lines']))
+    ck('a Descent game\'s save is backed up beside itself before the reload',
+       any(n.startswith('slot1.json.hot-reload-') for n in r['saves']), repr(r['saves']))
+
+    r = attempt(mod='tf2_descent', managed_new=UI_CHANGE, ui_line='UI only')
+    ck('a UI-only change on tf2_descent is deployed with no reload command',
+       r['ok'] and not r['sent'] and r['after']['SourceSharp.Client.Ui.dll'][1] == 'ui-new'
+       and r['after']['SourceSharp.Client.Ui.dll'][0] != r['before']['SourceSharp.Client.Ui.dll']
+       and any('UI only' in l and 'no reload command' in l for l in r['lines']), repr(r['lines']))
+    ck('and the game\'s stamp keeps naming what its server and client run',
+       r['after'][STAMP] == (r['before'][STAMP], r['before_stamp']), repr(r['after'][STAMP]))
+    r = attempt(mod='tf2_descent', managed_new=dict(UI_CHANGE, **{'TF2.Descent.Server.dll': 'srv'}), ui_line='UI only')
+    ck('a UI change with a server assembly beside it is no UI-only change: refused on tf2_descent',
+       not r['ok'] and not r['sent'] and any('REFUSED' in l and 'TF2 weapons' in l for l in r['lines']),
+       repr(r['lines']))
+    r = attempt(mod='tf2', managed_new={'SourceSharp.Client.Ui.dll': 'ui-new'},
+                ui_line='that needs the full client reload (cs_cl_reload)')
+    ck('a UI deploy the game calls a full client reload fails loudly',
+       not r['ok'] and not r['sent'] and any('UI DEPLOY FAILED' in l for l in r['lines']), repr(r['lines']))
+    r = attempt(mod='tf2', managed_new={'SourceSharp.Client.Ui.dll': 'ui-new'})
+    ck('a UI deploy the game never reports fails loudly',
+       not r['ok'] and any('UI DEPLOY FAILED' in l and 'no "[SourceSharp/Ui] deploy changed"' in l
+                           for l in r['lines']), repr(r['lines']))
+
+    r = attempt(write_lines=False)
+    ck('no reload line in time fails loudly', not r['ok'] and r['sent'] == ['cs_sv_reload']
+       and any('RELOAD FAILED' in l and 'no "server: managed reload complete"' in l for l in r['lines']),
+       repr(r['lines']))
+    r = attempt(restored_short=2)
+    ck('fewer entities restored than saved fails loudly', not r['ok']
+       and any('RELOAD FAILED' in l and '2 of 10 saved entities did NOT come back' in l for l in r['lines']),
+       repr(r['lines']))
+    r = attempt(dry_run=True, mod='tf2_descent', force=True)
+    ck('--dry-run says what it would do and touches nothing',
+       r['ok'] and not r['sent'] and r['after']['SourceSharp.Server.dll'][1] == 'server-old'
+       and not any('.hot-reload-' in n for n in r['saves'])
+       and any('would reload' in l and 'SourceSharp.Server.dll' in l for l in r['lines']), repr(r['lines']))
+
+    # The UI's own assemblies are UiLoader's: a list here that drifted from it would call a full change UI-only.
+    loader = _read(os.path.join(ROOT, 'src/client/managed/Ui/UiLoader.cs'), 'r') or ''
+    m = re.search(r'public static readonly IReadOnlyList<string> Assemblies =\s*\[([^\]]*)\];', loader)
+    listed = tuple(x.strip().strip('"') for x in m.group(1).split(',')) if m else None
+    ck('CORE_UI_ASSEMBLIES is UiLoader.Assemblies', listed == CORE_UI_ASSEMBLIES, repr(listed))
+    yaml = os.path.join(ROOT, 'game/mods.yaml')
+    ck('mods.yaml\'s client_ui is read per mod',
+       mod_client_ui(yaml, 'tf2_descent') == ['TF2.Client.Ui', 'TF2.Descent.Client.Ui']
+       and mod_client_ui(yaml, 'nosuchmod') == [], repr(mod_client_ui(yaml, 'tf2_descent')))
+    real = {m: mod_settings(yaml, m) for m in ('test', 'tf2', 'tf2_descent')}
+    ck('the real mods.yaml\'s reload_safe and assemblies are read (defaults under the mod)',
+       real['test']['reload_safe'] and real['tf2']['reload_safe'] and real['tf2_descent']['reload_safe']
+       and 'TF2.Descent.Server' in real['tf2_descent']['server'] and 'SourceSharp.Client' in real['tf2']['client'],
+       repr(real))
+
+    # make hot's project set: the mod's assemblies, the UI's and the dev API's, each to its csproj.
+    projects, missing = hot_projects(ROOT, ['tf2_descent'])
+    rel = sorted(os.path.relpath(x, ROOT) for x in projects)
+    ck('make hot builds the running mod\'s projects and no other mod\'s',
+       'src/tf2_descent/server/TF2.Descent.Server.csproj' in rel and 'src/tf2_descent/ui/TF2.Descent.Client.Ui.csproj' in rel
+       and 'src/client/ui/host/SourceSharp.Client.Ui.Host.csproj' in rel
+       and any(r.endswith('/Debug.Api.Server.csproj') for r in rel)
+       and not any('/ai/' in r for r in rel) and not missing, repr((rel, missing)))
+
+    # The watch: one cycle per settled change, native reported and never built.
+    calls, said = [], []
+    states = iter([{'src/a.cs': 1}, {'src/a.cs': 2}, {'src/a.cs': 2},
+                   {'src/a.cs': 2, 'src/server/native/x.cpp': 1}, {'src/a.cs': 2, 'src/server/native/x.cpp': 1}])
+    real_games_for = globals()['games_for']
+    globals()['games_for'] = lambda root, pid: ['game']
+    try:
+        watch('/r', 'debug', None, False, 1.0, interval=0, settle=0, out=said.append, cycles=2,
+              scan=lambda root: next(states), cycle=lambda games: (calls.append(games) or (True, ['built in 1.0 s'])))
+    finally:
+        globals()['games_for'] = real_games_for
+    ck('the watch runs one cycle for a C# change and only reports a native one',
+       len(calls) == 1 and any('src/a.cs' in l and 'built in 1.0 s' in l for l in said)
+       and any('restart needed: native change (src/server/native/x.cpp)' in l and 'not built' in l for l in said),
+       repr(said))
+    ck('classify: vendor/ and CMakeLists are native, .cs and .csproj managed',
+       classify(['src/x/A.cs', 'src/x/B.csproj', 'vendor/public/a.h', 'src/y/CMakeLists.txt', 'src/z/q.cpp'])
+       == (['src/x/A.cs', 'src/x/B.csproj'], ['vendor/public/a.h', 'src/y/CMakeLists.txt', 'src/z/q.cpp']))
+
+    # The fingerprint: every host source, committed or not; nothing else.
+    tmp = tempfile.mkdtemp(prefix='hot-reload-st-')
+    try:
+        root, _snap, _ = _fixture(tmp)
+        f0 = host_fingerprint(root)
+        _write(os.path.join(root, 'src/server/managed/T.cs'), 'game logic\n')
+        f1 = host_fingerprint(root)
+        _write(os.path.join(root, 'src/abi/New.cs'), 'untracked abi\n')
+        f2 = host_fingerprint(root)
+        _write(os.path.join(root, 'src/abi/Abi.cs'), 'edited abi\n')
+        f3 = host_fingerprint(root)
+        ck('the host fingerprint ignores game code and moves with an untracked or edited host file',
+           f0 and f0 == f1 and f2 != f1 and f3 != f2, repr((f0, f1, f2, f3)))
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+    # Discovery over a fake /proc: the engine and its launcher of a snapshot here; a game of another tree.
+    tmp = tempfile.mkdtemp(prefix='hot-reload-st-')
+    try:
+        root, snap, _ = _fixture(tmp, mod='tf2_descent')
+        other = os.path.join(tmp, 'other/tools/.run/1-2/mod')
+        os.makedirs(os.path.join(other, 'bin'))
+        inst = os.path.join(tmp, 'ssi/77/mod')
+        os.makedirs(inst)
+        os.symlink(os.path.join(snap, 'bin'), os.path.join(inst, 'bin'))
+        proc = os.path.join(tmp, 'proc')
+
+        def fake(pid, ppid, argv, env='', comm=None):
+            d = os.path.join(proc, str(pid))
+            os.makedirs(d)
+            _write(os.path.join(d, 'cmdline'), '\0'.join(argv) + '\0')
+            _write(os.path.join(d, 'environ'), env)
+            _write(os.path.join(d, 'comm'), (comm or os.path.basename(argv[0])) + '\n')
+            _write(os.path.join(d, 'stat'), '%d (%s) S %d 0 0\n' % (pid, comm or 'x', ppid))
+
+        fake(10, 1, ['./source#', '-mod', 'tf2_descent', '-game', snap, '-instance'])
+        fake(11, 10, ['/steam/hl2_linux64', '-game', inst, '+map', 'x'], env='DEBUG_API_DIR=/tmp/mine\0')
+        fake(9, 1, ['python3', 'tools/displays.py', 'wrap', '--', './source#', '-mod', 'tf2_descent', '-game', snap])
+        fake(12, 1, ['/steam/hl2_linux64', '-game', other])
+        fake(13, 1, ['/steam/hl2_linux64', '-game', os.path.join(tmp, 'tree/bin/debug/mods/tf2_descent')])
+        found = discover(root, proc)
+        ck('discovery finds the engine of a snapshot here, through an -instance dir, with its launcher and socket '
+           '(not a wrapper around the launcher)',
+           [(g.pid, g.launcher_pid, g.snapshot, g.socket) for g in found]
+           == [(11, 10, os.path.realpath(snap), '/tmp/mine/11.sock')],
+           repr([(g.pid, g.launcher_pid, g.snapshot, g.socket) for g in found]))
+        ck('the tree mod dir is found through the snapshot\'s gameinfo.txt link',
+           tree_mod_dir(snap) == os.path.join(root, 'bin/debug/mods/tf2_descent'), tree_mod_dir(snap))
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+    print('  ==> %d checks, %d failed' % (checks, failed))
+    return 1 if failed else 0
+
+
+if __name__ == '__main__':
+    sys.exit(main(sys.argv[1:]))

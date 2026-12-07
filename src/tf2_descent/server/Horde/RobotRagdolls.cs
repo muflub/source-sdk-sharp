@@ -3,6 +3,7 @@ using SourceSharp.Ai;
 using SourceSharp.Server;
 
 using TF2.Descent.Server.Horde.Motion;
+using TF2.Descent.Shared;
 
 namespace TF2.Descent.Server.Horde;
 
@@ -28,12 +29,17 @@ namespace TF2.Descent.Server.Horde;
 /// </para>
 ///
 /// <para>
-/// AT THE MODEL'S OWN SIZE: a giant's body is not scaled, as stock's
-/// <c>tf_ragdoll</c> carries no model scale (CreateRagdollEntity copies none,
-/// and the client's jointed body is built from the unscaled collision model).
+/// AT THE ROBOT'S OWN SIZE, DRAWN: a runt's body is small and a giant's big
+/// (the user's ruling, 2026-12-06, plan_descent_logic's Decisions: a mini
+/// Soldier left a full-size corpse). Stock scales no ragdoll (its
+/// <c>tf_ragdoll</c> carries no model scale, and the client's jointed body is
+/// built from the unscaled collision model); this one carries the body's
+/// scale as a render scale (<see cref="CorpseShot.Scale"/>), so the physics
+/// stays full size and only the drawn bones shrink or grow about the floor.
 /// The Tank and the sentry buster leave none (<see cref="RobotLooks.LeavesRagdoll"/>).
 /// </para>
 /// </summary>
+[HotReload(HotReload.Transient, "counters for the dev readout, which start again")]
 [SideService(Side.Server)]
 public sealed class RobotRagdolls(IHordeRules rules, IHordeCurrent horde, RobotMotion motion, Corpses corpses) : IRobotHitSink, IOrderedHook
 {
@@ -94,6 +100,7 @@ public sealed class RobotRagdolls(IHordeRules rules, IHordeCurrent horde, RobotM
             Skin = body.Skin,
             Sequence = body.State.Sequence > 0 ? body.State.Sequence : (short)0,
             Lifetime = Lifetime,
+            Scale = body.Scale > 0f ? body.Scale : 1f,
         };
 
     /// <summary>

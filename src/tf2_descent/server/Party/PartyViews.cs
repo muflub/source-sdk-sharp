@@ -12,9 +12,10 @@ namespace TF2.Descent.Server.Party;
 /// at each spawn, so a client that joined, or a level that changed, holds it again. A hero is
 /// told only his own party and his own invitation.
 /// </summary>
+[HotReload(HotReload.Rebuilt, "the party's views sent again on a resync")]
 [SideService(Side.Server)]
 public sealed class PartySync(IParties parties, IPartyPlayers players, IUserMessageSender sender)
-    : IPartyHook, IPlayerSpawnHook, IHeroJoinHook, IOrderedHook
+    : IPartyHook, IPlayerSpawnHook, IHeroJoinHook, IOrderedHook, TF2.Descent.Server.Reload.IClientResync
 {
     /// <summary>In TF2 Descent's party block, after the parties' own frame.</summary>
     public const int Order = Parties.Order + 1;
@@ -42,6 +43,9 @@ public sealed class PartySync(IParties parties, IPartyPlayers players, IUserMess
     /// on this server from now, where the others were told he was not.
     /// </summary>
     public void OnSpawned(EntityHandle player, float now) => Arrived((int)(player.EntryIndex & 0xFFFF));
+
+    /// <summary>A hot reload (plan_descent_logic L35): the party's views to him again, as at a spawn.</summary>
+    public void Resync(int playerIndex) => Arrived(playerIndex);
 
     /// <summary>
     /// Hosted, a hero is no hero here until the host's join answers, which may come after his spawn: his join sends

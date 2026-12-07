@@ -121,7 +121,7 @@ public class FlameThrowerFxTests
         _standalones.Player.State.Velocity = new Vector(10f, 0f, 0f);
         _fx = new TFFlameThrowerFx(_engine, _engine, _data, _standalones,
             new TF2.Client.Player.TFClientPlayerResources(), _sounds, _engine, _bearer,
-            new TFWeaponScripts(new RecordingLog(), _engine));
+            new TFWeaponScripts(new RecordingLog(), _engine), new RecordingEntitySounds(_engine));
     }
 
     private ClientSsWeapon Weapon(TFFlamethrowerBehaviour.FlameState state, int reserve = 200, bool crit = false)
@@ -207,7 +207,7 @@ public class FlameThrowerFxTests
         // particle stopped, the pilot back (:2493's StopFlame, then :2502).
         Think(TFFlamethrowerBehaviour.FlameState.Idle);
 
-        Assert.Contains(_engine.Calls, c => c.Member == "Sound.EntityEmitSound");
+        Assert.Contains(_engine.Calls, c => c.Member == "EntitySounds.EmitFrom");
         Assert.Equal(WeaponScriptSound.Special3, TFFlameThrowerFx.CategoryOf(TFFlameThrowerFx.Arm.Stop));
         Assert.Equal(1, _engine.Calls.Count(c => c.Member == "Effects.ParticleSystemStop"));
         Assert.Equal(1, _engine.Calls.Count(c => c.Member == "Sound.SoundPatchCreate") - patches);
@@ -219,14 +219,14 @@ public class FlameThrowerFxTests
         Think(TFFlamethrowerBehaviour.FlameState.Firing);
         int starts = _engine.Calls.Count(c => c.Member == "Effects.ParticleSystemStart");
         int stops = _engine.Calls.Count(c => c.Member == "Effects.ParticleSystemStop");
-        int poofs = _engine.Calls.Count(c => c.Member == "Sound.EntityEmitSound");
+        int poofs = _engine.Calls.Count(c => c.Member == "EntitySounds.EmitFrom");
         int patches = _engine.Calls.Count(c => c.Member == "Sound.SoundPatchCreate");
 
         // OnDataChanged's else (tf_weapon_flamethrower.cpp:2212-2218): a dead
         // carrier — everything stops, poof included (stock's StopFlame():2447).
         Think(TFFlamethrowerBehaviour.FlameState.Firing, alive: false);
 
-        Assert.Equal(1, _engine.Calls.Count(c => c.Member == "Sound.EntityEmitSound") - poofs);
+        Assert.Equal(1, _engine.Calls.Count(c => c.Member == "EntitySounds.EmitFrom") - poofs);
         Assert.Equal(1, _engine.Calls.Count(c => c.Member == "Effects.ParticleSystemStop") - stops);
         Assert.Equal(0, _engine.Calls.Count(c => c.Member == "Sound.SoundPatchCreate") - patches);
         Assert.Equal(starts, _engine.Calls.Count(c => c.Member == "Effects.ParticleSystemStart"));
@@ -271,7 +271,7 @@ public class FlameThrowerFxTests
         Think(TFFlamethrowerBehaviour.FlameState.Secondary);
 
         Assert.Equal(1, _engine.Calls.Count(c => c.Member == "Effects.ParticleSystemStart"));
-        Assert.Contains(_engine.Calls, c => c.Member == "Sound.EntityEmitSound");
+        Assert.Contains(_engine.Calls, c => c.Member == "EntitySounds.EmitFrom");
         Assert.Equal(WeaponScriptSound.Double, TFFlameThrowerFx.CategoryOf(TFFlameThrowerFx.Arm.Blast));
     }
 

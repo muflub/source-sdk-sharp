@@ -9,6 +9,7 @@ using TF2.Descent.Server.Hero;
 using TF2.Descent.Server.Level;
 using TF2.Server.Entities.Items;
 using TF2.Shared;
+using TF2.Descent.Shared;
 
 namespace TF2.Descent.Server.Loot;
 
@@ -82,6 +83,7 @@ public readonly record struct AmmoDrop(uint Kill, string Pack, Vector At, Entity
 /// died when there is no floor in reach). Not loot: no ledger, no seat, nothing kept, and the
 /// kill's loot, Australium and XP are untouched.
 /// </summary>
+[HotReload(HotReload.Transient, "counters for the dev readout, which start again")]
 [SideService(Side.Server)]
 public sealed class AmmoDrops(TF2DescentRules rules, ILevelData level, ILootGround ground, IAmmoPackWorld world, ILog log)
     : IRobotKillHook, IOrderedHook

@@ -181,6 +181,71 @@ public sealed class RobotAttacksTests
         Assert.Equal(HeroTakes(hero, Damage(rig, id, "flamethrower"), "flamethrower"), hero.Hit(hero.Player, HeroStatsRig.Robot, hurt.Damage, hurt.Bits), 3);
     }
 
+    /// <summary>
+    /// A Pyro robot's flame roars (the user's 2026-12-06 report: "pyro makes no noise for
+    /// flamethrower"): the flamethrower's loop starts with the first flame of a run, once.
+    /// </summary>
+    [Fact]
+    public void A_flame_run_starts_the_flamethrower_loop_once()
+    {
+        var rig = new AttackRig();
+        var (_, body) = rig.Robot("pyro");
+
+        rig.Fire(body);
+        rig.Tick((int)RobotAttackRules.Ticks(AttackOf("flamethrower").IntervalSeconds, Tps, least: 1));
+        rig.Fire(body);
+
+        var roar = Assert.Single(rig.World.Sounds, s => s.Sound == RobotAttackLooks.FlameLoop);
+        Assert.Equal(body.Handle, roar.Entity);
+        Assert.Empty(rig.World.Stopped);
+    }
+
+    [Fact]
+    public void The_loop_stops_with_the_wind_down_when_the_flames_stop()
+    {
+        var rig = new AttackRig();
+        var (_, body) = rig.Robot("pyro");
+
+        rig.Fire(body);
+        rig.Tick((int)RobotAttackRules.Ticks(Math.Max(0.1, AttackOf("flamethrower").IntervalSeconds) * 3, Tps, least: 1) + 1);
+
+        Assert.Equal((body.Handle, RobotAttackLooks.FlameLoop), Assert.Single(rig.World.Stopped));
+        Assert.Contains(rig.World.Sounds, s => s == (body.Handle, RobotAttackLooks.FlameWindDown));
+    }
+
+    /// <summary>
+    /// A Pyro robot's flame is seen as well as heard (it showed no flames, only sound): the gun's flame
+    /// flag is set for the run, for the client's particle, and cleared when the run ends.
+    /// </summary>
+    [Fact]
+    public void A_flame_run_lights_the_guns_flame_and_its_end_puts_it_out()
+    {
+        var rig = new AttackRig();
+        var (_, body) = rig.Robot("pyro");
+        Assert.NotNull(body.Weapon);
+        Assert.False(body.Weapon!.State.Flame);
+
+        rig.Fire(body);
+        Assert.True(body.Weapon.State.Flame);
+
+        rig.Tick((int)RobotAttackRules.Ticks(Math.Max(0.1, AttackOf("flamethrower").IntervalSeconds) * 3, Tps, least: 1) + 1);
+        Assert.False(body.Weapon.State.Flame);
+    }
+
+    [Fact]
+    public void A_pyro_killed_while_flaming_stops_its_loop_without_the_wind_down()
+    {
+        var rig = new AttackRig();
+        var (_, body) = rig.Robot("pyro");
+
+        rig.Fire(body);
+        body.Died();
+        rig.Tick(1);
+
+        Assert.Equal((body.Handle, RobotAttackLooks.FlameLoop), Assert.Single(rig.World.Stopped));
+        Assert.DoesNotContain(rig.World.Sounds, s => s.Sound == RobotAttackLooks.FlameWindDown);
+    }
+
     [Fact]
     public void A_flame_does_not_reach_a_hero_beside_its_cone_or_past_its_reach()
     {

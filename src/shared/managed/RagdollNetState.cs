@@ -281,4 +281,19 @@ public partial class RagdollNetState
     /// </para>
     /// </summary>
     public partial short Sequence { get; set; }
+
+    /// <summary>
+    /// The scale the body is drawn at, or 0 for its model's own size.
+    ///
+    /// <para>
+    /// A RENDER SCALE, NOT A PHYSICS ONE: the jointed body is built from the
+    /// model's collision data at full size, as stock builds every ragdoll
+    /// (its simulated bones skip the model scale, c_baseanimating.cpp:1526),
+    /// and the client draws its bones scaled about a floor pivot
+    /// (<c>ClientRagdolls.WriteBones</c>). TF2Descent's runt and giant robots
+    /// leave bodies of their own size this way (the user's ruling,
+    /// 2026-12-06, plan_descent_logic's Decisions).
+    /// </para>
+    /// </summary>
+    public partial float ModelScale { get; set; }
 }

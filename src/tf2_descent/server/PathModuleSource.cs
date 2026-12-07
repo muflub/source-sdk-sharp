@@ -2,6 +2,7 @@ using System.Reflection;
 using SourceSharp.Abi;
 using SourceSharp.Host.Contracts;
 using SourceSharp.Host.Sdk;
+using TF2.Descent.Shared;
 
 namespace TF2.Descent.Server;
 
@@ -19,6 +20,7 @@ namespace TF2.Descent.Server;
 /// Host.Contracts or the SDK's own.
 /// </para>
 /// </summary>
+[HotReload(HotReload.Transient, "the module's path, found again")]
 [SideService(Side.Server)]
 public sealed class PathModuleSource(IModInfo mod) : IRulesModuleSource
 {

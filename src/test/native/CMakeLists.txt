@@ -986,6 +986,13 @@ ss_cpptest(shell_leaf_link_test
 ss_cpptest_mathlib(world_aligned_bounds_test
     SOURCES sourcesharp/test/world_aligned_bounds_test.cpp)
 
+# The item view's two 3x4 operations (item_view_math.h) against mathlib's own:
+# client.so links no mathlib, so the bones of a model at rest are put there by
+# a hand-written inverse and product, held here to MatrixInvert and
+# ConcatTransforms.
+ss_cpptest_mathlib(item_view_math_test
+    SOURCES sourcesharp/test/item_view_math_test.cpp)
+
 # Where a templated entity ends up (template_transform_cases.txt). The other test
 # here that links mathlib, and it has to: point_template's placement arithmetic
 # moved to C#, and the golden table the managed test reads is only worth

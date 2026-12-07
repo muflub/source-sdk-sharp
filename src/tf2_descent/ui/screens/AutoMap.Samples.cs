@@ -34,6 +34,11 @@ public static class AutoMapSamples
     [UiSample("partial")]
     private static UiScreen Partial(UiSampleServices s) => Build(s, FakeBigMap.Partial());
 
+    /// <summary>The town (the user, 2026-12-06): its buildings named for their
+    /// stalls, each stall's icon at its door, the way down at the mine.</summary>
+    [UiSample("town")]
+    private static UiScreen TownMap(UiSampleServices s) => Build(s, FakeBigMap.Town());
+
     /// <summary>Room labels off (the caller's data starts the screen without them).</summary>
     [UiSample("labelless")]
     private static UiScreen Labelless(UiSampleServices s) => Build(s, FakeBigMap.Revealed(), labels: false);
@@ -119,6 +124,44 @@ public sealed class FakeBigMap : IDescentAutomap, IAutomapRoomLabels
             new(DescentMapMarker.ShrineUnused, 2, 848, 528, 2),
             new(DescentMapMarker.ContainerLocked, 1, 592, 576, 2),
         ],
+    };
+
+    /// <summary>The town's map (the town arm: the server sends the town's plan
+    /// as rooms), as the source lays tf2_descent_town out on the grid: the
+    /// valley and the street unnamed, the six buildings named by their stalls'
+    /// own tokens, the mine; each stall's mark at its door, the way down at the
+    /// shaft, the portal pads in the square, the hero by the square facing east.</summary>
+    public static FakeBigMap Town() => new()
+    {
+        Rooms =
+        [
+            (128, 256, 768, 512, 1, ""),
+            (128, 464, 653, 96, 1, ""),
+            (256, 344, 112, 96, 1, "#Descent_Vendor_Hale"),
+            (418.5f, 344, 112, 96, 1, "#Descent_Vendor_Spy"),
+            (581, 344, 112, 96, 1, "#Descent_Vendor_Medic"),
+            (256, 584, 112, 96, 1, "#Descent_Vendor_Scout"),
+            (418.5f, 584, 112, 96, 1, "#Descent_Stash_Title"),
+            (581, 584, 112, 96, 1, "#Descent_Vendor_Engineer"),
+            (781, 448, 115, 128, 1, "#Descent_Map_Mine"),
+        ],
+        Markers =
+        [
+            new(DescentMapMarker.Portal, 0, 228, 512, 1),
+            new(DescentMapMarker.Shop, 2, 312, 452, 1),
+            new(DescentMapMarker.Identify, 3, 474.5f, 452, 1),
+            new(DescentMapMarker.Healer, 4, 637, 452, 1),
+            new(DescentMapMarker.Gambler, 5, 312, 572, 1),
+            new(DescentMapMarker.Stash, 6, 474.5f, 572, 1),
+            new(DescentMapMarker.Armourer, 7, 593, 572, 1),
+            new(DescentMapMarker.Repair, 7, 637, 572, 1),
+            new(DescentMapMarker.Bench, 7, 681, 572, 1),
+            new(DescentMapMarker.Stairs, 8, 837, 512, 1),
+        ],
+        StoreyCount = 1,
+        HeroStorey = 1,
+        HeroX = 187,
+        HeroY = 512,
     };
 
     /// <summary>Rooms on the generator's grid: x, y, w, h, storey, name.</summary>

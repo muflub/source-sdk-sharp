@@ -7,6 +7,7 @@ using TF2.Descent.Rules;
 using TF2.Descent.Rules.Death;
 using TF2.Descent.Server.Items;
 using TF2.Descent.Server.Mode;
+using TF2.Descent.Shared;
 
 namespace TF2.Descent.Server.Hero;
 
@@ -37,6 +38,7 @@ namespace TF2.Descent.Server.Hero;
 /// dead (<see cref="IRespawnGate"/>).</item>
 /// </list>
 /// </summary>
+[HotReload(HotReload.Transient, "the last death's costs, a dev readout")]
 [SideService(Side.Server)]
 public sealed class HeroDeathCosts(IDescentModeState mode, Heroes heroes, HeroKeys keys, IItemLedger ledger, TF2DescentRules rules,
                                    HeroDowned downed, HeroCorpses corpses, Gear.HeroWear wear, ILog log)

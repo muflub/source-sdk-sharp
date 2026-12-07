@@ -105,6 +105,9 @@ internal struct UiNode
     public bool PopsDesign;
     public bool Movable;                // a window's frame: the player places it, partly off screen if they like             // closing it ends a design-size context (a window's body)                 // a log: stays at the end while it is there
     public int AnchorTarget;            // -1, or the node whose rect an overlay is placed against
+    public bool FlipToFit;              // the overlay mirrors to the target's other side on an axis it would leave the screen on
+    public bool AtPointer;              // the overlay (a tooltip) hangs from the pointer, PointerX/Y, not its target
+    public float PointerX, PointerY;    // the pointer, px, as the overlay was described
     public UiAnchor TargetAnchor;
 
     // Paint.

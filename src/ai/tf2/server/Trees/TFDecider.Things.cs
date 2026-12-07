@@ -243,7 +243,7 @@ public sealed partial class TFDecider
     /// </summary>
     private bool WalksIntoASentry()
     {
-        if (Carrying || !AvoidsSentries || !_hasGoal || _move.Kind != MoveKind.Follow)
+        if (Carrying || !(_classPlay?.HoldsAtSentryEdges ?? true) || !_hasGoal || _move.Kind != MoveKind.Follow)
             return false;
         float reach = TFKnowledge.SentryRange + SentryMargin;
         var way = new AiVector(_goal.X - _self.Origin.X, _goal.Y - _self.Origin.Y, 0f);
@@ -491,7 +491,7 @@ public sealed partial class TFDecider
     /// </summary>
     private float SentryWeight(string branch)
     {
-        if (_sentryCount == 0 || !AvoidsSentries)
+        if (_sentryCount == 0 || !(_classPlay?.ShiesFromSentryObjectives ?? true))
             return 1f;
         Objective? goes = branch switch
         {

@@ -2,6 +2,7 @@ using SourceSharp.Abi;
 using SourceSharp.Client;
 
 using TF2.Descent.Client.Ui;
+using TF2.Descent.Shared;
 
 namespace TF2.Descent.Client;
 
@@ -19,6 +20,7 @@ namespace TF2.Descent.Client;
 public sealed class DescentBindsConVar : IntConVar { }
 
 /// <summary>At the first level a config plays, binds the keys Descent took from TF2 and records the version.</summary>
+[HotReload(HotReload.Transient, "a constant table or a cache filled again on first ask")]
 [SideService(Side.Client)]
 public sealed class DescentBindMoves(DescentBindsConVar binds, IDescentCommandLine console) : IClientLevelHook, IOrderedHook
 {

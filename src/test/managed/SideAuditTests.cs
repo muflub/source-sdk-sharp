@@ -234,6 +234,15 @@ public class SideAuditTests
         // Descent's P6 (2026-12-05): a view target's pixels read back for a
         // portal's cube faces; the server draws nothing to read.
         "ReadViewTarget",
+        // The Descent item tooltip's turning model (2026-12-06): one model drawn
+        // alone into a view target, its bounds, and what the draws cost.
+        "ItemViewQueue",
+        "ItemViewBounds",
+        "ItemViewStats",
+        // The Descent inventory's character view (2026-12-06): the hero, his
+        // weapon and cosmetics posed by managed bones, and what the draws cost.
+        "CharacterViewQueue",
+        "CharacterViewStats",
         // plan_entity.md step 6f. The managed client replay's three asks: the
         // engine's input ring, the movement bracket (which arms step 3e's four
         // trace slots for one command), and the published view.

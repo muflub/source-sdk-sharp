@@ -23,6 +23,8 @@ public sealed class RobotKillsTests
     private sealed class Rosters(ServerHordeRig rig) : IKillRoster
     {
         public RobotRoster? Roster { get; set; } = rig.Roster;
+
+        public uint FirstKill { get; set; }
     }
 
     private sealed class Told : IRobotKillHook
@@ -58,6 +60,39 @@ public sealed class RobotKillsTests
 
     /// <summary>A death no hit reports: the row's life burned away (a status effect far from any hero).</summary>
     private static void Burn(Kit k, int row) => Assert.True(k.Rig.Roster.Hurt(row, k.Rig.Roster.Life(row)));
+
+    [Fact]
+    public void A_robot_dead_before_a_hot_reload_is_not_told_again_and_the_next_kill_goes_on()
+    {
+        var k = Make();
+        Burn(k, 0);
+        Burn(k, 1);
+        Assert.Equal(2, k.Kills.Sweep());
+        var told = new Told();
+        var after = new RobotKills(k.Rosters, k.Rig.Registry, k.Rig.Engine, new OneHook(told), k.Rig.Log);
+        TF2.Descent.Tests.Reload.CarryRig.Carry(k.Kills, after);
+        k.Rosters.Roster = RosterAgain(k.Rig.Roster);   // the reloaded build's roster: another object, the same rows
+
+        Assert.Equal(0, after.Sweep());
+        var again = k.Rosters.Roster!;
+        Assert.True(again.Hurt(2, again.Life(2)));
+        Assert.Equal(1, after.Sweep());
+        Assert.Equal(2u, told.Kills.Single().Sequence);
+
+        // The negative control: with nothing carried, the dead are told again.
+        var fresh = new RobotKills(k.Rosters, k.Rig.Registry, k.Rig.Engine, new OneHook(new Told()), k.Rig.Log);
+        Assert.Equal(3, fresh.Sweep());
+    }
+
+    private static RobotRoster RosterAgain(RobotRoster roster)
+    {
+        using var bytes = new MemoryStream();
+        using (var w = new BinaryWriter(bytes, System.Text.Encoding.UTF8, leaveOpen: true))
+            roster.SaveImage(w);
+        var again = RobotRoster.Create(HordeFixtures.TheRules, roster.TicksPerSecond);
+        again.LoadImage(new BinaryReader(new MemoryStream(bytes.ToArray())), roster.Level!);
+        return again;
+    }
 
     [Fact]
     public void A_killing_hit_is_told_once_with_its_killer_and_where_it_died()
@@ -175,6 +210,23 @@ public sealed class RobotKillsTests
         k.Kills.Sweep();
 
         Assert.Equal([0u, 1u, 0u], k.Told.Kills.Select(x => x.Sequence));
+    }
+
+    [Fact]
+    public void A_level_entered_again_goes_on_from_its_last_visits_kill_numbers()
+    {
+        var k = Make();
+        Burn(k, 0);
+        k.Kills.Sweep();
+
+        var again = new ServerHordeRig();
+        k.Rosters.FirstKill = 7;
+        k.Rosters.Roster = again.Roster;
+        Assert.True(again.Roster.Hurt(0, again.Roster.Life(0)));
+        Assert.True(again.Roster.Hurt(1, again.Roster.Life(1)));
+        k.Kills.Sweep();
+
+        Assert.Equal([0u, 7u, 8u], k.Told.Kills.Select(x => x.Sequence));
     }
 
     [Fact]

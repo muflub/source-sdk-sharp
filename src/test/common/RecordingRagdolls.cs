@@ -67,6 +67,12 @@ public sealed class RecordingRagdolls(client::SourceSharp.Abi.RecordingEngine en
 
     public int WriteBones(EntityHandle owner, Span<BoneMatrix3x4> bones, Span<int> owned) => -1;
 
+    public bool SetRenderScale(EntityHandle owner, float scale)
+    {
+        engine.RecordCall("EntityRender.RagdollRenderScale", owner, scale);
+        return true;
+    }
+
     public bool Destroy(EntityHandle owner) => false;
 
     public int DestroyAll() => 0;

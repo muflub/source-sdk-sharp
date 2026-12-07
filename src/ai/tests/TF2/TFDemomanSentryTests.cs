@@ -105,6 +105,354 @@ public sealed class TFDemomanSentryTests
         Assert.Contains(g.EdgesFrom(stand).ToArray(), e => Fire(e.To));
     }
 
+    /// <summary>
+    /// The stand is found however many cells lie before the fire (stock's search has no reach): on a field of 16 u cells (256 x 48)
+    /// the search from x 200 passes about 8,000 cells before the wall at 2,700, past the old cap of 6,000.
+    /// </summary>
+    [Fact]
+    public void TheCornerStandIsFoundAcrossFineCells()
+    {
+        const float size = 16f;
+        const int length = 256, width = 48;
+        var b = new NavGraphBuilder();
+        var ids = new CellId[length, width];
+        for (int x = 0; x < length; x++)
+        {
+            for (int y = 0; y < width; y++)
+                ids[x, y] = b.AddCell(new NavCell(x * size, y * size, (x + 1) * size, (y + 1) * size, 0f, ClearanceClasses.Stand | ClearanceClasses.Crouch, NavCellFlags.None, 1f));
+        }
+
+        for (int x = 0; x < length; x++)
+        {
+            for (int y = 0; y < width; y++)
+            {
+                if (x + 1 < length)
+                    b.AddBoth(ids[x, y], ids[x + 1, y], NavEdgeType.Walk);
+                if (y + 1 < width)
+                    b.AddBoth(ids[x, y], ids[x, y + 1], NavEdgeType.Walk);
+            }
+        }
+
+        NavGraph g = b.Build();
+        var sight = new WallSight(g, 2700f);
+        AiVector sentryAt = new(3500f, 384f, 0f);
+        int stand = TFDemomanSentryKill.CornerStand(g, sight, g.FindCell(new AiVector(200f, 384f, 0f)).Index, g.FindCell(sentryAt).Index, sentryAt, TFKnowledge.SentryRange);
+        Assert.True(stand >= 0 && g.Cell(stand).Centre.X < 2700f && g.Cell(stand).Centre.X > 2650f, $"stand at {(stand >= 0 ? g.Cell(stand).Centre : default)}");
+    }
+
+    /// <summary>A sight table whose near answers stop at 1,024 u and whose long-line pass sees every pair: the sentry's 1,100 u range spans both.</summary>
+    private sealed class ShortNearSight(NavGraph graph) : ICellSight, SourceSharp.Ai.Server.Nav.ILongSight
+    {
+        public float Range => 1024f;
+
+        public float LongRange => 3000f;
+
+        public bool Visible(int a, int b) => graph.Cell(a).Centre.DistanceTo(graph.Cell(b).Centre) <= Range;
+
+        public bool VisibleFar(int a, int b) => true;
+
+        public float Exposure(int cell) => 0.5f;
+    }
+
+    /// <summary>
+    /// A cell 1,088 u from the sentry, past the near table's 1,024 u and inside the 1,100 u range, is in its fire by the long-line pass;
+    /// one 1,152 u off is not.
+    /// </summary>
+    [Fact]
+    public void TheFireReachesTheRangePastTheNearTable()
+    {
+        NavGraph g = TFField.Floor();
+        var sight = new ShortNearSight(g);
+        AiVector sentryAt = new(2080f, 288f, 0f);
+        int gun = g.FindCell(sentryAt).Index;
+        int inside = g.FindCell(new AiVector(1000f, 288f, 0f)).Index, outside = g.FindCell(new AiVector(940f, 288f, 0f)).Index;
+        Assert.Equal((true, false), (TFDemomanSentryKill.InFire(g, sight, gun, sentryAt, TFKnowledge.SentryRange, inside),
+                                     TFDemomanSentryKill.InFire(g, sight, gun, sentryAt, TFKnowledge.SentryRange, outside)));
+    }
+
+    /// <summary>A strip of 64 u cells along x whose one way past x 640 is a double jump (cell 9 to 10): the rest walks.</summary>
+    private static NavGraph JumpStrip()
+    {
+        var b = new NavGraphBuilder();
+        var ids = new CellId[40];
+        for (int x = 0; x < 40; x++)
+            ids[x] = b.AddCell(new NavCell(x * 64f, 0f, (x + 1) * 64f, 64f, 0f, ClearanceClasses.Stand | ClearanceClasses.Crouch, NavCellFlags.None, 1f));
+        for (int x = 0; x + 1 < 40; x++)
+            b.AddBoth(ids[x], ids[x + 1], x == 9 ? NavEdgeType.DoubleJump : NavEdgeType.Walk);
+        return b.Build();
+    }
+
+    /// <summary>
+    /// A stand past a double jump is not taken by a bot that walks (the band spot's walking edges); with every edge it is (the control).
+    /// </summary>
+    [Fact]
+    public void WalkingOnlyTheStandPastADoubleJumpIsNotTaken()
+    {
+        NavGraph g = JumpStrip();
+        var sight = new WallSight(g, 1500f);
+        AiVector sentryAt = new(2400f, 32f, 0f);
+        int from = g.FindCell(new AiVector(32f, 32f, 0f)).Index, gun = g.FindCell(sentryAt).Index;
+        int any = TFDemomanSentryKill.CornerStand(g, sight, from, gun, sentryAt, TFKnowledge.SentryRange, out _);
+        int walking = TFDemomanSentryKill.CornerStand(g, sight, from, gun, sentryAt, TFKnowledge.SentryRange, out _, walkOnly: true);
+        Assert.Equal((true, -1), (any >= 0, walking));
+    }
+
+    /// <summary>The same with the double jump inside the gun's range (x 640, the gun at x 1,400 behind a wall at 1,000): walking, no stand.</summary>
+    [Fact]
+    public void WalkingOnlyADoubleJumpInTheRangeIsNotCrossed()
+    {
+        NavGraph g = JumpStrip();
+        var sight = new WallSight(g, 1000f);
+        AiVector sentryAt = new(1400f, 32f, 0f);
+        int from = g.FindCell(new AiVector(32f, 32f, 0f)).Index, gun = g.FindCell(sentryAt).Index;
+        Assert.True(sentryAt.X - 640f < TFKnowledge.SentryRange, "the stimulus: the jump is inside the range");
+        int any = TFDemomanSentryKill.CornerStand(g, sight, from, gun, sentryAt, TFKnowledge.SentryRange, out _);
+        int walking = TFDemomanSentryKill.CornerStand(g, sight, from, gun, sentryAt, TFKnowledge.SentryRange, out _, walkOnly: true);
+        Assert.Equal((true, -1), (any >= 0, walking));
+    }
+
+    /// <summary>A refused cell is no stand: refusing the first, another is taken, and the way to it is filled from his own cell.</summary>
+    [Fact]
+    public void ARefusedStandIsPassedAndTheWayIsFilled()
+    {
+        NavGraph g = TFField.Floor();
+        var sight = new WallSight(g, 1500f);
+        AiVector sentryAt = new(2000f, 256f, 0f);
+        int from = g.FindCell(new AiVector(200f, 256f, 0f)).Index, gun = g.FindCell(sentryAt).Index;
+        int first = TFDemomanSentryKill.CornerStand(g, sight, from, gun, sentryAt, TFKnowledge.SentryRange, out _);
+        var route = new List<int>();
+        int next = TFDemomanSentryKill.CornerStand(g, sight, from, gun, sentryAt, TFKnowledge.SentryRange, out _, c => c == first, route: route);
+        Assert.True(first >= 0 && next >= 0 && next != first, $"first {first}, next {next}");
+        Assert.Equal((from, next), (route[0], route[^1]));
+    }
+
+    /// <summary>
+    /// A strip of 40 cells <paramref name="size"/> wide along x, cells 20 on at <paramref name="lowerZ"/>, joined by <paramref name="kind"/>
+    /// one way from cell 19 to 20 (both ways for a walk), by walks elsewhere.
+    /// </summary>
+    private static NavGraph StepStrip(NavEdgeType kind, float lowerZ, float size = 64f)
+    {
+        var b = new NavGraphBuilder();
+        var ids = new CellId[40];
+        for (int x = 0; x < 40; x++)
+            ids[x] = b.AddCell(new NavCell(x * size, 0f, (x + 1) * size, size, x >= 20 ? lowerZ : 0f, ClearanceClasses.Stand | ClearanceClasses.Crouch, NavCellFlags.None, 1f));
+        for (int x = 0; x + 1 < 40; x++)
+        {
+            if (x == 19 && kind != NavEdgeType.Walk)
+                b.AddEdge(ids[x], ids[x + 1], kind);
+            else
+                b.AddBoth(ids[x], ids[x + 1], NavEdgeType.Walk);
+        }
+
+        return b.Build();
+    }
+
+    /// <summary>A step into the fire that is a drop is no peek (no way back up): with the fire's edge at a drop, no stand; at a walk, one.</summary>
+    [Fact]
+    public void ADropIntoTheFireIsNoPeek()
+    {
+        AiVector sentryAt = new(1900f, 32f, 0f);
+        int Stand(NavEdgeType kind)
+        {
+            NavGraph g = StepStrip(kind, 0f);
+            return TFDemomanSentryKill.CornerStand(g, new WallSight(g, 1280f), g.FindCell(new AiVector(32f, 32f, 0f)).Index, g.FindCell(sentryAt).Index,
+                                                   sentryAt, TFKnowledge.SentryRange, out _);
+        }
+
+        Assert.Equal((true, -1), (Stand(NavEdgeType.Walk) >= 0, Stand(NavEdgeType.Drop)));
+    }
+
+    /// <summary>Where the aim past cell 19 of a 16 u strip falls, coming from cell 18: 328 is 16 u past its middle, 312 its middle.</summary>
+    private static float AimPast(NavGraph g) => TFDemomanSentryKill.OverAim(g, g.FindCell(new AiVector(312f, 8f, 1f)).Index, new AiVector(296f, 8f, 0f)).X;
+
+    /// <summary>On the level the aim is 16 u past the cell's middle.</summary>
+    [Fact]
+    public void TheAimPastACellTakesALevelFloor() => Assert.Equal(328f, AimPast(StepStrip(NavEdgeType.Walk, 0f, 16f)), 0.01f);
+
+    /// <summary>A floor a walk joins 12 u up (a ramp, a step) is the cell's floor too: the aim is 16 u past.</summary>
+    [Fact]
+    public void TheAimPastACellTakesARisingFloor() => Assert.Equal(328f, AimPast(StepStrip(NavEdgeType.Walk, 12f, 16f)), 0.01f);
+
+    /// <summary>A floor 200 u below, though a walk joins it: the aim is the cell's middle (the floor's rule alone).</summary>
+    [Fact]
+    public void TheAimPastACellStopsAtAFloorBelow() => Assert.Equal(312f, AimPast(StepStrip(NavEdgeType.Walk, -200f, 16f)), 0.01f);
+
+    /// <summary>A floor at the cell's height joined by a drop alone: the aim is the cell's middle (the edge's rule alone).</summary>
+    [Fact]
+    public void TheAimPastACellStopsAtADropEdge() => Assert.Equal(312f, AimPast(StepStrip(NavEdgeType.Drop, 0f, 16f)), 0.01f);
+
+    /// <summary>The fire is a set of cells the gun sees (and its own); nothing else in range.</summary>
+    private sealed class SetSight(Func<int, bool> seen) : ICellSight
+    {
+        public float Range => 3000f;
+
+        public bool Visible(int a, int b) => seen(a) && seen(b);
+
+        public float Exposure(int cell) => 0.5f;
+    }
+
+    /// <summary>
+    /// Escaping the fire, the first cell out is a stand only with a walk back to its peek: on the 64 u strip with the fire cells 15 to 19
+    /// and a drop from 19 to 20, from cell 19 the stand is cell 14 (walked back from), not 20 (dropped to).
+    /// </summary>
+    [Fact]
+    public void EscapingTheStandHasAWalkBackToItsPeek()
+    {
+        NavGraph g = StepStrip(NavEdgeType.Drop, 0f);
+        var sight = new SetSight(c => c is >= 15 and <= 19);
+        AiVector gunAt = g.Cell(17).Centre;
+        int stand = TFDemomanSentryKill.CornerStand(g, sight, 19, 17, gunAt, TFKnowledge.SentryRange, out int peek);
+        Assert.Equal((14, 15), (stand, peek));
+    }
+
+    /// <summary>Escaping from the gun's own cell when it sees nothing else: with no peek on the gun, no stand; without the rule, one (the control).</summary>
+    [Fact]
+    public void EscapingNoPeekIsOnTheGun()
+    {
+        NavGraph g = TFField.Floor();
+        var sight = new SetSight(_ => false);
+        AiVector gunAt = new(2016f, 288f, 0f);
+        int gun = g.FindCell(gunAt).Index;
+        int any = TFDemomanSentryKill.CornerStand(g, sight, gun, gun, gunAt, TFKnowledge.SentryRange, out _);
+        int ruled = TFDemomanSentryKill.CornerStand(g, sight, gun, gun, gunAt, TFKnowledge.SentryRange, out _, peekNotGun: true);
+        Assert.Equal((true, -1), (any >= 0, ruled));
+    }
+
+    /// <summary>A Demoman with no stand (the sentry off the graph) asks again on a return to the walk, as stock's OnResume does (:805-808).</summary>
+    [Fact]
+    public void WithNoStandAReturnAsksAgain()
+    {
+        NavGraph g = TFField.Floor();
+        var f = new TFField(weapons: Weapons, floor: g, sight: new WallSight(g, 1500f)) { Hud = StockKit() };
+        AiVector at = new(600f, 256f, 0f), sentry = new(2400f, 900f, 0f);
+        Verdicts(f, at, sentry, 2);
+        Assert.Equal(1L, Counter(f, "demoman.sentry_no_corners"));
+        for (int k = 0; k < 6; k++)
+            f.StepSeeing(Holding(at), null, [Sentry(sentry)], null, Drawn(Enemy, at + new AiVector(-300f, 0f, 0f), TFField.Blue));
+        Verdicts(f, at, sentry, 30);
+        Assert.Equal(2L, Counter(f, "demoman.sentry_no_corners"));
+    }
+
+    /// <summary>
+    /// A return keeps the stand only while a way to it stands: on the corridor field his stand east of the gun, taken from the corridor,
+    /// back from a leave on the west floor (no way east but through the fire) a new one is drawn.
+    /// </summary>
+    [Fact]
+    public void AReturnWithNoWayToTheStandDrawsAnother()
+    {
+        NavGraph g = TFSoldierPlayTests.Corridor();
+        var f = new TFField(weapons: Weapons, floor: g, sight: new TFSoldierPlayTests.RangeSight(g)) { Hud = StockKit() };
+        AiVector sentry = new(1700f, 224f, 0f), corridor = new(300f, 480f, 0f), west = new(300f, 224f, 0f);
+        Verdicts(f, corridor, sentry, 2);
+        Assert.Equal(1L, Counter(f, "demoman.sentry_corners"));
+        for (int k = 0; k < 6; k++)
+            f.StepSeeing(Holding(west), null, [Sentry(sentry)], null, Drawn(Enemy, west + new AiVector(-200f, 0f, 0f), TFField.Blue));
+        Verdicts(f, west, sentry, 30);
+        Assert.Equal(2L, Counter(f, "demoman.sentry_corners"));
+    }
+
+    /// <summary>A peek on the gun's own cell is left out before the draw: every index drawn names a peek elsewhere.</summary>
+    [Fact]
+    public void APeekOnTheGunIsLeftOutBeforeTheDraw()
+    {
+        NavGraph g = TFField.Floor();
+        AiVector sentryAt = new(2016f, 288f, 0f);
+        int gun = g.FindCell(sentryAt).Index, from = g.FindCell(new AiVector(200f, 288f, 0f)).Index;
+        var sight = new RowSight(g, gun);
+        int count = 0;
+        TFDemomanSentryKill.CornerStand(g, sight, from, gun, sentryAt, TFKnowledge.SentryRange, out _, draw: n => { count = n; return 0; }, peekNotGun: true);
+        Assert.True(count > 1, $"the stimulus: {count} approaches");
+        for (int i = 0; i < count; i++)
+        {
+            int at = i;
+            TFDemomanSentryKill.CornerStand(g, sight, from, gun, sentryAt, TFKnowledge.SentryRange, out int peek, draw: _ => at, peekNotGun: true);
+            Assert.NotEqual(gun, peek);
+        }
+    }
+
+    /// <summary>The gun sees only the floor's bottom row east of x 2,100 (and its own cell).</summary>
+    private sealed class RowSight(NavGraph graph, int gun) : ICellSight
+    {
+        public float Range => 3000f;
+
+        public bool Visible(int a, int b) => (a == gun && Seen(b)) || (b == gun && Seen(a));
+
+        private bool Seen(int c) => graph.Cell(c).Centre.Y < 64f && graph.Cell(c).Centre.X > 2100f;
+
+        public float Exposure(int cell) => 0.5f;
+    }
+
+    /// <summary>
+    /// Each fire cell the search steps into adds one approach, the cell it stepped from (stock's search visits an area once, :398-401):
+    /// with the fire a block whose corner cell has two cells beside it out of the fire, the approaches are the fire cells reached.
+    /// </summary>
+    [Fact]
+    public void EachFireCellAddsOneApproach()
+    {
+        NavGraph g = TFField.Floor();
+        AiVector sentryAt = new(2400f, 96f, 0f);
+        var sight = new BlockSight(g);
+        int gun = g.FindCell(sentryAt).Index, from = g.FindCell(new AiVector(200f, 288f, 0f)).Index;
+        int count = 0;
+        TFDemomanSentryKill.CornerStand(g, sight, from, gun, sentryAt, TFKnowledge.SentryRange, out _, draw: n => { count = n; return 0; });
+        int edgeCells = 0;
+        for (int c = 0; c < g.CellCount; c++)
+        {
+            if (!TFDemomanSentryKill.InFire(g, sight, gun, sentryAt, TFKnowledge.SentryRange, c))
+                continue;
+            edgeCells += g.EdgesFrom(c).ToArray().Any(e => !TFDemomanSentryKill.InFire(g, sight, gun, sentryAt, TFKnowledge.SentryRange, e.To)) ? 1 : 0;
+        }
+
+        Assert.Equal(edgeCells, count);
+    }
+
+    /// <summary>The gun sees the cells east of x 1,500 below y 256 (a block with a corner).</summary>
+    private sealed class BlockSight(NavGraph graph) : ICellSight
+    {
+        public float Range => 3000f;
+
+        public bool Visible(int a, int b) => In(a) && In(b);
+
+        private bool In(int c) => graph.Cell(c).Centre.X > 1500f && graph.Cell(c).Centre.Y < 256f;
+
+        public float Exposure(int cell) => 0.5f;
+    }
+
+    /// <summary>
+    /// Every approach is weighed and one is drawn (stock's <c>RandomInt</c> over its approach areas): the draw is told how many, more
+    /// than one here, and the first and the last drawn are different stands, each out of the fire and beside it.
+    /// </summary>
+    [Fact]
+    public void TheStandIsDrawnAmongEveryApproach()
+    {
+        NavGraph g = TFField.Floor();
+        var sight = new WallSight(g, 1500f);
+        AiVector sentryAt = new(2000f, 256f, 0f);
+        int from = g.FindCell(new AiVector(200f, 256f, 0f)).Index, gun = g.FindCell(sentryAt).Index;
+        int count = 0;
+        int first = TFDemomanSentryKill.CornerStand(g, sight, from, gun, sentryAt, TFKnowledge.SentryRange, out _, draw: n => { count = n; return 0; });
+        int last = TFDemomanSentryKill.CornerStand(g, sight, from, gun, sentryAt, TFKnowledge.SentryRange, out int peek, draw: n => n - 1);
+        bool Fire(int c) => TFDemomanSentryKill.InFire(g, sight, gun, sentryAt, TFKnowledge.SentryRange, c);
+        Assert.True(count > 1 && first != last, $"{count} approaches, first {first}, last {last}");
+        Assert.True(!Fire(last) && Fire(peek) && g.EdgesFrom(last).ToArray().Any(e => e.To == peek), $"last {g.Cell(last).Centre}");
+    }
+
+    /// <summary>The Demoman draws his stand on a stream of his own: over eight seeds the sentry gets more than one stand.</summary>
+    [Fact]
+    public void TheDemomansStandIsDrawnPerBot()
+    {
+        var goals = new HashSet<AiVector>();
+        for (ulong seed = 1; seed <= 8; seed++)
+        {
+            NavGraph g = TFField.Floor();
+            var f = new TFField(seed: seed, weapons: Weapons, floor: g, sight: new WallSight(g, 1500f)) { Hud = StockKit() };
+            Verdicts(f, new AiVector(600f, 256f, 0f), new AiVector(2400f, 256f, 0f), 2);
+            goals.Add(f.Decider.Doing.Goal);
+        }
+
+        Assert.True(goals.Count > 1, $"{goals.Count} stand(s)");
+    }
+
     /// <summary>Starting inside the sentry's fire, the stand is the first cell out of it.</summary>
     [Fact]
     public void FromInsideTheFireTheStandIsTheFirstCellOut()
@@ -774,6 +1122,76 @@ public sealed class TFDemomanSentryTests
         for (int n = 0; n < 3; n++)
             f.StepSeeing(Holding(Mid), null, []);
         Assert.Equal("to a sentry's stand", f.Decider.Doing.Verdict);
+    }
+
+    /// <summary>The Demoman with stickies on the floor behind a wall at x 1,500 that hides the sentry at x 2,400: the stand counters after two decides at x 600.</summary>
+    private static (long Corners, long None, string Verdict, AiVector Goal) StandAt(AiVector sentry)
+    {
+        NavGraph g = TFField.Floor();
+        var f = new TFField(weapons: Weapons, floor: g, sight: new WallSight(g, 1500f)) { Hud = StockKit() };
+        Verdicts(f, new AiVector(600f, 256f, 0f), sentry, 2);
+        return (Counter(f, "demoman.sentry_corners"), Counter(f, "demoman.sentry_no_corners"), f.Decider.Doing.Verdict, f.Decider.Doing.Goal);
+    }
+
+    /// <summary>The stand worked out at a corner is counted (lane r5sol6), and he walks to it, short of the wall.</summary>
+    [Fact]
+    public void ACornerStandIsCounted()
+    {
+        (long corners, long none, string verdict, AiVector goal) = StandAt(new AiVector(2400f, 256f, 0f));
+        Assert.Equal((1L, 0L, "to a sentry's stand"), (corners, none, verdict));
+        Assert.True(goal.X < 1500f, $"{goal}");
+    }
+
+    /// <summary>A sentry on no cell has no corner: counted none, and he walks at the sentry itself (stock's with no stand).</summary>
+    [Fact]
+    public void NoCornerStandIsCountedNone()
+    {
+        (long corners, long none, _, _) = StandAt(new AiVector(2400f, 900f, 0f));
+        Assert.Equal((0L, 1L), (corners, none));
+    }
+
+    /// <summary>The Demoman takes no stand past a double jump: he walks (stock searches only areas he traverses, :429).</summary>
+    [Fact]
+    public void TheDemomanTakesNoStandPastADoubleJump()
+    {
+        NavGraph g = JumpStrip();
+        var f = new TFField(weapons: Weapons, floor: g, sight: new WallSight(g, 1500f)) { Hud = StockKit() };
+        Verdicts(f, new AiVector(32f, 32f, 0f), new AiVector(2400f, 32f, 0f), 2);
+        Assert.Equal((0L, 1L), (Counter(f, "demoman.sentry_corners"), Counter(f, "demoman.sentry_no_corners")));
+    }
+
+    /// <summary>
+    /// The walk to the stand keeps to the search's way a leg at a time (stock walks its safest route): from 840 u off the stand, his goal
+    /// is a leg and a cell from him, not the stand.
+    /// </summary>
+    [Fact]
+    public void TheWalkToTheStandGoesALegAtATime()
+    {
+        NavGraph g = TFField.Floor();
+        var f = new TFField(weapons: Weapons, floor: g, sight: new WallSight(g, 1500f)) { Hud = StockKit() };
+        AiVector at = new(600f, 256f, 0f);
+        Verdicts(f, at, new AiVector(2400f, 256f, 0f), 2);
+        int stand = TFDemomanSentryKill.CornerStand(g, new WallSight(g, 1500f), g.FindCell(at).Index, g.FindCell(new AiVector(2400f, 256f, 0f)).Index,
+                                                    new AiVector(2400f, 256f, 0f), TFKnowledge.SentryRange);
+        Assert.True(g.Cell(stand).Centre.DistanceTo(at) > TFDecider.CornerRouteLead + TFField.CellSize, $"the stimulus: the stand is past a leg ({g.Cell(stand).Centre})");
+        Assert.Equal("to a sentry's stand", f.Decider.Doing.Verdict);
+        Assert.True(f.Decider.Doing.Goal.DistanceTo(at) <= TFDecider.CornerRouteLead + TFField.CellSize, $"{f.Decider.Doing.Goal}");
+    }
+
+    /// <summary>A return to the walk after an enemy took him keeps the stand, its way standing: no stand is drawn again.</summary>
+    [Fact]
+    public void AReturnToTheWalkKeepsTheStand()
+    {
+        NavGraph g = TFField.Floor();
+        var f = new TFField(weapons: Weapons, floor: g, sight: new WallSight(g, 1500f)) { Hud = StockKit() };
+        AiVector at = new(600f, 256f, 0f), sentry = new(2400f, 256f, 0f);
+        Verdicts(f, at, sentry, 2);
+        Assert.Equal(1L, Counter(f, "demoman.sentry_corners"));
+        for (int k = 0; k < 6; k++)
+            f.StepSeeing(Holding(at), null, [Sentry(sentry)], null, Drawn(Enemy, at + new AiVector(-300f, 0f, 0f), TFField.Blue));
+        string[] back = Verdicts(f, at, sentry, 30);
+        Assert.Contains("to a sentry's stand", back);
+        Assert.Equal(1L, Counter(f, "demoman.sentry_corners"));
     }
 
     /// <summary>A sight table that answers one way for every pair of cells: a wall between, or none.</summary>

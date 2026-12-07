@@ -5,8 +5,34 @@ using SourceSharp.Shared;
 
 using TF2.Descent.Ai.Senses;
 using TF2.Descent.Server.Horde.Session;
+using TF2.Descent.Shared;
 
 namespace TF2.Descent.Server.Horde.Senses;
+
+/// <summary>
+/// The horde's ear on TF's blasts (stock's <c>CSoundEnt::InsertSound( SOUND_COMBAT, ... )</c> beside
+/// every explosion's temp entity, <see cref="TF2.Server.Projectiles.ITFBlastHook"/>): a TF rocket's,
+/// pipe's or sticky's burst makes no server sound (its bang is the client's, from the temp entity),
+/// so the emitter's tap never heard one. A blast with <see cref="DamageType.Blast"/> is queued as an
+/// <see cref="SoundKind.Explosion"/> at its point for its owner's seat, carried as far as horde.json's
+/// <c>senses.hearing.explosion</c> says.
+/// </summary>
+[HotReload(HotReload.Transient, "counters for the dev readout, which start again")]
+[SideService(Side.Server, As = [typeof(TF2.Server.Projectiles.ITFBlastHook)])]
+public sealed class HordeBlastTap(HordeSession session, IEngineEntities entities) : TF2.Server.Projectiles.ITFBlastHook
+{
+    /// <summary>Bursts told to the session.</summary>
+    public long Told { get; private set; }
+
+    public void Blasted(Vector origin, in TF2.Server.Projectiles.TFBlast blast, EntityHandle attacker)
+    {
+        if ((blast.Bits & DamageType.Blast) == 0)
+            return;
+        int owner = attacker != EntityHandle.None && entities.IsValid(attacker) ? entities.GetIndex(attacker) : 0;
+        session.Heard(SoundKind.Explosion, origin, float.MaxValue, owner);
+        Told++;
+    }
+}
 
 /// <summary>
 /// The horde's ear on the server's sound emitter (plan_descent_logic HO5,

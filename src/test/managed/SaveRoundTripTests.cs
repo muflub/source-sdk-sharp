@@ -230,6 +230,45 @@ public class SaveRoundTripTests
         }
     }
 
+    /// <summary>Counts what entered it: the light service a restored light must enter again.</summary>
+    private sealed class CountingLights : IDynamicLights
+    {
+        public readonly List<IDynamicLightSource> Added = [];
+        public void Add(IDynamicLightSource source) => Added.Add(source);
+        public void Remove(IDynamicLightSource source) => Added.Remove(source);
+        public void Refresh(in DynamicLight light) { }
+        public void Release(int key) { }
+        public bool IsLit(int key) => false;
+        public int LitCount => 0;
+        public long Refreshes => 0;
+        public long Releases => 0;
+    }
+
+    /// <summary>
+    /// OnSpawn is not run by a restore, so what an entity entered there is
+    /// entered by OnRestored (2026-12-06, TF2 live: after cs_cl_reload the TF
+    /// registries were empty and the slot keys did nothing). The light is the
+    /// core's own case: its service is the new build's and starts empty.
+    /// </summary>
+    [Fact]
+    public void ARestoredClientEntityEntersTheServiceItsSpawnEntered()
+    {
+        var registry = ClientRegistry();
+        var light = new EntityHandle(0x0701_0102u);
+        Assert.True(registry.Create(light, EntityNames.LightDynamic));
+        List<ClientSavedEntity> collected = registry.Collect();
+
+        var lights = new CountingLights();
+        var loaded = new ClientStandaloneRegistry(ClientDoubles.UnattachedEngine());
+        loaded.RegisterAll(typeof(ClientDynamicLight).Assembly);
+        loaded.Services = new client::SourceSharp.Abi.ServiceContainer().AddInstance<IDynamicLights>(lights);
+
+        Assert.Equal(1, loaded.RestoreFrom(ClientThroughBytes(collected)));
+
+        Assert.True(lights.Added.Count == 1 && ReferenceEquals(lights.Added[0], loaded.Get(light)),
+            $"the restored light is in the new build's light service ({lights.Added.Count} entered)");
+    }
+
     [Fact]
     public void TheClientsRecordCarriesSomethingForThatComparisonToBeAbout()
     {

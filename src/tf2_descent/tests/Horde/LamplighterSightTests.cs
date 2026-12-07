@@ -125,7 +125,7 @@ public sealed class LamplighterSightTests
     /// <summary>A robot facing west from the east edge of room 1, a dark room (light 15) of a row of three rooms wide enough for its range; its eye's feet.</summary>
     private static (BrainRig Rig, int Body, float Range, AiVector At) DarkRig()
     {
-        const float wide = 2048;
+        const float wide = 4096;
         var rooms = Enumerable.Range(0, 3).Select(i => new HordeRoom(i, At(i * wide, 0, 0), At((i + 1) * wide, wide, 256), [], i == 1 ? 15f : 100f));
         var doors = Enumerable.Range(0, 2).Select(a => new HordeDoor(a, a + 1, At((a + 1) * wide, wide / 2), At(1, 0, 0), 64));
         var rig = new BrainRig(HordeLevel.Create(7, 3, rooms, doors));

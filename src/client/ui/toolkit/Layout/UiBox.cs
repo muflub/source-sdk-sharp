@@ -95,14 +95,44 @@ public readonly struct UiBox : IDisposable
     /// For an overlay: places it with its <paramref name="self"/> point on
     /// <paramref name="target"/>'s <paramref name="point"/> (a dropdown's top left
     /// on its field's bottom left), kept on screen.
+    /// With <paramref name="flip"/> (a tooltip's), an axis on which that placement
+    /// would leave the safe area is mirrored to the target's other side (below
+    /// becomes above, right becomes left, the inset too) when the mirror fits;
+    /// what still does not fit slides onto the safe area, as without it. So a
+    /// tooltip beside a cell at the screen's corner opens on the cell's other
+    /// side instead of sliding over the cell.
     /// </summary>
-    public UiBox AnchorTo(UiBox target, UiAnchor point, UiAnchor self)
+    public UiBox AnchorTo(UiBox target, UiAnchor point, UiAnchor self, bool flip = false)
     {
         N.AnchorTarget = target.Index;
         N.TargetAnchor = point;
         N.SelfAnchor = self;
+        N.FlipToFit = flip;
         N.W = default;
         N.H = default;
+        return this;
+    }
+
+    /// <summary>How far a pointer tooltip's corner sits from the pointer, px, right and down: clear of the cursor glyph, which the system draws at its own pixel size.</summary>
+    public const float PointerOffsetPx = 16;
+
+    /// <summary>
+    /// For a tooltip (the user's ruling of 2026-12-06): the overlay's top-left corner sits at the
+    /// pointer plus <see cref="PointerOffsetPx"/> right and down, and follows it while it hovers.
+    /// Where that would leave the safe area it flips to the pointer's left and/or above (its
+    /// bottom-right corner at the pointer less the offset), then slides onto the safe area. With
+    /// no pointer yet (a preview without one) it hangs from <paramref name="fallback"/> as
+    /// <see cref="AnchorTo"/> with flip does.
+    /// </summary>
+    public UiBox AnchorToPointer(UiBox fallback, UiAnchor point, UiAnchor self)
+    {
+        AnchorTo(fallback, point, self, flip: true);
+        if (_ctx.MouseX >= 0f && _ctx.MouseY >= 0f)
+        {
+            N.AtPointer = true;
+            N.PointerX = _ctx.MouseX;
+            N.PointerY = _ctx.MouseY;
+        }
         return this;
     }
 

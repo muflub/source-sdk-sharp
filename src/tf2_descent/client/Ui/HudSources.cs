@@ -5,8 +5,10 @@ using SourceSharp.Shared;
 
 using TF2.Descent.Client.Belt;
 using TF2.Descent.Client.Content;
+using TF2.Descent.Client.Items;
 using TF2.Descent.Client.Party;
 using TF2.Descent.Client.Skills;
+using TF2.Descent.Shared;
 
 namespace TF2.Descent.Client.Ui;
 
@@ -60,6 +62,86 @@ public sealed class XpSource(IHeroStates heroes) : IDescentXp
 }
 
 /// <summary>
+/// The local hero's last level-up (<see cref="IDescentLevelUp"/>), as the server tells it
+/// (<see cref="ILevelUpHook"/>: the <c>level_up</c> message, sent once with the level-up
+/// itself), stamped on the game clock. The clock starts again with a level, so a level's end
+/// forgets it: a level-up seen on one level never flourishes again on the next, and the
+/// net state's level arriving on a join or an arrival is never one.
+/// </summary>
+[HotReload(HotReload.Transient, "the screen's own state, built again from the caches as it draws; a reload closes nothing the core's windows keep")]
+[SideService(Side.Client, As = [typeof(IDescentLevelUp)])]
+public sealed class LevelUpSource(IGameClock clock) : IDescentLevelUp, ILevelUpHook, IClientLevelHook, IOrderedHook
+{
+    /// <summary>After the window status line (12): the client dispatches level hooks over the whole container, so each order is unique.</summary>
+    public int HookOrder => 13;
+
+    private float _at = float.NaN;
+
+    public float SinceLevelUp => float.IsNaN(_at) || clock.Now < _at ? -1f : clock.Now - _at;
+
+    public int LevelReached { get; private set; }
+
+    public void OnLevelUp(int level)
+    {
+        _at = clock.Now;
+        LevelReached = level;
+    }
+
+    /// <summary>The level is going, and the clock starts again with the next: the stamp goes with it.</summary>
+    public void OnLevelShutdown()
+    {
+        _at = float.NaN;
+        LevelReached = 0;
+    }
+}
+
+/// <summary>
+/// The keys that open the character sheet and the skill tree (<see cref="IDescentHeroKeys"/>),
+/// as the engine has them bound now (stock's Key_LookupBinding), upper case: the HUD's
+/// level-up hint names them. Read at most once a second of the game clock (the HUD asks every
+/// frame, and a lookup crosses to the engine and makes a string); a rebind shows within it.
+/// </summary>
+[HotReload(HotReload.Transient, "the screen's own state, built again from the caches as it draws; a reload closes nothing the core's windows keep")]
+[SideService(Side.Client, As = [typeof(IDescentHeroKeys)])]
+public sealed class HeroKeysSource(IEngineHud hud, IGameClock clock) : IDescentHeroKeys
+{
+    /// <summary>How long a key read stands before it is read again, in seconds.</summary>
+    public const float RereadSeconds = 1f;
+
+    private float _readAt = float.NaN;
+    private string _sheet = "", _tree = "";
+
+    public string CharSheetKey
+    {
+        get
+        {
+            Refresh();
+            return _sheet;
+        }
+    }
+
+    public string SkillTreeKey
+    {
+        get
+        {
+            Refresh();
+            return _tree;
+        }
+    }
+
+    private void Refresh()
+    {
+        float now = clock.Now;
+        if (!float.IsNaN(_readAt) && now >= _readAt && now - _readAt < RereadSeconds)
+            return;
+
+        _readAt = now;
+        _sheet = hud.LookupBinding(Ui.CharSheetKey.Command).ToUpperInvariant();
+        _tree = hud.LookupBinding(Ui.SkillTreeKey.Command).ToUpperInvariant();
+    }
+}
+
+/// <summary>
 /// The party frames (<see cref="IDescentParty"/>): the local hero's party as
 /// the server told it (<see cref="IPartyState"/>, WO9), in the order its
 /// members joined, him among them; solo, the local hero alone. A member on
@@ -74,6 +156,7 @@ public sealed class XpSource(IHeroStates heroes) : IDescentXp
 /// is not listed. The list is read once each time the count is asked, so a
 /// frame's rows agree with its count.
 /// </summary>
+[HotReload(HotReload.Transient, "the screen's own state, built again from the caches as it draws; a reload closes nothing the core's windows keep")]
 [SideService(Side.Client, As = [typeof(IDescentParty)])]
 public sealed class PartySource(IHeroStates heroes, IEngineHud hud, IPlayerNames names,
                                 IClientStandalones standalones, IEngineEntities entities, IPartyState party) : IDescentParty
@@ -237,16 +320,18 @@ public sealed class CastBarSource(SkillBarState bar, ISkillChargeLengths lengths
 
 /// <summary>
 /// The potion belt (<see cref="IDescentBelt"/>) from the belt the server sends
-/// its owner (HE8): each slot's potion name and count, and the shared
+/// its owner (HE8): each slot's potion name, picture and count, and the shared
 /// cooldown, ready once the client's tick reaches the tick the server said it
 /// ends. Before a belt arrives it is four empty slots, ready.
 /// </summary>
 [SideService(Side.Client, As = [typeof(IDescentBelt)])]
-public sealed class BeltSource(IBeltState belt, IClientTicks ticks) : IDescentBelt
+public sealed class BeltSource(IBeltState belt, IClientTicks ticks, ItemIcons icons) : IDescentBelt
 {
     public int SlotCount => belt.SlotCount;
 
     public string SlotName(int i) => belt.NameOf(i);
+
+    public string SlotIcon(int i) => belt.BaseOf(i) is { Length: > 0 } potion ? icons.Of(potion) : "";
 
     public int SlotCountOf(int i) => belt.CountOf(i);
 

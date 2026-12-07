@@ -1,5 +1,6 @@
 using SourceSharp.Abi;
 using SourceSharp.Server;
+using TF2.Descent.Shared;
 
 namespace TF2.Descent.Server.Hero;
 
@@ -10,6 +11,7 @@ namespace TF2.Descent.Server.Hero;
 /// next level each is sent to its player once he has stood alive there for
 /// <see cref="DelaySeconds"/>, so it lands after his HUD is up rather than in the load.
 /// </summary>
+[HotReload(HotReload.Transient, "who was told of an arrival; a reload may tell one again")]
 [SideService(Side.Server)]
 public sealed class ArrivalNotices(Heroes heroes, IDownedWorld players, ClientMessages messages)
     : IGameLifecycle, IFrameLifecycle

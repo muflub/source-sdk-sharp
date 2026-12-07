@@ -125,8 +125,9 @@ public sealed class RecordFormatNineTests
     [InlineData((ushort)11, true)]
     [InlineData((ushort)12, true)]
     [InlineData((ushort)13, true)]
-    [InlineData((ushort)14, false)]
-    public void TheReaderTakesFormatsEightToThirteen(ushort version, bool read)
+    [InlineData((ushort)14, true)]
+    [InlineData((ushort)15, false)]
+    public void TheReaderTakesFormatsEightToFourteen(ushort version, bool read)
     {
         using var ms = new MemoryStream();
         ms.Write(AiRecordFormat.Magic);
@@ -136,6 +137,6 @@ public sealed class RecordFormatNineTests
             AiRecordFormat.ReadFileHeader(ms);
         else
             Assert.Throws<InvalidDataException>(() => AiRecordFormat.ReadFileHeader(ms));
-        Assert.Equal(13, AiRecordFormat.Version);
+        Assert.Equal(14, AiRecordFormat.Version);
     }
 }

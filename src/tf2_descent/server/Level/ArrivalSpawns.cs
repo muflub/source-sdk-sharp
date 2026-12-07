@@ -2,6 +2,7 @@ using SourceSharp.Abi;
 using SourceSharp.Server;
 using SourceSharp.Shared;
 using TF2.Descent.Server.Mode;
+using TF2.Descent.Shared;
 
 namespace TF2.Descent.Server.Level;
 
@@ -15,10 +16,37 @@ namespace TF2.Descent.Server.Level;
 /// that name. Only while the Descent mode is active; anywhere else it names no spot, and the
 /// chain goes on as before (TF2's team walk, the core's walk).
 /// </summary>
+[HotReload(HotReload.Carried, "the level's spawn spots and who holds which")]
 [SideService(Side.Server)]
 public sealed class ArrivalSpawns(LevelService level, IDescentModeState mode, IEngineEntities entities, ILog log)
-    : ISpawnSelector, IOrderedHook
+    : ISpawnSelector, IOrderedHook, IGameLifecycle, ISaveCustom
 {
+    /// <summary>A lifecycle participant for a hot reload's carry alone (plan_descent_logic L35).</summary>
+    public int LifecycleOrder => ModStages.First + 2003;
+
+    /// <summary>
+    /// A hot reload carries the level's spawn spots and who holds which: before it the reloaded
+    /// build made the spots again at the next spawn, beside the ones that stood.
+    /// </summary>
+    void ISaveCustom.OnSave(ISaveWriter writer)
+    {
+        writer.Write("serial", _serial);
+        foreach (var spot in _spots)
+            writer.AddRow().Set("spot", spot);
+        foreach (var (player, pick) in _held)
+            writer.AddRow().Set("player", player).Set("pick", pick);
+    }
+
+    void ISaveCustom.OnRestore(ISaveReader reader)
+    {
+        if (!reader.Has("serial"))
+            return;
+        _serial = reader.ReadInt("serial", -1);
+        _spots = [.. reader.Rows.Where(r => r.Has("spot")).Select(r => reader.Resolve(r.GetHandle("spot"))).Where(h => h != EntityHandle.None)];
+        foreach (var row in reader.Rows.Where(r => r.Has("player")))
+            _held[reader.Resolve(row.GetHandle("player"))] = row.GetInt("pick");
+    }
+
     /// <summary>The town's arrival spawns' targetname (src/mapgen/TF2DescentTown.cs), given to a level's too.</summary>
     public const string ArrivalName = "tf2_descent_arrival";
 

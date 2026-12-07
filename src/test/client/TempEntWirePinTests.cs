@@ -63,6 +63,7 @@ public class TempEntWirePinTests
         ["CTESprite"] = "30E157591477777A",
         ["CTESpriteSpray"] = "AFF998ACDB5BE5D5",
         ["CTETFBlood"] = "4EE35D6513C70E8B",
+        ["CTETFExplosion"] = "9FC5F02FF5BFE73A",
         ["CTEWorldDecal"] = "0A02C8276EFE03F1",
     };
 

@@ -44,7 +44,7 @@ public sealed class AutomapPartyTests
         _wire.ReturnsEachCall("Entities.GetOrigin", () => _at.GetValueOrDefault(_wire.Calls[^1].ArgAs<EntityHandle>(0), new Vector(-99_999, -99_999, -99_999)));
         _parties = new InMemoryParties(_rig.Rules, new HeroRig.ListHooks<IPartyHook>(_chain));
         var slots = new EnginePartySlots(_rig.Heroes, _rig.Keys());
-        _automap = new AutomapService(new Levels(), _rig.Heroes, _rig.Sheets, _wire, _wire, new PartyRoster(_parties, slots), _parties, slots);
+        _automap = new AutomapService(new Levels(), _rig.Heroes, _rig.Sheets, _wire, _wire, new PartyRoster(_parties, slots), _parties, slots, new TF2.Descent.Server.Level.LevelMemory(_rig.Log), _rig.Log);
         _chain.Add(_automap);
         foreach (int slot in new[] { A, B, C })
             Assert.NotNull(_rig.Join(slot));

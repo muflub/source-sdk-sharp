@@ -2886,6 +2886,55 @@ public class MovementTests
         Assert.Equal(0f, s.BaseVelocity.X);
     }
 
+    /// <summary>The loop's water level for one command over <paramref name="water"/> (a point's z under water or not), under <paramref name="shape"/> (null: the base's body).</summary>
+    private static MoveState WaterCommand(Func<float, int> water, WaterCheckRules? shape)
+    {
+        var world = new ScriptedWorld { OnPointContents = (p, _) => water(p.Z) };
+        var movement = new GameMovement(world, MoveConstantDefaults.Stock) { Rules = MovementRules.Stock with { WaterCheck = _ => shape } };
+        MoveState s = BaselineState();
+        s.MoveType = GameMovement.MoveTypeNone;
+        movement.ProcessMovement(s);
+        return s;
+    }
+
+    /// <summary>TF's water shape (tf_gamemovement.cpp:1452-1530), its waist 12 u up, its eyes asked first, no current.</summary>
+    private static readonly WaterCheckRules TFWater = new(12f, EyesFirst: true, Currents: false, ForceEyes: false);
+
+    /// <summary>
+    /// Water to 41 u over the feet (origin 64, the surface at 105): the base's waist, the hull's middle at 100, is under it, so
+    /// level two; TF's waist, 12 u higher at 112, is not, so level one (the base's arm is held by the stock shape's level two).
+    /// </summary>
+    [Fact]
+    public void AWaterShapesWaistRiseKeepsTheWaistOutOfShallowerWater()
+    {
+        Func<float, int> shallow = z => z < 105f ? GameMovement.ContentsWater : 0;
+        Assert.Equal((GameMovement.WlWaist, GameMovement.WlFeet), (WaterCommand(shallow, null).WaterLevel, WaterCommand(shallow, TFWater).WaterLevel));
+    }
+
+    /// <summary>
+    /// A shape that asks the eyes first finds them under with the waist dry (water at the feet and over 120, dry between): level
+    /// three; the base asks the eyes only under a wet waist, so level one.
+    /// </summary>
+    [Fact]
+    public void AWaterShapeThatAsksTheEyesFirstFindsThemUnderADryWaist()
+    {
+        Func<float, int> pocket = z => z < 70f || z > 120f ? GameMovement.ContentsWater : 0;
+        Assert.Equal((GameMovement.WlFeet, GameMovement.WlEyes), (WaterCommand(pocket, null).WaterLevel, WaterCommand(pocket, TFWater).WaterLevel));
+    }
+
+    /// <summary>A shape without currents leaves the base velocity alone in a current that pushes the base's body 150 u/s.</summary>
+    [Fact]
+    public void AWaterShapeWithoutCurrentsIsNotPushed()
+    {
+        Func<float, int> flowing = _ => GameMovement.ContentsWater | GameMovement.ContentsCurrent90;
+        Assert.Equal((150f, 0f), (WaterCommand(flowing, null).BaseVelocity.Y, WaterCommand(flowing, TFWater).BaseVelocity.Y));
+    }
+
+    /// <summary>A shape that holds the player under is level three out of any water (TF_COND_SWIMMING_CURSE).</summary>
+    [Fact]
+    public void AWaterShapeThatHoldsThePlayerUnderIsEyesDeepOnDryLand()
+        => Assert.Equal(GameMovement.WlEyes, WaterCommand(_ => 0, TFWater with { ForceEyes = true }).WaterLevel);
+
     /// <summary>
     /// THE THREE THAT USED TO BE REFUSED. Step 3e declared
     /// <c>MOVETYPE_OBSERVER</c>, <c>MOVETYPE_FLY</c> and

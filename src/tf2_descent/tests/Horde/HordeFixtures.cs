@@ -36,4 +36,16 @@ internal static class HordeFixtures
 
     /// <summary>The middle of room <paramref name="id"/> of a row.</summary>
     public static AiVector Centre(int id) => At(id * RoomSize + RoomSize / 2, RoomSize / 2);
+
+    /// <summary>A generated level's room: one 1024-unit cell (L28's "two typical rooms").</summary>
+    public const float Cell = 1024;
+
+    /// <summary><paramref name="rooms"/> one-cell rooms in a row along X, a 208-unit doorway in the middle of each shared wall, as a generated level's.</summary>
+    public static HordeLevel Typical(int rooms, int markers = 0) => HordeLevel.Create(11, 1,
+        Enumerable.Range(0, rooms).Select(i => new HordeRoom(i, At(i * Cell, 0, 0), At((i + 1) * Cell, Cell, 256),
+                                                             [.. Enumerable.Range(0, markers).Select(k => new PackMarker(Mid(i) + At(0, 96 * k - 96), 180f))])),
+        Enumerable.Range(0, rooms - 1).Select(a => new HordeDoor(a, a + 1, At((a + 1) * Cell, Cell / 2), At(1, 0, 0), 208)));
+
+    /// <summary>The middle of room <paramref name="id"/> of <see cref="Typical"/>.</summary>
+    public static AiVector Mid(int id) => At(id * Cell + Cell / 2, Cell / 2);
 }

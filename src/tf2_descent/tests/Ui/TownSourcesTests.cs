@@ -88,7 +88,7 @@ public sealed class TownSourcesTests
         town.OnTownWindow(Window(TownScreen.Vendor));
         Wares(town, TownList.Stock, (11, "rocket_launcher", 400), (12, "shotgun", 900));
         Wares(town, TownList.BuyBack, (13, "cap", 30));
-        var vendor = new Src.VendorSource(town, items, new Src.ItemViewNames(Content), new Src.VendorPicks(town, new Lines()));
+        var vendor = new Src.VendorSource(town, items, new Src.ItemViewNames(Content, ItemIconFixtures.Icons(Content)), new Src.VendorPicks(town, new Lines()), Content);
 
         Assert.Equal(DescentVendorKind.Weapons, vendor.Kind);
         Assert.Equal("#Descent_Vendor_Hale", vendor.VendorNameToken);
@@ -109,7 +109,7 @@ public sealed class TownSourcesTests
         var town = new TownCache(Content);
         town.OnTownWindow(Window(TownScreen.Stash));
         Wares(town, TownList.Stock, (11, "rocket_launcher", 400));
-        var vendor = new Src.VendorSource(town, new FakeItems(), new Src.ItemViewNames(Content), new Src.VendorPicks(town, new Lines()));
+        var vendor = new Src.VendorSource(town, new FakeItems(), new Src.ItemViewNames(Content, ItemIconFixtures.Icons(Content)), new Src.VendorPicks(town, new Lines()), Content);
 
         Assert.Equal(0, vendor.BuyCount);
         Assert.Equal("", vendor.VendorNameToken);
@@ -138,6 +138,23 @@ public sealed class TownSourcesTests
     }
 
     [Fact]
+    public void A_ware_dropped_on_a_backpack_cell_is_bought_naming_the_cell()
+    {
+        var town = new TownCache(Content);
+        town.OnTownWindow(Window(TownScreen.Vendor));
+        Wares(town, TownList.Stock, (11, "rocket_launcher", 400));
+        var lines = new Lines();
+        var clock = new Clock();
+        var actions = new Src.VendorActions(town, new FakeItems(), lines, new Src.WarePointer(clock), new Src.ItemPointer(clock));
+
+        actions.BuyAt(0, 15);
+        actions.BuyAt(3, 15);    // no such ware: nothing sent
+        actions.BuyAt(0, -1);    // no cell: nothing sent
+
+        Assert.Equal(["tf2_descent_town_buy 11 15"], lines.Sent);
+    }
+
+    [Fact]
     public void The_service_fee_is_the_servers_quote_for_the_picked_item_and_repair_all_its_sum()
     {
         var town = new TownCache(Content);
@@ -147,7 +164,7 @@ public sealed class TownSourcesTests
         town.OnTownWindow(Window(TownScreen.Vendor, TownStance.Repair, repairAll: 77));
         town.OnTownQuotes(new TownQuotesView(TownQuoteKind.Repair, 0, 2, [5, 6], [30, 47]));
         var picks = new Src.VendorPicks(town, new Lines());
-        var vendor = new Src.VendorSource(town, items, new Src.ItemViewNames(Content), picks);
+        var vendor = new Src.VendorSource(town, items, new Src.ItemViewNames(Content, ItemIconFixtures.Icons(Content)), picks, Content);
 
         Assert.Equal(30, vendor.ServiceFee);       // nothing picked: the first quoted
         picks.PickService(4);
@@ -158,7 +175,7 @@ public sealed class TownSourcesTests
     }
 
     [Fact]
-    public void A_ware_under_the_pointer_is_the_hints_subject_with_its_price_and_the_item_it_would_replace()
+    public void A_ware_under_the_pointer_is_the_ware_tooltips_item_with_its_price_and_the_item_it_would_replace()
     {
         var town = new TownCache(Content);
         var items = new FakeItems();
@@ -168,18 +185,17 @@ public sealed class TownSourcesTests
         Wares(town, TownList.Stock, (11, "rocket_launcher", 400));
         var clock = new Clock();
         var pointer = new Src.WarePointer(clock);
-        var hover = new Src.VendorHoverSource(pointer, town, items, new Src.ItemViewNames(Content), Content);
-        var hint = new Src.HintTipSource(new Src.SheetHoverSource(new Src.SheetPointer(clock), new NoNumbers(), Content, null!),
-                                         new Src.SkillHoverSource(new Src.SkillPointer(clock), new NoRanks(), Content), hover);
-        Assert.False(hint.Active);
+        var hover = new Src.VendorHoverSource(pointer, town, items, new Src.ItemViewNames(Content, ItemIconFixtures.Icons(Content)), Content);
+        Assert.False(hover.Hovering);
 
         pointer.Report(0);
 
-        Assert.True(hint.Active);
+        Assert.True(hover.Hovering);
         Assert.Equal(0, hover.WareIndex);
-        Assert.Equal(Content.Bases[Base("rocket_launcher")].Name, hint.TitleData);
-        Assert.Equal("400 Australium", hint.ValueData(0));
-        Assert.Contains(Enumerable.Range(0, hint.LineCount), i => hint.LineToken(i) == "#Descent_Vendor_Compare");
+        Assert.Equal(Content.Bases[Base("rocket_launcher")].Name, hover.Item.BaseName);
+        Assert.Equal(400, hover.Price);
+        Assert.True(hover.CompareHas);
+        Assert.Equal(Content.Bases[Base("rocket_launcher")].Name, hover.CompareItem.BaseName);
     }
 
     private sealed class NoNumbers : client::TF2.Descent.Client.Items.IHeroSheetNumbers
@@ -230,9 +246,9 @@ public sealed class TownSourcesTests
         items.Held.Add(Item(5, ItemContainer.Stash, 2, "cap"));
         items.Held.Add(Item(6, ItemContainer.Backpack, 0, "shotgun"));
         town.OnTownWindow(Window(TownScreen.Stash, stash: 36, rank: 1));
-        var stash = new Src.StashSource(town, items, new Src.ItemViewNames(Content));
+        var stash = new Src.StashSource(town, items, new Src.ItemViewNames(Content, ItemIconFixtures.Icons(Content)), Content);
 
-        Assert.Equal(1, stash.CellCount);
+        Assert.Equal(1, stash.ItemCount);
         Assert.Equal(36, stash.Capacity);
         Assert.Equal(1, stash.StoragePlanRankShown);
         Assert.NotNull(stash.Cell(2));
@@ -266,7 +282,7 @@ public sealed class TownSourcesTests
         var items = new FakeItems { Australium = 600 };
         town.OnTownWindow(Window(TownScreen.Crate, TownStance.Gambling));
         Wares(town, TownList.Stock, (21, "rocket_launcher", 550));
-        var crate = new Src.CrateSource(town, items, new Src.ItemViewNames(Content));
+        var crate = new Src.CrateSource(town, items, new Src.ItemViewNames(Content, ItemIconFixtures.Icons(Content)));
         Assert.Equal(550, crate.PriceAustralium);
         Assert.True(crate.Affordable);
         Assert.Equal(3, crate.OddsRowCount);
@@ -292,7 +308,7 @@ public sealed class TownSourcesTests
         town.OnCraftQuote(new CraftQuoteView(40, 2, 9, [27, 0, 9, 0, 6, 0, 0, 0], (1 << 4) | (1 << 1), [3, 12], 1));
         var lines = new Lines();
         var picks = new Src.BenchPicks(town, lines);
-        var bench = new Src.CraftSource(town, items, new Src.ItemViewNames(Content), picks);
+        var bench = new Src.CraftSource(town, items, new Src.ItemViewNames(Content, ItemIconFixtures.Icons(Content)), picks);
         var shortage = new Src.CraftShortageSource(bench);
 
         Assert.Equal(8, bench.RecipeTabCount);

@@ -6,6 +6,7 @@
 //=============================================================================//
 
 using SourceSharp.Abi;
+using SourceSharp.Client.Sounds;
 using SourceSharp.Client;
 using SourceSharp.Client.Standalone;
 using SourceSharp.Client.Interop;
@@ -54,7 +55,7 @@ namespace TF2.Client.Ui;
 [SideService(Side.Client, As = [typeof(ITFDestroyMenuSource), typeof(ITFDestroyMenuActions)])]
 public sealed class TFDestroyMenuUi(ILocalArsenal arsenal, IEngineHud screen, IUiLocalisation localisation,
                                     IFwdEngineClient engine, TFClientBuildingResources buildings,
-                                    IClientStandalones standalones, IEngineSound sound)
+                                    IClientStandalones standalones, IClientEntitySounds sound)
     : ITFDestroyMenuSource, ITFDestroyMenuActions, IHudMenuKeys, IOrderedHook
 {
     /// <summary>The hud walk's place, past the build menu's +231.</summary>
@@ -68,7 +69,7 @@ public sealed class TFDestroyMenuUi(ILocalArsenal arsenal, IEngineHud screen, IU
 
     private readonly TFClientBuildingResources _buildings = buildings;
     private readonly IClientStandalones _standalones = standalones;
-    private readonly IEngineSound _sound = sound;
+    private readonly IClientEntitySounds _sound = sound;
 
     /// <summary>Stock's destroy-PDA classname, the weapon whose
     /// activation the menu shows under.</summary>
@@ -121,7 +122,7 @@ public sealed class TFDestroyMenuUi(ILocalArsenal arsenal, IEngineHud screen, IU
     private void Deny()
     {
         if (_standalones.GetByIndex(screen.LocalPlayerIndex) is { } player)
-            _sound.EntityEmitSound(player.Handle, DenySound);
+            _sound.EmitFrom(player.Handle, DenySound);
     }
 
     /// <inheritdoc/>

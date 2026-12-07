@@ -111,6 +111,12 @@ public sealed class RagdollBody
     /// <summary>A number no other body of this process has had; the skeleton's cache key for it.</summary>
     public uint Serial;
 
+    /// <summary>
+    /// The scale the body's bones are drawn at (<see cref="RagdollRender.Scale"/>); 1 for its
+    /// model's own size. The solver's elements stay full size whatever it is.
+    /// </summary>
+    public float RenderScale = 1f;
+
     /// <summary>Stock's <c>IsValid</c>: a body with at least one element.</summary>
     public bool IsValid => ListCount > 0;
 }

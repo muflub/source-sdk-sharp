@@ -215,7 +215,7 @@ public sealed class OwnerItemSenderTests
 
         var state = rig.Of<OwnerItems>().Last(s => s.Phase == (byte)OwnerItemsPhase.State);
 
-        Assert.Equal(rig.Rules.Inventory.BackpackSlots(rig.Hero.Sheet!), state.BackpackCapacity);
+        Assert.Equal(rig.Rules.Inventory.BackpackCells(rig.Hero.Sheet!), state.BackpackCapacity);
         Assert.Equal(rig.Gear.Held.Inventory.Australium, state.Australium);
         Assert.Equal(ContentKeys.Fingerprint(rig.Rules.Content), state.Fingerprint);
     }
@@ -244,6 +244,20 @@ public sealed class OwnerItemSenderTests
         var view = rig.Of<OwnerItem>().Last(v => v.Id == held.Id);
 
         Assert.Equal(ContentKeys.IndexOf(rig.Rules.Content.ItemBases, held.Item.BaseId), view.Base);
+    }
+
+    [NotOnCiFact("reads the shipped TF2 schema: the Steam install under bin/<config>/content, which a runner has not")]
+    public void A_resync_sends_the_player_his_whole_inventory_again()
+    {
+        var rig = new OwnerRig();
+        int from = rig.Sent.Count;
+
+        rig.Items.Resync(OwnerRig.Index);
+
+        var phases = rig.Of<OwnerItems>(from).Select(m => (OwnerItemsPhase)m.Phase).ToList();
+        Assert.Equal(OwnerItemsPhase.Begin, phases[0]);
+        Assert.Contains(OwnerItemsPhase.End, phases);
+        Assert.Equal(rig.Gear.Held.Items.Count(i => i.Place != ItemPlace.BuyBack), rig.Of<OwnerItem>(from).Count);
     }
 
     [Fact]

@@ -68,7 +68,7 @@ public static class NetStateTransfer
         {
             string key = Key(described.ClassName, field.Name);
 
-            if (field.IsPacked)
+            if (Packed(field))
             {
                 // A packed field's bytes are its containing word's and are
                 // shared with its neighbours, so the value is the bits and
@@ -124,7 +124,7 @@ public static class NetStateTransfer
                 continue;
             }
 
-            if (field.IsPacked)
+            if (Packed(field))
             {
                 if (uint.TryParse(body, out uint bits))
                     WriteBits(state, field, bits);
@@ -158,8 +158,18 @@ public static class NetStateTransfer
     /// a string rather than field by field so that a kind added later cannot
     /// silently pass an equality test that predates it.
     /// </summary>
+    /// <summary>
+    /// Packed, for the carry: a field with bits of its own inside a shared
+    /// word. A <c>NetArray&lt;bool&gt;</c> element declares no width (Bits 0)
+    /// and owns its whole byte; <see cref="NetFieldLayout.IsPacked"/> calls it
+    /// packed because 0 is under 8, and the carry then read and wrote zero bits
+    /// of it: every bool array came back false after a hot reload (2026-12-06,
+    /// TF2 live: the objective table's HasFlag, so the flag panel went).
+    /// </summary>
+    private static bool Packed(in NetFieldLayout field) => field.IsPacked && field.Bits > 0;
+
     private static string Descriptor(in NetFieldLayout field)
-        => field.IsPacked
+        => Packed(field)
             ? $"{field.Kind}/{field.Bits}b"
             : $"{field.Kind}/{field.Bytes}B";
 

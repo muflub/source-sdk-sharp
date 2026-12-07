@@ -134,6 +134,8 @@ public sealed class RoundSetupSidesTests
 
         public bool StartPaused => false;
 
+        public bool IsPaused => false;
+
         public void ResumeTimer() { }
 
         public void SetShowInHud(bool show) { }

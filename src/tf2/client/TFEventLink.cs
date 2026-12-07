@@ -20,12 +20,16 @@ public sealed class EventLink
     private readonly List<Action<TeamplayWinPanelArgs>> _winPanelListeners = [];
     private readonly List<Action<TeamplayRoundStartArgs>> _roundStartListeners = [];
     private readonly List<Action<BlastJumpArgs>> _blastJumpListeners = [];
+    private readonly List<Action<NpcHurtArgs>> _npcHurtListeners = [];
 
     public EventLink(PlayerDeathEvent deaths, PlayerHurtEvent hurts,
                      ControlPointStartTouchEvent startTouch, ControlPointEndTouchEvent endTouch,
                      TeamplayWinPanelEvent winPanel, TeamplayRoundStartEvent roundStart,
-                     RocketJumpEvent rocketJump = null!, StickyJumpEvent stickyJump = null!)
+                     RocketJumpEvent rocketJump = null!, StickyJumpEvent stickyJump = null!,
+                     NpcHurtEvent npcHurts = null!)
     {
+        if (npcHurts is not null)
+            npcHurts.Fired += NpcHurt;
         deaths.Fired += Dispatch;    // the engine's dispatch, as the core's KillFeed takes it
         hurts.Fired += Hurt;
         startTouch.Fired += TouchEnter;
@@ -67,6 +71,16 @@ public sealed class EventLink
     /// <c>RocketJumped() || StickyJumped()</c> of tf_player.cpp:1509 — the two
     /// bits that fire an event, so the events alone are that gate.</summary>
     public void OnBlastJump(Action<BlastJumpArgs> listener) => _blastJumpListeners.Add(listener);
+
+    /// <summary>Registers an npc_hurt listener, the account panel's other
+    /// hurt (tf_hud_account.cpp:700-710).</summary>
+    public void OnNpcHurt(Action<NpcHurtArgs> listener) => _npcHurtListeners.Add(listener);
+
+    private void NpcHurt(NpcHurtArgs hurt)
+    {
+        foreach (var listener in _npcHurtListeners)
+            listener(hurt);
+    }
 
     private void Dispatch(PlayerDeathArgs death)
     {

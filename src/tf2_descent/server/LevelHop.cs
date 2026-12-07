@@ -1,4 +1,5 @@
 using SourceSharp.Abi;
+using TF2.Descent.Shared;
 
 namespace TF2.Descent.Server;
 
@@ -28,6 +29,7 @@ public interface ISameProcessHop
 /// moves the client instead (CommandService).
 /// </para>
 /// </summary>
+[HotReload(HotReload.Transient, "a level change in flight at the reload goes on in the engine; its own tally starts again")]
 [SideService(Side.Server, As = [typeof(ISameProcessHop)])]
 public sealed class LevelHop(IModInfo mod, IServerConsole console, ILog log) : IHostCommandHook, ISameProcessHop
 {

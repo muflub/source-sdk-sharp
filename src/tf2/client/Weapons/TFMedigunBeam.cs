@@ -6,6 +6,7 @@
 //=============================================================================//
 
 using SourceSharp.Abi;
+using SourceSharp.Client.Sounds;
 using SourceSharp.Client;
 using SourceSharp.Client.Interop;
 using SourceSharp.Client.Standalone;
@@ -59,7 +60,8 @@ namespace TF2.Client.Weapons;
 [SideService(Side.Client, As = [typeof(IWeaponDrawEffect)])]
 public sealed class TFMedigunBeam(IEngineEffects effects, IEngineEntityRender render, ITFPlayerData data,
                                   IClientStandalones standalones, TFClientPlayerResources resources,
-                                  IClientSoundController sounds, IEngineSound engineSound, IEngineHud screen)
+                                  IClientSoundController sounds, IEngineSound engineSound, IEngineHud screen,
+                                  IClientEntitySounds emits)
     : IWeaponDrawEffect
 {
     /// <summary>CHAN_STATIC, and ATTN_NORM as a sound level (ATTN_TO_SNDLVL).</summary>
@@ -233,7 +235,7 @@ public sealed class TFMedigunBeam(IEngineEffects effects, IEngineEntityRender re
                      && (context.State.LastButtons & (int)InputButtons.Attack) != 0
                      && context.Now >= gun.NextBuzz)
         {
-            engineSound.EntityEmitSound(weapon, NoTargetSound);
+            emits.EmitFrom(weapon, NoTargetSound);
             gun.NextBuzz = context.Now + BuzzInterval;
         }
     }

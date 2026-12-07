@@ -6,6 +6,7 @@ using SourceSharp.Server;
 using TF2.Descent.Ai.Roster;
 using TF2.Descent.Rules.Robots;
 using TF2.Descent.Server.Horde;
+using TF2.Descent.Shared;
 
 namespace TF2.Descent.Server.Hero;
 
@@ -59,6 +60,9 @@ public interface IKillRoster
 {
     /// <summary>This level's roster; null when the level has no horde.</summary>
     RobotRoster? Roster { get; }
+
+    /// <summary>The kill number the roster's first death takes: the kills told on the level's earlier visits (L27), 0 on a first.</summary>
+    uint FirstKill => 0;
 }
 
 /// <summary>The horde's roster: the current controller's, once it has begun.</summary>
@@ -66,6 +70,8 @@ public interface IKillRoster
 public sealed class HordeKillRoster(HordeService horde) : IKillRoster
 {
     public RobotRoster? Roster => horde.Current is { Begun: true } c ? c.Roster : null;
+
+    public uint FirstKill => horde.Current is { Begun: true } c ? c.FirstKill : 0;
 }
 
 /// <summary>
@@ -88,10 +94,11 @@ public sealed class HordeKillRoster(HordeService horde) : IKillRoster
 /// summoned ally's death or end (plan_descent_logic 8.6) is no kill: it is logged
 /// and told to no hook, so it pays no XP and drops no loot.
 /// </summary>
+[HotReload(HotReload.Carried, "the deaths told and the next kill number, so none is told twice")]
 [SideService(Side.Server)]
 public sealed class RobotKills(IKillRoster horde, IEntityDirectory directory, IEngineEntities entities,
                                IHooks<IRobotKillHook> hooks, ILog log)
-    : IEntityDeathHook, IFrameLifecycle, IOrderedHook
+    : IEntityDeathHook, IFrameLifecycle, IOrderedHook, IGameLifecycle, ISaveCustom
 {
     /// <summary>After the horde's tick (<see cref="HordeService.Order"/>), in TF2 Descent's horde block.</summary>
     public const int Order = ModStages.First + 540;
@@ -99,6 +106,33 @@ public sealed class RobotKills(IKillRoster horde, IEntityDirectory directory, IE
     private readonly HashSet<RobotId> _told = [];
     private RobotRoster? _roster;
     private uint _next;
+
+    /// <summary>A lifecycle participant for a hot reload's carry alone (plan_descent_logic L35).</summary>
+    public int LifecycleOrder => Order;
+
+    /// <summary>
+    /// What the reload before carried: the deaths told and the next number. The reloaded build's
+    /// first roster takes them up rather than starting the count again; without it every robot
+    /// already dead was told again, its XP and loot given twice.
+    /// </summary>
+    private (List<RobotId> Told, uint Next)? _carried;
+
+    void ISaveCustom.OnSave(ISaveWriter writer)
+    {
+        if (_roster is null)
+            return;
+        writer.Write("next", _next.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        foreach (var id in _told)
+            writer.AddRow().Set("index", id.Index).Set("serial", id.Serial);
+    }
+
+    void ISaveCustom.OnRestore(ISaveReader reader)
+    {
+        if (!reader.Has("next"))
+            return;
+        _carried = ([.. reader.Rows.Select(r => new RobotId(r.GetInt("index"), r.GetInt("serial")))],
+                    uint.Parse(reader.ReadString("next"), System.Globalization.CultureInfo.InvariantCulture));
+    }
 
     public int HookOrder => Order;
 
@@ -152,7 +186,13 @@ public sealed class RobotKills(IKillRoster horde, IEntityDirectory directory, IE
         {
             _roster = roster;
             _told.Clear();
-            _next = 0;
+            _next = roster is null ? 0 : horde.FirstKill;
+            if (roster is not null && _carried is { } carried)
+            {
+                _told.UnionWith(carried.Told);
+                _next = carried.Next;
+            }
+            _carried = null;
         }
 
         return roster;

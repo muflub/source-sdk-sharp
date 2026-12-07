@@ -27,6 +27,9 @@ public sealed class CharSheet : UiScreen, IUiWindowed
     public const float NarrowBelowDu = 740;
     private const float ColDu = 328;
     private const int PlateDu = 112;
+    // A plate the staged plan moves reads "now → after": wide enough for the
+    // damage range's two ranges side by side.
+    private const int MovedPlateDu = 208;
     private const int RowDu = 32;
     private const int DerivedRowDu = 24;
     private const int ButtonDu = 40;
@@ -39,6 +42,7 @@ public sealed class CharSheet : UiScreen, IUiWindowed
     private readonly IDescentSheetHover? _hover;
     private readonly HintTip? _hint;
     private readonly StatusRow? _status;
+    private readonly IDescentSheetPreview? _preview;
 
     private int _spend = 1;
     private float _pulsePhase;
@@ -52,9 +56,11 @@ public sealed class CharSheet : UiScreen, IUiWindowed
         CoinLabel coin,
         IDescentSheetHover? hover = null,
         HintTip? hint = null,
-        StatusRow? status = null)
+        StatusRow? status = null,
+        IDescentSheetPreview? preview = null)
     {
         _status = status;
+        _preview = preview;
         _windows = windows;
         _sheet = sheet;
         _actions = actions;
@@ -133,7 +139,7 @@ public sealed class CharSheet : UiScreen, IUiWindowed
                 var (at, self) = _hasAnchor
                     ? (UiAnchor.BottomRight, UiAnchor.TopLeft)
                     : (UiAnchor.BottomRight, UiAnchor.TopRight);
-                using (ui.Overlay("hint").AnchorTo(_hasAnchor ? _anchor : bodyBox, at, self)
+                using (ui.Overlay("hint").AnchorToPointer(_hasAnchor ? _anchor : bodyBox, at, self)
                            .Inset(Space.None, Space.XS))
                     ui.Sub("hint", _hint);
             }
@@ -205,9 +211,9 @@ public sealed class CharSheet : UiScreen, IUiWindowed
                 }
             }
         }
-        Plate(ref ui, "#Descent_Sheet_Level", (UiPaint)Tone.Text, _sheet.Level, 0, PlateKind.Plain);
-        Plate(ref ui, "#Descent_Sheet_Experience", (UiPaint)Tone.Text, _sheet.Xp, 0, PlateKind.Plain);
-        Plate(ref ui, "#Descent_Sheet_Next_Level", (UiPaint)Tone.Text, _sheet.XpToNext, 0, PlateKind.Plain);
+        Plate(ref ui, "#Descent_Sheet_Level", (UiPaint)Tone.Text, _sheet.Level, 0, PlateKind.Plain, -1, null);
+        Plate(ref ui, "#Descent_Sheet_Experience", (UiPaint)Tone.Text, _sheet.Xp, 0, PlateKind.Plain, -1, null);
+        Plate(ref ui, "#Descent_Sheet_Next_Level", (UiPaint)Tone.Text, _sheet.XpToNext, 0, PlateKind.Plain, -1, null);
     }
 
     /// <summary>Right column: the derived plates (Life/Mana red under max, C.1) and the resist bars.</summary>
@@ -218,17 +224,23 @@ public sealed class CharSheet : UiScreen, IUiWindowed
         // read the projected maxima in the preview ink (the view-model owns
         // the formula; the screen only prints it), so the hero sees the whole
         // shape of a level's points before applying them.
-        int lifeMax = _sheet.PendingLifeMax;
-        int manaMax = _sheet.PendingManaMax;
+        // Once the server has answered for the staged plan (IDescentSheetPreview),
+        // a value the plan moves reads "now → after" by the server's rules, after
+        // in green when better and red when worse; until then the vitals show the
+        // per-point projection. An unmoved value reads as it is.
+        bool previewed = _preview is { Active: true };
+        int lifeMax = previewed ? _sheet.LifeMax : _sheet.PendingLifeMax;
+        int manaMax = previewed ? _sheet.ManaMax : _sheet.PendingManaMax;
         Plate(ref ui, "#Descent_Hud_Life", lifeMax != _sheet.LifeMax ? DescentPaints.Raised
               : _sheet.Life < _sheet.LifeMax ? DescentPaints.Lowered : (UiPaint)Tone.Text,
-            _sheet.Life, lifeMax, PlateKind.Ratio, 0);
+            _sheet.Life, lifeMax, PlateKind.Ratio, 0, DescentSheetValue.Life);
         Plate(ref ui, "#Descent_Hud_Mana", manaMax != _sheet.ManaMax ? DescentPaints.Raised
               : _sheet.Mana < _sheet.ManaMax ? DescentPaints.Lowered : (UiPaint)Tone.Text,
-            _sheet.Mana, manaMax, PlateKind.Ratio, 1);
-        Plate(ref ui, "#Descent_Sheet_Armour", (UiPaint)Tone.Text, _sheet.Armour, 0, PlateKind.Plain, 2);
-        Plate(ref ui, "#Descent_Sheet_Crit", (UiPaint)Tone.Text, _sheet.CritPercent, 0, PlateKind.Percent, 3);
-        Plate(ref ui, "#Descent_Sheet_Damage", (UiPaint)Tone.Text, _sheet.DamageMin, _sheet.DamageMax, PlateKind.Range, 4);
+            _sheet.Mana, manaMax, PlateKind.Ratio, 1, DescentSheetValue.Mana);
+        Plate(ref ui, "#Descent_Sheet_Armour", (UiPaint)Tone.Text, _sheet.Armour, 0, PlateKind.Plain, 2, DescentSheetValue.Armour);
+        Plate(ref ui, "#Descent_Sheet_Crit", (UiPaint)Tone.Text, _sheet.CritPercent, 0, PlateKind.Percent, 3, DescentSheetValue.Crit);
+        Plate(ref ui, "#Descent_Sheet_Damage", (UiPaint)Tone.Text, _sheet.DamageMin, _sheet.DamageMax, PlateKind.Range, 4,
+              DescentSheetValue.Damage);
         bool anyAtCap = false;
         for (int i = 0; i < _sheet.ResistCount; i++)
             anyAtCap |= _sheet.ResistPercent(i) >= _sheet.ResistCap;
@@ -251,11 +263,20 @@ public sealed class CharSheet : UiScreen, IUiWindowed
             // size). Same pieces — label, meter, gold at cap — at Body role.
             using (ui.Row(Space.S, Align.Centre).Size(Size.Fill, Size.Du(DerivedRowDu)))
             {
+                // A moved row's meter gives up room for its "now → after".
+                bool moved = _preview is { Active: true } p && p.Moved(DescentSheetValue.Resist, i);
                 ui.Text(_sheet.ResistLabel(i), Text.Body).Width(Size.Du(120)).Elide();
-                ui.Meter(Math.Clamp(percent / 100f, 0f, 1f), capped ? DescentPaints.Capped : Tone.Accent, Size.Du(88), 4);
+                ui.Meter(Math.Clamp(percent / 100f, 0f, 1f), capped ? DescentPaints.Capped : Tone.Accent,
+                         Size.Du(moved ? 48 : 88), 4);
                 ui.Flex();
                 ui.Text($"{percent} %", Text.Body)
-                    .Color(capped ? DescentPaints.Capped : (UiPaint)Tone.Text).TextAlign(Align.End);
+                    .Color(moved ? Tone.TextMuted : capped ? DescentPaints.Capped : (UiPaint)Tone.Text).TextAlign(Align.End);
+                if (moved)
+                {
+                    ui.Text("#Descent_Tip_Arrow", Text.Body, Tone.TextMuted);
+                    ui.Data(_preview!.After(DescentSheetValue.Resist, i), Text.Body)
+                      .Color(_preview.Better(DescentSheetValue.Resist, i) ? (UiPaint)Tone.Positive : DescentPaints.Lowered);
+                }
             }
         }
     }
@@ -348,8 +369,9 @@ public sealed class CharSheet : UiScreen, IUiWindowed
     /// not one sheet. The attribute plates keep the big numerals: they are
     /// the sheet's headline ladder, all four alike.
     private void Plate(ref UiFrame ui, string labelToken, UiPaint paint, long a, long b, PlateKind kind,
-                       int hoverIndex = -1)
+                       int hoverIndex, DescentSheetValue? previewed)
     {
+        bool moved = previewed is { } pv && _preview is { Active: true } p && p.Moved(pv);
         using (var row = ui.Row(Space.S, Align.Centre).Width(Size.Fill))
         {
             // The five combat plates (hoverIndex 0..4) are hover hit targets
@@ -371,20 +393,39 @@ public sealed class CharSheet : UiScreen, IUiWindowed
             }
             ui.Text(labelToken, Text.Body, Tone.TextMuted);
             ui.Flex();
-            using (ui.Box().Size(Size.Du(PlateDu), Size.Du(RowDu)).Fill(Tone.Surface)
+            using (ui.Box().Size(Size.Du(moved ? MovedPlateDu : PlateDu), Size.Du(RowDu)).Fill(Tone.Surface)
                      .Border(Tone.Line, 1).Round(Radius.S).Pad(Space.S, Space.None))
             {
-                var value = kind switch
+                if (moved)
                 {
-                    PlateKind.Ratio => ui.Text($"{(int)a} / {(int)b}", Text.Body),
-                    PlateKind.Percent => ui.Text($"{(int)a} %", Text.Body),
-                    PlateKind.Range => ui.Text($"{(int)a} - {(int)b}", Text.Body),
-                    _ => ui.Text($"{a}", Text.Body),
-                };
-                value.Color(paint).At(UiAnchor.Right).Size(Size.Fill, Size.Fill).TextAlign(Align.End).Elide();
+                    // Now, muted, then the server's after for the whole plan in the
+                    // better/worse ink; Life and Mana's after is the new maximum.
+                    var value = previewed!.Value;
+                    using (ui.Row(Space.XS, Align.Centre).At(UiAnchor.Right).Size(Size.Auto, Size.Fill))
+                    {
+                        PlateValue(ref ui, a, b, kind).Color(Tone.TextMuted);
+                        ui.Text("#Descent_Tip_Arrow", Text.Body, Tone.TextMuted);
+                        ui.Data(_preview!.After(value), Text.Body)
+                          .Color(_preview.Better(value) ? (UiPaint)Tone.Positive : DescentPaints.Lowered);
+                    }
+                }
+                else
+                {
+                    PlateValue(ref ui, a, b, kind).Color(paint).At(UiAnchor.Right).Size(Size.Fill, Size.Fill)
+                        .TextAlign(Align.End).Elide();
+                }
             }
         }
     }
+
+    /// <summary>A plate's value as the sheet prints it.</summary>
+    private static UiBox PlateValue(ref UiFrame ui, long a, long b, PlateKind kind) => kind switch
+    {
+        PlateKind.Ratio => ui.Text($"{(int)a} / {(int)b}", Text.Body),
+        PlateKind.Percent => ui.Text($"{(int)a} %", Text.Body),
+        PlateKind.Range => ui.Text($"{(int)a} - {(int)b}", Text.Body),
+        _ => ui.Text($"{a}", Text.Body),
+    };
 
     /// <summary>One [value] plate of an attribute row: the recessed field at the
     /// part's own size (72du), holding a live number.</summary>

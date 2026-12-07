@@ -10,6 +10,7 @@ using TF2.Descent.Rules.Inventory;
 using TF2.Descent.Server.Gear;
 using TF2.Descent.Server.Hero;
 using TF2.Descent.Server.Items;
+using TF2.Descent.Server.Loot;
 
 namespace TF2.Descent.Server.OwnerViews;
 
@@ -30,7 +31,7 @@ namespace TF2.Descent.Server.OwnerViews;
 /// another backpack cell (an occupied one swaps); a belt slot is written <c>belt1</c> to
 /// <c>belt4</c>, so <c>5 belt2</c> puts the potion in backpack 5 on belt slot 2 (merging onto
 /// the same potion) and <c>belt2 7</c> takes belt slot 2 off into backpack cell 7.</item>
-/// <item><c>tf2_descent_item_drop &lt;backpack index&gt;</c>: onto the floor at the hero's feet.</item>
+/// <item><c>tf2_descent_item_drop &lt;backpack index&gt;</c>: onto the floor at the hero's feet, a floor drop he can take back (<see cref="IBackpackDrops"/>).</item>
 /// </list>
 /// A refusal is told to the hero as a notice (<c>#Descent_Refused_&lt;reason&gt;</c>,
 /// the item's or attribute's name as its argument). Anything not a hero's passes on.
@@ -41,6 +42,7 @@ public sealed class OwnerClientCommands(
     HeroKeys keys,
     HeroEquipment equipment,
     IItemLedger ledger,
+    IBackpackDrops drops,
     IEngineEntities entities,
     ClientMessages messages,
     TF2DescentRules rules,
@@ -108,7 +110,7 @@ public sealed class OwnerClientCommands(
                 break;
             case Drop when args.Length >= 1 && Int(args[0]) is int slot:
                 _ = keys.Of(index) is { } dropper
-                    ? Answer(index, Drop, args[0], ledger.Drop(dropper, slot, entities.GetOrigin(player)), NameAt(index, slot))
+                    ? Answer(index, Drop, args[0], drops.Drop(dropper, index, slot, entities.GetOrigin(player)), NameAt(index, slot))
                     : Task.CompletedTask;
                 break;
         }

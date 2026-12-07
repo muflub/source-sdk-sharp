@@ -12,6 +12,7 @@ using TF2.Descent.Server.Skills;
 using TF2.Server.Combat;
 using TF2.Shared;
 using TF2.Shared.Combat;
+using TF2.Descent.Shared;
 
 namespace TF2.Descent.Server.Horde;
 
@@ -64,6 +65,7 @@ public interface IRobotStatusDamage
 /// never hands to the body (it refused it) is dealt to the bodies directly, so the roster and
 /// the hit chain still take it.
 /// </summary>
+[HotReload(HotReload.Transient, "a constant table or a cache filled again on first ask")]
 [SideService(Side.Server, As = [typeof(IRobotStatusDamage)])]
 public sealed class EngineRobotStatusDamage(IEngineDamage damage, IEnginePlayers players, IEngineEntities entities, TFDamageScopes scopes)
     : IRobotStatusDamage
@@ -132,6 +134,7 @@ public sealed class EngineRobotStatusDamage(IEngineDamage damage, IEnginePlayers
 /// A new level's roster starts with none of it; a dead robot's statuses are dropped
 /// (<see cref="RobotRoster.Hurt"/>).
 /// </summary>
+[HotReload(HotReload.Transient, "the far rows' status sweep starts again from the carried roster's slots")]
 [SideService(Side.Server, As = [typeof(IRobotStatusSink), typeof(IRobotOutgoing)])]
 public sealed class RobotStatusEffects(IHordeCurrent horde, IEntityDirectory directory, IEngineEntities entities, IHordeClock clock,
                                        IHordeRules rules, IRobotImpulse impulse, IRobotStatusDamage damage,

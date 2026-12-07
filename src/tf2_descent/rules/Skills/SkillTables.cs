@@ -173,13 +173,18 @@ public sealed class SkillTable : RowTable<SkillDef>
             SkillChecks.Curve(f, "manaCost", ranks, 0), SkillChecks.Curve(f, "cooldown", ranks, 0),
             f.Element("levelFloor", required: false) is { } lf ? RankCurve.Read(lf, ranks, "levelFloor", Name, f.Row, f.Errors) : null,
             SkillChecks.ReadPrerequisites(f), SkillChecks.ReadSynergies(f), f.Strings("tags"), f.StrOr("requires", null),
-            SkillChecks.ReadEffects(f, ranks));
+            SkillChecks.ReadEffects(f, ranks))
+        {
+            Description = f.Str("description"),
+        };
     }
 
     protected override void ValidateRow(DescentContent content, SkillDef row, ContentErrors errors)
     {
         string t = Name;
         SkillChecks.Identity(content, errors, t, row.Id, row.Name);
+        if (row.Description.Trim().Length == 0)
+            errors.Add(t, row.Id, ContentRule.Malformed, "'description' is empty");
         content.TryGet<SkillSettings>(ContentTables.SkillSettings, out var s);
         bool shared = s is not null && row.Class == s.SharedClass;
 

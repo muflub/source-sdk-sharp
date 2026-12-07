@@ -11,7 +11,7 @@ namespace TF2.Descent.Client.Ui.Screens;
 /// short, and <c>Open</c>. No particle fantasy: an open crate lands a reveal
 /// row where the rolled item's card sits in its rarity colour.
 /// </summary>
-public sealed class Crate(UiWindows windows, IDescentCrate crate, IDescentCrateActions? actions = null,
+public sealed class Crate(UiWindows windows, IDescentCrate crate, ItemSlot well, IDescentCrateActions? actions = null,
                           IDescentTownStatus? status = null, IDescentTownClose? close = null) : UiScreen, IUiWindowed
 {
     private readonly IDescentTownClose? _close = close;
@@ -41,7 +41,7 @@ public sealed class Crate(UiWindows windows, IDescentCrate crate, IDescentCrateA
         => new(MathF.Min(720, MathF.Round(screenW * 0.9f)), MathF.Min(520, MathF.Round(screenH * 0.9f)),
                480, 440, screenW, screenH, NarrowBelowDu);
 
-    private readonly ItemSlot _well = new();
+    private readonly ItemSlot _well = well;
     private readonly RarityChip _chip = new();
     private readonly CoinLabel _coin = new();
     private readonly TownStatusLine _statusLine = new();

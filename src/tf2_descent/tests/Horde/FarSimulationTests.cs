@@ -121,13 +121,13 @@ public sealed class FarSimulationTests
     }
 
     [Fact]
-    public void A_loud_sound_two_rooms_away_through_doors_is_not_heard()
+    public void A_loud_sound_three_rooms_away_through_doors_is_not_heard()
     {
-        var far = new Far(HordeLevel.Create(1, 3, [RowRoom(0, 0), RowRoom(1, 0), RowRoom(2, 2)], [RowDoor(0), RowDoor(1)]));
-        var sound = new SoundEvent(0, At(400, 256), 800, 2);
+        var far = new Far(HordeLevel.Create(1, 3, [RowRoom(0, 0), RowRoom(1, 0), RowRoom(2, 0), RowRoom(3, 2)], [RowDoor(0), RowDoor(1), RowDoor(2)]));
+        var sound = new SoundEvent(0, At(400, 256), 1300, 2);
         int robot = 0;
-        far.Roster.SetPose(robot, 2, At(1136, 256), 0);
-        Assert.Equal(736, far.Level.PathDistance(0, sound.Position, 2, far.Roster.Position(robot)), 0.01f);   // within its loudness
+        far.Roster.SetPose(robot, 3, At(1648, 256), 0);
+        Assert.Equal(1248, far.Level.PathDistance(0, sound.Position, 3, far.Roster.Position(robot)), 0.01f);   // within its loudness
 
         far.Tick(sound);
 

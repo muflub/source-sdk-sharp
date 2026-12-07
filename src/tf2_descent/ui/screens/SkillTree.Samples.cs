@@ -18,12 +18,9 @@ public static class SkillTreeSamples
             s.Add<IUiWindowStore>(new MemoryWindowStore());
         s.Add<IDescentSkills>(skills);
         s.Add<IDescentSkillActions>(new FakeSkillActions());
-        // The hint fake answers both keys (the screen's hover subject and the
-        // HintTip part's content): one view-model, as the game's DI wires it.
-        // The resting samples leave it inactive — an inactive tip draws
-        // nothing, which is the pointer-less state.
-        s.Add<IDescentSkillHover>(hover ??= new FakeSkillHover());
-        s.Add<IDescentHintTip>(hover);
+        // The skill tooltip's content; the resting samples leave it inactive
+        // (an inactive tooltip draws nothing, which is the pointer-less state).
+        s.Add<IDescentSkillHover>(hover ?? new FakeSkillHover());
         s.Add<IDescentSkillSlots>(new FakeSkillSlots());
         s.Add<IDescentSkillSlotActions>(slotActions ?? new FakeSkillSlotActions());
         s.Add<IDescentWindowStatus>(status ?? new FakeWindowStatus { Showing = false });
@@ -81,6 +78,18 @@ public static class SkillTreeSamples
     [UiSample("card-hovered")]
     private static UiScreen CardHovered(UiSampleServices s)
         => Build(s, SoldierTree(3, 0), hover: new FakeSkillHover { HoveredSkill = 102 });
+
+    /// <summary>The user's ask of 2026-12-06: Marksmanship at 1 / 5 with no point to spend: what it
+    /// does, its stats now and at the next rank, the hero's sheet with that rank, and the
+    /// "no skill points" line small at the foot.</summary>
+    [UiSample("upgrade-hovered-no-points")]
+    private static UiScreen UpgradeHovered(UiSampleServices s)
+        => Build(s, SoldierTree(0, 0), hover: FakeSkillHover.Marksmanship());
+
+    /// <summary>An action's tooltip: its mana, cooldown and damage at this rank and the next.</summary>
+    [UiSample("action-hovered")]
+    private static UiScreen ActionHovered(UiSampleServices s)
+        => Build(s, SoldierTree(3, 0), hover: FakeSkillHover.PatriotMissile());
     // ---- the Soldier's four tabs (Appendix A) --------------------------------
 
     public static FakeSkillTree SoldierTree(int points, int tab, bool fresh = false)
@@ -216,26 +225,66 @@ public sealed class FakeSkillActions : IDescentSkillActions
     public void Hover(int skillId) => Hovers.Add(skillId);
 }
 
-/// <summary>The skill hint's content — the card's description as the
-/// view-model answers it for the id the pointer names. Skill descriptions
-/// are server copy, so the fake speaks ui.Data lines.</summary>
+/// <summary>The skill tooltip's content as the view-model answers it for the card the pointer
+/// names; a sample forces one.</summary>
 public sealed class FakeSkillHover : IDescentSkillHover
 {
-    /// <summary>Set by a sample to force the popup; -1 keeps it inactive.</summary>
+    /// <summary>Set by a sample to force the tooltip; -1 keeps it inactive.</summary>
     public int HoveredSkill { get; set; } = -1;
 
     public bool Active => HoveredSkill >= 0;
-    public string TitleToken => string.Empty;
-    public string TitleData => "Frag Out";
-    public string SubtitleData => "rank 1 / 4";
-    public int LineCount => 1;
-    public string LineToken(int i) => string.Empty;
-    public string LineData(int i) => "Explosions you cause lob further and stagger.";
-    public string LineGood(int i) => "+15%";
-    public bool LineGoodNegative(int i) => false;
-    public string ValueToken(int i) => string.Empty;
-    public string ValueData(int i) => string.Empty;
-    public bool ValueGood(int i) => true;
+    public string NameToken { get; init; } = "#Descent_SkillName_rocket_specialist";
+    public string RankData { get; init; } = "1 / 5";
+    public string KindToken { get; init; } = "#Descent_Kind_Family";
+    public string DescriptionToken { get; init; } = "#Descent_SkillDesc_rocket_specialist";
+    public bool AtMaxRank { get; init; }
+    public DescentStatDelta[] Effects { get; init; } =
+    [
+        new("#Descent_Stat_reload_speed_pct", "+10", "+20", true),
+        new("#Descent_Stat_blast_radius_pct", "+3", "+6", true),
+    ];
+    public int EffectCount => Effects.Length;
+    public DescentStatDelta Effect(int i) => Effects[i];
+    public bool Waiting { get; init; }
+    public DescentStatDelta[] Deltas { get; init; } = [];
+    public int DeltaCount => Deltas.Length;
+    public DescentStatDelta Delta(int i) => Deltas[i];
+    public string WhyToken { get; init; } = "";
+    public string WhyData { get; init; } = "";
+
+    /// <summary>Marksmanship 1 / 5, no point to spend (the user's screenshot).</summary>
+    public static FakeSkillHover Marksmanship() => new()
+    {
+        HoveredSkill = 1,
+        NameToken = "#Descent_SkillName_marksmanship",
+        RankData = "1 / 5",
+        KindToken = "#Descent_Kind_Upgrade",
+        DescriptionToken = "#Descent_SkillDesc_marksmanship",
+        Effects =
+        [
+            new("#Descent_Stat_damage_weapon_pct", "+5", "+10", true),
+            new("#Descent_Stat_spread_pct", "-4", "-8", true),
+            new("#Descent_Stat_projectile_speed_pct", "+3", "+6", true),
+        ],
+        Deltas = [new("#Descent_Sheet_Damage", "59 - 146", "62 - 153", true)],
+        WhyToken = "#Descent_SkillWhy_NoPoints",
+    };
+
+    /// <summary>Patriot Missile 2 / 5: an action's mana, cooldown and damage.</summary>
+    public static FakeSkillHover PatriotMissile() => new()
+    {
+        HoveredSkill = 0,
+        NameToken = "#Descent_SkillName_patriot_missile",
+        RankData = "2 / 5",
+        KindToken = "#Descent_Kind_Action",
+        DescriptionToken = "#Descent_SkillDesc_patriot_missile",
+        Effects =
+        [
+            new("#Descent_Hint_Mana", "8", "9", false),
+            new("#Descent_Hint_Cooldown", "4 s", "4 s", true),
+            new("#Descent_Sheet_Damage", "61", "79", true),
+        ],
+    };
 }
 
 /// <summary>The bar assignments, recorded so a wiring test can read them back.</summary>

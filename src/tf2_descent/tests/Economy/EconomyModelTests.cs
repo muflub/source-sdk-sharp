@@ -55,22 +55,25 @@ public sealed class EconomyModelTests
     }
 
     /// <summary>
-    /// Self-test: a solo Gunman (seed 1) descending 1 to 15 ends with a gear score at least 3 %
-    /// lower when every kill table's item weight is planted at half and a champion's and a
-    /// boss's item counts at half, rounded down (a champion's 1 to 0; the bosses' 2, 3, 4 to
-    /// 1, 1, 2). Halving the kill tables alone no longer moves it: since HO12 the champions'
+    /// Self-test: solo Gunmen (seeds 1 to 6) descending 1 to 15 end with a summed gear score at
+    /// least 3 % lower when every kill table's item weight is planted at half and a champion's
+    /// and a boss's item counts at half, rounded down (a champion's 1 to 0; the bosses' 2, 3, 4
+    /// to 1, 1, 2). Halving the kill tables alone no longer moves it: since HO12 the champions'
     /// and bosses' own drops (vintage at least) are most of the gear a run wears (at
-    /// 1e8404f81, six seeds: halved over plain 0.98 to 1.17).
+    /// 1e8404f81, six seeds: halved over plain 0.98 to 1.17). One seed is not enough: L34's
+    /// class draw moved every drop, and seed 1 alone then read halved over plain 1.011 with
+    /// the other-class share at 0 and 1.077 at 25 (seeds 1 to 6 pooled: 0.877 and 0.804).
     /// </summary>
     [Fact]
     public void Halving_the_item_drops_lowers_the_gear_at_depth_15()
     {
-        static double Gear(EconomyModel m) => m.Run(["gunman"], 1).Last.Power.Average();
+        static double Gear(EconomyModel m) => Enumerable.Range(1, 6).Sum(s => m.Run(["gunman"], (ulong)s).Last.Power.Average());
         double plain = Gear(Shipped);
         double halved = Gear(new EconomyModel(PlantedContent.With(
             "loot:tables.0.outcomes.item=7", "loot:tables.1.outcomes.item=7", "loot:tables.2.outcomes.item=7.5", "loot:champion.items=0",
             "loot:bosses.0.items=1", "loot:bosses.1.items=1", "loot:bosses.2.items=2")));
 
+        Assert.True(plain > 0, $"the stimulus: plain gear {plain:F0}");
         Assert.True(halved < plain * 0.97, $"halved drops: gear {halved:F0} against {plain:F0}");
     }
 

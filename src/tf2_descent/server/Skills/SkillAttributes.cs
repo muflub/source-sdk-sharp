@@ -4,6 +4,7 @@ using SourceSharp.Server;
 using TF2.Descent.Server.Mode;
 using TF2.Server.Player;
 using TF2.Shared.Econ;
+using TF2.Descent.Shared;
 
 namespace TF2.Descent.Server.Skills;
 
@@ -31,6 +32,7 @@ public readonly record struct SkillTFAttributes(float SelfBlastDamage, float Sel
 /// The container is this source's, one a hero, provided at every manager
 /// build; a changed value is what the next hook walk reads.
 /// </summary>
+[HotReload(HotReload.Rebuilt, "the skills' TF attributes are written again from the stats when the hero is taken up", By = typeof(TF2.Descent.Server.Hero.HeroComponent))]
 [SideService(Side.Server)]
 public sealed class SkillAttributes(IDescentModeState mode, IBotPlayers bots, ItemSchema schema)
     : ITFPlayerAttributeSource, IOrderedHook

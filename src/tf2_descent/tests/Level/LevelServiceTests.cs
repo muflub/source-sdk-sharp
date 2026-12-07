@@ -107,6 +107,24 @@ public sealed class LevelServiceTests
     }
 
     [Fact]
+    public void A_hot_reload_reads_the_level_again_with_the_level_before_it_and_the_count()
+    {
+        var before = Service();
+        before.OnLevelInit("tf2_descent_town");
+        before.OnLevelInit("tf2_descent-1-s1");
+        var after = Service();
+
+        TF2.Descent.Tests.Reload.CarryRig.Carry(before, after);
+        after.OnLevelCarried("tf2_descent-1-s1");
+
+        Assert.Equal(before.Current!.Rooms.Length, after.Current!.Rooms.Length);
+        Assert.True(after.Current.Rooms.Length > 0);
+        Assert.Equal(before.Serial, after.Serial);
+        Assert.Equal(1UL, after.Horde!.Seed);
+        Assert.Null(Service().Current);   // the negative control: a build that read nothing holds no level
+    }
+
+    [Fact]
     public void A_level_whose_files_are_missing_says_what_is_missing()
     {
         var log = new ListLog();

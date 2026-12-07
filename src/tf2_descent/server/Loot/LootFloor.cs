@@ -184,11 +184,97 @@ public enum TakeOutcome
 /// leaves the floor and its entity parks.</item>
 /// </list>
 /// </summary>
+[HotReload(HotReload.Carried, "the pool by handle and every drop as kept; seats sent again on a resync")]
 [SideService(Side.Server)]
 public sealed class LootFloor(IDescentModeState mode, ILootSpawner spawner, IRoomActivity rooms, IItemLedger ledger, ILootParty party,
-                              IEngineEntities entities, IUserMessageSender sender, ClientMessages messages, ILevelData level, ILog log)
-    : IGameLifecycle, IFrameLifecycle, IClientLifecycle, IHeroJoinHook, IOrderedHook
+                              IEngineEntities entities, IUserMessageSender sender, ClientMessages messages, ILevelData level, ILog log,
+                              LevelMemory memory, IEngineSound sound, IEnginePrecache precache, ItemPickupSounds pickups)
+    : IGameLifecycle, IFrameLifecycle, IClientLifecycle, IHeroJoinHook, IOrderedHook, ISaveCustom, TF2.Descent.Server.Reload.IClientResync
 {
+    //-------------------------------------------------------------------------
+    // A hot reload (plan_descent_logic L35): the pool's entities by handle and
+    // every drop as a level left keeps it (L27); the reloaded build joins the
+    // pool again and lays each drop where it lay, and each hero's client takes
+    // his seats up (OnClientCarried). Before it the floor came back empty over
+    // entities still showing loot nobody could take.
+    //-------------------------------------------------------------------------
+
+    /// <summary>What the reload before carried, until the level is carried.</summary>
+    private (List<EntityHandle> Pool, List<KeptDrop> Drops, int MadeEver, (int, int) Edicts)? _carried;
+
+    void ISaveCustom.OnSave(ISaveWriter writer)
+    {
+        if (!Ready)
+            return;
+        writer.Write("ready", true);
+        writer.Write("madeEver", MadeEver);
+        writer.Write("edictsBefore", PoolEdicts.Before);
+        writer.Write("edictsAfter", PoolEdicts.After);
+        foreach (var e in _pool)
+            writer.AddRow().Set("kind", "pool").Set("handle", e.Handle);
+        KeptDropRows.Write(writer, "floor", _drops.Select(KeptDrop.Of).OfType<KeptDrop>());
+    }
+
+    void ISaveCustom.OnRestore(ISaveReader reader)
+    {
+        if (!reader.ReadBool("ready"))
+            return;
+        var pool = reader.Rows.Where(r => r.GetString("kind") == "pool").Select(r => reader.Resolve(r.GetHandle("handle"))).ToList();
+        _carried = (pool, KeptDropRows.Read(reader.Rows, "floor"), reader.ReadInt("madeEver"),
+                    (reader.ReadInt("edictsBefore"), reader.ReadInt("edictsAfter")));
+    }
+
+    public void OnLevelCarried(string mapName)
+    {
+        if (_carried is not { } carried)
+            return;
+        _carried = null;
+        Reset();
+        if (!mode.Active)
+            return;
+
+        foreach (var handle in carried.Pool)
+        {
+            if (spawner.At(handle) is not { } e)
+                continue;
+            e.Join(this);
+            e.Park();
+            _pool.Add(e);
+            _mine[EntryOf(e)] = e.Handle.Value;
+        }
+
+        for (int i = _pool.Count - 1; i >= 0; i--)
+            _free.Push(_pool[i]);
+        MadeEver = carried.MadeEver;
+        PoolEdicts = carried.Edicts;
+        Ready = true;
+        int placed = carried.Drops.Count(d => Place(d.At, d.Shares, d.Pile) is not null);
+        log.Msg($"[TF2Descent/Loot] {mapName}: the floor carried across the reload: {_pool.Count} of {carried.Pool.Count} pool entities, {placed} of {carried.Drops.Count} drops where they lay\n");
+    }
+
+    /// <summary>A hot reload (plan_descent_logic L35): his seats are his client's again, and sent, as when he comes back.</summary>
+    public void Resync(int playerIndex) => OnClientActive(playerIndex);
+
+    /// <summary>
+    /// What Australium taken from the floor sounds like: MvM's currency pack's
+    /// pickup (<c>TF_CURRENCYPACK_PICKUP_SOUND</c>, entity_currencypack.cpp:28),
+    /// the cash Australium stands in for.
+    /// </summary>
+    public const string PickupSound = "MVM.MoneyPickup";
+
+    /// <summary>Australium pickups heard: the times <see cref="PickupSound"/> was played.</summary>
+    public long PickupsHeard { get; private set; }
+
+    /// <summary>
+    /// The pickup's sound, precached as stock's <c>CCurrencyPack::Precache</c> does (:259), and every
+    /// item's (<see cref="ItemPickupSounds"/>), before the level's entities.
+    /// </summary>
+    public void OnLevelInitPreEntity(string mapName)
+    {
+        precache.PrecacheScriptSound(PickupSound);
+        pickups.Precache();
+    }
+
     /// <summary>The floor's entities a level (section 2's budget).</summary>
     public const int PoolSize = 64;
 
@@ -282,12 +368,27 @@ public sealed class LootFloor(IDescentModeState mode, ILootSpawner spawner, IRoo
         Ready = true;
         PoolEdicts = (before, spawner.Edicts());
         log.Msg($"[TF2Descent/Loot] level ready: loot pool of {_pool.Count} made and parked, entities {PoolEdicts.Before} -> {PoolEdicts.After}\n");
+
+        // A level left before lies as it was left (L27): each drop back where it lay, its seats their heroes' again.
+        if (memory.Kept(mapName)?.Floor is { Count: > 0 } kept)
+        {
+            int placed = kept.Count(d => Place(d.At, d.Shares, d.Pile) is not null);
+            log.Msg($"[TF2Descent/Loot] {mapName}: kept from the last visit: {placed} of {kept.Count} drops lie where they were left\n");
+        }
     }
 
-    /// <summary>The level is going, its entities with it: the floor is forgotten (the ledger forgets its own at the next level).</summary>
+    /// <summary>
+    /// The level is going, its entities with it: the floor is forgotten (the ledger forgets its own at
+    /// the next level), or kept for re-entry when this process keeps the levels it leaves (L27).
+    /// </summary>
     public void OnLevelShutdownPreEntity()
     {
-        if (_drops.Count > 0)
+        if (Ready && memory.Leaving() is { } left)
+        {
+            left.Floor = [.. _drops.Select(KeptDrop.Of).OfType<KeptDrop>()];
+            log.Msg($"[TF2Descent/Loot] {left.Map} left: {left.Floor.Count} drops kept on its floor for re-entry\n");
+        }
+        else if (_drops.Count > 0)
             log.Msg($"[TF2Descent/Loot] level over: {_drops.Count} drops left on the floor are lost\n");
         Reset();
     }
@@ -623,6 +724,7 @@ public sealed class LootFloor(IDescentModeState mode, ILootSpawner spawner, IRoo
         int level = Level;
         string? refusal = null;
         bool pileTaken = false;
+        bool tookAustralium = false;
         seat.Taking = true;
         try
         {
@@ -632,7 +734,10 @@ public sealed class LootFloor(IDescentModeState mode, ILootSpawner spawner, IRoo
                 if (level != Level)
                     return TakeOutcome.LevelEnded;
                 if (r.Ok)
+                {
                     log.Msg($"[TF2Descent/Loot] player {player} took {item.Item.BaseId} (#{item.Id}) from drop {drop.Number}\n");
+                    pickups.Play(player, item.Item.BaseId);
+                }
                 if (r.Ok || r.Refusal == LedgerRefusals.NotOnFloor)
                     seat.Item = null;
                 else
@@ -648,6 +753,7 @@ public sealed class LootFloor(IDescentModeState mode, ILootSpawner spawner, IRoo
                 if (r.Ok)
                 {
                     seat.Australium = 0;
+                    tookAustralium = true;
                     log.Msg($"[TF2Descent/Loot] player {player} took {amount} Australium from drop {drop.Number}\n");
                 }
                 else
@@ -671,6 +777,7 @@ public sealed class LootFloor(IDescentModeState mode, ILootSpawner spawner, IRoo
                             $"{(r.Ok ? "[" + string.Join(", ", r.Credits.Select(c => $"{c.Hero} {c.Amount}")) + "]" : "gone already")}\n"));
                         pile.Australium = 0;
                         pileTaken = true;
+                        tookAustralium |= r.Ok;
                     }
                     else
                     {
@@ -695,6 +802,14 @@ public sealed class LootFloor(IDescentModeState mode, ILootSpawner spawner, IRoo
                 messages.Notice(player, FullToken);
             else
                 messages.Notice(player, RefusedToken, refusal);
+        }
+
+        if (tookAustralium)
+        {
+            // CCurrencyPack::MyTouch (entity_currencypack.cpp:323-324): the pickup
+            // sound to everyone, reliably, from where the pack lay.
+            sound.EmitSoundAtPosition(PickupSound, drop.Position);
+            PickupsHeard++;
         }
 
         Settle(drop, seat, everySeat: pileTaken);

@@ -18,7 +18,7 @@ namespace TF2.Descent.Client.Content;
 // Content/*.json linked into this assembly (TF2.Descent.Client.csproj), and
 // reads from them only what a screen displays: names, tiers, kinds, max
 // ranks, mana costs and cooldowns as written, prerequisites, item bases'
-// slots, families and requirements, affix names. Nothing here validates or
+// slots, families, requirements and pictures, affix names. Nothing here validates or
 // decides: the rules validate the same bytes on the server, and every
 // outcome (a buy, a spend, an equip, whether a requirement is met) is the
 // server's, sent to the owner. The wire names rows by their index in these
@@ -37,6 +37,15 @@ public sealed record CatalogSkill(
 {
     /// <summary>The token of the skill's name (tools/descent-content-tokens writes it from the table).</summary>
     public string NameToken => DescentCatalog.SkillNameToken(Id);
+
+    /// <summary>The token of what the skill does, in words (tools/descent-content-tokens writes it from the table).</summary>
+    public string DescriptionToken => "#Descent_SkillDesc_" + Id;
+
+    /// <summary>
+    /// The stats the skill's effects grant, each effect in order, each of its stats in order, each
+    /// once: the rules' <c>SkillRules.StatsOf</c>, from this copy of the row (a fact holds them equal).
+    /// </summary>
+    public IReadOnlyList<string> Stats { get; init; } = [];
 }
 
 /// <summary>A skill tab: a class's tree or the shared Mercenary tab.</summary>
@@ -48,14 +57,23 @@ public sealed record CatalogTab(string Id, string Class, string Name)
 /// <summary>An attribute requirement of an item base: <paramref name="Attribute"/> at least <paramref name="Min"/>.</summary>
 public sealed record CatalogRequirement(string Attribute, int Min);
 
-/// <summary>An item base as the inventory names it.</summary>
+/// <summary>An item base as the inventory names it; <c>TFItem</c> is the TF2 item row (items_game) its model comes from, null for none.</summary>
 public sealed record CatalogBase(
     string Id, string Name, string Kind, string? Family, string Slot, IReadOnlyList<string> Classes, int Level,
-    IReadOnlyList<CatalogRequirement> Requires, int Durability, int Stack)
+    IReadOnlyList<CatalogRequirement> Requires, int Durability, int Stack, string? TFItem = null)
 {
+    /// <summary>The cells it takes in a grid, when its own row says (<c>size</c>); null for its family's, then its kind's.</summary>
+    public CatalogSize? Size { get; init; }
+
+    /// <summary>Its own picture (<c>icon</c>, a backpack material in <c>image_inventory</c>'s form); null to take its TF item's.</summary>
+    public string? Icon { get; init; }
+
     /// <summary>Weapons and armour: the kinds an equipment slot takes.</summary>
     public bool IsGear => Kind is "weapon" or "armour";
 }
+
+/// <summary>How many grid cells an item takes: <paramref name="W"/> columns by <paramref name="H"/> rows (content's <c>"size": [w, h]</c>).</summary>
+public readonly record struct CatalogSize(int W, int H);
 
 /// <summary>An affix: its name, the stat it rolls, whether TF2 implements it (a multiplier), whether it is a curse.</summary>
 public sealed record CatalogAffix(string Id, string Name, string Stat, bool TF, bool Cursed);
@@ -80,6 +98,7 @@ public sealed record CatalogEquipSlot(string Id, string Accepts);
 /// The display half of the rules' content, read from the embedded tables
 /// (see the file's head). Read once, on first use.
 /// </summary>
+[HotReload(HotReload.Transient, "a constant table or a cache filled again on first ask")]
 [SideService(Side.Client)]
 public sealed class DescentCatalog
 {
@@ -102,6 +121,9 @@ public sealed class DescentCatalog
 
     /// <summary>The token of a stat's name (the sheet's hover lines).</summary>
     public static string StatToken(string id) => "#Descent_Stat_" + id;
+
+    /// <summary>The token of the stat an affix moves, as an item tooltip's line names it after the value ("+8 Aim").</summary>
+    public static string AffixStatToken(string stat) => "#Descent_AffixStat_" + stat;
 
     /// <summary>The item tooltip's line for an attribute requirement: "Requires Aim 30".</summary>
     public static string RequirementToken(string attribute, int min) =>
@@ -150,8 +172,31 @@ public sealed class DescentCatalog
     /// </summary>
     public uint RobotFingerprint => Load().RobotFingerprint;
 
-    /// <summary>The backpack's base capacity (inventory.json), before skill ranks raise it.</summary>
-    public int BackpackBase => Load().BackpackBase;
+    /// <summary>The backpack grid's width (inventory.json).</summary>
+    public int BackpackColumns => Load().Grids.Backpack;
+
+    /// <summary>The stash grid's width (inventory.json).</summary>
+    public int StashColumns => Load().Grids.Stash;
+
+    /// <summary>A vendor's stock grid's width (inventory.json).</summary>
+
+    /// <summary>
+    /// The cells an item of the base at <paramref name="baseIndex"/> takes (plan_descent_logic,
+    /// 2026-12-06, the rules' <c>InventoryRules.SizeOf</c> over the same tables): its base's
+    /// <c>size</c>, else its family's, else its kind's (inventory.json); one cell for a row the
+    /// client does not have.
+    /// </summary>
+    public CatalogSize SizeOf(int baseIndex)
+    {
+        var loaded = Load();
+        if (At(loaded.Bases, baseIndex) is not { } b)
+            return new CatalogSize(1, 1);
+        if (b.Size is { } own)
+            return own;
+        if (b.Family is { } family && loaded.FamilySizes.TryGetValue(family, out var byFamily))
+            return byFamily;
+        return loaded.KindSizes.TryGetValue(b.Kind, out var byKind) ? byKind : new CatalogSize(1, 1);
+    }
 
     /// <summary><see cref="ContentFingerprint"/> over these tables' ids: what the server's messages are checked against.</summary>
     public uint Fingerprint => Load().Fingerprint;
@@ -186,7 +231,8 @@ public sealed class DescentCatalog
         IReadOnlyList<CatalogAffix> Affixes, IReadOnlyList<CatalogAttribute> Attributes,
         IReadOnlyList<CatalogNamed> Rarities, IReadOnlyList<CatalogNamed> Families,
         IReadOnlyList<CatalogNamed> DamageTypes, IReadOnlyList<CatalogNamed> Effects,
-        IReadOnlyList<CatalogNamed> Uniques, IReadOnlyList<CatalogEquipSlot> EquipSlots, int BackpackBase,
+        IReadOnlyList<CatalogNamed> Uniques, IReadOnlyList<CatalogEquipSlot> EquipSlots, (int Backpack, int Stash) Grids,
+        IReadOnlyDictionary<string, CatalogSize> FamilySizes, IReadOnlyDictionary<string, CatalogSize> KindSizes,
         uint Fingerprint, IReadOnlyList<CatalogNamed> Robots, IReadOnlyList<CatalogNamed> Champions,
         IReadOnlyList<string> Statuses, uint RobotFingerprint);
 
@@ -218,8 +264,17 @@ public sealed class DescentCatalog
         var slots = inventory.RootElement.TryGetProperty("equipment", out var eq)
             ? [.. eq.EnumerateArray().Select(s => new CatalogEquipSlot(Str(s, "id"), Str(s, "accepts")))]
             : new List<CatalogEquipSlot>();
-        int backpack = inventory.RootElement.TryGetProperty("backpack", out var bp) && bp.TryGetProperty("base", out var b)
-            ? b.GetInt32() : 0;
+        var grids = (Columns(inventory.RootElement, "backpack"), Columns(inventory.RootElement, "stash"));
+        var kindSizes = new Dictionary<string, CatalogSize>(StringComparer.Ordinal);
+        if (inventory.RootElement.TryGetProperty("sizes", out var sizes) && sizes.ValueKind == JsonValueKind.Object)
+            foreach (var kind in sizes.EnumerateObject())
+                if (ReadSize(kind.Value) is { } size)
+                    kindSizes[kind.Name] = size;
+        var familySizes = new Dictionary<string, CatalogSize>(StringComparer.Ordinal);
+        using (var familyDoc = Document("families"))
+            foreach (var f in familyDoc.RootElement.EnumerateArray())
+                if (f.TryGetProperty("size", out var fs) && ReadSize(fs) is { } size)
+                    familySizes[Str(f, "id")] = size;
 
         var byId = new Dictionary<string, CatalogSkill>(StringComparer.Ordinal);
         var index = new Dictionary<string, int>(StringComparer.Ordinal);
@@ -238,7 +293,7 @@ public sealed class DescentCatalog
             robots.Select(x => x.Id), champions.Select(x => x.Id), damageTypes.Select(x => x.Id), statuses);
 
         return new Loaded(skills, byId, index, tabs, tierLevels, shared, bases, affixes, attributes, rarities, families,
-                          damageTypes, effects, uniques, slots, backpack, fingerprint, robots, champions, statuses,
+                          damageTypes, effects, uniques, slots, grids, familySizes, kindSizes, fingerprint, robots, champions, statuses,
                           robotFingerprint);
     }
 
@@ -256,11 +311,19 @@ public sealed class DescentCatalog
                     prerequisites.Add(a);
         }
         bool charges = Array(e, "effect").Any(x => Str(x, "primitive") == "charge");
+        var stats = new List<string>();
+        foreach (var effect in Array(e, "effect"))
+            foreach (var s in Array(effect, "stats"))
+                if (Str(s, "stat") is { Length: > 0 } stat && !stats.Contains(stat))
+                    stats.Add(stat);
         return new CatalogSkill(Str(e, "id"), Str(e, "name"), Str(e, "class"), Str(e, "tab"),
                                 e.TryGetProperty("tier", out var tier) ? tier.GetInt32() : 0,
                                 Str(e, "kind"), e.TryGetProperty("maxRank", out var max) ? max.GetInt32() : 1,
                                 Curve(e, "manaCost"), Curve(e, "cooldown"), prerequisites, charges,
-                                e.TryGetProperty("scope", out var scope) ? scope.GetString() : null);
+                                e.TryGetProperty("scope", out var scope) ? scope.GetString() : null)
+        {
+            Stats = stats,
+        };
     }
 
     private static CatalogBase ReadBase(JsonElement e) => new(
@@ -271,7 +334,21 @@ public sealed class DescentCatalog
         e.TryGetProperty("level", out var level) ? level.GetInt32() : 0,
         [.. Array(e, "requires").Select(r => new CatalogRequirement(Str(r, "attribute"), r.GetProperty("min").GetInt32()))],
         e.TryGetProperty("durability", out var dur) ? dur.GetInt32() : 0,
-        e.TryGetProperty("stack", out var stack) ? stack.GetInt32() : 1);
+        e.TryGetProperty("stack", out var stack) ? stack.GetInt32() : 1,
+        e.TryGetProperty("tfItem", out var tf) ? tf.GetString() : null)
+    {
+        Size = e.TryGetProperty("size", out var size) ? ReadSize(size) : null,
+        Icon = e.TryGetProperty("icon", out var icon) ? icon.GetString() : null,
+    };
+
+    /// <summary><c>[w, h]</c> as a size; null for any other shape.</summary>
+    private static CatalogSize? ReadSize(JsonElement e) =>
+        e.ValueKind == JsonValueKind.Array && e.GetArrayLength() == 2 && e[0].TryGetInt32(out int w) && e[1].TryGetInt32(out int h)
+            ? new CatalogSize(w, h) : null;
+
+    /// <summary>A grid's width in inventory.json (<c>&lt;grid&gt;.columns</c>); 1 when absent.</summary>
+    private static int Columns(JsonElement root, string grid) =>
+        root.TryGetProperty(grid, out var g) && g.TryGetProperty("columns", out var c) && c.TryGetInt32(out int n) ? Math.Max(1, n) : 1;
 
     /// <summary>A rank curve as written: "4", "10-6", or "" for a zero or missing one.</summary>
     private static string Curve(JsonElement e, string field)

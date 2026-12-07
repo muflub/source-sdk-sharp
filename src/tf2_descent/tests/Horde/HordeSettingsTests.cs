@@ -20,7 +20,7 @@ public sealed class HordeSettingsTests
     {
         var h = Rules.Content.Horde;
 
-        Assert.Equal((256, 63, 1, 64, 2), (h.RosterCapacity, h.PoolBodies, h.BossBodies, h.Bodies, h.WakeRooms));
+        Assert.Equal((256, 63, 1, 64, 3), (h.RosterCapacity, h.PoolBodies, h.BossBodies, h.Bodies, h.WakeRooms));   // wake 3: L28, 2026-12-06
         Assert.Equal((10.0, 10.0, 2.0), (h.DemoteDelaySeconds, h.SleepDelaySeconds, h.FarTickHz));
     }
 

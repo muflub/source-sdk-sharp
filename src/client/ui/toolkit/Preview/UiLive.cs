@@ -148,7 +148,7 @@ public sealed class UiLive
 
     /// <summary>The toolkit's preview frames, which draw someone else's content.</summary>
     private static bool IsFrame(Type t)
-        => t == typeof(UiPanelPreview) || t == typeof(UiScreenGroup) || t == typeof(UiPartPreview)
+        => t == typeof(UiPanelPreview) || t == typeof(UiScreenGroup) || t == typeof(UiPartPreview) || t == typeof(UiPointerPreview)
            || (t.IsGenericType && t.GetGenericTypeDefinition() == typeof(UiPanelPreview<>));
 
     /// <summary>Whether <paramref name="t"/> is a sub-panel; <paramref name="props"/> is its props type (null for a props-less one).</summary>

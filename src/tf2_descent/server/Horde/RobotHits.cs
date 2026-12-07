@@ -1,6 +1,7 @@
 using SourceSharp.Abi;
 
 using TF2.Descent.Ai.Roster;
+using TF2.Descent.Shared;
 
 namespace TF2.Descent.Server.Horde;
 
@@ -50,6 +51,7 @@ public interface IRobotHitSink
 /// the hits and keeps the last, for the dev command and the live proofs.
 /// Changes nothing.
 /// </summary>
+[HotReload(HotReload.Transient, "counters for the dev readout, which start again")]
 [SideService(Side.Server)]
 public sealed class RobotHitTally : IRobotHitSink
 {

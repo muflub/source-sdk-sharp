@@ -32,6 +32,19 @@ public interface ITFSelfBlastHook
 }
 
 /// <summary>
+/// Told of every TF blast as it goes off, before its damage: stock's
+/// <c>CSoundEnt::InsertSound( SOUND_COMBAT, vecOrigin, 1024, 3.0 )</c> beside
+/// the explosion's temp entity (<c>tf_weaponbase_rocket.cpp:481</c>,
+/// <c>tf_weaponbase_grenadeproj.cpp:319</c>): the AI's ear for a burst the
+/// players hear only from their own client's effect. <paramref name="attacker"/>
+/// is the blast's owner (its scorer), or none.
+/// </summary>
+public interface ITFBlastHook
+{
+    void Blasted(Vector origin, in TFBlast blast, EntityHandle attacker);
+}
+
+/// <summary>
 /// TF's blast, delivered: the traversal stock runs inside
 /// <c>CTFGameRules::RadiusDamage</c> (<c>tf_gamerules.cpp:5625-5892</c>) with
 /// the numbers <see cref="TFRadiusDamage"/> works out.
@@ -97,6 +110,7 @@ public sealed class TFBlastApplier
     private readonly TFPlayerCarriers Carriers;
     private readonly TFPreroundPushFromDamageEnableConVar PreroundPush;
     private readonly IHooks<ITFSelfBlastHook> SelfBlastHooks;
+    private readonly IHooks<ITFBlastHook> BlastHooks;
 
     /// <summary>TFViewVectors' crouched hull size, the shape a self push folds (:10246-10252).</summary>
     private readonly Vector CrouchHullSize;
@@ -110,8 +124,9 @@ public sealed class TFBlastApplier
                           IEngineNetworking networking, IEntityDirectory directory,
                           TFPlayerCarriers carriers,
                           TFPreroundPushFromDamageEnableConVar preroundPush,
-                          IHooks<ITFSelfBlastHook> selfBlastHooks)
+                          IHooks<ITFSelfBlastHook> selfBlastHooks, IHooks<ITFBlastHook> blastHooks)
     {
+        BlastHooks = blastHooks;
         World = world;
         Damage = damage;
         Entities = entities;
@@ -153,6 +168,10 @@ public sealed class TFBlastApplier
                       EntityHandle directVictim = default, float selfRadius = 0f, float selfBaseDamage = 0f,
                       TFDamageCustom custom = TFDamageCustom.None, int launcherOwnerIndex = -1, string? launcherName = null)
     {
+        // The burst told to the AI's ears first, as stock's InsertSound precedes the RadiusDamage.
+        TFBlast told = blast;
+        BlastHooks.Each(nameof(ITFBlastHook.Blasted), h => h.Blasted(origin, told, attacker));
+
         Vector source = origin + new Vector(0f, 0f, GroundLift);
         EntityHandle passThrough = ignored != EntityHandle.None ? ignored : inflictor;
         int count = 0;

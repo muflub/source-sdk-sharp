@@ -10,7 +10,7 @@ public enum TFTeamPlay : byte
 
 /// <summary>
 /// The team stance as gather, then push (lane Gc's second pass; the main plan's C.6.1 and B.5, ruled 2026-11-02, as the
-/// team stance's body: the no-progress trigger, the Medic's charge and humans' pushes are not built here).
+/// team stance's body: the no-progress trigger and humans' pushes are not built here; the Medic's charge is, lane r5med4).
 ///
 /// <list type="bullet">
 /// <item><b>Gather.</b> A bot in the team stance goes to a rally: the one a teammate called (heard, as every callout is,
@@ -160,6 +160,9 @@ public sealed partial class TFDecider
 
     public int PushesCalled { get; private set; }
 
+    /// <summary>Pushes the bot called at a rally for its charge (<see cref="ClassPlay.ChargedToPush"/>), counted in <see cref="PushesCalled"/> too.</summary>
+    public int ChargedPushesCalled { get; private set; }
+
     public int PushesBegun { get; private set; }
 
     public int PushesTaken { get; private set; }
@@ -226,6 +229,20 @@ public sealed partial class TFDecider
             _rallyHeld = false;
         if (_rallyHeld)
         {
+            // C.6.1's charged push: a Medic at the rally with his Über full and leading, his patient in the beam (ClassPlay.ChargedToPush)
+            // and the team gathered (RallyLeast, the coordinator's ruling of 2026-12-06), calls the push there, whoever called the rally
+            // (medic.md: push when his team has Über and the enemy does not), and the team at it goes with him.
+            if (_classPlay.ChargedToPush && _now >= _rallyComeAt && _self.Origin.DistanceTo(_rally.Place) <= RallyGatherUnits
+                && Gathered(_rally.Place) >= RallyLeast && PushGoal() is not null)
+            {
+                Say(CalloutKind.Push, _rally.Place);
+                _memory.Said(CalloutKind.Push, _rally.Place, _now);
+                PushesCalled++;
+                ChargedPushesCalled++;
+                BeginPush(_now);
+                return;
+            }
+
             float since = (_now - _rally.Tick) * _tick, timeout = RallyTime(_rally);
             if (_rally.Speaker == _bot && (Gathered(_rally.Place) >= RallyNeeded() || since >= timeout))
             {
@@ -650,14 +667,16 @@ public sealed partial class TFDecider
     /// <summary>Opening pushes, for the facts and the route: a team-stance bot that went straight for the point at a round's start.</summary>
     public int OpeningPushes { get; private set; }
 
+    /// <summary>Whether the round holds the bot: frozen, or a setup on the HUD (the gates shut).</summary>
+    internal bool RoundHeld => HeldStill || (_view.Objectives is { } o && o.All.Any(x => x.Setup));
+
     /// <summary>
     /// Every decide alive: a round's start holds the bot (frozen, or a setup on the HUD); the first decide it is no longer
     /// held, its opening begins.
     /// </summary>
     private void NoteOpening()
     {
-        bool held = HeldStill || (_view.Objectives is { } o && o.All.Any(x => x.Setup));
-        if (held)
+        if (RoundHeld)
             (_roundOpeningWait, _roundOpening) = (true, false);
         else if (_roundOpeningWait)
             (_roundOpeningWait, _roundOpening) = (false, true);

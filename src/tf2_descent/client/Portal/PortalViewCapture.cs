@@ -1,6 +1,7 @@
 using SourceSharp.Abi;
 using SourceSharp.Client;
 using SourceSharp.Client.Interop;
+using TF2.Descent.Shared;
 
 namespace TF2.Descent.Client.Portal;
 
@@ -25,6 +26,7 @@ public interface IPortalViewCapture
     bool Busy { get; }
 }
 
+[HotReload(HotReload.Transient, "a capture in flight is dropped; the next portal asks again")]
 [SideService(Side.Client, As = [typeof(IPortalViewCapture)])]
 public sealed class PortalViewCapture(IViewTargets targets, ILog log) : IPortalViewCapture, IClientFrameThink, IClientLevelHook, IOrderedHook
 {

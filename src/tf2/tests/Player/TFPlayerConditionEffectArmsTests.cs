@@ -40,6 +40,20 @@ public sealed class TFPlayerConditionEffectArmsTests
         Assert.Equal("Fire.Engulf", emit.ArgAs<string>(1));
     }
 
+    /// <summary>
+    /// The engulf sound is precached with the server's assets: unprecached, the
+    /// engine dropped every one (<c>SV_StartSound: )misc/flame_engulf.wav not
+    /// precached</c>, 285 times in one live session, 2026-12-06).
+    /// </summary>
+    [Fact]
+    public void The_engulf_sound_is_precached_with_the_server_s_assets()
+    {
+        var engine = new RecordingEngine();
+        SourceSharp.Server.ServerPrecache.PrecacheAll(engine, new RecordingLog(), typeof(TFPlayerConditionEffectArms).Assembly);
+
+        Assert.Contains(engine.AllOf("Precache.PrecacheSound"), c => c.ArgAs<string>(0) == TFPlayerConditionEffectArms.EngulfSound);
+    }
+
     /// <summary>Stock's <c>AddCond</c> runs the arm on every add, refresh included — the sound is the arm's, not the ignition's.</summary>
     [Fact]
     public void A_refreshed_fire_asks_for_the_sound_again()

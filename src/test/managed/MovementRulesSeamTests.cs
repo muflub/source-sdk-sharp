@@ -59,6 +59,13 @@ public class MovementRulesSeamTests
         public BackpedalLimit? BackpedalTo { get; init; }
         public MovementStun? StunTo { get; init; }
         public MovementTaunt? TauntTo { get; init; }
+        public WaterCheckRules? WaterTo { get; init; }
+
+        public WaterCheckRules? WaterCheck(int playerIndex)
+        {
+            Seen.Add($"water:{playerIndex}");
+            return WaterTo;
+        }
 
         public float JumpScale(in JumpRequest request)
         {
@@ -290,6 +297,7 @@ public class MovementRulesSeamTests
                 "GetDuckButtons" => rules.DuckButtons((int)a![0]!, (int)a[1]!, (bool)a[2]!, (int)a[3]!, (float)a[4]!, (bool)a[5]!, (bool)a[6]!),
                 "GetAirSpeedCap" => rules.AirSpeedCap((int)a![0]!, (float)a[1]!),
                 "GetHighMaxSpeed" => HighSpeed(rules, method, (int)a![0]!, (float)a[1]!, (float)a[2]!, (float)a[3]!),
+                "GetWaterCheck" => Water(rules, method, (int)a![0]!),
                 _ => throw new NotSupportedException(method.Name + " is not a movement getter"),
             };
         }
@@ -348,6 +356,17 @@ public class MovementRulesSeamTests
             return method.ReturnType == typeof(client::SourceSharp.Abi.HighMaxSpeedPair?)
                 ? new client::SourceSharp.Abi.HighMaxSpeedPair(rewrite.Value.ForwardMove, rewrite.Value.SideMove)
                 : rewrite;
+        }
+
+        /// <summary>The water check's shape as the proxied side spells it, like the rewrites above.</summary>
+        private static object? Water(MovementRules rules, MethodInfo method, int playerIndex)
+        {
+            var shape = rules.WaterCheck(playerIndex);
+            if (shape is not { } w)
+                return null;
+            return method.ReturnType == typeof(client::SourceSharp.Abi.WaterCheckRules?)
+                ? new client::SourceSharp.Abi.WaterCheckRules(w.WaistRise, w.EyesFirst, w.Currents, w.ForceEyes)
+                : w;
         }
 
         private static object? Grounded(MovementRules rules, int playerIndex)
@@ -495,6 +514,46 @@ public class MovementRulesSeamTests
         Assert.Equal(65f, server);
         Assert.Equal(server, client);
         Assert.Equal(["eye:2,72"], serverHook.Seen);
+        Assert.Equal(serverHook.Seen, clientHook.Seen);
+    }
+
+    private static readonly WaterCheckRules TFWater = new(12f, EyesFirst: true, Currents: false, ForceEyes: false);
+
+    [Fact]
+    public void No_hook_leaves_the_base_water_check()
+    {
+        Assert.Null(Resolve().Rules.WaterCheck(1));
+    }
+
+    /// <summary>The resolver's pack hands the loop the hook's water shape, asked with the player.</summary>
+    [Fact]
+    public void One_hook_owns_the_water_check()
+    {
+        var hook = new FakeRules { WaterTo = TFWater };
+
+        Assert.Equal(TFWater, Resolve(hook).Rules.WaterCheck(5));
+        Assert.Equal(["water:5"], hook.Seen);
+    }
+
+    /// <summary>The water shape a player wades by on the server is the one his client's replay wades by (review r5-cls round 2, finding 4).</summary>
+    [Fact]
+    public void The_server_and_client_bindings_answer_the_same_water_check()
+    {
+        var serverHook = new FakeRules { WaterTo = TFWater };
+        var clientHook = new FakeRules { WaterTo = TFWater };
+        var serverBinding = PlayerCommandsBinding.For(
+            new Crossings(), new RecordingLog(), null!, Module<IServerModule>(ResolvedOver(serverHook)),
+            new PlayerCommandQueue(new RecordingLog()), () => false);
+        var clientBinding = PredictionClientBinding.For(
+            new Crossings(), null!, Module<client::SourceSharp.Abi.IClientModule>(ResolvedOver(clientHook)),
+            client::SourceSharp.Abi.TestSides.Movement(new client::SourceSharp.Abi.ClientModuleEngine(client::SourceSharp.Abi.TestSides.Create(Side.Client))));
+
+        WaterCheckRules? server = PackOf<MovementRules>(serverBinding).WaterCheck(2);
+        client::SourceSharp.Abi.WaterCheckRules? client = PackOf<client::SourceSharp.Abi.MovementRules>(clientBinding).WaterCheck(2);
+
+        Assert.Equal(TFWater, server);
+        Assert.Equal((12f, true, false, false), (client?.WaistRise, client?.EyesFirst, client?.Currents, client?.ForceEyes));
+        Assert.Equal(["water:2"], serverHook.Seen);
         Assert.Equal(serverHook.Seen, clientHook.Seen);
     }
 
@@ -768,6 +827,7 @@ public class MovementRulesSeamTests
             Assert.Contains("_movementRules.Rules.ClampXY(playerIndex)", code, StringComparison.Ordinal);
             Assert.Contains("_movementRules.Rules.KeepGround(playerIndex)", code, StringComparison.Ordinal);
             Assert.Contains("_movementRules.Rules.DuckSeconds(playerIndex, seconds)", code, StringComparison.Ordinal);
+            Assert.Contains("_movementRules.Rules.WaterCheck(playerIndex)", code, StringComparison.Ordinal);
             Assert.DoesNotContain("Movement.JumpScale", code, StringComparison.Ordinal);
             Assert.DoesNotContain("Movement.FrictionScale", code, StringComparison.Ordinal);
             Assert.DoesNotContain("Movement.MaxSpeedScale", code, StringComparison.Ordinal);

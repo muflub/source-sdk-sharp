@@ -488,6 +488,16 @@ public readonly record struct CategorizePositionRules(
     bool PlayerSurfaceMaterial);
 
 /// <summary>
+/// The water check's shape: <c>CTFGameMovement::CheckWater</c> (tf_gamemovement.cpp:1452-1530) against the base's
+/// (gamemovement.cpp:3531-3600), as one record. <paramref name="WaistRise"/> lifts the waist's point over the hull's middle (TF's
+/// 12, :1477); with <paramref name="EyesFirst"/> the eyes are asked before the waist and water over them is level three whatever
+/// the waist (:1479-1500; the base asks the eyes only once the waist is under); <paramref name="Currents"/> keeps the base's push
+/// of a water current (:3577-3593; TF's override has none); <paramref name="ForceEyes"/> is level three for a player held under
+/// (TF_COND_SWIMMING_CURSE, :1504-1507). Null, the base's own body.
+/// </summary>
+public readonly record struct WaterCheckRules(float WaistRise, bool EyesFirst, bool Currents, bool ForceEyes);
+
+/// <summary>
 /// The footing answer, asked once a CategorizePosition trace exists with the
 /// command's velocity and that trace's plane: the two condition arms of stock
 /// TF's override (tf_gamemovement.cpp:2392-2418) folded into one. InAir is
@@ -573,7 +583,8 @@ public readonly record struct MovementRules(
     Action<int, float, bool> DuckRelease,
     Func<int, float, float> AirSpeedCap,
     Func<int, float, float, float, HighMaxSpeedPair?> HighMaxSpeed,
-    Func<int, float, float, float, float> ChargeYawCap)
+    Func<int, float, float, float, float> ChargeYawCap,
+    Func<int, WaterCheckRules?> WaterCheck)
 {
     /// <summary>Stock: no scale on anything, no jump in the air, nobody told of the ground, the table's eye, no jump cap, no backpedal clamp, no stun, no taunt slide, HL2MP's arms.</summary>
     public static readonly MovementRules Stock = new(
@@ -604,7 +615,8 @@ public readonly record struct MovementRules(
         static (_, _, _) => { },
         static (_, cap) => cap,
         static (_, _, _, _) => null,
-        static (_, yaw, _, _) => yaw);
+        static (_, yaw, _, _) => yaw,
+        static _ => null);
 }
 
 /// <summary>
@@ -2653,25 +2665,47 @@ public sealed partial class GameMovement
         _s.WaterType = ContentsEmpty;
 
         int cont = _w.PointContents(point, 0);
+        WaterCheckRules? shape = Rules.WaterCheck(_s.EntIndex);
 
         if ((cont & (int)MaskWater) != 0)
         {
             _s.WaterType = cont;
             _s.WaterLevel = WlFeet;
 
-            point.Z = _s.Origin.Z + (mins.Z + maxs.Z) * 0.5f;
-            cont = _w.PointContents(point, 1);
-            if ((cont & (int)MaskWater) != 0)
+            float waist = _s.Origin.Z + (mins.Z + maxs.Z) * 0.5f + (shape?.WaistRise ?? 0f);
+            if (shape is { EyesFirst: true })
             {
-                _s.WaterLevel = WlWaist;
-
+                // TF's order (tf_gamemovement.cpp:1479-1500): the eyes, then the waist, in the cache's slots 1 and 2.
                 point.Z = _s.Origin.Z + _s.ViewOffset.Z;
-                cont = _w.PointContents(point, 2);
+                cont = _w.PointContents(point, 1);
                 if ((cont & (int)MaskWater) != 0)
+                {
                     _s.WaterLevel = WlEyes;
+                }
+                else
+                {
+                    point.Z = waist;
+                    cont = _w.PointContents(point, 2);
+                    if ((cont & (int)MaskWater) != 0)
+                        _s.WaterLevel = WlWaist;
+                }
+            }
+            else
+            {
+                point.Z = waist;
+                cont = _w.PointContents(point, 1);
+                if ((cont & (int)MaskWater) != 0)
+                {
+                    _s.WaterLevel = WlWaist;
+
+                    point.Z = _s.Origin.Z + _s.ViewOffset.Z;
+                    cont = _w.PointContents(point, 2);
+                    if ((cont & (int)MaskWater) != 0)
+                        _s.WaterLevel = WlEyes;
+                }
             }
 
-            if ((cont & (int)MaskCurrent) != 0)
+            if ((shape?.Currents ?? true) && (cont & (int)MaskCurrent) != 0)
             {
                 var v = Vector.Zero;
                 if ((cont & ContentsCurrent0) != 0) v.X += 1;
@@ -2690,6 +2724,10 @@ public sealed partial class GameMovement
                     _s.BaseVelocity.Z + scale * v.Z);
             }
         }
+
+        // A player held under (TF_COND_SWIMMING_CURSE) is eyes-deep wherever he stands (tf_gamemovement.cpp:1504-1507).
+        if (shape is { ForceEyes: true })
+            _s.WaterLevel = WlEyes;
 
         return _s.WaterLevel > WlFeet;
     }

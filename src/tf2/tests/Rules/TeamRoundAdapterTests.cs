@@ -20,12 +20,18 @@ public sealed class TeamRoundAdapterTests
 {
     private static readonly IntPtr Event = new(0x1234);
 
+    /// <summary>Two captures by red this round, none by blue: the win's losing_team_num_caps reads them for its loser.</summary>
+    private sealed class Caps : ITFRoundCaps
+    {
+        public int CapsOf(TFTeam team) => team == TFTeam.Red ? 2 : 0;
+    }
+
     private static (GameEventRoundAnnouncer Announcer, RecordingEngine Engine) Announcer()
     {
         var engine = new RecordingEngine { Strict = false };
         engine.Returns("GameEvents.EventCreate", Event);
         engine.Returns("GameEvents.EventFire", true);
-        return (new GameEventRoundAnnouncer(engine, engine), engine);
+        return (new GameEventRoundAnnouncer(engine, engine, DeclaredConVars.Holding<TFFlagCapsPerRoundConVar>("3"), new Caps()), engine);
     }
 
     private static List<(string Key, object? Value)> Fields(RecordingEngine engine)
@@ -34,7 +40,7 @@ public sealed class TeamRoundAdapterTests
                        .ToList();
 
     [Fact]
-    public void A_round_win_is_teamplay_round_win_with_stock_s_five_fields()
+    public void A_round_win_is_teamplay_round_win_with_stock_s_seven_fields()
     {
         var (announcer, engine) = Announcer();
 
@@ -46,6 +52,9 @@ public sealed class TeamRoundAdapterTests
         {
             ("team", (int)TFTeam.Blue), ("winreason", (int)WinReason.FlagCaptureLimit), ("full_round", true),
             ("round_time", "12.5"), ("was_sudden_death", false),
+            // FillOutTeamplayRoundWinEvent's two (lane r5evt, review D1, N6): tf_flag_caps_per_round and the loser's
+            // (red's) captures this round.
+            ("flagcaplimit", 3), ("losing_team_num_caps", 2),
         }, Fields(engine));
         Assert.Single(engine.Calls, c => c.Member == "GameEvents.EventFire");
     }
@@ -56,7 +65,7 @@ public sealed class TeamRoundAdapterTests
         var engine = new RecordingEngine { Strict = false };
         engine.Returns("GameEvents.EventCreate", IntPtr.Zero);
 
-        new GameEventRoundAnnouncer(engine, engine).RoundStart(fullReset: true);
+        new GameEventRoundAnnouncer(engine, engine, DeclaredConVars.Holding<TFFlagCapsPerRoundConVar>("3"), new Caps()).RoundStart(fullReset: true);
 
         Assert.Empty(Fields(engine));
         Assert.DoesNotContain(engine.Calls, c => c.Member == "GameEvents.EventFire");
@@ -121,9 +130,9 @@ public sealed class TeamRoundAdapterTests
         Assert.Equal(3, engine.Calls.Count(c => c.Member == "GameEvents.EventFire"));
         Assert.Equal(new (string, object?)[]
         {
-            ("team", (int)TFTeam.Unassigned), ("sound", "Game.TeamWin2"),
-            ("team", (int)TFTeam.Red), ("sound", "Game.YourTeamWon"),
-            ("team", (int)TFTeam.Blue), ("sound", "Game.YourTeamLost"),
+            ("team", (int)TFTeam.Unassigned), ("sound", "Game.TeamWin2"), ("additional_flags", 0), ("player", -1),
+            ("team", (int)TFTeam.Red), ("sound", "Game.YourTeamWon"), ("additional_flags", 0), ("player", -1),
+            ("team", (int)TFTeam.Blue), ("sound", "Game.YourTeamLost"), ("additional_flags", 0), ("player", -1),
         }, Fields(engine));
     }
 
@@ -159,8 +168,8 @@ public sealed class TeamRoundAdapterTests
         Assert.Equal(2, engine.Calls.Count(c => c.Member == "GameEvents.EventFire"));
         Assert.Equal(new (string, object?)[]
         {
-            ("team", (int)TFTeam.Red), ("sound", "Game.TeamRoundStart2"),
-            ("team", (int)TFTeam.Blue), ("sound", "Game.TeamRoundStart3"),
+            ("team", (int)TFTeam.Red), ("sound", "Game.TeamRoundStart2"), ("additional_flags", 0), ("player", -1),
+            ("team", (int)TFTeam.Blue), ("sound", "Game.TeamRoundStart3"), ("additional_flags", 0), ("player", -1),
         }, Fields(engine));
     }
 

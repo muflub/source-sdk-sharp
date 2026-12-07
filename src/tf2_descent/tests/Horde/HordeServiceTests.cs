@@ -5,6 +5,7 @@ using SourceSharp.Tests;
 using TF2.Descent.Ai.Level;
 using TF2.Descent.Server.Horde;
 using TF2.Descent.Server.Horde.Director;
+using TF2.Descent.Server.Level;
 using TF2.Descent.Server.Mode;
 using Xunit;
 using static TF2.Descent.Tests.Horde.HordeFixtures;
@@ -16,7 +17,7 @@ namespace TF2.Descent.Tests.Horde;
 /// generated level when the Descent mode plays, none on the town or another
 /// map, nothing left at shutdown, and a fresh one on the next level.
 /// </summary>
-public sealed class HordeServiceTests
+public sealed partial class HordeServiceTests
 {
     private sealed class Mode(bool active) : IDescentModeState
     {
@@ -48,8 +49,22 @@ public sealed class HordeServiceTests
             Levels = new Levels(level ?? Row(3));
             Census = new HordeCensus(Rig.Spawner, Rig.Parking, Rig.Log);
             Nav = Rig.Nav(clock: Clock);
+            Memory = new LevelMemory(Rig.Log);
             Service = new HordeService(new Mode(active), Levels, Rig.Spawner, Clock, Rig.Parking, Census, new HordeTickTimer(), Rig.Log,
-                new MarkerClearances(Rig.World, new RigRules()), Party, Nav);
+                new MarkerClearances(Rig.World, new RigRules()), Party, Nav, Memory, Rig.Registry);
+        }
+
+        /// <summary>A hot reload's new build over <paramref name="before"/>'s world: its entities, level source and clock; a service, census and navigation of its own.</summary>
+        public Kit(Kit before)
+        {
+            Rig = before.Rig;
+            Levels = before.Levels;
+            Clock = before.Clock;
+            Census = new HordeCensus(Rig.Spawner, Rig.Parking, Rig.Log);
+            Nav = Rig.Nav(clock: Clock);
+            Memory = before.Memory;
+            Service = new HordeService(new Mode(true), Levels, Rig.Spawner, Clock, Rig.Parking, Census, new HordeTickTimer(), Rig.Log,
+                new MarkerClearances(Rig.World, new RigRules()), Party, Nav, Memory, Rig.Registry);
         }
 
         public ServerHordeRig Rig { get; }
@@ -57,6 +72,7 @@ public sealed class HordeServiceTests
         public Clock Clock { get; } = new();
         public FixedParty Party { get; } = new(1);
         public HordeCensus Census { get; }
+        public LevelMemory Memory { get; }
         public HordeService Service { get; }
 
         public TF2.Descent.Server.Horde.Nav.HordeNav Nav { get; }

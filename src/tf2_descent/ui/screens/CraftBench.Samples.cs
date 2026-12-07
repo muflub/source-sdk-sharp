@@ -20,6 +20,7 @@ public static class CraftBenchSamples
             s.Add<IDescentCraftActions>(actions);
         if (shortage is not null)
             s.Add<IDescentCraftShortage>(shortage);
+        SampleArt.Seed(s);
         return s.Create<CraftBench>();
     }
 
@@ -31,7 +32,7 @@ public static class CraftBenchSamples
         Selected = 1,
         InputsToken = "#Descent_Craft_Inputs_Reroll",
         PreviewToken = "#Descent_Craft_Preview_Scattergun",
-        Item = new DescentItemView("Scattergun", DescentRarity.Vintage, 24, true, 80, 100, 3, false, false, false, false),
+        Item = new DescentItemView("Scattergun", DescentRarity.Vintage, 24, true, 80, 100, 3, false, false, false, false, SampleArt.Of("Scattergun")),
         Affixes = [new DescentAffixLine("Blast Damage", 14),
                    new DescentAffixLine("Health On Kill", 42),
                    new DescentAffixLine("Fire Damage", 9),
@@ -74,7 +75,7 @@ public static class CraftBenchSamples
             Selected = 4,
             InputsToken = "#Descent_Craft_Inputs_Salvage",
             PreviewToken = "#Descent_Craft_Preview_Salvage",
-            Item = new DescentItemView("Worn Boots", DescentRarity.Stock, 12, true, 0, 14, 2, false, true, false, false),
+            Item = new DescentItemView("Worn Boots", DescentRarity.Stock, 12, true, 0, 14, 2, false, true, false, false, SampleArt.Of("Worn Boots")),
             Affixes = [],
             Locked = [],
             LockedCount = 0,

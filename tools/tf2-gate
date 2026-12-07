@@ -5166,6 +5166,8 @@ def step_teardown(run, state):
 # default run until a run records their cost (`--steps join,bots-ctf`).
 # ---------------------------------------------------------------------------
 BOT_STEPS = ("bots-ctf", "bots-payload", "bots-jump", "bots-sentrykill")
+# Named only, run after the bots' (step_hotreload says why it is not in the default run).
+NAMED_STEPS = ("hotreload",)
 
 # Six a side, as C.8 asks. The window is the first capture's time with margin: MEASURED
 # 2026-11-11 (lane p6e at 6756c06e0, main's TF2 hull: four tools/ai-cost live runs of 12 bots and
@@ -5482,6 +5484,275 @@ def step_bots_payload(run, state):
     missing."""
     return "FAIL", {"detail": "waits for P8 (the Payload subtree) and a pl_badwater nav (map-tools eccb2c7 in maptools.lock)"}
 
+# ---------------------------------------------------------------------------
+# hotreload: the managed halves of both sides reloaded mid-fight (the user's
+# ask of 2026-12-06, "Lets make hot reload work"). Found live on the user's
+# tf2_descent game: after cs_sv_reload then cs_cl_reload the slot keys switched
+# nothing and the Soldier's shotgun stood mid-deploy in front of the camera.
+# The host plays a Soldier and the joiner a Heavy firing on him; the listen
+# game's two sides are reloaded under the fire (and the joiner's client), and
+# then the host's slot keys must switch, his rocket launcher fire and his HUD
+# count it, his TF state (the carrier, its conditions, his class and team)
+# answer, nothing be built twice, and his client's prediction stay clean
+# through all of it -- the meter proved alive afterwards by a poke it must see.
+# Named only (not in the default run): `--steps join,teams,hotreload`.
+# ---------------------------------------------------------------------------
+HOTRELOAD_CLASS = "soldier"
+HOTRELOAD_SLOTS = {1: "tf_weapon_rocketlauncher", 2: "tf_weapon_shotgun_soldier", 3: "tf_weapon_shovel"}
+HOTRELOAD_PRIMARY = HOTRELOAD_SLOTS[1]
+RELOAD_DONE_RX = re.compile(r"\[SourceSharp\] (server|client): managed reload complete -- "
+                            r"(-?\d+) entity\(ies\) saved, (-?\d+) restored")
+# What the Heavy's hits move on the host's player that no client predicts: a
+# record naming only these is the fight's, not the reload's. Health is server
+# state in stock (no FIELD_PRED in C_BasePlayer's prediction desc); here it
+# rides the predicted blob, so a hit -- and the health the server moves after
+# the fight (2 s apart on the base's run as on the fixed one) -- reads as a
+# record the reload did not cause.
+HOTRELOAD_DAMAGE_FIELDS = frozenset(("Health", "Armour", "PunchAngle", "PunchAngleVel"))
+# A condition the composites must reach after the reload: TF_COND_SPEED_BUFF_ALLY,
+# bit 0 of the carrier's second word.
+HOTRELOAD_COND = 32
+
+
+def reload_completions(text):
+    """[(side, saved, restored)] for every reload-complete line in `text`."""
+    return [(m.group(1), int(m.group(2)), int(m.group(3))) for m in RELOAD_DONE_RX.finditer(text)]
+
+
+def arsenal_holdings(lines):
+    """{weapon: (clip, active)} and {pool: count} from cs_arsenal's lines."""
+    held, pools = {}, {}
+    for line in lines:
+        m = re.match(r"\s+(\S+)\s+clip (-?\d+)(\s+\(active\))?\s*$", line)
+        if m:
+            held[m.group(1)] = (int(m.group(2)), bool(m.group(3)))
+            continue
+        m = re.match(r"\s+pool (\S+): (-?\d+)\s*$", line)
+        if m:
+            pools[m.group(1)] = int(m.group(2))
+    return held, pools
+
+
+def reload_mispredictions(records, since, quiet):
+    """The records past sequence `since` that are the reload's, split at
+    `quiet` (the play after the fight): a record naming only the damage
+    fields is the fight's and not counted; any other field is."""
+    during, after = [], []
+    for r in records:
+        seq = r.get("sequence", -1)
+        names = [f.get("name", "?") for f in r.get("fields", [])]
+        if seq < since or set(names) <= HOTRELOAD_DAMAGE_FIELDS:
+            continue
+        (after if seq >= quiet else during).append((r.get("command"), names))
+    return during, after
+
+
+def active_of(held):
+    return next((name for name, (_, active) in held.items() if active), None)
+
+
+def hotreload_verdict(numbers):
+    """The step's checks over its recorded numbers: (ok, the first failure)."""
+    checks = [
+        (numbers.get("before_switches") == "ok", "the slot keys did not switch BEFORE the reload "
+                                                 "(the harness, not the reload): %s" % numbers.get("before_switches")),
+        (numbers.get("server_reload") == "ok", "cs_sv_reload: %s" % numbers.get("server_reload")),
+        (numbers.get("client_reload") == "ok", "cs_cl_reload: %s" % numbers.get("client_reload")),
+        (numbers.get("joiner_reload") == "ok", "the joiner's cs_cl_reload: %s" % numbers.get("joiner_reload")),
+        (numbers.get("after_switches") == "ok", "the slot keys after the reload: %s" % numbers.get("after_switches")),
+        (numbers.get("fired") == "ok", "firing after the reload: %s" % numbers.get("fired")),
+        (numbers.get("hud_ammo") == "ok", "the HUD's ammo after the reload: %s" % numbers.get("hud_ammo")),
+        (numbers.get("carriers") is not None and numbers.get("carriers") == numbers.get("players"),
+         "tf_player_data %s for %s players" % (numbers.get("carriers"), numbers.get("players"))),
+        (numbers.get("attachments_after") is not None
+         and numbers.get("attachments_after") == numbers.get("attachments_before"),
+         "ss_viewmodel_attachment %s after the reload, %s before"
+         % (numbers.get("attachments_after"), numbers.get("attachments_before"))),
+        (bool(numbers.get("class_before")) and numbers.get("class_after") == numbers.get("class_before"),
+         "the host's class %s after, %s before" % (numbers.get("class_after"), numbers.get("class_before"))),
+        (bool(numbers.get("team_before")) and numbers.get("team_before") != "0"
+         and numbers.get("team_after") == numbers.get("team_before"),
+         "the host's resource team %s after, %s before" % (numbers.get("team_after"), numbers.get("team_before"))),
+        (numbers.get("addcond") == "ok", "an addcond after the reload: %s" % numbers.get("addcond")),
+        (numbers.get("mispredicted_host") == 0,
+         "%s misprediction(s) on the host across the reload and the play after it: %s"
+         % (numbers.get("mispredicted_host"), numbers.get("mispredicted_fields"))),
+        (numbers.get("meter_alive") == "ok", "the prediction meter after the reload: %s" % numbers.get("meter_alive")),
+    ]
+    for ok, why in checks:
+        if not ok:
+            return False, why
+    return True, ""
+
+
+def step_hotreload(run, state):
+    numbers = {}
+    srv, p1, p2 = run.srv, run.p1, getattr(run, "p2", None)
+    if p2 is None:
+        return "FAIL", {"detail": "no joiner: run join and teams first (--steps join,teams,hotreload)"}
+    srv.cmd("sv_cheats 1")
+
+    def arsenal(index):
+        got = srv.get("capture", "cs_arsenal %d" % index)
+        lines = ((got or {}).get("captured") or {}).get("console") or []
+        return arsenal_holdings(lines)
+
+    def ui_texts(index):
+        draws = (srv.get("client", str(index), "ui") or {}).get("draws", [])
+        return [d.get("text", "") for d in draws if d.get("kind") == "Text"]
+
+    def hide_menus():
+        for panel in ("info", "class_red", "class_blue", "team"):
+            srv.cmd("cs_sv_showpanel %d %s 0" % (p1, panel))
+
+    def prediction():
+        got = srv.get("client", str(p1), "prediction") or {}
+        return got.get("nextSequence"), got.get("records") or []
+
+    def switches(tag):
+        """Each slot key on the host's own client; the server's arsenal must
+        answer the weapon in that slot within 4 s."""
+        for slot in (2, 1, 3, 1):
+            want = HOTRELOAD_SLOTS[slot]
+            srv.cmd("slot%d" % slot)
+            got = wait_pump(run, "%s: slot%d brings out %s" % (tag, slot, want),
+                            lambda: active_of(arsenal(p1)[0]) == want or None, 4.0, 0.25)
+            if not got:
+                return "slot%d left %s in the hands, not %s" % (slot, active_of(arsenal(p1)[0]), want)
+        return "ok"
+
+    # The host a Soldier, the joiner a Heavy.
+    srv.cmd("cmd joinclass %s" % HOTRELOAD_CLASS)
+    run.client.api.cmd("cmd joinclass heavyweapons")
+    armed = wait_pump(run, "hotreload: the host's three Soldier weapons",
+                      lambda: set(HOTRELOAD_SLOTS.values()) <= set(arsenal(p1)[0]) and run.is_alive(p1) or None,
+                      60.0)
+    if not armed:
+        return "FAIL", {"detail": "the host never held a Soldier's kit (%s)" % (arsenal(p1)[0],)}
+    wait_pump(run, "hotreload: the joiner alive", lambda: run.is_alive(p2), 60.0)
+    hide_menus()
+    srv.cmd("hud_fastswitch 1")
+    srv.cmd("cmd buddha")   # the host takes the Heavy's fire and stays up
+
+    # The fight: the Heavy 200 u down the corridor, facing the Soldier.
+    spot = list(TRACK_SPOT)
+    fx, fy = forward_of(TRACK_YAW)
+    front = [spot[0] + fx * 200.0, spot[1] + fy * 200.0, spot[2]]
+    if not settle_on(run, p1, spot, (0.0, TRACK_YAW, 0.0)) or \
+            not settle_on(run, p2, front, (0.0, TRACK_YAW + 180.0, 0.0)):
+        return "FAIL", {"detail": "the two would not settle on the corridor"}
+
+    numbers["before_switches"] = switches("before")
+    if numbers["before_switches"] != "ok":
+        numbers["detail"] = "the slot keys did not switch BEFORE the reload: %s" % numbers["before_switches"]
+        return "FAIL", numbers
+
+    try:
+        numbers["players"] = len(srv.ents(PLAYER_CLASS))
+        numbers["attachments_before"] = len(srv.ents("ss_viewmodel_attachment"))
+        carrier = next(e["index"] for e in srv.ents("tf_player_data")
+                       if str(srv.fields(e["index"]).get("OwnerIndex")) == str(p1))
+        resource = srv.ents("tf_player_manager")[0]["index"]
+        numbers["class_before"] = srv.fields(carrier).get("PlayerClass")
+        numbers["team_before"] = srv.fields(resource).get("Team.%d" % p1)
+    except (StopIteration, IndexError, lg.ApiError) as why:
+        return "FAIL", {"detail": "the host's carrier or the player resource could not be read: %s" % why}
+
+    # Mid-fight: the Heavy's minigun on, and the reloads under it.
+    seq_before, _ = prediction()
+    numbers["prediction_seq_before"] = seq_before
+    if seq_before is None:
+        return "FAIL", {"detail": "the host's client answered no prediction meter"}
+    run.mark()
+    run.buttons_p2("+attack")
+    time.sleep(1.5)
+
+    def reloaded(side, command):
+        srv.cmd(command)
+        got = wait_pump(run, "hotreload: the %s's reload completes" % side,
+                        lambda: [c for c in reload_completions(run.read_console_since_mark()) if c[0] == side] or None,
+                        60.0, 0.5)
+        if not got:
+            return "no '%s: managed reload complete' line" % side
+        done = got[-1]
+        return "ok" if done[1] == done[2] and done[1] > 0 else "%d saved, %d restored" % (done[1], done[2])
+
+    numbers["server_reload"] = reloaded("server", "cs_sv_reload")
+    numbers["client_reload"] = reloaded("client", "cs_cl_reload")
+    # The joiner's console is its own process (no -condebug): its reload is
+    # asked, and its game must stay up and paint its HUD again.
+    run.client.api.cmd("cs_cl_reload")
+    time.sleep(3.0)
+    joiner_back = wait_pump(run, "hotreload: the joiner's HUD after its reload",
+                            lambda: run.client.api.alive() and bool(
+                                [d for d in (srv.get("client", str(p2), "ui") or {}).get("draws", [])
+                                 if d.get("kind") == "Text"]) or None, 30.0)
+    numbers["joiner_reload"] = "ok" if joiner_back else "the joiner's game did not paint again"
+    time.sleep(1.5)
+    run.buttons_p2("-attack")
+    hide_menus()
+    time.sleep(1.0)
+    seq_quiet, _ = prediction()
+    numbers["prediction_seq_quiet"] = seq_quiet
+
+    numbers["after_switches"] = switches("after")
+
+    # Firing: the rocket launcher, one rocket, the clip down by one on the
+    # server and on the host's HUD.
+    srv.cmd("slot1")
+    wait_pump(run, "hotreload: the launcher out",
+              lambda: active_of(arsenal(p1)[0]) == HOTRELOAD_PRIMARY or None, 4.0, 0.25)
+    time.sleep(1.0)
+    clip_before = arsenal(p1)[0].get(HOTRELOAD_PRIMARY, (None, False))[0]
+    run.buttons_p1("+attack")
+    time.sleep(0.3)
+    run.buttons_p1("-attack")
+    shot = wait_pump(run, "hotreload: the launcher's clip drops",
+                     lambda: (lambda c: c is not None and clip_before is not None and c < clip_before)(
+                         arsenal(p1)[0].get(HOTRELOAD_PRIMARY, (None, False))[0]) or None, 4.0, 0.25)
+    clip_after = arsenal(p1)[0].get(HOTRELOAD_PRIMARY, (None, False))[0]
+    numbers["clip_before"], numbers["clip_after"] = clip_before, clip_after
+    numbers["fired"] = "ok" if shot else "the clip stayed %s" % clip_after
+    hud = wait_pump(run, "hotreload: the HUD counts the shot",
+                    lambda: str(clip_after) in ui_texts(p1) or None, 4.0, 0.25)
+    numbers["hud_ammo"] = "ok" if hud else "no '%s' among the HUD's texts %s" % (clip_after, ui_texts(p1)[:12])
+
+    # What must not have been built twice, and what must still answer.
+    numbers["carriers"] = len(srv.ents("tf_player_data"))
+    numbers["attachments_after"] = len(srv.ents("ss_viewmodel_attachment"))
+    numbers["class_after"] = srv.fields(carrier).get("PlayerClass")
+    numbers["team_after"] = srv.fields(resource).get("Team.%d" % p1)
+    srv.cmd("cmd addcond %d 3" % HOTRELOAD_COND)
+    reached = wait_pump(run, "hotreload: the addcond reaches the carrier",
+                        lambda: int(srv.fields(carrier).get("PlayerCondEx") or 0) & (1 << (HOTRELOAD_COND - 32)) or None,
+                        4.0, 0.25)
+    numbers["addcond"] = "ok" if reached else "PlayerCondEx stayed %s" % srv.fields(carrier).get("PlayerCondEx")
+
+    # The host's prediction: nothing new since before the fight.
+    seq_after, records = prediction()
+    numbers["prediction_seq_after"] = seq_after
+    if None in (seq_after, seq_quiet) or seq_after - seq_before > len(records):
+        numbers["mispredicted_host"] = None
+        numbers["mispredicted_fields"] = "the meter's ring did not hold every record since the fight began"
+    else:
+        during, after = reload_mispredictions(records, seq_before, seq_quiet)
+        numbers["mispredicted_host"] = len(during) + len(after)
+        numbers["mispredicted_fields"] = ";".join(
+            "%s%s:%s" % (tag, cmd, ",".join(names))
+            for tag, rows in (("fight ", during), ("after ", after)) for cmd, names in rows[:4])
+
+    # And the meter is alive: a poke it must see, AFTER the checks above.
+    srv.cmd("cs_cl_player_predict_poke")
+    seen = wait_pump(run, "hotreload: the meter sees a poke",
+                     lambda: (prediction()[0] or 0) > (seq_after or 0) or None, 6.0, 0.25)
+    numbers["meter_alive"] = "ok" if seen else "a player poke was never recorded"
+
+    ok, why = hotreload_verdict(numbers)
+    if not ok:
+        numbers["detail"] = why
+    return ("PASS" if ok else "FAIL"), numbers
+
+
 LIVE_STEPS = {"join": step_join, "teams": step_teams, "classes": step_classes,
               "weapon": step_weapon,
               "combat": step_combat, "heal": step_heal, "respawn": step_respawn, "ctf": step_ctf,
@@ -5489,7 +5760,7 @@ LIVE_STEPS = {"join": step_join, "teams": step_teams, "classes": step_classes,
               "mode": step_mode, "koth": step_koth, "cp5": step_cp5,
               "rejoin": step_rejoin, "teardown": step_teardown,
               "bots-ctf": step_bots_ctf, "bots-payload": step_bots_payload, "bots-jump": step_bots_jump,
-              "bots-sentrykill": step_bots_sentrykill}
+              "bots-sentrykill": step_bots_sentrykill, "hotreload": step_hotreload}
 
 
 def joiner_died_during_heal(step, alive_before, alive_after):
@@ -5513,7 +5784,7 @@ def run_gate(selected):
     print("== report: %s" % report.path, flush=True)
 
     # The bots' steps run after the ordered ones, and only when named.
-    selected = [s for s in STEP_ORDER if s in selected] + [s for s in BOT_STEPS if s in selected]
+    selected = [s for s in STEP_ORDER if s in selected] + [s for s in BOT_STEPS if s in selected] + [s for s in NAMED_STEPS if s in selected]
     state = {}
 
     if not run.launch():
@@ -5581,10 +5852,10 @@ def select_steps(spec):
     for token in spec.replace(" ", "").split(","):
         if not token:
             continue
-        if token in STEP_ORDER or token in BOT_STEPS:
+        if token in STEP_ORDER or token in BOT_STEPS or token in NAMED_STEPS:
             wanted.append(token)
         else:
-            print("== unknown step %r (known: %s)" % (token, ",".join(STEP_ORDER + BOT_STEPS)))
+            print("== unknown step %r (known: %s)" % (token, ",".join(STEP_ORDER + BOT_STEPS + NAMED_STEPS)))
             return None
     return wanted
 
@@ -5598,6 +5869,40 @@ def self_test():
 
     def check(cond, why):
         checks.append((bool(cond), why))
+
+    # hotreload's readers and verdict.
+    done = reload_completions("x\n[SourceSharp] server: managed reload complete -- 686 entity(ies) saved, 686 restored\n"
+                              "[SourceSharp] client: managed reload complete -- 120 entity(ies) saved, 119 restored\n")
+    check(done == [("server", 686, 686), ("client", 120, 119)], "the reload-complete lines read both sides: %r" % (done,))
+    held, pools = arsenal_holdings(["[SourceSharp/Arsenal] player 1: 3 weapon(s)",
+                                    "  tf_weapon_rocketlauncher  clip 4", "  tf_weapon_shotgun_soldier  clip 6  (active)",
+                                    "  tf_weapon_shovel  clip -1", "  pool TF_AMMO_PRIMARY: 20"])
+    check(held == {"tf_weapon_rocketlauncher": (4, False), "tf_weapon_shotgun_soldier": (6, True),
+                   "tf_weapon_shovel": (-1, False)} and pools == {"TF_AMMO_PRIMARY": 20},
+          "cs_arsenal's holdings and pools read: %r %r" % (held, pools))
+    check(active_of(held) == "tf_weapon_shotgun_soldier", "the active weapon is the one marked")
+    green = {"before_switches": "ok", "server_reload": "ok", "client_reload": "ok", "joiner_reload": "ok",
+             "after_switches": "ok", "fired": "ok", "hud_ammo": "ok", "carriers": 2, "players": 2,
+             "attachments_before": 1, "attachments_after": 1, "class_before": "3", "class_after": "3",
+             "team_before": "2", "team_after": "2", "addcond": "ok", "mispredicted_host": 0, "meter_alive": "ok"}
+    check(hotreload_verdict(green)[0], "every hotreload check green passes: %s" % hotreload_verdict(green)[1])
+    for key, bad in (("after_switches", "slot2 left x"), ("carriers", 3), ("attachments_after", 2),
+                     ("team_after", "0"), ("mispredicted_host", 1), ("mispredicted_host", None),
+                     ("meter_alive", "never"), ("addcond", "stayed 0"), ("class_after", "0")):
+        red = dict(green, **{key: bad})
+        check(not hotreload_verdict(red)[0], "hotreload fails on %s=%r" % (key, bad))
+    check(not hotreload_verdict(dict(green, team_before="0", team_after="0"))[0],
+          "hotreload fails a host on team 0 both sides")
+    ring = [{"sequence": 0, "command": 1, "fields": [{"name": "TickBase"}]},
+            {"sequence": 1, "command": 2, "fields": [{"name": "Health"}, {"name": "PunchAngle"}]},
+            {"sequence": 2, "command": 3, "fields": [{"name": "Health"}, {"name": "TickBase"}]},
+            {"sequence": 3, "command": 4, "fields": [{"name": "Health"}]}]
+    during, after = reload_mispredictions(ring, 1, 3)
+    check(during == [(3, ["Health", "TickBase"])] and after == [],
+          "a hit's record is the fight's, a reload's field is not: %r %r" % (during, after))
+    ring.append({"sequence": 4, "command": 5, "fields": [{"name": "WeaponTypeId"}]})
+    check(reload_mispredictions(ring, 1, 3)[1] == [(5, ["WeaponTypeId"])],
+          "after the fight any other field counts")
 
     check(within(400.0, 400.0, 0.05), "exact speed is within")
     check(within(420.0, 400.0, 0.05), "5 % above is within")

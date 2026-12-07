@@ -52,7 +52,7 @@ public sealed class TFQuickFixJumpShareFacts
             new AttributeHooks(), new ProjectileRig.Resupply(), rig.Engine, rig.Engine,
             directory, rig.Carriers,
             DeclaredConVars.Fresh<TF2.Server.TFPreroundPushFromDamageEnableConVar>(),
-            new TF2.Tests.Rules.ListHooks<ITFSelfBlastHook>(hook));
+            new TF2.Tests.Rules.ListHooks<ITFSelfBlastHook>(hook), new TF2.Tests.Rules.ListHooks<ITFBlastHook>());
 
         rig.Engine.Returns("WorldQuery.EntitiesInSphere", 0);
         rig.Engine.Returns("Networking.EntityGetState", state);

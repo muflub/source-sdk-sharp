@@ -523,6 +523,104 @@ public class UiMenuHostTests
         Assert.True(host.Menu.IsOpen("mainmenu"));
     }
 
+    /// <summary>The menu with the core's main menu and two windows, a and b, over a clock a frame each call.</summary>
+    private static UiHost TwoWindowHost()
+    {
+        var surface = new UiFidelityTests.RecordingSurface();
+        var m = UiHostKit.Build(surface, []).Menus;
+        var windows = new UiWindows(new MemoryWindowStore());
+        var fake = new FakeMainMenu();
+        UiScreen[] menus = [new MainMenu(fake, fake, new BuildStampPanel(new FakeBuildStamp())),
+                            new HostWin(windows, "a"), new HostWin(windows, "b")];
+        float seconds = 3;
+        var engine = TestServices.Fake().ReturnsEachCall("Clock.Now", () => seconds += 1);
+        var host = UiHostKit.Build(surface, [], menus, m, engine, windows: windows);
+        host.Open("a");
+        host.Open("b");
+        host.Paint(1, 1920, 1080);
+        return host;
+    }
+
+    /// <summary>
+    /// The engine asks HandleUiToggle about every Escape before it toggles its
+    /// GameUI: with windows up each press closes the top one and keeps the GameUI
+    /// down, and only with none left does the engine get the press, so a vendor's
+    /// window closes before the main menu shows (live: the main menu opened over
+    /// the vendor, because the engine's gameui_activate came first).
+    /// </summary>
+    [Fact]
+    public void The_engines_escape_closes_one_window_a_press_and_then_lets_the_gameui_toggle()
+    {
+        var host = TwoWindowHost();
+
+        Assert.True(host.UiToggle());
+        Assert.Equal((false, true, false), (host.Menu.IsOpen("b"), host.Menu.IsOpen("a"), host.Menu.IsOpen("mainmenu")));
+
+        host.Paint(1, 1920, 1080);
+        Assert.True(host.UiToggle());
+        Assert.Equal((false, false), (host.Menu.IsOpen("a"), host.Menu.IsOpen("mainmenu")));
+
+        host.Paint(1, 1920, 1080);
+        Assert.False(host.UiToggle());                           // nothing up: the engine shows its GameUI
+        Assert.False(host.Menu.IsOpen("mainmenu"));              // and the pause menu comes with its event
+    }
+
+    /// <summary>The press the engine's toggle spent reaches the menu root as well
+    /// (the engine passes a kept Escape on to the panels): that copy closes no
+    /// second window.</summary>
+    [Fact]
+    public void The_panels_copy_of_a_spent_escape_closes_nothing_more()
+    {
+        var host = TwoWindowHost();
+
+        Assert.True(host.UiToggle());
+        host.Paint(1, 1920, 1080);
+        host.Input((int)UiInputKind.Key, 0, 0, (int)UiKey.Escape, 0, 0f);
+        host.Paint(1, 1920, 1080);
+
+        Assert.Equal((false, true), (host.Menu.IsOpen("b"), host.Menu.IsOpen("a")));
+        host.Input((int)UiInputKind.Key, 0, 0, (int)UiKey.Escape, 0, 0f);   // a press of its own still closes
+        Assert.False(host.Menu.IsOpen("a"));
+    }
+
+    /// <summary>With the GameUI up the engine's Escape hides it: the toggle keeps
+    /// out of the way even with windows held under it.</summary>
+    [Fact]
+    public void The_engines_escape_hides_the_gameui_when_it_is_up()
+    {
+        var host = TwoWindowHost();
+        host.ShowPauseMenu();
+        Assert.True(host.Menu.IsOpen("mainmenu"));
+
+        Assert.False(host.UiToggle());
+        Assert.True(host.Menu.IsOpen("b"));                      // nothing closed by the toggle
+    }
+
+    /// <summary>An open dropdown keeps the engine's Escape for its list: the
+    /// GameUI stays down, the panel's Escape closes the list, the window stays.</summary>
+    [Fact]
+    public void The_engines_escape_over_an_open_dropdown_is_left_to_the_list()
+    {
+        var surface = new UiFidelityTests.RecordingSurface();
+        var m = UiHostKit.Build(surface, []).Menus;
+        var windows = new UiWindows(new MemoryWindowStore());
+        var win = new ChoiceWin(windows);
+        float seconds = 3;
+        var engine = TestServices.Fake().ReturnsEachCall("Clock.Now", () => seconds += 1);
+        var host = UiHostKit.Build(surface, [], [win], m, engine, windows: windows);
+        host.Open("choicewin");
+        host.Paint(1, 1920, 1080);
+        host.Paint(1, 1920, 1080);
+        Assert.True(host.Menu.Context.PopupHoldsKeys);
+
+        Assert.True(host.UiToggle());
+        host.Input((int)UiInputKind.Key, 0, 0, (int)UiKey.Escape, 0, 0f);
+        host.Paint(1, 1920, 1080);
+
+        Assert.True(host.Menu.IsOpen("choicewin"));
+        Assert.False(host.Menu.Context.PopupHoldsKeys);
+    }
+
     /// <summary>With a screen up, Escape closes that first; the pause menu opens
     /// only once nothing else wants the keyboard (two presses, one behaviour each).</summary>
     [Fact]

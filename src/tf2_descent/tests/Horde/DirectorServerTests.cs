@@ -76,7 +76,7 @@ public sealed class DirectorServerTests
         var levels = new OneLevel(Row(4, markers: 3, depth: 3));
         var party = new FixedParty(3);
         var service = new HordeService(new ActiveMode(), levels, rig.Spawner, new FixedClock(), rig.Parking,
-            new HordeCensus(rig.Spawner, rig.Parking, rig.Log), new HordeTickTimer(), rig.Log, Measurer(rig.World), party, rig.Nav());
+            new HordeCensus(rig.Spawner, rig.Parking, rig.Log), new HordeTickTimer(), rig.Log, Measurer(rig.World), party, rig.Nav(), new TF2.Descent.Server.Level.LevelMemory(rig.Log), rig.Registry);
 
         service.OnLevelReady("tf2_descent-3-s7");
 
@@ -120,7 +120,7 @@ public sealed class DirectorServerTests
         var level = LevelAdapters.ToHorde(LevelFixture.Committed().Read());
         var nav = rig.Nav(new TF2.Descent.Tests.Level.LevelServiceTests.LevelFilesOnDisk(LevelFixture.Committed()));
         var service = new HordeService(new ActiveMode(), new OneLevel(level), rig.Spawner, new FixedClock(), rig.Parking,
-            new HordeCensus(rig.Spawner, rig.Parking, rig.Log), new HordeTickTimer(), rig.Log, Measurer(rig.World), new FixedParty(1), nav);
+            new HordeCensus(rig.Spawner, rig.Parking, rig.Log), new HordeTickTimer(), rig.Log, Measurer(rig.World), new FixedParty(1), nav, new TF2.Descent.Server.Level.LevelMemory(rig.Log), rig.Registry);
 
         service.OnLevelReady("tf2_descent-1-s1");
 
@@ -137,7 +137,7 @@ public sealed class DirectorServerTests
     {
         var rig = new ServerHordeRig(begin: false);
         var service = new HordeService(new ActiveMode(), new OneLevel(Row(4, markers: 3, depth: 3)), rig.Spawner, new FixedClock(), rig.Parking,
-            new HordeCensus(rig.Spawner, rig.Parking, rig.Log), new HordeTickTimer(), rig.Log, Measurer(rig.World), new FixedParty(2), rig.Nav());
+            new HordeCensus(rig.Spawner, rig.Parking, rig.Log), new HordeTickTimer(), rig.Log, Measurer(rig.World), new FixedParty(2), rig.Nav(), new TF2.Descent.Server.Level.LevelMemory(rig.Log), rig.Registry);
         service.OnLevelReady("tf2_descent-3-s7");
         var command = new DirectorCommand(service, new RigRules(), rig.World, rig.Log);
 

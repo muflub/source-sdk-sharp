@@ -48,6 +48,33 @@ public class RagdollTeamSkinTests
         return (body, engine);
     }
 
+    /// <summary>
+    /// A body that arrives with a model scale (a runt robot's, the user's ruling 2026-12-06) has its
+    /// bones drawn at it once it collapses (<c>IClientRagdolls.SetRenderScale</c>).
+    /// </summary>
+    [Fact]
+    public void A_body_arriving_with_a_model_scale_draws_at_it()
+    {
+        var engine = new RecordingEngine();
+        engine.Returns("EntityRender.GetModelName", "models/bots/soldier/bot_soldier.mdl")
+              .Returns("EntityRender.LookupSequenceByActivity", -1)
+              .Returns("EntityRender.BecomeRagdoll", true)
+              .Returns("EntityRender.RagdollState", RagdollState.Present)
+              .Returns("Entities.IsValid", true);
+        var body = new ClientSsRagdoll(engine, engine, engine, new NoViewers(), new RecordingRagdolls(engine));
+        body.BindEngine(engine, engine);
+        body.State.BindLocal();
+        body.State.PlayerIndex = -1;
+        body.State.Sequence = 5;
+        body.State.ModelScale = 0.6f;
+        body.Handle = Body;
+
+        body.OnDataChanged(ReadOnlySpan<byte>.Empty, DataUpdateType.Created);
+
+        var set = engine.AllOf("EntityRender.RagdollRenderScale").Last();
+        Assert.Equal((Body, 0.6f), (set.ArgAs<EntityHandle>(0), set.ArgAs<float>(1)));
+    }
+
     private static int[] Skins(RecordingEngine engine)
         => [.. engine.AllOf("EntityRender.SetSkin").Select(c => c.ArgAs<int>(1))];
 

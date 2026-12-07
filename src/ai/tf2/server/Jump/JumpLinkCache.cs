@@ -50,7 +50,7 @@ public sealed class JumpLinkCache(int revision = JumpLinkCache.Revision, string 
     /// there is one, so a pass with none keeps the key it had.
     /// </summary>
     public static string InputsKey(JumpLauncher launcher, in JumpPilotLimits limits, JumpSearchSettings search, JumpPlacesSettings places, IReadOnlyList<int> seeds,
-                                   JumpSkip? skip = null)
+                                   JumpSkip? skip = null, JumpWater? water = null)
     {
         ArgumentNullException.ThrowIfNull(seeds);
         CultureInfo was = CultureInfo.CurrentCulture;
@@ -59,7 +59,9 @@ public sealed class JumpLinkCache(int revision = JumpLinkCache.Revision, string 
         {
             // A record prints its members in the thread's culture: the key must not change with the server's locale.
             CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
-            text = $"{launcher}|{limits}|{search}|{places}|{string.Join(",", seeds)}" + (skip is { } s ? $"|skip {s}" : "");
+            // A dry level's key is what it was before the water was read, so its cached links still serve.
+            text = $"{launcher}|{limits}|{search}|{places}|{string.Join(",", seeds)}" + (skip is { } s ? $"|skip {s}" : "")
+                   + (water?.Key() is { Length: > 0 } wet ? $"|water {wet}" : "");
         }
         finally
         {

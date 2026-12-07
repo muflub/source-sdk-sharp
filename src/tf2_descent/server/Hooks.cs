@@ -126,6 +126,8 @@ public sealed class TF2DescentServerRegistrar : ISideServiceRegistrar
     public void Register(ISideServiceRegistry registry)
     {
         registry.AddHooks<IHostBootHook>();
+        // A hot reload's resend of a player's views (plan_descent_logic L35).
+        registry.AddHooks<Reload.IClientResync>();
         registry.AddHooks<IHostCommandHook>();
         registry.AddHooks<ILeaseHook>();
         registry.AddHooks<IHeroJoinHook>();

@@ -4,45 +4,85 @@ Descent_SkillTab_airborne	Airborne
 Descent_SkillTab_command	Command
 Descent_SkillTab_mercenary	Mercenary
 Descent_SkillName_patriot_missile	Patriot Missile
+Descent_SkillDesc_patriot_missile	Shoulder-fire a rocket at the enemy, no weapon needed.
 Descent_SkillName_marksmanship	Marksmanship
+Descent_SkillDesc_marksmanship	Every weapon hits harder, flies straighter and its shots travel faster.
 Descent_SkillName_salvo	Salvo
+Descent_SkillDesc_salvo	Hold to ready a volley of Patriot Missiles, release to fire them together. Hold too long and they misfire on you.
 Descent_SkillName_field_dressing	Field Dressing
+Descent_SkillDesc_field_dressing	Every hit you land, with any weapon or action, heals you a little for each enemy struck.
 Descent_SkillName_emp_charge	EMP Charge
+Descent_SkillDesc_emp_charge	Charge and release a shock blast that stuns robots it hits; bosses are slowed instead.
 Descent_SkillName_rocket_specialist	Rocket Specialist
+Descent_SkillDesc_rocket_specialist	Rocket launchers reload faster, blast wider, fly faster and hold more rockets; at the top rank a direct hit stuns.
 Descent_SkillName_rain_of_freedom	Rain of Freedom
+Descent_SkillDesc_rain_of_freedom	While blast jumping, rain a stream of mini-rockets on the ground below.
 Descent_SkillName_killer_instinct	Killer Instinct
+Descent_SkillDesc_killer_instinct	Your weapons and actions crit more often and crits hit harder.
 Descent_SkillName_fire_mission	Fire Mission
+Descent_SkillDesc_fire_mission	Mark the ground; a few seconds later an artillery barrage lands across the area.
 Descent_SkillName_screamin_eagle	Screamin' Eagle
+Descent_SkillDesc_screamin_eagle	For a few seconds everything you fire or cast crits, weapons need no ammo or reloads, and actions cost less mana.
 Descent_SkillName_jump_training	Jump Training
+Descent_SkillDesc_jump_training	You take less damage from your own blasts and jump with more force.
 Descent_SkillName_boot_camp	Boot Camp
+Descent_SkillDesc_boot_camp	You move faster and switch weapons more quickly.
 Descent_SkillName_stomp	Stomp
+Descent_SkillDesc_stomp	Landing from a blast jump takes no fall damage and slams the ground, knocking nearby robots up.
 Descent_SkillName_double_time	Double Time
+Descent_SkillDesc_double_time	You and nearby allies move faster for a few seconds.
 Descent_SkillName_death_from_above	Death From Above
+Descent_SkillDesc_death_from_above	Everything you deal while blast jumping hits harder; a kill in the air refunds mana and a melee hit in the air always crits.
 Descent_SkillName_pain_tolerance	Pain Tolerance
+Descent_SkillDesc_pain_tolerance	The more health you are missing, the more damage you deal and the faster you move.
 Descent_SkillName_parachute	Parachute
+Descent_SkillDesc_parachute	Toggle a parachute: fall slowly with full air control and deal more damage while floating. Drains mana while open.
 Descent_SkillName_trench_fighter	Trench Fighter
+Descent_SkillDesc_trench_fighter	Melee weapons hit harder and swing faster; a melee kill heals you.
 Descent_SkillName_rocket_leap	Rocket Leap
+Descent_SkillDesc_rocket_leap	Blast yourself along your aim with no weapon and no self-damage, hurting robots at the launch.
 Descent_SkillName_human_rocket	Human Rocket
+Descent_SkillDesc_human_rocket	Launch yourself at a point, invulnerable in flight, and land with a crushing blast.
 Descent_SkillName_battle_orders	Battle Orders
+Descent_SkillDesc_battle_orders	Order: you and nearby allies deal more damage for a while.
 Descent_SkillName_basic_training	Basic Training
+Descent_SkillDesc_basic_training	More maximum health and better resistance to every kind of damage.
 Descent_SkillName_dig_in	Dig In
+Descent_SkillDesc_dig_in	Order: you and nearby allies take less damage and cannot be crit for a while.
 Descent_SkillName_maggots	Maggots!
+Descent_SkillDesc_maggots	Taunt nearby robots: they target you for a few seconds and deal less damage.
 Descent_SkillName_forward_march	Forward March
+Descent_SkillDesc_forward_march	Order: you and nearby allies heal from the damage they deal and move faster; you also regenerate health always.
 Descent_SkillName_art_of_war	Art of War
+Descent_SkillDesc_art_of_war	You deal more damage to champion, giant and boss robots.
 Descent_SkillName_chain_of_command	Chain of Command
+Descent_SkillDesc_chain_of_command	Your Orders last longer, reach further and come back sooner.
 Descent_SkillName_rally_cry	Rally Cry
+Descent_SkillDesc_rally_cry	Cleanse burning, bleeding and slows from your party and heal it over a few seconds.
 Descent_SkillName_juggle_doctrine	Juggle Doctrine
+Descent_SkillDesc_juggle_doctrine	Any robot you knock airborne is marked: the whole party mini-crits it.
 Descent_SkillName_supreme_commander	Supreme Commander
+Descent_SkillDesc_supreme_commander	Issue all three Orders at once; issuing an Order no longer cancels the one in force.
 Descent_SkillName_deep_pockets	Deep Pockets
+Descent_SkillDesc_deep_pockets	Your backpack holds more.
 Descent_SkillName_storage_plan	Mann Co. Storage Plan
+Descent_SkillDesc_storage_plan	Your stash holds more.
 Descent_SkillName_second_wind	Second Wind
+Descent_SkillDesc_second_wind	Regenerate health over time, faster after a while without taking damage.
 Descent_SkillName_leech	Leech
+Descent_SkillDesc_leech	Heal for part of all the damage you deal.
 Descent_SkillName_clear_head	Clear Head
+Descent_SkillDesc_clear_head	Your mana regenerates faster.
 Descent_SkillName_siphon	Siphon
+Descent_SkillDesc_siphon	Part of the damage you deal returns as mana.
 Descent_SkillName_scavenger	Scavenger
+Descent_SkillDesc_scavenger	Kills drop items more often and you find more Australium.
 Descent_SkillName_haggler	Haggler
+Descent_SkillDesc_haggler	Vendors charge you less and pay you more.
 Descent_SkillName_field_rations	Field Rations
+Descent_SkillDesc_field_rations	Potions restore more and their shared cooldown is shorter.
 Descent_SkillName_lamplighter	Lamplighter
+Descent_SkillDesc_lamplighter	Toggle a brighter, wider lamp; robots can see it while it is on.
 Descent_SpellName_fireball	Fireball
 Descent_SpellDesc_fireball	Hurls a ball of fire that sets the robots it strikes alight.
 Descent_SpellName_lightning_ball	Lightning Ball

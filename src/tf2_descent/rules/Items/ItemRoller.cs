@@ -134,14 +134,14 @@ public sealed class ItemRoller
     }
 
     /// <summary>
-    /// A drop's base: by drop weight among the drop kinds, at or below the item level, that the
-    /// class may use; failing that any class's; failing that the lowest-level base.
+    /// A drop's base, by drop weight among the drop kinds at or below the item level, from the
+    /// class's side of <see cref="ClassSide{T}"/>; failing any at that level, the lowest-level
+    /// bases of every class.
     /// </summary>
     public ItemBaseRow PickBase(string classId, int itemLevel, SeededRandom r)
     {
         var droppable = _content.ItemBases.Rows.Where(b => b.DropWeight > 0 && S.DropKinds.Contains(b.Kind)).ToList();
-        var pool = droppable.Where(b => b.Level <= itemLevel && b.AllowsClass(classId)).ToList();
-        if (pool.Count == 0) pool = [.. droppable.Where(b => b.Level <= itemLevel)];
+        var pool = ClassSide([.. droppable.Where(b => b.Level <= itemLevel)], b => b.AllowsClass(classId), r);
         if (pool.Count == 0) pool = [.. droppable.Where(b => b.Level == droppable.Min(d => d.Level))];
         return r.Weighted(pool, b => b.DropWeight);
     }
@@ -150,10 +150,22 @@ public sealed class ItemRoller
     {
         var all = _content.Uniques.Rows.Where(u => forced is null || u.Base == forced).ToList();
         if (all.Count == 0) return null;
-        var pool = all.Where(u => u.Level <= itemLevel && _content.ItemBases[u.Base].AllowsClass(ctx.CharacterClass)).ToList();
-        if (pool.Count == 0) pool = [.. all.Where(u => u.Level <= itemLevel)];
+        var pool = ClassSide([.. all.Where(u => u.Level <= itemLevel)], u => _content.ItemBases[u.Base].AllowsClass(ctx.CharacterClass), r);
         if (pool.Count == 0) pool = [.. all.Where(u => u.Level == all.Min(a => a.Level))];
         return r.Weighted(pool, u => u.Weight);
+    }
+
+    /// <summary>
+    /// The side of <paramref name="rows"/> a drop picks from (plan_descent_logic L34): one draw
+    /// of <paramref name="r"/> picks, with <see cref="ItemSettings.OtherClassSharePct"/> percent,
+    /// the rows only other classes may use, else the class's own and the classless; a side with
+    /// none gives way to the other. Empty only when <paramref name="rows"/> is.
+    /// </summary>
+    public List<T> ClassSide<T>(List<T> rows, Func<T, bool> ownClass, SeededRandom r)
+    {
+        bool other = r.Unit() * 100 < S.OtherClassSharePct;
+        var side = rows.Where(x => ownClass(x) != other).ToList();
+        return side.Count > 0 ? side : rows;
     }
 
     /// <summary>The stat keys already on an item: two affixes never grant the same stat.</summary>

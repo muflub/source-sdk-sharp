@@ -164,6 +164,8 @@ public sealed class OwnerClientCommandsTests
 
         Assert.DoesNotContain(rig.Gear.Held.Inventory.Backpack.Values, h => h.Id == id);
         Assert.Contains(rig.Gear.Ledger.Floor, f => f.Id == id);
+        var asked = Assert.Single(rig.Drops.Asked);   // through the backpack drops, so it lies on the floor as a drop
+        Assert.Equal((EquipmentRig.Index, cell), (asked.Player, asked.Slot));
     }
 
     [NotOnCiFact("reads the shipped TF2 schema: the Steam install under bin/<config>/content, which a runner has not")]

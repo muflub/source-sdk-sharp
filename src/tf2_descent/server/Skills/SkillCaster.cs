@@ -103,9 +103,45 @@ public sealed class SkillCaster(int playerIndex, EntityHandle player)
 /// toggle (Lamplighter, the user's ruling L26) stays as he left it. His client leaving the server
 /// forgets them (<see cref="OnClientDisconnected"/>, after the core's detach).
 /// </summary>
+[HotReload(HotReload.Carried, "each caster's toggles and cooldowns")]
 [SideService(Side.Server)]
-public sealed class SkillCasters : IClientLifecycle
+public sealed class SkillCasters : IClientLifecycle, IGameLifecycle, ISaveCustom
 {
+
+    /// <summary>A lifecycle participant for a hot reload's carry alone (plan_descent_logic L35).</summary>
+    public int LifecycleOrder => ModStages.First + 2004;
+
+    /// <summary>What a hot reload carried of each caster: his toggles and each skill's ready tick and time, until his caster is entered again.</summary>
+    private readonly Dictionary<int, (ImmutableSortedSet<string> Toggles, Dictionary<string, int> ReadyTick, ImmutableSortedDictionary<string, double> ReadyAt)> _carried = new();
+
+    void ISaveCustom.OnSave(ISaveWriter writer)
+    {
+        foreach (var (index, c) in _byIndex)
+        {
+            writer.AddRow().Set("player", index).Set("toggles", string.Join('\n', c.State.Toggles));
+            foreach (var (skill, tick) in c.ReadyTick)
+                writer.AddRow().Set("player", index).Set("skill", skill).Set("readyTick", tick);
+            foreach (var (skill, at) in c.State.ReadyAt)
+                writer.AddRow().Set("player", index).Set("skill", skill).Set("readyAt", at.ToString("R", System.Globalization.CultureInfo.InvariantCulture));
+        }
+    }
+
+    void ISaveCustom.OnRestore(ISaveReader reader)
+    {
+        foreach (var row in reader.Rows)
+        {
+            int index = row.GetInt("player");
+            if (!_carried.TryGetValue(index, out var c))
+                _carried[index] = c = ([], new(StringComparer.Ordinal), ImmutableSortedDictionary<string, double>.Empty.WithComparers(StringComparer.Ordinal));
+            if (row.Has("toggles"))
+                c = c with { Toggles = row.GetString("toggles").Split('\n', StringSplitOptions.RemoveEmptyEntries).ToImmutableSortedSet(StringComparer.Ordinal) };
+            else if (row.Has("readyTick"))
+                c.ReadyTick[row.GetString("skill")] = row.GetInt("readyTick");
+            else if (row.Has("readyAt"))
+                c = c with { ReadyAt = c.ReadyAt.SetItem(row.GetString("skill"), double.Parse(row.GetString("readyAt"), System.Globalization.CultureInfo.InvariantCulture)) };
+            _carried[index] = c;
+        }
+    }
     /// <summary>In TF2 Descent's skills block, after the core's player components (which detach first).</summary>
     public const int Order = ModStages.First + 650;
 
@@ -126,6 +162,12 @@ public sealed class SkillCasters : IClientLifecycle
         var caster = new SkillCaster(playerIndex, player);
         if (_kept.Remove(playerIndex, out var toggles))
             caster.State = caster.State with { Toggles = toggles };
+        if (_carried.Remove(playerIndex, out var carried))
+        {
+            caster.State = caster.State with { Toggles = carried.Toggles, ReadyAt = carried.ReadyAt };
+            foreach (var (skill, tick) in carried.ReadyTick)
+                caster.ReadyTick[skill] = tick;
+        }
         _byIndex[playerIndex] = caster;
         return caster;
     }
@@ -200,6 +242,16 @@ public sealed class SkillComponent(SkillRuntime runtime) : IPlayerComponent
     }
 
     public void Tick(float now) => runtime.Tick(_index);
+
+    /// <summary>
+    /// A hot reload carried the player (plan_descent_logic L35): his skills take him up again, his
+    /// toggles and cooldowns as the build before left them (<see cref="SkillCasters"/> carries them).
+    /// </summary>
+    public bool AttachCarried(EntityHandle player)
+    {
+        Attach(player);
+        return true;
+    }
 
     public void Detach()
     {

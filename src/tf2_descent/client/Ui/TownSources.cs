@@ -39,6 +39,7 @@ public sealed class WarePointer(IGameClock clock) : PointerReport(clock);
 /// The vendor window's two picks the screen holds and the game must know (<see cref="IDescentVendorPicks"/>):
 /// the service stance's item, which its fee prices; and the buy-back tab's action.
 /// </summary>
+[HotReload(HotReload.Transient, "the screen's own state, built again from the caches as it draws; a reload closes nothing the core's windows keep")]
 [SideService(Side.Client, As = [typeof(IDescentVendorPicks)])]
 public sealed class VendorPicks(ITownView town, IDescentCommandLine line) : IDescentVendorPicks
 {
@@ -62,7 +63,7 @@ public sealed class VendorPicks(ITownView town, IDescentCommandLine line) : IDes
 /// the item the window picked (or the first it would act on) and the Engineer's repair-all.
 /// </summary>
 [SideService(Side.Client, As = [typeof(IDescentVendor)])]
-public sealed class VendorSource(ITownView town, IItemViews items, ItemViewNames names, VendorPicks picks) : IDescentVendor
+public sealed class VendorSource(ITownView town, IItemViews items, ItemViewNames names, VendorPicks picks, DescentCatalog catalog) : IDescentVendor
 {
     private TownWindowView? Window => town.Window is { Screen: TownScreen.Vendor } w && !town.ContentMismatch ? w : null;
 
@@ -87,7 +88,8 @@ public sealed class VendorSource(ITownView town, IItemViews items, ItemViewNames
         var wares = town.List(list);
         if (Window is null || i < 0 || i >= wares.Count || wares[i] is not { } w)
             return default;
-        return new DescentWare(names.View(w.Item), w.Price, items.Australium >= w.Price);
+        var size = catalog.SizeOf(w.Item.Base);
+        return new DescentWare(names.View(w.Item), w.Price, items.Australium >= w.Price, size.W, size.H);
     }
 
     /// <summary>The quote kind the window's stance answers with; null for a shop.</summary>
@@ -137,6 +139,13 @@ public sealed class VendorActions(ITownView town, IItemViews items, IDescentComm
             line.Send(string.Create(CultureInfo.InvariantCulture, $"tf2_descent_town_buy {ware.Item.Id}"));
     }
 
+    public void BuyAt(int wareIndex, int cell)
+    {
+        var stock = town.List(TownList.Stock);
+        if (wareIndex >= 0 && wareIndex < stock.Count && stock[wareIndex] is { } ware && cell >= 0)
+            line.Send(string.Create(CultureInfo.InvariantCulture, $"tf2_descent_town_buy {ware.Item.Id} {cell}"));
+    }
+
     public void Sell(int wareIndex)
     {
         if (items.In(ItemContainer.Backpack, wareIndex) is not null)
@@ -170,17 +179,15 @@ public sealed class VendorActions(ITownView town, IItemViews items, IDescentComm
 }
 
 /// <summary>
-/// The ware row's hint (<see cref="IDescentVendorHover"/>): the ware's name, its rarity and item
-/// level, its affix lines (none for one the server sent unidentified), its price, and the item
-/// the hero wears in the slot it would take, with that item's lines, to compare.
+/// The ware under the pointer (<see cref="IDescentVendorHover"/>), an item for the ware tooltip:
+/// its name, rarity, item level and family, its affix lines (none for one the server sent
+/// unidentified), its requirement, its price and whether the purse covers it, and the item the
+/// hero wears in the slot it would take, to compare.
 /// </summary>
 [SideService(Side.Client, As = [typeof(IDescentVendorHover)])]
 public sealed class VendorHoverSource(WarePointer pointer, ITownView town, IItemViews items, ItemViewNames names, DescentCatalog catalog)
     : IDescentVendorHover
 {
-    private readonly List<(string Token, string Data, string Good)> _lines = [];
-    private (int Row, int Version, int Items) _built = (-2, -1, -1);
-
     private VendorWareView? Ware =>
         pointer.Active && town.Window is { Screen: TownScreen.Vendor } && pointer.Row >= 0 && pointer.Row < town.List(TownList.Stock).Count
             ? town.List(TownList.Stock)[pointer.Row]
@@ -188,69 +195,48 @@ public sealed class VendorHoverSource(WarePointer pointer, ITownView town, IItem
 
     public int WareIndex => Ware is null ? -1 : pointer.Row;
 
-    public bool Active => Ware is not null;
+    public bool Hovering => Ware is not null;
 
-    public string TitleToken => "";
+    public DescentItemView Item => Ware is { } w ? names.View(w.Item) : default;
 
-    public string TitleData => Ware is { } w ? names.NameOf(w.Item) : "";
+    public int AffixLineCount => Ware?.Item.Affixes.Count ?? 0;
 
-    public string SubtitleData => Ware is { } w ? string.Create(CultureInfo.InvariantCulture, $"ilvl {w.Item.ItemLevel}") : "";
+    public DescentAffixLine AffixLine(int i) =>
+        Ware is { } w && i >= 0 && i < w.Item.Affixes.Count ? names.Line(w.Item.Affixes[i].Affix, w.Item.Affixes[i].Value) : default;
 
-    public int LineCount => Lines().Count;
+    public string Family => Ware is { } w ? names.FamilyOf(w.Item) : "";
 
-    public string LineToken(int i) => i >= 0 && i < Lines().Count ? Lines()[i].Token : "";
+    public string UnusualEffect => Ware is { } w ? names.EffectOf(w.Item) : "";
 
-    public string LineData(int i) => i >= 0 && i < Lines().Count ? Lines()[i].Data : "";
+    public string RequirementToken => Ware is { } w ? names.Requirement(w.Item).Token : "";
 
-    public string LineGood(int i) => i >= 0 && i < Lines().Count ? Lines()[i].Good : "";
+    public bool RequirementMet => Ware is not { } w || names.Requirement(w.Item).Met;
 
-    public bool LineGoodNegative(int i) => LineGood(i).StartsWith('-');
+    public bool CompareHas => Compared is not null;
 
-    public string ValueToken(int i) => "";
+    public DescentItemView CompareItem => Compared is { } c ? names.View(c) : default;
 
-    /// <summary>The price, the hint's emphasised value (green when the purse covers it).</summary>
-    public string ValueData(int i) => i == 0 && Ware is { } w ? string.Create(CultureInfo.InvariantCulture, $"{w.Price} Australium") : "";
+    public int CompareAffixCount => Compared?.Affixes.Count ?? 0;
 
-    public bool ValueGood(int i) => i == 0 && Ware is { } w && items.Australium >= w.Price;
+    public DescentAffixLine CompareAffix(int i) =>
+        Compared is { } c && i >= 0 && i < c.Affixes.Count ? names.Line(c.Affixes[i].Affix, c.Affixes[i].Value) : default;
 
-    /// <summary>The equipped item a ware would replace (the first equipment slot taking its base's slot).</summary>
-    private OwnerItemView? Compared(VendorWareView ware)
+    public long Price => Ware?.Price ?? 0;
+
+    public bool PriceCovered => Ware is { } w && items.Australium >= w.Price;
+
+    /// <summary>The equipped item the ware would replace (the first equipment slot taking its base's slot).</summary>
+    private OwnerItemView? Compared
     {
-        if (names.BaseOf(ware.Item) is not { IsGear: true } b)
+        get
+        {
+            if (Ware is not { } ware || names.BaseOf(ware.Item) is not { IsGear: true } b)
+                return null;
+            for (int i = 0; i < catalog.EquipSlots.Count; i++)
+                if (catalog.EquipSlots[i].Accepts == b.Slot && items.In(ItemContainer.Equipped, i) is { } held)
+                    return held;
             return null;
-        for (int i = 0; i < catalog.EquipSlots.Count; i++)
-            if (catalog.EquipSlots[i].Accepts == b.Slot && items.In(ItemContainer.Equipped, i) is { } held)
-                return held;
-        return null;
-    }
-
-    private List<(string Token, string Data, string Good)> Lines()
-    {
-        var key = (pointer.Active ? pointer.Row : -1, town.Version, items.Version);
-        if (key == _built)
-            return _lines;
-        _built = key;
-        _lines.Clear();
-        if (Ware is not { } ware)
-            return _lines;
-        if (!ware.Item.Identified)
-            _lines.Add(("#Descent_Vendor_Unidentified", "", ""));
-        foreach (var (affix, value) in ware.Item.Affixes)
-        {
-            var line = names.Line(affix, value);
-            _lines.Add(("", line.Name, ItemViewNames.Signed(line.Value)));
         }
-        if (Compared(ware) is { } held)
-        {
-            _lines.Add(("#Descent_Vendor_Compare", "", ""));
-            _lines.Add(("", names.NameOf(held), ""));
-            foreach (var (affix, value) in held.Affixes)
-            {
-                var line = names.Line(affix, value);
-                _lines.Add(("", line.Name, ItemViewNames.Signed(line.Value)));
-            }
-        }
-        return _lines;
     }
 }
 
@@ -259,42 +245,33 @@ public sealed class VendorHoverSource(WarePointer pointer, ITownView town, IItem
 //-----------------------------------------------------------------------------
 
 /// <summary>
-/// The stash locker (<see cref="IDescentStash"/>): the owner's stash items by cell (the item
-/// views carry them), the capacity and the Storage Plan rank the server opened the locker with,
-/// and the withdraw-only tail past it.
+/// The stash locker (<see cref="IDescentStash"/>): the owner's stash items at the cells the server
+/// keyed them by, each its size's cells (the item views carry them), the grid's width
+/// (inventory.json), the capacity and the Storage Plan rank the server opened the locker with,
+/// and what is withdraw-only.
 /// </summary>
+[HotReload(HotReload.Transient, "the screen's own state, built again from the caches as it draws; a reload closes nothing the core's windows keep")]
 [SideService(Side.Client, As = [typeof(IDescentStash)])]
-public sealed class StashSource(ITownView town, IItemViews items, ItemViewNames names) : IDescentStash
+public sealed class StashSource(ITownView town, IItemViews items, ItemViewNames names, DescentCatalog catalog) : IDescentStash
 {
-    public int CellCount
-    {
-        get
-        {
-            if (items.ContentMismatch)
-                return 0;
-            int n = 0;
-            foreach (var item in items.Items)
-                if (item.Container == ItemContainer.Stash)
-                    n++;
-            return n;
-        }
-    }
+    private readonly GridItems _grid = new(items, names, catalog, ItemContainer.Stash);
+
+    public int Columns => catalog.StashColumns;
 
     public int Capacity => town.Window?.StashCapacity ?? 0;
 
-    public bool Overflow
-    {
-        get
-        {
-            foreach (var item in items.Items)
-                if (item.Container == ItemContainer.Stash && item.Slot >= Capacity)
-                    return true;
-            return false;
-        }
-    }
+    public int ItemCount => _grid.Of(Capacity, Columns).Count;
 
-    public DescentItemView? Cell(int i) =>
-        items.ContentMismatch ? null : items.In(ItemContainer.Stash, i) is { } item ? names.View(item) : null;
+    public DescentGridItem Item(int i) => _grid.Of(Capacity, Columns)[i];
+
+    public int UsedCells => _grid.Used(Capacity, Columns);
+
+    public int KeySpan => _grid.Span(Capacity, Columns);
+
+    public bool Overflow => _grid.Overflow(Capacity, Columns);
+
+    public DescentItemView? Cell(int key) =>
+        items.ContentMismatch ? null : items.In(ItemContainer.Stash, key) is { } item ? names.View(item) : null;
 
     public int StoragePlanRankShown => town.Window?.StorageRank ?? 0;
 }
@@ -389,6 +366,7 @@ public sealed class CrateActions(ITownView town, IDescentCommandLine line) : IDe
 /// against a re-roll (the rest of the bench is the server's quote). The locks start over with
 /// another item under work, every affix but the first locked (a re-roll rolls one affix, D24).
 /// </summary>
+[HotReload(HotReload.Transient, "the screen's own state, built again from the caches as it draws; a reload closes nothing the core's windows keep")]
 [SideService(Side.Client, As = [typeof(IDescentCraftActions)])]
 public sealed class BenchPicks(ITownView town, IDescentCommandLine line) : IDescentCraftActions
 {

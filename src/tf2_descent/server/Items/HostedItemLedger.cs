@@ -5,6 +5,7 @@ using TF2.Descent.Rules;
 using TF2.Descent.Rules.Hero;
 using TF2.Descent.Rules.Inventory;
 using TF2.Descent.Rules.Items;
+using TF2.Descent.Shared;
 
 namespace TF2.Descent.Server.Items;
 
@@ -21,6 +22,7 @@ namespace TF2.Descent.Server.Items;
 /// <c>MintDrops</c>. Operations the host has no call for are refused with
 /// <see cref="LedgerRefusals.HostUnsupported"/>, after the rules have had their say.</para>
 /// </summary>
+[HotReload(HotReload.Carried, "the hosted ledger in play", By = typeof(TF2.Descent.Server.Items.ItemLedger))]
 [SideService(Side.Server)]
 public sealed class HostedItemLedger(IGameRules rules, IHooks<IItemLedgerHook> hooks, IHostItems host, ILog log)
     : ItemLedgerBase(rules as TF2DescentRules ?? throw new ArgumentException("the hosted ledger needs TF2.Descent's own rules", nameof(rules)), hooks)
@@ -30,6 +32,36 @@ public sealed class HostedItemLedger(IGameRules rules, IHooks<IItemLedgerHook> h
     private readonly Dictionary<long, string> _soldTo = new();
 
     public override LedgerKind Kind => LedgerKind.Hosted;
+
+    /// <summary>A hot reload (plan_descent_logic L35): which host item each id names, and who each sold item went from.</summary>
+    protected override void SaveMore(ISaveWriter writer)
+    {
+        foreach (var (hostId, id) in _ids)
+            writer.AddRow().Set("kind", "hostId").Set("host", hostId).Set("id", ItemRows.Text(id));
+        foreach (var (id, hero) in _soldTo)
+            writer.AddRow().Set("kind", "soldTo").Set("id", ItemRows.Text(id)).Set("hero", hero);
+    }
+
+    protected override void LoadMore(ISaveReader reader)
+    {
+        _ids.Clear();
+        _hostIds.Clear();
+        _soldTo.Clear();
+        foreach (var row in reader.Rows)
+        {
+            string kind = row.GetString("kind");
+            if (kind == "hostId")
+            {
+                long id = ItemRows.Long(row.GetString("id"));
+                _ids[row.GetString("host")] = id;
+                _hostIds[id] = row.GetString("host");
+            }
+            else if (kind == "soldTo")
+            {
+                _soldTo[ItemRows.Long(row.GetString("id"))] = row.GetString("hero");
+            }
+        }
+    }
 
     /// <summary>The ledger's id for a host item, made the first time it is seen.</summary>
     public long IdOf(string hostId)
@@ -152,13 +184,72 @@ public sealed class HostedItemLedger(IGameRules rules, IHooks<IItemLedgerHook> h
         return Rules.Heroes.New(c.ClassName, c.Name);
     }
 
-    /// <summary>What the hero carries again, as the host holds it, over <paramref name="basis"/>: after an operation whose outputs the host does not all answer.</summary>
+    /// <summary>
+    /// What the hero carries again, as the host holds it, over <paramref name="basis"/>: after an
+    /// operation whose outputs the host does not all answer. The host puts a new item in its first
+    /// free slot, which may lie under another item's cells: the backpack is re-packed and what moved
+    /// is moved on the host (<see cref="RepackOnHost"/>).
+    /// </summary>
     private async Task<Confirmed> Reloaded(LedgerHero basis, IReadOnlyList<long>? gone)
     {
         var answer = await host.Inventory(basis.Hero, false);
         if (!answer.Ok)
             return Confirmed.No(Refusal(answer.Refusal!));
-        return new Confirmed(basis with { Inventory = Carried(basis.Inventory, answer.Value.Backpack, out _) }, null, gone);
+        var read = basis with { Inventory = Carried(basis.Inventory, answer.Value.Backpack, out _) };
+        return new Confirmed(await RepackOnHost(read, Repack(read) with { Stash = read.Stash }), null, gone);
+    }
+
+    /// <summary>A loaded hero re-packed (decision 5 of 2026-12-06), the moves made on the host too.</summary>
+    protected override async Task<LedgerHero> Repacked(LedgerHero loaded) => await RepackOnHost(loaded, Repack(loaded));
+
+    /// <summary>
+    /// <paramref name="packed"/> (the rules' re-pack of <paramref name="read"/>) written to the host:
+    /// each backpack item whose key changed is moved there (SDK 2.7 <c>Move</c>), in the re-pack's
+    /// order, so no move lands on a key the host still holds; a stash item, which the host moves
+    /// only between the stash and the backpack, goes out to the backpack and back in at its new key
+    /// (<c>StashMove</c> twice). A move the host refuses is logged and what the hero carries is the
+    /// host's again (read back), overlaps and all, until the next load.
+    /// </summary>
+    private async Task<LedgerHero> RepackOnHost(LedgerHero read, LedgerHero packed)
+    {
+        if (ReferenceEquals(read.Inventory.Backpack, packed.Inventory.Backpack) && ReferenceEquals(read.Stash.Slots, packed.Stash.Slots))
+            return packed;
+        string hero = read.Hero;
+        var was = read.Inventory.Backpack.ToDictionary(p => p.Value.Id, p => p.Key);
+        foreach (var (key, held) in packed.Inventory.Backpack.OrderBy(p => p.Key))
+        {
+            if (was.GetValueOrDefault(held.Id, key) == key)
+                continue;
+            if (await MoveOnHost(hero, held.Id, HostContainer.Backpack, key) is { } why)
+                return await Unpacked(read, why);
+        }
+        var stashWas = read.Stash.Slots.ToDictionary(p => p.Value.Id, p => p.Key);
+        foreach (var (key, held) in packed.Stash.Slots.OrderBy(p => p.Key))
+        {
+            if (stashWas.GetValueOrDefault(held.Id, key) == key)
+                continue;
+            var r = await host.StashMove(hero, HostId(held.Id), false, -1);
+            if (r.Ok)
+                r = await host.StashMove(hero, HostId(held.Id), true, key);
+            if (!r.Ok)
+                return await Unpacked(read, Refusal(r.Refusal!));
+        }
+        log.Msg($"[TF2Descent] {hero}: the backpack and stash were re-packed by item size\n");
+        return packed;
+    }
+
+    /// <summary>A re-pack the host refused part of: what the hero carries as the host holds it now, not re-packed.</summary>
+    private async Task<LedgerHero> Unpacked(LedgerHero read, string why)
+    {
+        log.Warning($"[TF2Descent] {read.Hero}: a re-pack by item size was refused ({why}); the host's places stand\n");
+        var answer = await host.Inventory(read.Hero, InHub());
+        if (!answer.Ok)
+            return read;
+        return read with
+        {
+            Inventory = Carried(read.Inventory, answer.Value.Backpack, out _),
+            Stash = InHub() ? new StashState { Slots = Slots(answer.Value.Stash, out _) } : read.Stash,
+        };
     }
 
     /// <summary>
@@ -218,6 +309,22 @@ public sealed class HostedItemLedger(IGameRules rules, IHooks<IItemLedgerHook> h
         return predicted with { Inventory = inventory with { Backpack = backpack.Add(slot, held) } };
     }
 
+    /// <summary>
+    /// The item <paramref name="id"/> the host put in backpack slot <paramref name="hostSlot"/> (its
+    /// first free one, a pickup's, a buy's, a withdrawal's), moved on to the cell the rules chose
+    /// (the first fit, <paramref name="predicted"/>'s) when they differ: the host keys by slot and
+    /// knows no sizes. A refused move resyncs from the host.
+    /// </summary>
+    private async Task<Confirmed> Placed(LedgerHero before, LedgerHero predicted, long id, int hostSlot)
+    {
+        int at = predicted.Inventory.Backpack.FirstOrDefault(p => p.Value.Id == id, new(-1, null!)).Key;
+        if (at < 0 || at == hostSlot)
+            return new Confirmed(predicted, null);
+        if (await MoveOnHost(before.Hero, id, HostContainer.Backpack, at) is { } why)
+            return await Resynced(before, why);
+        return new Confirmed(predicted, null);
+    }
+
     private static LedgerHero InStash(LedgerHero predicted, long id, int slot)
     {
         var at = predicted.Stash.Slots.FirstOrDefault(p => p.Value.Id == id);
@@ -236,7 +343,7 @@ public sealed class HostedItemLedger(IGameRules rules, IHooks<IItemLedgerHook> h
             case "claim":
             {
                 var r = await host.Claim(hero, HostIdOf(op.Id) ?? "");
-                return r.Ok ? new Confirmed(InBackpack(predicted, op.Id, r.Value.Slot), null) : Confirmed.No(Refusal(r.Refusal!));
+                return r.Ok ? await Placed(before, predicted, op.Id, r.Value.Slot) : Confirmed.No(Refusal(r.Refusal!));
             }
             case "drop":
             {
@@ -244,33 +351,28 @@ public sealed class HostedItemLedger(IGameRules rules, IHooks<IItemLedgerHook> h
                 return r.Ok ? new Confirmed(predicted, null) : Confirmed.No(Refusal(r.Refusal!));
             }
             case "move":
-            {
-                // Onto an occupied cell the rules swap the two: SDK 2.8's Swap, one write.
-                long id = before.Inventory.Backpack[op.Slot].Id;
-                if (before.Inventory.Backpack.TryGetValue(op.To, out var other))
-                    return await SwapOnHost(hero, id, other.Id) is { } why ? Confirmed.No(why) : new Confirmed(predicted, null);
-                var r = await host.Move(hero, HostIdOf(id) ?? "", op.To);
-                return r.Ok ? new Confirmed(predicted, null) : Confirmed.No(Refusal(r.Refusal!));
-            }
+                return await MoveInBackpack(op, before, predicted);
             case "stack":
                 // A backpack stack into another: SDK 2.8's Merge, the rules' own arithmetic.
                 return await MergeOnHost(hero, before.Inventory.Backpack[op.Slot].Id, before.Inventory.Backpack[op.To].Id, predicted);
             case "deposit":
             {
+                // The stash cell the rules chose (the first fit), named: the host keys by slot and knows no sizes.
                 long id = before.Inventory.Backpack[op.Slot].Id;
-                var r = await host.StashMove(hero, HostIdOf(id) ?? "", true, -1);
+                int at = predicted.Stash.Slots.FirstOrDefault(p => p.Value.Id == id, new(-1, null!)).Key;
+                var r = await host.StashMove(hero, HostIdOf(id) ?? "", true, at);
                 return r.Ok ? new Confirmed(InStash(predicted, id, r.Value.Slot), null) : Confirmed.No(Refusal(r.Refusal!, InventoryRefusals.StashFull));
             }
             case "withdraw":
             {
                 long id = before.Stash.Slots[op.Slot].Id;
                 var r = await host.StashMove(hero, HostIdOf(id) ?? "", false, -1);
-                return r.Ok ? new Confirmed(InBackpack(predicted, id, r.Value.Slot), null) : Confirmed.No(Refusal(r.Refusal!));
+                return r.Ok ? await Placed(before, predicted, id, r.Value.Slot) : Confirmed.No(Refusal(r.Refusal!));
             }
             case "buy":
             {
                 var r = await host.Buy(hero, HostIdOf(op.Id) ?? "", op.Text!);
-                return r.Ok ? new Confirmed(InBackpack(predicted, op.Id, r.Value.Slot), null) : Confirmed.No(Refusal(r.Refusal!));
+                return r.Ok ? await Placed(before, predicted, op.Id, r.Value.Slot) : Confirmed.No(Refusal(r.Refusal!));
             }
             case "sell":
             {
@@ -289,7 +391,7 @@ public sealed class HostedItemLedger(IGameRules rules, IHooks<IItemLedgerHook> h
                 if (!r.Ok)
                     return Confirmed.No(Refusal(r.Refusal!));
                 _soldTo.Remove(id);
-                return new Confirmed(InBackpack(predicted, id, r.Value.Slot), null);
+                return await Placed(before, predicted, id, r.Value.Slot);
             }
             case "identify" or "repair":
             {
@@ -371,6 +473,31 @@ public sealed class HostedItemLedger(IGameRules rules, IHooks<IItemLedgerHook> h
                 // give, australium and set_durability: no host call carries them.
                 return Unsupported;
         }
+    }
+
+    /// <summary>
+    /// A move within the backpack (decision 4 of 2026-12-06), as the rules made it: onto free cells,
+    /// one <c>Move</c>; onto one item keyed at the target, SDK 2.8's <c>Swap</c> (one write: each
+    /// takes the other's key); onto one item keyed elsewhere under the target, the moved item first
+    /// and the displaced one into the cell it left (two writes, the host checking keys only; a
+    /// refusal of the second resyncs from the host).
+    /// </summary>
+    private async Task<Confirmed> MoveInBackpack(Op op, LedgerHero before, LedgerHero predicted)
+    {
+        string hero = before.Hero;
+        long id = before.Inventory.Backpack[op.Slot].Id;
+        var displaced = before.Inventory.Backpack
+            .Where(p => p.Value.Id != id && predicted.Inventory.Backpack.TryGetValue(op.Slot, out var now) && now.Id == p.Value.Id)
+            .Select(p => (KeyValuePair<int, Held>?)p).FirstOrDefault();
+        if (displaced is not { } other)
+            return await MoveOnHost(hero, id, HostContainer.Backpack, op.To) is { } why ? Confirmed.No(why) : new Confirmed(predicted, null);
+        if (other.Key == op.To)
+            return await SwapOnHost(hero, id, other.Value.Id) is { } refused ? Confirmed.No(refused) : new Confirmed(predicted, null);
+        if (await MoveOnHost(hero, id, HostContainer.Backpack, op.To) is { } first)
+            return Confirmed.No(first);
+        if (await MoveOnHost(hero, other.Value.Id, HostContainer.Backpack, op.Slot) is { } second)
+            return await Resynced(before, second);
+        return new Confirmed(predicted, null);
     }
 
     /// <summary>Two carried items exchange their container and slot on the host (SDK 2.8 <c>Swap</c>); the refusal as the ledger says it, or null.</summary>

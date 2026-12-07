@@ -14,6 +14,7 @@ namespace TF2.Descent.Server.Hero;
 /// unhosted hero is told (<see cref="HeroCorpses.LostOnHost"/>), and move his mark to the newest. Unhosted it
 /// asks nothing.
 /// </summary>
+[HotReload(HotReload.Transient, "hosted only: the hosting link starts again with the reloaded build, and a hosted reload is out of scope (L35)")]
 [SideService(Side.Server)]
 public sealed class HostedLostNotices(IItemLedger ledger, Heroes heroes, HeroKeys keys, IHostLostAndFound host, HeroCorpses corpses,
                                       IGameClock clock) : IFrameLifecycle

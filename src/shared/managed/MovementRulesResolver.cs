@@ -327,6 +327,13 @@ public interface IMovementRules
     /// ignored), right before <c>PlayerMove</c> (:329).
     /// </summary>
     HighMaxSpeedPair? HighMaxSpeed(int playerIndex, float forwardMove, float sideMove, float maxSpeed) => null;
+
+    /// <summary>
+    /// The water check's shape for the player (<see cref="WaterCheckRules"/>): stock TF's <c>CTFGameMovement::CheckWater</c>
+    /// lifts the waist 12 u, asks the eyes first, pushes no current and holds a cursed player under. Null, the default, is the
+    /// base's body (stock Half-Life).
+    /// </summary>
+    WaterCheckRules? WaterCheck(int playerIndex) => null;
 }
 
 /// <summary>
@@ -437,7 +444,8 @@ public sealed class MovementRulesResolver
                 (i, t, a) => _rules.DuckRelease(i, t, a),
                 (i, c) => _rules.AirSpeedCap(i, c),
                 (i, f, s, m) => _rules.HighMaxSpeed(i, f, s, m),
-                (i, y, ft, ti) => _rules.ChargeYawCap(i, y, ft, ti));
+                (i, y, ft, ti) => _rules.ChargeYawCap(i, y, ft, ti),
+                i => _rules.WaterCheck(i));
     }
 
     /// <summary>Whether any mod owns this side's movement.</summary>

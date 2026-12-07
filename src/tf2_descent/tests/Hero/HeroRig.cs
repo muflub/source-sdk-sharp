@@ -83,7 +83,7 @@ internal sealed class HeroRig
         var source = new HeroComponents(new ModeState(this), new BotList(this), Engine, new Directory(this), Sheets, Heroes,
                                         new ListHooks<IHeroContributionSource>(Contributions),
                                         new ListHooks<IHeroStatsWatcher>(Watchers), Health, Log);
-        Composites = new PlayerComposites(Log, new ListHooks<IPlayerComponentSource>([source]), Engine, Engine);
+        Composites = new PlayerComposites(Log, new ListHooks<IPlayerComponentSource>([source]), Engine, Engine, Engine, Engine);
     }
 
     /// <summary>The player in <paramref name="index"/> becomes active: the composite attaches its components.</summary>
@@ -94,6 +94,19 @@ internal sealed class HeroRig
     }
 
     public void Leave(int index = Index) => ((IClientLifecycle)Composites).OnClientDisconnected(index);
+
+    /// <summary>
+    /// A hot reload's new build over this rig's world (plan_descent_logic L35): a hero registry
+    /// and player composite of its own, over the same engine, entities and sheets.
+    /// </summary>
+    public (PlayerComposites Composites, Heroes Heroes) Reloaded()
+    {
+        var heroes = new Heroes();
+        var source = new HeroComponents(new ModeState(this), new BotList(this), Engine, new Directory(this), Sheets, heroes,
+                                        new ListHooks<IHeroContributionSource>(Contributions),
+                                        new ListHooks<IHeroStatsWatcher>(Watchers), Health, Log);
+        return (new PlayerComposites(Log, new ListHooks<IPlayerComponentSource>([source]), Engine, Engine, Engine, Engine), heroes);
+    }
 
     /// <summary>The level ends: every component detaches, as at a map change.</summary>
     public void LevelShutdown() => ((IGameLifecycle)Composites).OnLevelShutdown();
@@ -159,7 +172,8 @@ internal sealed class HeroRig
     {
         public ScriptedEntity? Get(EntityHandle h) => rig.Entities.GetValueOrDefault(h);
         public ScriptedEntity? FindByName(string name) => null;
-        public IEnumerable<ScriptedEntity> OfClass(string className) => [];
+        public IEnumerable<ScriptedEntity> OfClass(string className) =>
+            className == HeroNetState.ClassName ? rig.Entities.Values : [];
         public bool IsRegistered(string className) => className == HeroNetState.ClassName;
         public IReadOnlyList<ScriptedClassInfo> DescribeClasses() => [];
     }

@@ -11,6 +11,7 @@ using TF2.Descent.Rules.World;
 using TF2.Descent.Server.Hero;
 using TF2.Descent.Server.Level;
 using TF2.Descent.Server.Mode;
+using TF2.Descent.Shared;
 
 namespace TF2.Descent.Server.Lamp;
 
@@ -72,6 +73,7 @@ public enum LampAnswer
 /// carries his look (<see cref="Shared.HeroNetState.LampPitch"/>) while it is lit. A level's end
 /// forgets every switch: the next level's depth decides again.
 /// </summary>
+[HotReload(HotReload.Transient, "the lamp's on or off is the hero entity's net field, carried; the switch's input and tally start again")]
 [SideService(Side.Server)]
 public sealed class HeroLamps(IDescentModeState mode, Heroes heroes, TF2DescentRules rules, ILampWorld world, ILog log)
     : IGameLifecycle, IFrameLifecycle

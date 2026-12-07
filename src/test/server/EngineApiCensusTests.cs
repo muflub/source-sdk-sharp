@@ -456,7 +456,11 @@ public partial class EngineApiCensusTests
     // shells are not in, and ClientClipHullToEntities, a movement hull clipped
     // against the entities managed chose (265 + 2 = 267).
     // Descent's P6 (2026-12-05): IShimViewClient's ReadViewTarget (267 + 1 = 268).
-    private const int ClientOnly = 268;
+    // The Descent item tooltip's turning model (2026-12-06): ItemViewQueue,
+    // ItemViewBounds and ItemViewStats (268 + 3 = 271).
+    // The Descent inventory's character view (2026-12-06): CharacterViewQueue
+    // and CharacterViewStats (271 + 2 = 273).
+    private const int ClientOnly = 273;
     // (Rebased onto lane c2-beams: 54 +2 = 56.)
     // Sound cluster 17: IShimConsole's RevertNamedConVar (60 + 1 = 61). Measured.
     // C6 cluster 9: the four above, both-sided now (61 + 4 = 65).

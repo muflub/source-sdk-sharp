@@ -138,6 +138,9 @@ public interface ILootSpawner
     /// <summary>A <c>tf2_descent_loot</c>, or null when the engine refuses one.</summary>
     LootEntity? Make();
 
+    /// <summary>The loot entity <paramref name="handle"/> names, or null: how a hot reload's pool is joined again (plan_descent_logic L35).</summary>
+    LootEntity? At(EntityHandle handle);
+
     /// <summary>How many edicts the engine holds now.</summary>
     int Edicts();
 }
@@ -161,4 +164,6 @@ public sealed class EngineLootSpawner(IEngineEntities entities, IEntityDirectory
     }
 
     public int Edicts() => entities.Count();
+
+    public LootEntity? At(EntityHandle handle) => directory.Get(handle) as LootEntity;
 }

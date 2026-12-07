@@ -41,6 +41,7 @@ public readonly record struct PortalUse(bool Started, string? Why);
 /// process (plan section 2's "hero bodies, teleporter pads, boss props": 16).</item>
 /// </list>
 /// </summary>
+[HotReload(HotReload.Transient, "the town portals end at the reload (not carried yet): one open stands unused until the next is opened")]
 [SideService(Side.Server, As = [typeof(ITownPortal), typeof(IPortalOwnerGone), typeof(IPortalRecords)])]
 public sealed class TownPortals(IDescentModeState mode, IPortalWorld world, IPortalRoute route, IHostAnchors anchors,
                                 IPortalParty party, IPortalViewer viewer, ILog log)

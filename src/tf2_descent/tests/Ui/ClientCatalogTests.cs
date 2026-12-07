@@ -154,12 +154,27 @@ public sealed class ClientCatalogTests
     }
 
     [Fact]
-    public void The_equipment_slots_and_the_backpack_base_are_the_rules()
+    public void The_equipment_slots_and_the_grids_widths_are_the_rules()
     {
         var client = Client();
+        var s = Rules.InventorySettings;
 
-        Assert.Equal(Rules.InventorySettings.Equipment.Select(r => (r.Id, r.Accepts)), client.EquipSlots.Select(c => (c.Id, c.Accepts)));
-        Assert.Equal(Rules.InventorySettings.Backpack.Base, client.BackpackBase);
+        Assert.Equal(s.Equipment.Select(r => (r.Id, r.Accepts)), client.EquipSlots.Select(c => (c.Id, c.Accepts)));
+        Assert.Equal((s.Backpack.Columns, s.Stash.Columns), (client.BackpackColumns, client.StashColumns));
+    }
+
+    [Fact]
+    public void Every_bases_size_on_the_client_is_the_rules()
+    {
+        var client = Client();
+        var rules = new TF2.Descent.Rules.Inventory.InventoryRules(Rules, null!);
+
+        var want = Rules.ItemBases.Rows.Select(b => (b.Id, rules.SizeOf(b.Id).W, rules.SizeOf(b.Id).H)).ToList();
+        var got = client.Bases.Select((b, i) => (b.Id, client.SizeOf(i).W, client.SizeOf(i).H)).ToList();
+
+        Assert.Equal(want, got);
+        Assert.Contains(got, g => g.W * g.H > 1);   // the stimulus: sizes other than one cell are compared
+        Assert.Contains(got, g => g.W * g.H == 1);
     }
 
     [Fact]

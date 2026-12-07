@@ -76,6 +76,7 @@ public interface IBeltState
 /// service does (memory: client-state-outlives-level), so a level's end clears it: the
 /// server sends it again when the client arrives.
 /// </summary>
+[HotReload(HotReload.Rebuilt, "the server sends the belt again when the reloaded client asks", By = typeof(TF2.Descent.Client.Reload.ResyncOnReload))]
 [SideService(Side.Client, As = [typeof(IBeltState)])]
 public sealed class BeltState : IBeltState, IBeltHook, IClientLevelHook, IOrderedHook
 {
@@ -142,6 +143,7 @@ public interface IGearWearState
 }
 
 /// <summary><see cref="IGearWearState"/> over the gear wear message; cleared when the level ends.</summary>
+[HotReload(HotReload.Rebuilt, "the server sends the wear again when the reloaded client asks", By = typeof(TF2.Descent.Client.Reload.ResyncOnReload))]
 [SideService(Side.Client, As = [typeof(IGearWearState)])]
 public sealed class GearWearState : IGearWearState, IGearWearHook, IClientLevelHook, IOrderedHook
 {

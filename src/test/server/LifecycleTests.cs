@@ -612,6 +612,10 @@ public class LifecycleTests
                                            // players' scores, cleared at level
                                            // init (a map change is a new match).
                                            // After Votes' 2520; none moved.
+        (typeof(TeamplayEventLink), 2540), // lane r5evt: the teamplay events'
+                                           // link to their hook, a participant
+                                           // only so the side builds it. After
+                                           // RejoinScores' 2530; none moved.
     };
 
     [Fact]

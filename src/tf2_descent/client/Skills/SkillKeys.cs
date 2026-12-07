@@ -96,6 +96,7 @@ public sealed class Skill6Up(IFwdEngineClient engine) : SkillKeyCommand(engine, 
 /// The hero's skill bar as the server last sent it (<see cref="SkillBarMessage"/>):
 /// what a cooldown sweep and a cast bar draw. Ticks are the server's.
 /// </summary>
+[HotReload(HotReload.Transient, "the skill bar is sent again at the hero's next spawn or skill change")]
 [SideService(Side.Client)]
 public sealed class SkillBarState : ISkillBarHook, IOrderedHook
 {

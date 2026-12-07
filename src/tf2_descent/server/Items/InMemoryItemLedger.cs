@@ -1,3 +1,5 @@
+using System.Collections.Immutable;
+
 using SourceSharp.Abi;
 using SourceSharp.Host.Contracts;
 using TF2.Descent.Rules;
@@ -5,6 +7,8 @@ using TF2.Descent.Rules.Economy;
 using TF2.Descent.Rules.Hero;
 using TF2.Descent.Rules.Inventory;
 using TF2.Descent.Rules.Items;
+using TF2.Descent.Server.Save;
+using TF2.Descent.Shared;
 
 namespace TF2.Descent.Server.Items;
 
@@ -15,10 +19,13 @@ namespace TF2.Descent.Server.Items;
 /// for the process's life: through respawns and map changes. A new hero starts with the
 /// class's <see cref="StartingKit"/>, and a death gives it again (plan L26).
 /// </summary>
+[HotReload(HotReload.Carried, "every item with its id, the floor, corpses and Lost & Found", By = typeof(TF2.Descent.Server.Items.ItemLedger))]
 [SideService(Side.Server)]
-public sealed class InMemoryItemLedger(IGameRules rules, IHooks<IItemLedgerHook> hooks, StartingKit kit)
+public sealed class InMemoryItemLedger(IGameRules rules, IHooks<IItemLedgerHook> hooks, StartingKit kit, IHeroSaves? saves = null)
     : ItemLedgerBase(rules as TF2DescentRules ?? throw new ArgumentException("the in-memory ledger needs TF2.Descent's own rules", nameof(rules)), hooks)
 {
+    private readonly IHeroSaves _saves = saves ?? new NoHeroSaves();
+
     // Each corpse's items with where the hero carried them, so a loot puts them back (InventoryRules.Recover).
     // A corpse holds no Australium: it stays with the hero (the user, 2026-11-22, plan L26).
     private readonly Dictionary<string, List<CorpseItem>> _corpses = new(StringComparer.Ordinal);
@@ -39,14 +46,66 @@ public sealed class InMemoryItemLedger(IGameRules rules, IHooks<IItemLedgerHook>
 
     protected override Task<LedgerHero?> LoadHero(string hero)
     {
+        if (_saves.Saved(hero) is { } saved)
+            return Task.FromResult<LedgerHero?>(FromSave(saved));
         var sheet = Rules.Heroes.New(NewHeroClass, hero);
-        var inventory = new HeroInventory();
-        foreach (var b in kit.WeaponsOf(sheet.ClassId))
-            inventory = inventory with { Backpack = inventory.Backpack.Add(inventory.Backpack.Count, KitItem(sheet, b)) };
+        // The kit's gear goes to the backpack's first fits, one after another (decision 3 of 2026-12-06).
+        var inventory = Rules.Inventory.Packed(new HeroInventory(), sheet, [.. kit.WeaponsOf(sheet.ClassId).Select(b => KitItem(sheet, b))])
+                        ?? new HeroInventory();
         var potions = kit.PotionsOf(sheet.ClassId);
         for (int i = 0; i < potions.Count; i++)
             inventory = inventory with { Belt = inventory.Belt.Add(i, KitItem(sheet, potions[i])) };
         return Task.FromResult<LedgerHero?>(new LedgerHero(hero, sheet, inventory, new StashState()));
+    }
+
+    /// <summary>
+    /// A hero as his local save kept him (the user's ruling, 2026-12-06): every item under a fresh
+    /// id (ids are this process's), each sold item's buy-back price, and what the Lost &amp; Found
+    /// held of his back in it.
+    /// </summary>
+    private LedgerHero FromSave(SavedHero saved)
+    {
+        Held New(ItemInstance item) => new(NextId(), item);
+        var buyBack = saved.BuyBack.Select(s => (Held: New(s.Item), s.SoldFor)).ToList();
+        foreach (var (held, soldFor) in buyBack)
+            RememberSoldFor(held.Id, soldFor);
+        var inventory = new HeroInventory
+        {
+            Australium = saved.Australium,
+            Backpack = saved.Backpack.ToImmutableSortedDictionary(p => p.Key, p => New(p.Value)),
+            Equipped = saved.Equipped.ToImmutableSortedDictionary(p => p.Key, p => New(p.Value), StringComparer.Ordinal),
+            Belt = saved.Belt.ToImmutableSortedDictionary(p => p.Key, p => New(p.Value)),
+            BuyBack = [.. buyBack.Select(b => b.Held)],
+        };
+        var stash = new StashState { Slots = saved.Stash.ToImmutableSortedDictionary(p => p.Key, p => New(p.Value)) };
+        if (saved.LostAndFound.Count > 0)
+            _lost[saved.Key] = [.. saved.LostAndFound.Select(l => new CorpseItem(New(l.Item), l.Equipped, l.Belt))];
+        return new LedgerHero(saved.Key, saved.Sheet, inventory, stash);
+    }
+
+    /// <summary>
+    /// What the local save keeps of <paramref name="hero"/>, with <paramref name="sheet"/> (the live
+    /// one, <see cref="Hero.HeroSheets"/>'s): his inventory and stash, each sold item's buy-back
+    /// price, and what the Lost &amp; Found holds of his with his corpse's items after it (a restart
+    /// loses the corpse's level, as a level change does: <see cref="CorpsesLost"/>). Null for a hero
+    /// not loaded.
+    /// </summary>
+    public SavedHero? SaveOf(string hero, HeroSheet sheet)
+    {
+        if (Find(hero) is not { } h)
+            return null;
+        var inv = h.Inventory;
+        var lost = (_lost.GetValueOrDefault(hero) ?? []).Concat(_corpses.GetValueOrDefault(hero) ?? []);
+        return new SavedHero(hero, sheet)
+        {
+            Australium = inv.Australium,
+            Backpack = inv.Backpack.ToImmutableSortedDictionary(p => p.Key, p => p.Value.Item),
+            Equipped = inv.Equipped.ToImmutableSortedDictionary(p => p.Key, p => p.Value.Item, StringComparer.Ordinal),
+            Belt = inv.Belt.ToImmutableSortedDictionary(p => p.Key, p => p.Value.Item),
+            Stash = h.Stash.Slots.ToImmutableSortedDictionary(p => p.Key, p => p.Value.Item),
+            BuyBack = [.. inv.BuyBack.Select((held, i) => new SavedSale(held.Item, BuyBackPrice(hero, i) ?? 0))],
+            LostAndFound = [.. lost.Select(c => new SavedLost(c.Item.Item, c.Equipped, c.Belt))],
+        };
     }
 
     /// <summary>
@@ -274,16 +333,16 @@ public sealed class InMemoryItemLedger(IGameRules rules, IHooks<IItemLedgerHook>
         _corpses.TryGetValue(hero, out var corpse) ? new LedgerCorpse([.. corpse.Select(i => i.Item.Id)], 0) : null;
 
     /// <summary>
-    /// The level every corpse lies on is gone (unhosted, a level change: one process holds one map,
-    /// so the level a corpse belongs to is never loaded again as itself; plan_descent_logic WO4).
-    /// Each corpse goes to the Lost &amp; Found as the rules say (<see cref="global::TF2.Descent.Rules.Death.DeathRules.ToLostAndFound"/>):
+    /// The level the corpses of the heroes <paramref name="which"/> names lie on is gone (unhosted: the
+    /// level's memory ended, plan_descent_logic L27; before it, every level change). Each such corpse goes
+    /// to the Lost &amp; Found as the rules say (<see cref="global::TF2.Descent.Rules.Death.DeathRules.ToLostAndFound"/>):
     /// merged onto what it holds of the hero's already, or, for a hardcore hero's (D7), nowhere.
     /// Answers the heroes whose corpses reached the Lost &amp; Found, in name order.
     /// </summary>
-    public override IReadOnlyList<string> CorpsesLost()
+    public override IReadOnlyList<string> CorpsesLost(Func<string, bool> which)
     {
         var moved = new List<string>();
-        foreach (var hero in _corpses.Keys.Order(StringComparer.Ordinal).ToArray())
+        foreach (var hero in _corpses.Keys.Where(which).Order(StringComparer.Ordinal).ToArray())
         {
             var corpse = _corpses[hero];
             _corpses.Remove(hero);
@@ -343,5 +402,35 @@ public sealed class InMemoryItemLedger(IGameRules rules, IHooks<IItemLedgerHook>
     /// <summary>The process keeps every hero for its life: a leave forgets nothing.</summary>
     public override void Forget(string hero)
     {
+    }
+
+    /// <summary>A hot reload (plan_descent_logic L35): each corpse's and Lost &amp; Found's items with their places, and the rolls made.</summary>
+    protected override void SaveMore(ISaveWriter writer)
+    {
+        writer.Write("rolls", ((long)_rolls).ToString(System.Globalization.CultureInfo.InvariantCulture));
+        foreach (var (hero, items) in _corpses)
+            foreach (var item in items)
+                ItemRows.Corpse(writer.AddRow().Set("kind", "corpse").Set("hero", hero), item);
+        foreach (var (hero, items) in _lost)
+            foreach (var item in items)
+                ItemRows.Corpse(writer.AddRow().Set("kind", "lost").Set("hero", hero), item);
+    }
+
+    protected override void LoadMore(ISaveReader reader)
+    {
+        _rolls = (ulong)ItemRows.Long(reader.ReadString("rolls", "0"));
+        _corpses.Clear();
+        _lost.Clear();
+        foreach (var row in reader.Rows)
+        {
+            string kind = row.GetString("kind");
+            if (kind is not ("corpse" or "lost"))
+                continue;
+            var into = kind == "corpse" ? _corpses : _lost;
+            string hero = row.GetString("hero");
+            if (!into.TryGetValue(hero, out var items))
+                into[hero] = items = [];
+            items.Add(ItemRows.Corpse(row));
+        }
     }
 }

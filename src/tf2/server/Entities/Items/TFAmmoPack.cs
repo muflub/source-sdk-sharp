@@ -73,6 +73,9 @@ public sealed class TFAmmoPack(ITFMapPlayers players, ITFPickupNotices notices,
     /// <summary>The <c>DieContext</c> schedule (:71): thirty seconds is enough for anyone.</summary>
     public const float Lifetime = 30f;
 
+    /// <summary><c>ITEM_PICKUP_BOX_BLOAT</c> (item_world.cpp): how far past its box a player takes it.</summary>
+    public const float PickupBoxBloat = 24f;
+
     // The flag board of Spawn (:54-68): m_flCreationTime, m_flAmmoRatio, the
     // four pickup flags (m_bAllowOwnerPickup, m_bNoPickup, m_bHealthInstead,
     // m_bEmptyPack) and m_iAmmo — the last split into the four entries a pack
@@ -204,6 +207,15 @@ public sealed class TFAmmoPack(ITFMapPlayers players, ITFPickupNotices notices,
         // The maker's name wins when it gave one (:105); otherwise the pack's
         // own type answers, in stock's Precache order (:79-98).
         SetModel(_chosenModel is { Length: > 0 } chosen ? chosen : ModelFor(_packType));
+
+        // CItem::Spawn (:47): a trigger nothing stands on, which the solver's
+        // object is made as (CreateItemVPhysicsObject, item_world.cpp:131-137),
+        // its pickup box bloated past the model (:178). The trigger is how a
+        // player reaches PackTouch: the Debris group never meets one. The reach
+        // after the solidity, which rewrites the flags it rides on.
+        Entities.SetSolidity(Handle, SolidType.VPhysics, SolidFlags.Trigger | SolidFlags.NotStandable);
+        UseTriggerBounds(true, PickupBoxBloat);
+
         SetNextThink(FlyTime);                 // :49-50
         SetContextThink("DieContext", Lifetime); // :71
         _creationTime = GameTime;              // :54
