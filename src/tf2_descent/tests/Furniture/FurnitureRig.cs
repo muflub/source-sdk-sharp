@@ -250,9 +250,10 @@ internal sealed class FurnitureRig
         LootSpawner = new RigLootSpawner(Registry) { EdictCount = 0 };
         Ledger = new InMemoryItemLedger(Rules, new NoLedgerHooks(), new StartingKit(Rules));
         var used = ledger?.Invoke(Ledger) ?? Ledger;   // a fact may see what the service asks of the ledger
-        Floor = new LootFloor(Mode, LootSpawner, Rooms, used, Party, Engine, Engine, new ClientMessages(Engine), Level, Log);
+        Memory = new LevelMemory(Log);
+        Floor = new LootFloor(Mode, LootSpawner, Rooms, used, Party, Engine, Engine, new ClientMessages(Engine), Level, Log, Memory, Engine, Engine);
         Service = new FurnitureService(Mode, Level, Rules, Spawner, Rooms, World, Heroes, used, Floor, new RigGround(), Buffs, Parking,
-            Hazards, new ClientMessages(Engine), Log, Automap, Parties, Breaks);
+            Hazards, new ClientMessages(Engine), Log, Automap, Parties, Breaks, Memory);
         World.IsParked = Parking.IsParked;
         Heroes.Add(SlotA, A, new Vector(-5000, -5000, 0));
         if (ready)
@@ -279,6 +280,9 @@ internal sealed class FurnitureRig
     public RigHazards Hazards { get; } = new();
     public RigBreakWorld Breaks { get; } = new();
     public FurnitureService Service { get; }
+
+    /// <summary>The levels this process left (L27): a fact enters one by name to have it kept.</summary>
+    public LevelMemory Memory { get; }
 
     public void LevelReady()
     {

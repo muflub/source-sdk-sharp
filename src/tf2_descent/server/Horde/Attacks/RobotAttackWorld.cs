@@ -38,6 +38,9 @@ public interface IRobotAttackWorld
     /// <summary>Plays <paramref name="sound"/> on <paramref name="entity"/>.</summary>
     void Sound(EntityHandle entity, string sound);
 
+    /// <summary>Stops <paramref name="sound"/> playing on <paramref name="entity"/> (a loop).</summary>
+    void StopSound(EntityHandle entity, string sound);
+
     /// <summary>The sequence of <paramref name="entity"/>'s model for <paramref name="activity"/>, and its length in seconds; -1 when the model has none.</summary>
     (int Sequence, float Seconds) Gesture(EntityHandle entity, string activity);
 
@@ -122,6 +125,8 @@ public sealed class EngineRobotAttackWorld(IEngineWorldQuery world, IEngineEntit
         spawner.Spawn(new TFProjectileSpawn(className, owner, origin, velocity, amount, critical) { Team = team })?.Handle ?? EntityHandle.None;
 
     public void Sound(EntityHandle entity, string name) => sound.EntityEmitSound(entity, name);
+
+    public void StopSound(EntityHandle entity, string name) => sound.EntityStopSound(entity, name);
 }
 
 /// <summary>Where a lent body's gun is: its eye, and its aim (the facing plus the torso's twist and bend, the motion's dials).</summary>

@@ -50,7 +50,7 @@ public interface IAutomapReveal
 /// </summary>
 [SideService(Side.Server, As = [typeof(IAutomapReveal)])]
 public sealed class AutomapService(ILevelData levels, Heroes heroes, HeroSheets sheets, IEngineEntities entities, IUserMessageSender sender,
-                                   IPartyRoster roster, IParties parties, IPartySlots slots)
+                                   IPartyRoster roster, IParties parties, IPartySlots slots, LevelMemory memory, ILog log)
     : IAutomapReveal, IFrameLifecycle, IPlayerSpawnHook, IGameLifecycle, IPartyHook, IOrderedHook
 {
     /// <summary>TF2 Descent's automap block (UI5), after the robot views (1200).</summary>
@@ -219,9 +219,15 @@ public sealed class AutomapService(ILevelData levels, Heroes heroes, HeroSheets 
             SendDiscovered(hero.PlayerIndex, map, room.Id);
     }
 
-    /// <summary>A level's maps are its own.</summary>
+    /// <summary>A level's maps are its own: kept with it for re-entry when this process keeps the levels it leaves (L27).</summary>
     public void OnLevelShutdown()
     {
+        if (_level is { } left && _maps.Count > 0 && memory.Leaving() is { } kept && string.Equals(kept.Map, left.Map, StringComparison.OrdinalIgnoreCase))
+        {
+            kept.Automap = new Dictionary<string, AutomapModel>(_maps, StringComparer.Ordinal);
+            log.Msg($"[TF2Descent/Automap] {left.Map} left: {_maps.Count} hero map(s) kept for re-entry ({string.Join(", ", _maps.Select(m => $"{m.Key} {m.Value.RoomsSeen.Count} rooms"))})\n");
+        }
+
         _maps.Clear();
         _level = null;
         _graph = null;
@@ -239,6 +245,10 @@ public sealed class AutomapService(ILevelData levels, Heroes heroes, HeroSheets 
         if (_level is null || _level.Map != level.Map)
         {
             _maps.Clear();
+            // A level left before gives back each hero's map as he left it (L27).
+            if (memory.Kept(level.Map)?.Automap is { } kept)
+                foreach (var (hero, map) in kept)
+                    _maps[hero] = map;
             _graph = LevelAdapters.ToAutomap(level);
         }
         _level = level;

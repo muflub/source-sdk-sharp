@@ -48,12 +48,29 @@ public interface ICorpseWorld
     void Move(EntityHandle corpse, Vector at);
 
     void Remove(EntityHandle corpse);
+
+    /// <summary>
+    /// The floor under <paramref name="at"/>: where a line straight down through the world's
+    /// brushes first meets one, or <paramref name="at"/> itself when none is below.
+    /// </summary>
+    Vector Ground(Vector at);
 }
 
 /// <summary>The engine's corpses: <see cref="CorpseEntity"/> made, moved and removed.</summary>
 [SideService(Side.Server, As = [typeof(ICorpseWorld)])]
-public sealed class EngineCorpseWorld(IEngineEntities entities, IEntityDirectory directory) : ICorpseWorld
+public sealed class EngineCorpseWorld(IEngineEntities entities, IEntityDirectory directory, IEngineWorldQuery world) : ICorpseWorld
 {
+    /// <summary>How far below a death the floor is looked for: a fall off a ledge into a pit, not the void under the map.</summary>
+    public const float GroundReach = 4096f;
+
+    public Vector Ground(Vector at)
+    {
+        // From a unit above: a hero who died standing has his origin on the floor's very face.
+        var from = at + new Vector(0f, 0f, 1f);
+        var hit = world.TraceLine(from, from - new Vector(0f, 0f, GroundReach + 1f), TraceMask.Brushes);
+        return hit.Hit && hit.Fraction < 1f ? hit.End : at;
+    }
+
     public (EntityHandle Entity, CorpseNetState State)? Make(Vector at)
     {
         var handle = entities.Create(CorpseNetState.ClassName);
@@ -72,6 +89,9 @@ public sealed class EngineCorpseWorld(IEngineEntities entities, IEntityDirectory
             entities.Remove(corpse);
     }
 }
+
+/// <summary>A hero's corpse as a level left keeps it (plan_descent_logic L27): the owner's slot when he fell, where it lies, and whether hardcore.</summary>
+public sealed record KeptCorpse(int OwnerIndex, Vector At, bool Hardcore);
 
 /// <summary>A hero's corpse on this level: whose (the ledger's name and the owner's slot), its entity and state, where, and whether hardcore.</summary>
 public sealed class HeroCorpse(string hero, int ownerIndex, EntityHandle entity, CorpseNetState state, Vector at, bool hardcore)
@@ -107,7 +127,7 @@ public sealed class HeroCorpse(string hero, int ownerIndex, EntityHandle entity,
 /// </summary>
 [SideService(Side.Server)]
 public sealed class HeroCorpses(IDescentModeState mode, Heroes heroes, HeroKeys keys, IItemLedger ledger, ICorpseWorld world,
-                                IDownedWorld players, ClientMessages messages, ILog log) : IGameLifecycle
+                                IDownedWorld players, ClientMessages messages, ILog log, Level.LevelMemory memory) : IGameLifecycle
 {
     /// <summary>The plan's reach for the use (death plan M4).</summary>
     public const float LootRange = 96f;
@@ -139,12 +159,16 @@ public sealed class HeroCorpses(IDescentModeState mode, Heroes heroes, HeroKeys 
 
     /// <summary>
     /// The hero in <paramref name="ownerIndex"/> died at <paramref name="at"/> and
-    /// the ledger has his corpse: its entity stands there (made, or moved from
-    /// where he fell before), counting what the ledger holds on it. Nothing
-    /// stands for a corpse with nothing on it.
+    /// the ledger has his corpse: its entity stands on the floor below there
+    /// (<see cref="ICorpseWorld.Ground"/>; made, or moved from where he fell
+    /// before), counting what the ledger holds on it. Nothing stands for a
+    /// corpse with nothing on it.
     /// </summary>
     public HeroCorpse? Place(int ownerIndex, string hero, Vector at, bool hardcore)
     {
+        // On the floor under where he fell (the user, 2026-12-06: "death marker should be placed on
+        // ground"): a hero blown up mid-air or killed falling left his gravestone hanging there.
+        at = world.Ground(at);
         var held = ledger.Corpse(hero);
         bool unknown = ledger.Kind == LedgerKind.Hosted;
         if (!unknown && (held is null || held.Empty))
@@ -174,6 +198,8 @@ public sealed class HeroCorpses(IDescentModeState mode, Heroes heroes, HeroKeys 
             }
             corpse = new HeroCorpse(hero, ownerIndex, made.Entity, made.State, at, hardcore);
             _byHero[hero] = corpse;
+            // One corpse a hero: one he left on a kept level merged onto this one, and lies here now (L27).
+            memory.CorpseMoved(hero);
         }
 
         Count(corpse);
@@ -244,7 +270,11 @@ public sealed class HeroCorpses(IDescentModeState mode, Heroes heroes, HeroKeys 
         }
 
         var left = ledger.Corpse(key);
-        messages.Notice(playerIndex, $"Recovered {answer.Recovered} item(s)");
+        // What stayed is said: a full backpack recovered nothing and read "Recovered 0 item(s)" beside
+        // a body still holding everything (the user, 2026-12-06).
+        messages.Notice(playerIndex, left is { Items.Count: > 0 } stayed
+            ? $"Recovered {answer.Recovered} item(s): your backpack is full, {stayed.Items.Count} stay on your body"
+            : $"Recovered {answer.Recovered} item(s)");
         // Hosted, the ledger cannot list what stayed: a loot the host took ends the corpse.
         if (left is null)
         {
@@ -288,10 +318,30 @@ public sealed class HeroCorpses(IDescentModeState mode, Heroes heroes, HeroKeys 
         log.Msg($"[TF2Descent/Corpse] {hero}'s corpse went to the host's Lost & Found ({entries} new item(s))\n");
     }
 
-    /// <summary>A new level: the last level's corpses went with it, and what was on them to the Lost &amp; Found (R5).</summary>
+    /// <summary>
+    /// The level is left: its corpses lie on it still, kept with it for re-entry when this process keeps
+    /// the levels it leaves (L27); the ledger holds what is on them.
+    /// </summary>
+    public void OnLevelShutdownPreEntity()
+    {
+        if (memory.Leaving() is not { } kept)
+            return;
+        kept.Corpses.Clear();
+        foreach (var c in _byHero.Values)
+        {
+            kept.Corpses[c.Hero] = new KeptCorpse(c.OwnerIndex, c.At, c.Hardcore);
+            log.Msg($"[TF2Descent/Corpse] player {c.OwnerIndex}'s corpse stays on {kept.Map} with its level: {Describe(ledger.Corpse(c.Hero))}\n");
+        }
+    }
+
+    /// <summary>
+    /// A new level: a corpse whose level is gone went with it, and what was on it to the Lost &amp; Found
+    /// (R5). Unhosted, a level left is kept until the process ends or a new seed takes its depth (L27), so
+    /// only the corpses no kept level holds go; the rest stay on their levels.
+    /// </summary>
     public void OnLevelInit(string mapName)
     {
-        foreach (string hero in ledger.CorpsesLost())
+        foreach (string hero in ledger.CorpsesLost(hero => !memory.HoldsCorpse(hero)))
         {
             _toTell.Add(hero);
             log.Msg($"[TF2Descent/Corpse] {hero}'s corpse went with its level: {Describe(ledger.LostAndFound(hero))} in the Lost & Found, fee {ledger.ReclaimFee(hero)}\n");
@@ -299,5 +349,31 @@ public sealed class HeroCorpses(IDescentModeState mode, Heroes heroes, HeroKeys 
 
         _byHero.Clear();
         _useHeld.Clear();
+    }
+
+    /// <summary>A level entered again: each corpse it kept stands where it lay, holding what the ledger holds on it (L27).</summary>
+    public void OnLevelReady(string mapName)
+    {
+        if (memory.Kept(mapName) is not { Corpses.Count: > 0 } kept)
+            return;
+        foreach (var (hero, place) in kept.Corpses.ToList())
+        {
+            var held = ledger.Corpse(hero);
+            if (held is null || held.Empty)
+            {
+                kept.Corpses.Remove(hero);
+                continue;
+            }
+            if (world.Make(place.At) is not { } made)
+            {
+                log.Warning($"[TF2Descent/Corpse] no {CorpseNetState.ClassName} could be made for {hero}'s kept corpse\n");
+                continue;
+            }
+            var corpse = new HeroCorpse(hero, place.OwnerIndex, made.Entity, made.State, place.At, place.Hardcore);
+            _byHero[hero] = corpse;
+            Count(corpse);
+            log.Msg(string.Create(CultureInfo.InvariantCulture,
+                $"[TF2Descent/Corpse] player {place.OwnerIndex}'s corpse lies where he left it on {mapName}, at ({place.At.X:0} {place.At.Y:0} {place.At.Z:0}): {Describe(held)}\n"));
+        }
     }
 }

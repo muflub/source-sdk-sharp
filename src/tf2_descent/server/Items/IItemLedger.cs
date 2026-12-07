@@ -179,6 +179,9 @@ public sealed record KillPile(string Killer, uint KillSeq, string Robot, int Par
 /// <summary>An Australium pile on this level's floor, under the ledger's id: how much, and whose kill it was.</summary>
 public sealed record AustraliumPile(long Id, long Australium, string Killer);
 
+/// <summary>A level's floor as the ledger holds it, kept when the level is left (plan_descent_logic L27): its items, its piles, and the breakables each hero broke there.</summary>
+public sealed record LedgerFloor(IReadOnlyList<FloorItem> Items, IReadOnlyList<AustraliumPile> Piles, IReadOnlyList<(uint Seq, string Hero)> Broken);
+
 /// <summary>A pile minted, or why there is none.</summary>
 public sealed record PileAnswer(bool Ok, string? Refusal, AustraliumPile? Pile);
 
@@ -446,6 +449,12 @@ public interface IItemLedger
     /// Answers the heroes whose corpses moved.
     /// </summary>
     IReadOnlyList<string> CorpsesLost();
+
+    /// <summary>
+    /// <see cref="CorpsesLost()"/> for the corpses of the heroes <paramref name="which"/> names alone: the
+    /// others lie on a level this process keeps (plan_descent_logic L27), and stay its.
+    /// </summary>
+    IReadOnlyList<string> CorpsesLost(Func<string, bool> which);
 
     /// <summary>What the Lost &amp; Found holds of the hero's (his lost corpses, merged); null for nothing, or when the ledger cannot say (hosted).</summary>
     LedgerCorpse? LostAndFound(string hero);

@@ -45,7 +45,7 @@ public sealed class BossAutomapTests
             Wire.ReturnsEachCall("Entities.GetOrigin", () => At);
             Automap = new AutomapService(new Levels(level), Hero.Heroes, Hero.Sheets, Wire, Wire, new Party.OneParty(),
                                          new Server.Party.InMemoryParties(Hero.Rules, new Party.PartyChanges().Hooks),
-                                         new Server.Party.EnginePartySlots(Hero.Heroes, Hero.Keys()));
+                                         new Server.Party.EnginePartySlots(Hero.Heroes, Hero.Keys()), new LevelMemory(Hero.Log), Hero.Log);
             Hero.Join();
         }
 

@@ -31,6 +31,8 @@ public sealed class DirectorCommand(HordeService horde, IHordeRules rules, IMoti
         }
 
         var replay = new SpawnDirector(rules.Rules).Plan(level, c.PartySize, c.Reach);
+        if (c.Kept is { } kept)
+            replay = kept.Without(replay);   // a level left before rolls without its dead (L27)
         var held = roster.Rows().ToList();
         var again = replay.Rows().ToList();
         var differences = RosterRow.Differences(held, again);

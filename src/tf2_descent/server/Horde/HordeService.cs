@@ -28,7 +28,7 @@ namespace TF2.Descent.Server.Horde;
 [SideService(Side.Server)]
 public sealed class HordeService(IDescentModeState mode, IHordeLevelSource levels, IHordeSpawner spawner, IHordeClock clock,
                                  HordeParking parking, HordeCensus census, HordeTickTimer timer, ILog log,
-                                 Director.IMarkerClearances clearances, Director.IHordeParty party, Nav.HordeNav nav)
+                                 Director.IMarkerClearances clearances, Director.IHordeParty party, Nav.HordeNav nav, LevelMemory memory)
     : IGameLifecycle, IFrameLifecycle, IHostBootHook
 {
     /// <summary>This level's seed as Booting gave it (hosted), until the level shuts down.</summary>
@@ -93,9 +93,12 @@ public sealed class HordeService(IDescentModeState mode, IHordeLevelSource level
 
         // The spawn director plans from each marker's clearance, which no level ships: measure it now (HO9).
         level = clearances.Measure(level);
-        int partySize = party.PartySize();
+        // A level left before keeps its roster (L27): the party size it was rolled for, and its dead stay dead.
+        var kept = memory.Kept(mapName)?.Horde;
+        int partySize = kept?.PartySize ?? party.PartySize();
         var (markers, inSolid) = clearances.Last;
-        log.Msg($"[TF2Descent/Horde] {mapName}: measured {markers} pack markers ({inSolid} in solid); the roster is rolled for a party of {partySize}\n");
+        string again = kept is null ? "" : $" (kept from the last visit: {kept.Dead.Count} robots killed stay dead, kills go on from {kept.KillsTold})";
+        log.Msg($"[TF2Descent/Horde] {mapName}: measured {markers} pack markers ({inSolid} in solid); the roster is rolled for a party of {partySize}{again}\n");
 
         int map = spawner.Edicts();
         var controller = spawner.Controller();
@@ -110,7 +113,7 @@ public sealed class HordeService(IDescentModeState mode, IHordeLevelSource level
 
         // The level's navigation first: the director posts no robot where its hull's floor does not join the level's (HO9).
         var navData = nav.BeginNow(mapName, level);
-        if (!controller.Begin(level, clock.TicksPerSecond, partySize, clock.Tick, navData is null ? null : new Nav.NavHullReach(navData)))
+        if (!controller.Begin(level, clock.TicksPerSecond, partySize, clock.Tick, navData is null ? null : new Nav.NavHullReach(navData), kept))
         {
             Drop();
             return;
@@ -140,9 +143,23 @@ public sealed class HordeService(IDescentModeState mode, IHordeLevelSource level
 
     public void OnLevelShutdownPreEntity()
     {
+        Keep();
         Drop();
         _bootSeed = null;
         _waiting = null;
+    }
+
+    /// <summary>The level is left: what its horde keeps for the next visit (L27), when this process keeps levels.</summary>
+    private void Keep()
+    {
+        if (Current is not { Begun: true, Roster: { } roster, Roll: not null } controller || memory.Leaving() is not { } kept)
+            return;
+        kept.Horde = KeptHorde.Of(kept.Horde, controller);
+        int alive = 0;
+        for (int i = 0; i < roster.Count; i++)
+            if (roster.State(i) is not (TF2.Descent.Ai.Roster.RobotState.Dead or TF2.Descent.Ai.Roster.RobotState.Empty) && !roster.IsAlly(i))
+                alive++;
+        log.Msg($"[TF2Descent/Horde] {kept.Map} left: kept for re-entry, {kept.Horde.Dead.Count} robots killed stay dead, {alive} alive go back to their posts, {kept.Horde.KillsTold} kills told, a party of {kept.Horde.PartySize}\n");
     }
 
     private void Drop()

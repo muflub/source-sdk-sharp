@@ -54,7 +54,7 @@ public sealed class HeroExperienceTests
             Rig.Engine.ReturnsEachCall("Players.IsAlive", () => !DeadPlayers.Contains(Rig.Engine.Calls[^1].ArgAs<EntityHandle>(0)));
             Parties = new InMemoryParties(Rig.Rules, new Party.PartyChanges().Hooks);
             var roster = new PartyRoster(Parties, new EnginePartySlots(Rig.Heroes, Rig.Keys()));
-            Xp = new HeroExperience(Rig.Heroes, Rig.Sheets, Rig.Engine, Rig.Engine, roster, new ClientMessages(Rig.Engine), Checkpoints, Rig.Log);
+            Xp = new HeroExperience(Rig.Heroes, Rig.Sheets, Rig.Engine, Rig.Engine, roster, new ClientMessages(Rig.Engine), Checkpoints, Rig.Log, Rig.Engine);
         }
 
         private readonly List<string> _party = [];
@@ -91,6 +91,16 @@ public sealed class HeroExperienceTests
         public List<string> Notices() =>
             Rig.Engine.Calls.Where(c => c.Member == "UserMessages.Send" && (string)c.Arg(0)! == "TF2.Descent:notice")
                 .Select(c => System.Text.Encoding.UTF8.GetString((byte[])c.Arg(4)!)).ToList();
+
+        /// <summary>Each level-up message sent: to whom, and the level it carries.</summary>
+        public List<(int Player, int Level)> LevelUps() =>
+            Rig.Engine.Calls.Where(c => c.Member == "UserMessages.Send" && (string)c.Arg(0)! == "TF2.Descent:level_up")
+                .Select(c => (c.ArgAs<int>(2), (int)((byte[])c.Arg(4)!)[0])).ToList();
+
+        /// <summary>Each level-up sound played, by the entity it played from.</summary>
+        public List<EntityHandle> LevelUpSounds() =>
+            Rig.Engine.Calls.Where(c => c.Member == "Sound.EntityEmitSound" && (string)c.Arg(1)! == HeroExperience.LevelUpSound)
+                .Select(c => c.ArgAs<EntityHandle>(0)).ToList();
 
         public int HealthSets(int index) =>
             Rig.Engine.Calls.Count(c => c.Member == "Entities.SetHealth" && c.ArgAs<EntityHandle>(0) == HeroRig.PlayerOf(index));
@@ -353,6 +363,81 @@ public sealed class HeroExperienceTests
         string notice = Assert.Single(x.Notices());
         Assert.Contains(HeroExperience.LevelUpToken, notice);
         Assert.Contains(hero.Sheet!.Level.ToString(System.Globalization.CultureInfo.InvariantCulture), notice);
+    }
+
+    [Fact]
+    public void A_level_up_tells_the_heros_hud_the_new_level()
+    {
+        var x = new XpRig();
+        var hero = x.Hero();
+
+        x.Xp.Pay(x.Kill(level: 30));
+
+        Assert.True(hero.Sheet!.Level >= 2, "the stimulus: the kill is worth a level");
+        Assert.Equal([(HeroRig.Index, hero.Sheet.Level)], x.LevelUps());
+    }
+
+    [Fact]
+    public void A_level_up_plays_its_sound_from_the_hero()
+    {
+        var x = new XpRig();
+        x.Hero();
+
+        x.Xp.Pay(x.Kill(level: 30));
+
+        Assert.Equal([HeroRig.PlayerOf(HeroRig.Index)], x.LevelUpSounds());
+    }
+
+    [Fact]
+    public void Several_levels_from_one_kill_tell_the_hud_and_play_the_sound_once()
+    {
+        var x = new XpRig();
+        var hero = x.Hero();
+
+        x.Xp.Pay(x.Kill("heavy", level: 40));
+
+        Assert.True(hero.Sheet!.Level >= 3, $"the stimulus: one kill is worth several levels ({hero.Sheet.Level})");
+        Assert.Equal([(HeroRig.Index, hero.Sheet.Level)], x.LevelUps());
+        Assert.Single(x.LevelUpSounds());
+    }
+
+    [Fact]
+    public void Two_kills_that_each_gain_a_level_tell_the_hud_twice()
+    {
+        var x = new XpRig();
+        var hero = x.Hero();
+
+        x.Xp.Pay(x.Kill(level: 30, sequence: 1));
+        int first = hero.Sheet!.Level;
+        x.Xp.Pay(x.Kill("heavy", level: 40, sequence: 2));
+
+        Assert.True(hero.Sheet!.Level > first, "the stimulus: the second kill gains a level too");
+        Assert.Equal([(HeroRig.Index, first), (HeroRig.Index, hero.Sheet.Level)], x.LevelUps());
+        Assert.Equal(2, x.LevelUpSounds().Count);
+    }
+
+    [Fact]
+    public void A_kill_with_no_level_up_sends_no_level_up_and_plays_no_sound()
+    {
+        var x = new XpRig();
+        var hero = x.Hero(level: 10);
+
+        x.Xp.Pay(x.Kill(level: 1));
+
+        Assert.True(hero.Sheet!.Xp > x.Rules.Heroes.XpAtLevel(10), "the stimulus: the kill paid");
+        Assert.Empty(x.LevelUps());
+        Assert.Empty(x.LevelUpSounds());
+    }
+
+    [Fact]
+    public void The_level_up_sound_is_precached_as_a_level_loads()
+    {
+        var engine = new RecordingEngine();
+
+        new HeroLevelUpPrecache(engine).OnLevelInitPreEntity("descent_test");
+
+        var call = Assert.Single(engine.Calls, c => c.Member == "Precache.PrecacheScriptSound");
+        Assert.Equal(HeroExperience.LevelUpSound, (string)call.Arg(0)!);
     }
 
     [Fact]

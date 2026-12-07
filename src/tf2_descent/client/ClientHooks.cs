@@ -14,6 +14,7 @@ public sealed class TF2DescentClientRegistrar : ISideServiceRegistrar
     {
         registry.AddHooks<INoticeHook>();
         registry.AddHooks<IInstanceHook>();
+        registry.AddHooks<ILevelUpHook>();
         registry.AddHooks<INextLevelHook>();
         registry.AddHooks<IReauthHook>();
         registry.AddHooks<ITownHook>();

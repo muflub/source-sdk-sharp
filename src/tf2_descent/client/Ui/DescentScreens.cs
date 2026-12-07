@@ -121,14 +121,20 @@ public sealed class DescentUiToggleCommand(UiLoader ui, ILog log)
 // after TF2's whole list (its last is 700) and the skills' (1010 to 1060), so
 // on a fresh config these binds are the ones the keys end with.
 
-[KeyAction("tf2_descent_ui charsheet", "Character sheet", Section = "Descent", Order = 1110, Keys = ["c"])]
-public sealed class CharSheetKey;
+[KeyAction(CharSheetKey.Command, "Character sheet", Section = "Descent", Order = 1110, Keys = ["c"])]
+public sealed class CharSheetKey
+{
+    public const string Command = "tf2_descent_ui charsheet";
+}
 
 [KeyAction("tf2_descent_ui inventory", "Inventory", Section = "Descent", Order = 1120, Keys = ["i"])]
 public sealed class InventoryKey;
 
-[KeyAction("tf2_descent_ui skilltree", "Skills", Section = "Descent", Order = 1130, Keys = ["k"])]
-public sealed class SkillTreeKey;
+[KeyAction(SkillTreeKey.Command, "Skills", Section = "Descent", Order = 1130, Keys = ["k"])]
+public sealed class SkillTreeKey
+{
+    public const string Command = "tf2_descent_ui skilltree";
+}
 
 // The automap (UI5) on M, an ARPG's map key, which it takes from TF2's
 // open_charinfo_direct: TF2's loadout, which Descent keeps closed (HE1). TAB

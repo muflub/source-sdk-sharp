@@ -58,16 +58,26 @@ public sealed class PlayerLevelCheckpoint(PlayerService players) : IHeroLevelChe
 /// <item>A level gained, however many: life and mana refilled once (L3), the
 /// stats derived again, the hero told (<see cref="LevelUpToken"/> with the
 /// level), the log told, and a checkpoint asked for
-/// (<see cref="IHeroLevelCheckpoint"/>), which carries that evidence.</item>
+/// (<see cref="IHeroLevelCheckpoint"/>), which carries that evidence. The
+/// hero's HUD is told (<see cref="ClientMessages.LevelUp"/>: the XP bar's
+/// flourish) and <see cref="LevelUpSound"/> plays from him, heard by him and
+/// whoever stands near: once for the pay, however many levels it gained.</item>
 /// </list>
 /// </summary>
 [SideService(Side.Server)]
 public sealed class HeroExperience(Heroes heroes, HeroSheets sheets, IEngineEntities entities, IEnginePlayers players, Party.IPartyRoster roster,
-                                   ClientMessages messages, IHeroLevelCheckpoint checkpoints, ILog log)
+                                   ClientMessages messages, IHeroLevelCheckpoint checkpoints, ILog log, IEngineSound sound)
     : IRobotKillHook, IOrderedHook
 {
     /// <summary>The hero's level-up line; its <c>%s1</c> is the new level.</summary>
     public const string LevelUpToken = "#Descent_Hero_LevelUp";
+
+    /// <summary>
+    /// The level-up's sound: TF2's achievement chime (game_sounds.txt's <c>Achievement.Earned</c>,
+    /// <c>misc/achievement_earned.wav</c> at 94 dB), the fanfare TF2 plays when a player earns
+    /// something, so a party member beside the hero hears it too.
+    /// </summary>
+    public const string LevelUpSound = "Achievement.Earned";
 
     /// <summary>In TF2 Descent's hero block of the kill chain.</summary>
     public const int Order = ModStages.First + 300;
@@ -142,6 +152,9 @@ public sealed class HeroExperience(Heroes heroes, HeroSheets sheets, IEngineEnti
 
         int level = gain.Sheet.Level;
         messages.Notice(hero.PlayerIndex, LevelUpToken, level.ToString(CultureInfo.InvariantCulture));
+        messages.LevelUp(hero.PlayerIndex, level);
+        if (hero.Player != EntityHandle.None)
+            sound.EntityEmitSound(hero.Player, LevelUpSound);
         bool sent = checkpoints.Checkpoint(hero.PlayerIndex);
         log.Msg($"[TF2Descent/Hero] player {hero.PlayerIndex} reached level {level} (+{gain.LevelsGained}): " +
                 $"+{gain.AttributePointsGranted} attribute points, +{gain.SkillPointsGranted} skill points, " +
@@ -154,4 +167,17 @@ public sealed class HeroExperience(Heroes heroes, HeroSheets sheets, IEngineEnti
         double dx = a.X - b.X, dy = a.Y - b.Y, dz = a.Z - b.Z;
         return Math.Sqrt(dx * dx + dy * dy + dz * dz);
     }
+}
+
+/// <summary>
+/// The level-up's sound, precached as each level loads (a sound the engine was never told of
+/// plays as "not precached", BossPrecache's finding): <see cref="HeroExperience.LevelUpSound"/>.
+/// </summary>
+[SideService(Side.Server)]
+public sealed class HeroLevelUpPrecache(IEnginePrecache precache) : IGameLifecycle
+{
+    /// <summary>Beside the skills' sounds (SkillPrecache, 640), before the entities spawn.</summary>
+    public int LifecycleOrder => ModStages.First + 645;
+
+    public void OnLevelInitPreEntity(string mapName) => precache.PrecacheScriptSound(HeroExperience.LevelUpSound);
 }

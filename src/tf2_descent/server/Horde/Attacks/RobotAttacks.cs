@@ -138,6 +138,15 @@ public sealed class RobotAttacks(IHordeRules rules, IRobotAttackWorld world, IHo
     private readonly int[] _windupSerial = new int[BodySlots], _devAsks = new int[BodySlots];
     private readonly long[] _gestureUntil = new long[BodySlots];
     private readonly long[] _spunAt = new long[BodySlots], _lastAsk = new long[BodySlots];
+
+    /// <summary>A flaming body's roar: the tick its loop stops when no flame comes before it (0: not roaring), and the entity it plays on.</summary>
+    private readonly long[] _flameUntil = new long[BodySlots];
+    private readonly EntityHandle[] _flameOn = new EntityHandle[BodySlots];
+
+    /// <summary>Flame roars started and stopped (the loop's start, its wind-down or an abrupt stop).</summary>
+    public long FlameRoars { get; private set; }
+
+    public long FlameStops { get; private set; }
     private readonly bool[] _laser = new bool[BodySlots], _detonating = new bool[BodySlots];
     private readonly Dictionary<(string Model, string Activity), (int Sequence, float Seconds)> _gestures = new();
     private EntityHandle[] _flying = [];
@@ -291,6 +300,8 @@ public sealed class RobotAttacks(IHordeRules rules, IRobotAttackWorld world, IHo
             }
             if (_beamUntil[b] != 0)
                 Beam(b, bodies, roster);
+            if (_flameUntil[b] != 0)
+                FlameTick(b, bodies, roster);
             if (_devAsks[b] > 0 && Ready(b, bodies, roster))
             {
                 _devAsks[b]--;
@@ -416,6 +427,8 @@ public sealed class RobotAttacks(IHordeRules rules, IRobotAttackWorld world, IHo
 
         if (RobotAttackLooks.FireSound(template) is { } sound)
             world.Sound(b.Handle, sound);
+        if (attack.Kind == RobotAttackKind.Flame)
+            Roar(body, b, attack);
         Gesture(body, b, template);
 
         long windup = RobotAttackRules.Ticks(attack.WindupSeconds, tps);
@@ -477,7 +490,7 @@ public sealed class RobotAttacks(IHordeRules rules, IRobotAttackWorld world, IHo
         yield return string.Create(CultureInfo.InvariantCulture,
             $"projectiles alive {Flying} of {_flying.Length} (most {MostFlying}); beams healed {Healed:0.#} over {HealTicks} ticks; attack gestures {Gestures}");
         yield return string.Create(CultureInfo.InvariantCulture,
-            $"lasers {Lasers}; backstabs {Backstabs}; heroes set alight {Ignites}; blasts {Blasts} hitting {BlastHeroHits} heroes; cloaks {Cloaks}, uncloaks {Uncloaks}; spin guarded {SpinGuarded}; aura crits {AuraCrits}");
+            $"lasers {Lasers}; backstabs {Backstabs}; heroes set alight {Ignites}; blasts {Blasts} hitting {BlastHeroHits} heroes; cloaks {Cloaks}, uncloaks {Uncloaks}; spin guarded {SpinGuarded}; aura crits {AuraCrits}; flame roars {FlameRoars}, stopped {FlameStops}");
     }
 
     //-------------------------------------------------------------------------
@@ -488,6 +501,8 @@ public sealed class RobotAttacks(IHordeRules rules, IRobotAttackWorld world, IHo
         if (_serial[body] == b.Lease.Serial)
             return;
         _serial[body] = b.Lease.Serial;
+        if (_flameUntil[body] != 0)
+            StopRoar(body, abrupt: true);
         var template = rules.Rules.Robots.Template(_horde!.Roster!.Template(b.Robot.Index));
         _clip[body] = rules.Rules.Attacks.Settings.Of(template.Attack)?.Clip ?? 0;
         _ready[body] = 0;
@@ -771,6 +786,52 @@ public sealed class RobotAttacks(IHordeRules rules, IRobotAttackWorld world, IHo
             world.Hurt(_eyes[h].Player, b.Handle, damage, Bits(DamageType.Burn), fwd);
             Afterburn(_eyes[h].Player, b);
         }
+    }
+
+    /// <summary>
+    /// The flamethrower's roar (stock's <c>StartFlame</c>, tf_weapon_flamethrower.cpp:2332-2426): a
+    /// flame that fires holds <see cref="RobotAttackLooks.FlameLoop"/> on the body until no flame has
+    /// come for three of the attack's intervals (a tenth of a second at least each); the loop starts
+    /// once a run. Stock crossfades its start sound into the loop over 3.5 s on the client; the
+    /// server's sound has no envelope, so the loop starts at full voice.
+    /// </summary>
+    private void Roar(int body, RobotBody b, RobotAttack attack)
+    {
+        if (_flameUntil[body] == 0)
+        {
+            world.Sound(b.Handle, RobotAttackLooks.FlameLoop);
+            _flameOn[body] = b.Handle;
+            FlameRoars++;
+        }
+
+        double tps = clock.TicksPerSecond;
+        _flameUntil[body] = _now + RobotAttackRules.Ticks(Math.Max(0.1, attack.IntervalSeconds) * 3, tps, least: 1);
+    }
+
+    /// <summary>A roaring body's tick: the run is over, or the body is gone or dead (an abrupt stop, no wind-down).</summary>
+    private void FlameTick(int body, RobotBodies bodies, RobotRoster roster)
+    {
+        var b = bodies.Body(body);
+        bool gone = b.Parked || b.Lease.Serial != _serial[body] || !roster.IsLive(b.Robot)
+                    || roster.State(b.Robot.Index) == RobotState.Dead || ((RobotFlags)b.State.Flags & RobotFlags.Dead) != 0;
+        if (gone)
+            StopRoar(body, abrupt: true);
+        else if (_now >= _flameUntil[body])
+            StopRoar(body, abrupt: false);
+    }
+
+    /// <summary>
+    /// Stock's <c>StopFlame</c> (:2445-2460): the loop goes, and unless the stop is abrupt the
+    /// wind-down's poof plays.
+    /// </summary>
+    private void StopRoar(int body, bool abrupt)
+    {
+        world.StopSound(_flameOn[body], RobotAttackLooks.FlameLoop);
+        if (!abrupt)
+            world.Sound(_flameOn[body], RobotAttackLooks.FlameWindDown);
+        _flameUntil[body] = 0;
+        _flameOn[body] = EntityHandle.None;
+        FlameStops++;
     }
 
     // ------------------------------------------------------------------ HO12: telegraphs, the blast, the cloak, the spin's guard

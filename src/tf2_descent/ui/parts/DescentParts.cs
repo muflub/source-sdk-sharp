@@ -450,35 +450,159 @@ public sealed class RankPips : UiPanel<RankPipsProps>
 }
 
 /// <summary>
+/// The level-up flourish's timing: the XP bar beats (its frame and level chip
+/// lit, then dimmed, eased with <see cref="Motion.Quick"/>) for
+/// <see cref="BeatsSeconds"/>, stays lit, and fades out with
+/// <see cref="Motion.Slow"/> once <see cref="Seconds"/> have passed; the
+/// banner shows as long, in and out with <see cref="Motion.Standard"/>.
+/// </summary>
+public static class LevelUpFlourish
+{
+    /// <summary>How long the flourish lasts after the level-up, in seconds.</summary>
+    public const float Seconds = 4f;
+
+    /// <summary>How long the bar beats, in seconds: three beats of two halves.</summary>
+    public const float BeatsSeconds = 1.5f;
+
+    /// <summary>Half a beat, in seconds: lit, then dimmed.</summary>
+    public const float HalfBeatSeconds = 0.25f;
+
+    /// <summary>How lit a dimmed half-beat stays.</summary>
+    public const float Dimmed = 0.25f;
+
+    /// <summary>Whether a level-up <paramref name="since"/> seconds ago is still flourishing (a negative since is none).</summary>
+    public static bool Showing(float since) => since >= 0f && since < Seconds;
+
+    /// <summary>How lit the bar should be <paramref name="since"/> seconds after a level-up: 0 to 1.</summary>
+    public static float Lit(float since)
+    {
+        if (!Showing(since))
+            return 0f;
+        if (since >= BeatsSeconds)
+            return 1f;
+        return ((int)(since / HalfBeatSeconds) & 1) == 0 ? 1f : Dimmed;
+    }
+
+    /// <summary>The easing towards <see cref="Lit"/>: quick while beating, slow as it fades.</summary>
+    public static Motion Easing(float since) => since >= 0f && since < BeatsSeconds ? Motion.Quick : Motion.Slow;
+}
+
+/// <summary>
 /// The XP bar across the top of the HUD (plan_descent_logic L5): the level
-/// chip, the bar, and the unspent-points chip, on its own panel. Level 0 is
-/// no hero yet: the bar draws nothing.
+/// chip, the bar, and the level-up hint while points wait to be spent, on its
+/// own panel. A level-up lights it (<see cref="LevelUpFlourish"/>): an accent
+/// frame and an accent level chip that beat, hold and fade. Level 0 is no
+/// hero yet: the bar draws nothing.
 /// </summary>
 public sealed class XpBar : UiPanel
 {
     private readonly IDescentXp _xp;
+    private readonly IDescentLevelUp _levelUp;
+    private readonly LevelUpHint _hint;
 
-    public XpBar(IDescentXp xp) => _xp = xp;
+    /// <summary>The bar's width, du: on a narrow screen, under <see cref="WideFromDu"/>, and wider.</summary>
+    public const float NarrowBarDu = 240, MidBarDu = 400, WideBarDu = 480;
+
+    /// <summary>The design width from which the bar takes its whole <see cref="WideBarDu"/>.</summary>
+    public const float WideFromDu = 1600;
+
+    public XpBar(IDescentXp xp, IDescentLevelUp levelUp, LevelUpHint hint)
+    {
+        _xp = xp;
+        _levelUp = levelUp;
+        _hint = hint;
+    }
 
     public override void Describe(ref UiFrame ui)
     {
         if (_xp.Level <= 0)
             return;
         float f = _xp.XpToNext > 0 ? System.Math.Clamp(_xp.Xp / (float)_xp.XpToNext, 0f, 1f) : 1f;
-        using (ui.Row(Space.S, Align.Centre).Fill(Tone.Surface).Round(Radius.M).Pad(Space.S, Space.XS).Key("xp"))
+        float since = _levelUp.SinceLevelUp;
+        float lit = ui.Animate("levelup", LevelUpFlourish.Lit(since), LevelUpFlourish.Easing(since));
+        var panel = ui.Row(Space.S, Align.Centre).Fill(Tone.Surface).Round(Radius.M).Pad(Space.S, Space.XS).Key("xp");
+        if (lit > 0.01f)
+            panel.Border(((UiPaint)Tone.Accent).WithOpacity(lit), 2);
+        using (panel)
         {
             // The level reads as a chip: over the world (a gallery, a bare HUD
-            // corner) muted Text would have nothing behind it.
-            using (ui.Box().Fill(Tone.SurfaceRaised).Round(Radius.S).Pad(Space.XS, Space.None))
-                ui.Text($"Lv {_xp.Level}", Text.Caption, Tone.TextMuted);
-            ui.Meter(ui.Animate("xp", f, Motion.Standard), Tone.Accent, Size.Du(ui.Narrow ? 240 : 480), 8);
-            int points = _xp.AttributePoints + _xp.SkillPoints;
-            if (points > 0)
-            {
-                using (ui.Box().Fill(Tone.SurfaceRaised).Border(Tone.Accent, 1).Round(Radius.S).Pad(Space.S, Space.XS))
-                    ui.Text($"{points}+", Text.Caption, Tone.Accent);
-            }
+            // corner) muted Text would have nothing behind it. Lit, its frame
+            // and its number take the accent (the HUD's six tones hold no
+            // OnAccent to spare for an accent fill).
+            bool chipLit = lit > 0.5f;
+            var chip = ui.Box().Fill(Tone.SurfaceRaised).Round(Radius.S).Pad(Space.XS, Space.None).Key("level");
+            if (chipLit)
+                chip.Border(Tone.Accent, 1);
+            using (chip)
+                ui.Text($"Lv {_xp.Level}", Text.Caption, chipLit ? Tone.Accent : Tone.TextMuted);
+            // Under WideFromDu the bar gives up a little, so with the hint
+            // beside it the panel clears the party frames top-left (1024x768).
+            float barDu = ui.Narrow ? NarrowBarDu : ui.DesignWidth < WideFromDu ? MidBarDu : WideBarDu;
+            ui.Meter(ui.Animate("xp", f, Motion.Standard), Tone.Accent, Size.Du(barDu), 8);
+            ui.Sub("hint", _hint);
         }
+    }
+}
+
+/// <summary>
+/// The level-up hint, at the XP bar's end while points wait to be spent: "Level
+/// up!", then the stat points with the key that opens the character sheet and
+/// the skill points with the key that opens the skill tree (each only while it
+/// has points; an unbound window shows no keycap). Spent, it is gone.
+/// </summary>
+public sealed class LevelUpHint(IDescentXp xp, IDescentHeroKeys keys) : UiPanel
+{
+    public override void Describe(ref UiFrame ui)
+    {
+        int stats = xp.AttributePoints, skills = xp.SkillPoints;
+        if (stats <= 0 && skills <= 0)
+            return;
+        using (ui.Row(Space.S, Align.Centre).Fill(Tone.SurfaceRaised).Border(Tone.Accent, 1).Round(Radius.S).Pad(Space.S, Space.XS).Key("levelhint"))
+        {
+            ui.Text("#Descent_Hud_LevelUpReady", Text.Caption, Tone.Accent);
+            if (stats > 0)
+                Points(ref ui, "stats", keys.CharSheetKey, "#Descent_Hud_StatPoints", stats);
+            if (skills > 0)
+                Points(ref ui, "skills", keys.SkillTreeKey, "#Descent_Hud_SkillPoints", skills);
+        }
+    }
+
+    private static void Points(ref UiFrame ui, string key, string keycap, string token, int points)
+    {
+        using (ui.Row(Space.XS, Align.Centre).Key(key))
+        {
+            if (keycap.Length > 0)
+                using (ui.Box().Fill(Tone.Surface).Border(Tone.TextMuted, 1).Round(Radius.S).Pad(Space.XS, Space.None).MinWidth(16))
+                    ui.Data(keycap, Text.Caption, Tone.Text).TextAlign(Align.Centre);
+            ui.Text(token, Text.Caption, Tone.Text);
+            ui.Text($"{points}", Text.Caption, Tone.Accent);
+        }
+    }
+}
+
+/// <summary>
+/// The level-up banner (<see cref="LevelUpFlourish"/>): "LEVEL UP" and the
+/// level reached, on an accent-framed panel under the XP bar and the boss
+/// bar's place, faded in and out with <see cref="Motion.Standard"/>.
+/// </summary>
+public sealed class LevelUpBanner(IDescentLevelUp levelUp) : UiPanel
+{
+    /// <summary>How far down the banner hangs, du: past the XP bar and the boss bar under it (48 + 56 du).</summary>
+    public const float TopDu = 128;
+
+    public override void Describe(ref UiFrame ui)
+    {
+        float since = levelUp.SinceLevelUp;
+        float shown = ui.Animate("banner", LevelUpFlourish.Showing(since) ? 1f : 0f, Motion.Standard);
+        if (shown <= 0.01f)
+            return;
+        using (ui.Box().At(UiAnchor.Top).Inset(Space.None, new UiLength(TopDu, false))
+                 .Fill(Tone.Surface).Border(Tone.Accent, 2).Round(Radius.M).Pad(Space.L, Space.S).Opacity(shown).Key("levelup"))
+            using (ui.Row(Space.M, Align.Centre))
+            {
+                ui.Text("#Descent_Hud_LevelUp", Text.Heading, Tone.Accent);
+                ui.Number(levelUp.LevelReached, Text.Number, Tone.Text);
+            }
     }
 }
 

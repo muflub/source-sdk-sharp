@@ -274,16 +274,16 @@ public sealed class InMemoryItemLedger(IGameRules rules, IHooks<IItemLedgerHook>
         _corpses.TryGetValue(hero, out var corpse) ? new LedgerCorpse([.. corpse.Select(i => i.Item.Id)], 0) : null;
 
     /// <summary>
-    /// The level every corpse lies on is gone (unhosted, a level change: one process holds one map,
-    /// so the level a corpse belongs to is never loaded again as itself; plan_descent_logic WO4).
-    /// Each corpse goes to the Lost &amp; Found as the rules say (<see cref="global::TF2.Descent.Rules.Death.DeathRules.ToLostAndFound"/>):
+    /// The level the corpses of the heroes <paramref name="which"/> names lie on is gone (unhosted: the
+    /// level's memory ended, plan_descent_logic L27; before it, every level change). Each such corpse goes
+    /// to the Lost &amp; Found as the rules say (<see cref="global::TF2.Descent.Rules.Death.DeathRules.ToLostAndFound"/>):
     /// merged onto what it holds of the hero's already, or, for a hardcore hero's (D7), nowhere.
     /// Answers the heroes whose corpses reached the Lost &amp; Found, in name order.
     /// </summary>
-    public override IReadOnlyList<string> CorpsesLost()
+    public override IReadOnlyList<string> CorpsesLost(Func<string, bool> which)
     {
         var moved = new List<string>();
-        foreach (var hero in _corpses.Keys.Order(StringComparer.Ordinal).ToArray())
+        foreach (var hero in _corpses.Keys.Where(which).Order(StringComparer.Ordinal).ToArray())
         {
             var corpse = _corpses[hero];
             _corpses.Remove(hero);

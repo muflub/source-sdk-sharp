@@ -23,6 +23,8 @@ public sealed class RobotKillsTests
     private sealed class Rosters(ServerHordeRig rig) : IKillRoster
     {
         public RobotRoster? Roster { get; set; } = rig.Roster;
+
+        public uint FirstKill { get; set; }
     }
 
     private sealed class Told : IRobotKillHook
@@ -175,6 +177,23 @@ public sealed class RobotKillsTests
         k.Kills.Sweep();
 
         Assert.Equal([0u, 1u, 0u], k.Told.Kills.Select(x => x.Sequence));
+    }
+
+    [Fact]
+    public void A_level_entered_again_goes_on_from_its_last_visits_kill_numbers()
+    {
+        var k = Make();
+        Burn(k, 0);
+        k.Kills.Sweep();
+
+        var again = new ServerHordeRig();
+        k.Rosters.FirstKill = 7;
+        k.Rosters.Roster = again.Roster;
+        Assert.True(again.Roster.Hurt(0, again.Roster.Life(0)));
+        Assert.True(again.Roster.Hurt(1, again.Roster.Life(1)));
+        k.Kills.Sweep();
+
+        Assert.Equal([0u, 7u, 8u], k.Told.Kills.Select(x => x.Sequence));
     }
 
     [Fact]

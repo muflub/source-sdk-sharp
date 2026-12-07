@@ -43,6 +43,11 @@ public class UiGoldenTests
         // The descent HUD joins the exemplars (docs/plans/descent_ui.md §6
         // step 3): its twin-orbs state is the reference picture of the lane.
         { "descenthud", "healthy-party-of-two-map-revealed" },
+        // The level-up (user 2026-12-06): the flourish's lit bar and banner
+        // with the hint, the hint alone while points wait, and neither.
+        { "descenthud", "just-levelled-to-19-points-to-spend" },
+        { "descenthud", "stat-and-skill-points-to-spend" },
+        { "descenthud", "nothing-to-spend" },
         // The Tab map overlay over the view: the hero mid-crypt, the map round
         // him on every side, cut at the screen's margins.
         { "mapoverlay", "hero-in-the-crypt" },

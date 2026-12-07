@@ -74,7 +74,7 @@ public sealed partial class ServiceFlowTests
         var (w, players, clients) = Joining(joins);
         var hosted = new HostedItemLedger(rules, new HeroRig.ListHooks<IItemLedgerHook>([]), host, w.Log);
         var memory = new InMemoryItemLedger(rules, new HeroRig.ListHooks<IItemLedgerHook>([]), new StartingKit(rules));
-        var ledger = new ItemLedger(w.Host, memory, hosted, new HeroKeys(w.Host, players, clients), w.Log);
+        var ledger = new ItemLedger(w.Host, memory, hosted, new HeroKeys(w.Host, players, clients), w.Log, new TF2.Descent.Server.Level.LevelMemory(w.Log));
         joins.Add(ledger);
         Assert.Null(ledger.Find(Joiner));
 

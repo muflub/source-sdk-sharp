@@ -65,6 +65,9 @@ public static partial class RoomDresser
     /// <summary>The key a dressing piece carries so the lint and the reports can tell it from a shape's (its role).</summary>
     public const string RoleKey = "descent_dress";
 
+    /// <summary>The least room between a wall lamp's fixture and a solid over it along its wall (a band, a beam, a deck).</summary>
+    public const float WallLampClearance = 48;
+
     /// <summary>The key a lamp's fixture carries when it has failed (<see cref="LampKind.Dead"/>): it hangs with no light, by design.</summary>
     public const string DeadKey = "descent_dead";
 
@@ -690,9 +693,11 @@ public static partial class RoomDresser
                     float roof = room.Height - kit.WallDepth;
                     for (float z = sill + kind.WallHeight; z + kind.Fixture.Maxs.Z <= roof - 16; z += kind.RowPitch > 0 ? kind.RowPitch : float.MaxValue)
                     {
-                        // The wall is there, flat, at this row's height.
+                        // The wall is there, flat, at this row's height, and the light is clear of the trim over it.
                         Point from = Out(s.Face with { Z = z }, s.Dx, s.Dy, 8);
                         if (solids.Ray(from, s.Dx, s.Dy) is not { } r || Math.Abs(r - 8) > 0.01f)
+                            continue;
+                        if (!LightClear(kind, s.Face with { Z = z }, s.Dx, s.Dy))
                             continue;
                         Point origin = Out(s.Face with { Z = z }, s.Dx, s.Dy, kind.Fixture.Back + 0.5f);
                         any |= TryLamp(kind, origin, Yaw(-s.Dx, -s.Dy) - kind.Fixture.Front);
@@ -886,26 +891,60 @@ public static partial class RoomDresser
             // round the room and the faces of its terraces and decks alike.
             var faces = new HashSet<(int, int, int, int, int)>();
             float reach = (kind.Light.FiftyPercent + kind.Light.ZeroPercent) / 2;
-            // Under a deck or a low roof, lower down the wall: a lamp a hand above head height.
+            // The theme's height first, else the highest one down to a hand above head height (under a
+            // deck or a low roof) whose light is clear of the trim over it; only where none is clear, the
+            // theme's height or the low one as they stand. The low height offered on an open wall lit more
+            // floor and won the cover pass, so the Collar's chambers hung their bulkheads 24 under the
+            // dado, which they burned white with the wall over it (level 1 seed 1's split room, 2026-12-06).
             foreach (Point p in floor)
             {
                 float x = MathF.Floor(p.X / 32) * 32 + 16, y = MathF.Floor(p.Y / 32) * 32 + 16;
                 if (!seen.Add(((int)x, (int)y, (int)p.Z)))
                     continue;
-                foreach (float z in (float[])[p.Z + kind.WallHeight, p.Z + LowWallLamp])
                 foreach (var (dx, dy) in ((int, int)[])[(1, 0), (-1, 0), (0, 1), (0, -1)])
                 {
-                    if (solids.Ray(new Point(x, y, z), dx, dy) is not { } r || r > reach)
+                    Point? face = null;
+                    for (float z = p.Z + kind.WallHeight; face is null && z >= p.Z + LowWallLamp; z -= 8)
+                        if (WallFace(x, y, z, dx, dy, reach) is { } at && LightClear(kind, at, dx, dy))
+                            face = at;
+                    face ??= WallFace(x, y, p.Z + kind.WallHeight, dx, dy, reach) ?? WallFace(x, y, p.Z + LowWallLamp, dx, dy, reach);
+                    if (face is not { } wall || !faces.Add(((int)wall.X, (int)wall.Y, (int)wall.Z, dx, dy)))
                         continue;
-                    var face = new Point(x + dx * r, y + dy * r, z);
-                    if (!faces.Add(((int)face.X, (int)face.Y, (int)z, dx, dy)))
-                        continue;
-                    // The wall is there, flat, at the lamp's height.
-                    if (solids.Ray(Out(face, dx, dy, 8), dx, dy) is not { } back || Math.Abs(back - 8) > 0.01f)
-                        continue;
-                    yield return Site(kind, Out(face, dx, dy, f.Back + 0.5f), Yaw(-dx, -dy) - f.Front);
+                    yield return Site(kind, Out(wall, dx, dy, f.Back + 0.5f), Yaw(-dx, -dy) - f.Front);
                 }
             }
+        }
+
+        /// <summary>
+        /// The wall a lamp at height <paramref name="z"/> over (<paramref name="x"/>, <paramref name="y"/>) faces along
+        /// (<paramref name="dx"/>, <paramref name="dy"/>), within <paramref name="reach"/> and flat there; null when there is none.
+        /// </summary>
+        private Point? WallFace(float x, float y, float z, int dx, int dy, float reach)
+        {
+            if (solids.Ray(new Point(x, y, z), dx, dy) is not { } r || r > reach)
+                return null;
+            var face = new Point(x + dx * r, y + dy * r, z);
+            // The wall is there, flat, at the lamp's height.
+            if (solids.Ray(Out(face, dx, dy, 8), dx, dy) is not { } back || Math.Abs(back - 8) > 0.01f)
+                return null;
+            return face;
+        }
+
+        /// <summary>
+        /// Whether the light of a wall lamp of <paramref name="kind"/> hung at <paramref name="face"/> (the wall
+        /// along (<paramref name="dx"/>, <paramref name="dy"/>)) is <see cref="WallLampClearance"/> under any solid
+        /// over it along the wall and any of the theme's trim bands (laid after the lamps). A light held out
+        /// from its wall (a gooseneck's) is clear of the wall's trim however high it hangs.
+        /// </summary>
+        private bool LightClear(LampKind kind, Point face, int dx, int dy)
+        {
+            float lightZ = face.Z + kind.LightAt.Z;
+            if (kind.Fixture.Back + 0.5f + kind.LightAt.X >= WallLampClearance)
+                return true;
+            if (theme.Bands is { } tb && BandRuns(tb).Any(b => b.Z1 > lightZ && b.Z0 - lightZ < WallLampClearance))
+                return false;
+            Point near = Out(face, dx, dy, 2);
+            return solids.CeilingAbove(near.X, near.Y, lightZ) is not { } over || over - lightZ >= WallLampClearance;
         }
 
         private static RoomEntity LightEntity(LampKind kind, Point at, int yaw)

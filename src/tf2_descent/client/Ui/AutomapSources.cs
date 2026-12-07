@@ -38,14 +38,19 @@ public interface IAutomapWorld
 
     /// <summary>Fills <paramref name="into"/> (cleared first) with where every other member of the local hero's party stands (WO9).</summary>
     void PartyPositions(List<Vector> into);
+
+    /// <summary>Where the local hero's corpse lies on this level (his last death), or null with none.</summary>
+    Vector? LocalCorpse { get; }
 }
 
 /// <summary><see cref="IAutomapWorld"/> over the HUD's local player, the minimap's view yaw and the client's hero entities.</summary>
 [SideService(Side.Client, As = [typeof(IAutomapWorld)])]
 public sealed class EngineAutomapWorld(IEngineHud hud, IMinimapWorld view, IHeroStates heroes, IClientStandalones standalones,
-                                       IEngineEntities entities, IPartyState party) : IAutomapWorld
+                                       IEngineEntities entities, IPartyState party, ICorpseState corpses) : IAutomapWorld
 {
     public Vector? LocalOrigin => hud.LocalPlayerOrigin;
+
+    public Vector? LocalCorpse => corpses.Local()?.At;
 
     public float LocalYaw => view.LocalYaw;
 
@@ -223,6 +228,20 @@ public sealed class AutomapSource(IAutomapRooms rooms, IAutomapWorld world, IGam
                 if (r.Discovered || p.X < r.MinX || p.X > r.MaxX || p.Y < r.MinY || p.Y > r.MaxY)
                     continue;
                 _marks.Add(new DescentMarker(DescentMapMarker.Party, i, GridX(p.X), GridY(p.Y), r.Storey + 1));
+                break;
+            }
+
+        // The local hero's corpse, where he died last (the user, 2026-12-06: "death icon should show
+        // on the mini map where you died last time"): in the revealed room it lies in, as the
+        // server's marks are (death plan M4's walk back). It is the level's entity, so a new level
+        // shows none.
+        if (world.LocalCorpse is { } corpse)
+            for (int i = 0; i < list.Count; i++)
+            {
+                var r = list[i];
+                if (corpse.X < r.MinX || corpse.X > r.MaxX || corpse.Y < r.MinY || corpse.Y > r.MaxY)
+                    continue;
+                _marks.Add(new DescentMarker(DescentMapMarker.Corpse, i, GridX(corpse.X), GridY(corpse.Y), r.Storey + 1));
                 break;
             }
     }

@@ -121,7 +121,7 @@ public sealed class AutomapClientTests
         server.ReturnsEachCall("Entities.GetOrigin", () => at);
         var automap = new AutomapService(new Levels(), hero.Heroes, hero.Sheets, server, server, new Party.OneParty(),
                                          new Server.Party.InMemoryParties(hero.Rules, new Party.PartyChanges().Hooks),
-                                         new Server.Party.EnginePartySlots(hero.Heroes, hero.Keys()));
+                                         new Server.Party.EnginePartySlots(hero.Heroes, hero.Keys()), new LevelMemory(hero.Log), hero.Log);
         hero.Join();
         int arrival = Level.Rooms.Single(r => r.Role == LevelRoomRole.Arrival).Id;
         int next = Level.Neighbours(arrival).First();
@@ -228,6 +228,8 @@ public sealed class AutomapClientTests
             into.Clear();
             into.AddRange(Party);
         }
+
+        public CVector? LocalCorpse { get; set; }
     }
 
     private sealed class Clock : IGameClock
@@ -363,6 +365,36 @@ public sealed class AutomapClientTests
         k.Frame();
 
         Assert.Equal(DescentMapMarker.Party, Assert.IsType<int>(k.Source.MarkerCount) == 1 ? k.Source.Marker(0).Kind : default);
+    }
+
+    /// <summary>
+    /// The local hero's corpse is marked on the map where he died last (the user, 2026-12-06: "death
+    /// icon should show on the mini map where you died last time"), in the room it lies in.
+    /// </summary>
+    [Fact]
+    public void The_local_heros_corpse_is_marked_in_the_room_it_lies_in()
+    {
+        var k = new Kit();
+        k.Wire.Room(Room(1, 0, 0, 1024, 1024));
+        k.World.LocalCorpse = new CVector(200, 300, 16);
+        k.Frame();
+
+        var mark = k.Source.Marker(Assert.IsType<int>(k.Source.MarkerCount) - 1);
+        Assert.Equal((DescentMapMarker.Corpse, 0, 1), (mark.Kind, mark.RoomIndex, mark.Storey));
+    }
+
+    [Fact]
+    public void No_corpse_no_corpse_mark()
+    {
+        var k = new Kit();
+        k.Wire.Room(Room(1, 0, 0, 1024, 1024));
+        k.World.LocalCorpse = new CVector(5000, 5000, 16);   // in no revealed room
+        k.Frame();
+        Assert.Equal(0, k.Source.MarkerCount);
+
+        k.World.LocalCorpse = null;
+        k.Frame();
+        Assert.Equal(0, k.Source.MarkerCount);
     }
 
     [Fact]

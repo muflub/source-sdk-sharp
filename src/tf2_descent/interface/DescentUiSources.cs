@@ -70,6 +70,20 @@ public interface IDescentXp
     int SkillPoints { get; }
 }
 
+/// <summary>The local hero's last level-up, for the HUD's flourish: the XP bar's pulse and the banner.</summary>
+public interface IDescentLevelUp
+{
+    float SinceLevelUp { get; }                  // seconds since it, on this level; negative when there was none
+    int LevelReached { get; }                    // the level it reached
+}
+
+/// <summary>The keys bound now to the windows a hero spends his points in; empty when unbound.</summary>
+public interface IDescentHeroKeys
+{
+    string CharSheetKey { get; }                 // stat points: the character sheet
+    string SkillTreeKey { get; }                 // skill points: the skill tree
+}
+
 /// <summary>One party member, as the HUD's frames and the party window show them (R26).</summary>
 public readonly record struct DescentPartyMember(
     string Name, string ClassToken, int Level,

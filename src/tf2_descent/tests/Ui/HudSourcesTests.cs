@@ -250,12 +250,18 @@ public sealed class HudSourcesTests
         entities.ReturnsEachCall("Entities.GetOrigin", () => new Vector(50 + 100 * asked++, 60, 0));
         var world = new Src.EngineAutomapWorld(Engine(), new Minimap(), new Heroes(Hero(), Hero(index: stranger), Hero(index: mate)),
                                                new Standalones([], (stranger, strangerBody), (mate, mateBody)), entities,
-                                               ClientParties.Of(Local, (Local, "Bugha"), (mate, "Mate")));
+                                               ClientParties.Of(Local, (Local, "Bugha"), (mate, "Mate")), new NoCorpses());
         var marks = new List<Vector>();
 
         world.PartyPositions(marks);
 
         Assert.Equal([new Vector(50, 60, 0)], marks);
+    }
+
+    private sealed class NoCorpses : client::TF2.Descent.Client.ICorpseState
+    {
+        public client::TF2.Descent.Client.CorpseView? Local() => null;
+        public IReadOnlyList<client::TF2.Descent.Client.CorpseView> All() => [];
     }
 
     //-------------------------------------------------------------------------

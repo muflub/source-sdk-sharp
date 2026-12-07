@@ -117,7 +117,8 @@ internal sealed class LootRig
         Ledger = ledger ?? Memory;
         Party.Members.Add(new LootMember(SlotA, A, new Vector(100, 100, 0)));
         Party.Members.Add(new LootMember(SlotB, B, new Vector(120, 100, 0)));
-        Floor = new LootFloor(Mode, Spawner, Rooms, Ledger, Party, Engine, Engine, new ClientMessages(Engine), Level, Log);
+        Kept = new LevelMemory(Log);
+        Floor = new LootFloor(Mode, Spawner, Rooms, Ledger, Party, Engine, Engine, new ClientMessages(Engine), Level, Log, Kept, Engine, Engine);
         if (ready)
             Floor.OnLevelReady("tf2_descent-1-s1");
     }
@@ -135,6 +136,9 @@ internal sealed class LootRig
     public InMemoryItemLedger Memory { get; }
     public IItemLedger Ledger { get; }
     public LootFloor Floor { get; }
+
+    /// <summary>The levels this process left (L27): a fact enters one by name to have it kept.</summary>
+    public LevelMemory Kept { get; }
 
     /// <summary>Player <paramref name="slot"/>'s entity handle, as the engine names a player.</summary>
     public static EntityHandle PlayerOf(int slot) => new((uint)slot);

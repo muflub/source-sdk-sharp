@@ -13,7 +13,8 @@ public static class DescentHudSamples
 {
     public static UiScreen Build(UiSampleServices s, FakeVitals vitals, FakeBelt? belt = null,
         FakeXp? xp = null, FakeParty? party = null, FakeBoss? boss = null,
-        FakeCast? cast = null, FakeGearWarn? warn = null, FakeAutomap? map = null, FakeSkillSlots? skills = null)
+        FakeCast? cast = null, FakeGearWarn? warn = null, FakeAutomap? map = null, FakeSkillSlots? skills = null,
+        FakeLevelUp? levelUp = null, FakeHeroKeys? keys = null)
     {
         s.Add<IDescentVitals>(vitals);
         s.Add<IDescentBelt>(belt ?? new FakeBelt());
@@ -24,6 +25,8 @@ public static class DescentHudSamples
         s.Add<IDescentGearWarning>(warn ?? new FakeGearWarn());
         s.Add<IDescentAutomap>(map ?? new FakeAutomap());
         s.Add<IDescentSkillSlots>(skills ?? new FakeSkillSlots());
+        s.Add<IDescentLevelUp>(levelUp ?? new FakeLevelUp());
+        s.Add<IDescentHeroKeys>(keys ?? new FakeHeroKeys());
         return s.Create<DescentHud>();
     }
 
@@ -71,6 +74,24 @@ public static class DescentHudSamples
             Cooldowns = [0.7f, 0f, 0.25f, 0f, 1f, 0f],
             Charging = 2,
         });
+
+    [UiSample("just levelled to 19, points to spend")]
+    private static UiScreen JustLevelled(UiSampleServices s) => Build(s,
+        new FakeVitals(), xp: new FakeXp { Level = 19, Xp = 240, XpToNext = 13_600, AttributePoints = 5, SkillPoints = 1 },
+        levelUp: new FakeLevelUp { Since = 0.1f, Level = 19 });
+
+    [UiSample("stat and skill points to spend")]
+    private static UiScreen PointsToSpend(UiSampleServices s) => Build(s,
+        new FakeVitals(), xp: new FakeXp { AttributePoints = 10, SkillPoints = 2 });
+
+    [UiSample("points to spend, the sheet unbound")]
+    private static UiScreen PointsUnbound(UiSampleServices s) => Build(s,
+        new FakeVitals(), xp: new FakeXp { AttributePoints = 5, SkillPoints = 0 },
+        keys: new FakeHeroKeys { CharSheet = "" });
+
+    [UiSample("nothing to spend")]
+    private static UiScreen NothingToSpend(UiSampleServices s) => Build(s,
+        new FakeVitals(), xp: new FakeXp { SkillPoints = 0 });
 
     [UiSample("solo, no hero yet")]
     private static UiScreen Bare(UiSampleServices s) => Build(s,
@@ -122,6 +143,23 @@ public sealed class FakeXp : IDescentXp
     public long XpToNext { get; init; } = 12_800;
     public int AttributePoints { get; init; }
     public int SkillPoints { get; init; } = 1;
+}
+
+/// <summary>The last level-up: <see cref="Since"/> seconds ago (negative: none) to <see cref="Level"/>.</summary>
+public sealed class FakeLevelUp : IDescentLevelUp
+{
+    public float Since { get; init; } = -1f;
+    public int Level { get; init; }
+    public float SinceLevelUp => Since;
+    public int LevelReached => Level;
+}
+
+public sealed class FakeHeroKeys : IDescentHeroKeys
+{
+    public string CharSheet { get; init; } = "C";
+    public string SkillTree { get; init; } = "K";
+    public string CharSheetKey => CharSheet;
+    public string SkillTreeKey => SkillTree;
 }
 
 public sealed class FakeParty : IDescentParty

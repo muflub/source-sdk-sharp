@@ -35,6 +35,7 @@ public sealed class AutomapServiceTests
         public readonly HeroRig Hero = new();
         public readonly RecordingEngine Wire = new();
         public readonly Levels Levels = new();
+        public readonly LevelMemory Memory;
         public readonly AutomapService Automap;
         public readonly HeroComponent Component;
         public Vector At = new(-99_999, -99_999, -99_999);
@@ -42,9 +43,10 @@ public sealed class AutomapServiceTests
         public Kit()
         {
             Wire.ReturnsEachCall("Entities.GetOrigin", () => At);
+            Memory = new LevelMemory(Hero.Log);
             Automap = new AutomapService(Levels, Hero.Heroes, Hero.Sheets, Wire, Wire, new Party.OneParty(),
                                          new Server.Party.InMemoryParties(Hero.Rules, new Party.PartyChanges().Hooks),
-                                         new Server.Party.EnginePartySlots(Hero.Heroes, Hero.Keys()));
+                                         new Server.Party.EnginePartySlots(Hero.Heroes, Hero.Keys()), Memory, Hero.Log);
             Component = Hero.Join()!;
         }
 
@@ -240,6 +242,83 @@ public sealed class AutomapServiceTests
         var reader = new UserMessageReader(sync.Bytes);
         Assert.Equal(0, AutomapSync.Read(ref reader).Rooms);
         Assert.Equal([Arrival], k.Explored(from).Select(r => r.Room));
+    }
+
+    /// <summary>Leaves the level the kit stands on for <paramref name="next"/> and comes back, as the lifecycle runs it.</summary>
+    private static void LeaveAndComeBack(Kit k, string next)
+    {
+        k.Automap.OnLevelShutdown();
+        var home = k.Levels.Current!;
+        k.Memory.Enter(next, hosted: false);
+        k.Levels.Current = home with { Map = next };
+        k.Automap.Poll();
+        k.Automap.OnLevelShutdown();
+        k.Memory.Enter(home.Map, hosted: false);
+        k.Levels.Current = home;
+    }
+
+    [Fact]
+    public void A_level_left_and_entered_again_keeps_the_rooms_explored()
+    {
+        var k = new Kit();
+        k.Memory.Enter(Level.Map, hosted: false);
+        k.StandIn(Arrival);
+        k.StandIn(Neighbour(Arrival));
+
+        LeaveAndComeBack(k, "tf2_descent-2-s1");
+        int from = k.Sent.Count;
+        k.Automap.OnSpawned(k.Component.Player, 0f);
+
+        var reader = new UserMessageReader(k.Sent.Skip(from).First().Bytes);
+        Assert.True(AutomapSync.Read(ref reader).Rooms >= 2);
+        Assert.Equal(new[] { Arrival, Neighbour(Arrival) }.Order(), k.Explored(from).Select(r => r.Room).Order());
+        Assert.Equal(2, k.Automap.MapOf(k.Component.Player.EntryIndex).RoomsSeen.Count);
+    }
+
+    [Fact]
+    public void A_room_explored_before_is_not_sent_again_on_entering_it()
+    {
+        var k = new Kit();
+        k.Memory.Enter(Level.Map, hosted: false);
+        k.StandIn(Arrival);
+
+        LeaveAndComeBack(k, "tf2_descent-2-s1");
+        int from = k.Sent.Count;
+        k.StandIn(Arrival);
+
+        Assert.Empty(k.Explored(from));
+    }
+
+    [Fact]
+    public void A_new_seed_at_the_depth_starts_the_map_empty()
+    {
+        var k = new Kit();
+        k.Memory.Enter(Level.Map, hosted: false);
+        k.StandIn(Arrival);
+
+        LeaveAndComeBack(k, "tf2_descent-1-s2");
+        int from = k.Sent.Count;
+        k.Automap.OnSpawned(k.Component.Player, 0f);
+
+        var reader = new UserMessageReader(k.Sent.Skip(from).First().Bytes);
+        Assert.Equal(0, AutomapSync.Read(ref reader).Rooms);
+        Assert.Empty(k.Explored(from));
+    }
+
+    [Fact]
+    public void A_hosted_level_keeps_no_map()
+    {
+        var k = new Kit();
+        k.Memory.Enter(Level.Map, hosted: true);
+        k.StandIn(Arrival);
+
+        k.Automap.OnLevelShutdown();
+        k.Memory.Enter(Level.Map, hosted: true);
+        int from = k.Sent.Count;
+        k.Automap.OnSpawned(k.Component.Player, 0f);
+
+        var reader = new UserMessageReader(k.Sent.Skip(from).First().Bytes);
+        Assert.Equal(0, AutomapSync.Read(ref reader).Rooms);
     }
 
     [Fact]

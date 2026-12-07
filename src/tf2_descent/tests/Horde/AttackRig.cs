@@ -84,6 +84,11 @@ internal sealed class RigAttackWorld : IRobotAttackWorld
 
     public void Sound(EntityHandle entity, string sound) => Sounds.Add((entity, sound));
 
+    /// <summary>The sounds stopped, in order.</summary>
+    public readonly List<(EntityHandle Entity, string Sound)> Stopped = [];
+
+    public void StopSound(EntityHandle entity, string sound) => Stopped.Add((entity, sound));
+
     /// <summary>The attack gesture every model has: sequence 17, half a second; -1 for none.</summary>
     public (int Sequence, float Seconds) Gestured { get; set; } = (17, 0.5f);
 

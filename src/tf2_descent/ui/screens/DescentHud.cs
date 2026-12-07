@@ -27,7 +27,8 @@ public sealed class DescentHud(
     GearWarnPanel gear,
     AutomapCanvas minimap,
     IDescentAutomap map,
-    SkillSlotsStrip skills) : UiScreen
+    SkillSlotsStrip skills,
+    LevelUpBanner levelUp) : UiScreen
 {
     public override string Name => "descenthud";
     public override UiLayerKind Layer => UiLayerKind.Hud;
@@ -106,6 +107,8 @@ public sealed class DescentHud(
         using (ui.Column(Space.None, Align.Centre).At(UiAnchor.Top).Inset(Space.None, Space.S).Key("top"))
             ui.Sub("xp", xpBar);
         ui.Sub("boss", boss);
+        // A level-up's banner hangs under both while it flourishes.
+        ui.Sub("levelup", levelUp);
 
         if (!narrow)
         {

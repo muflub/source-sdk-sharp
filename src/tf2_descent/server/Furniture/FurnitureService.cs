@@ -46,7 +46,7 @@ public sealed class FurnitureService(IDescentModeState mode, ILevelData level, T
                                      IRoomActivity rooms, IFurnitureWorld world, IFurnitureHeroes heroes, IItemLedger ledger,
                                      LootFloor floor, ILootGround ground, FurnitureBuffs buffs, FurnitureParking parking,
                                      IHooks<IFurnitureHazardHook> hazards, ClientMessages messages, ILog log,
-                                     Automap.IAutomapReveal automap, Party.IPartyRoster roster, IFurnitureBreakWorld breaks)
+                                     Automap.IAutomapReveal automap, Party.IPartyRoster roster, IFurnitureBreakWorld breaks, LevelMemory memory)
     : IGameLifecycle, IFrameLifecycle
 {
     /// <summary>The most furniture entities a level has (section 2: furniture in woken rooms, 32).</summary>
@@ -173,6 +173,16 @@ public sealed class FurnitureService(IDescentModeState mode, ILevelData level, T
             _rows.Add(row);
         }
 
+        // A level left before stands its furniture as it was left (L27): used, opened, broken, gone off.
+        if (memory.Kept(mapName)?.Furniture is { } kept)
+        {
+            int restored = _rows.Count(kept.Restore);
+            foreach (string key in kept.Keys)
+                _keys.Add(key);
+            Broken = _rows.Count(r => r.Kind == FurnitureKind.Breakable && r.Went);
+            log.Msg($"[TF2Descent/Furniture] {mapName}: kept from the last visit: {restored} furniture as it was left ({Say(kept)})\n");
+        }
+
         int before = spawner.Edicts();
         // The crates and barrels stand on no pool entity: the breakables' one entity owns them all (FurnitureBreakables).
         int breakables = Count(FurnitureKind.Breakable);
@@ -214,9 +224,34 @@ public sealed class FurnitureService(IDescentModeState mode, ILevelData level, T
 
     public void OnLevelShutdownPreEntity()
     {
-        if (_rows.Count > 0)
+        if (Ready && memory.Leaving() is { } kept)
+        {
+            kept.Furniture = KeptFurniture.Of(_rows, _keys, Changed);
+            log.Msg($"[TF2Descent/Furniture] {kept.Map} left: {kept.Furniture.Fixtures.Count} of {_rows.Count} furniture kept as left ({Say(kept.Furniture)}), shrine effects end\n");
+        }
+        else if (_rows.Count > 0)
             log.Msg($"[TF2Descent/Furniture] level over: {_rows.Count} furniture rows forgotten, shrine effects end\n");
         Reset();
+    }
+
+    /// <summary>Whether <paramref name="row"/> is no longer as the rules placed it: what a level left keeps (L27).</summary>
+    private bool Changed(FurnitureRow row) => row.Kind switch
+    {
+        FurnitureKind.Shrine => row.Shrine!.Used,
+        FurnitureKind.Container => row.Container!.Opened,
+        FurnitureKind.Dispenser => row.Dispenser!.Charge < rules.Content.Furniture.Dispenser.Charge,
+        FurnitureKind.Explosive => row.Went || row.Explosive!.Health < rules.Content.Furniture.Explosive(row.Variant).Health,
+        FurnitureKind.Trap => row.Trap!.Phase == TrapPhase.Spent,
+        _ => row.Went,
+    };
+
+    private static string Say(KeptFurniture kept)
+    {
+        var f = kept.Fixtures.Values;
+        return string.Create(CultureInfo.InvariantCulture,
+            $"{f.Count(x => x.Shrine is { Used: true })} shrines used, {f.Count(x => x.Container is { Opened: true })} containers opened, " +
+            $"{f.Count(x => x.Went && x.Broke is not null)} crates and barrels broken, {f.Count(x => x.Explosive is { Exploded: true })} explosives gone off, " +
+            $"{f.Count(x => x.Trap is not null)} traps spent, {kept.Keys.Count} keys found");
     }
 
     private void Reset()

@@ -174,7 +174,28 @@ internal static class DescentPartGallery
 
     [UiGallery("XpBar", "mid, points waiting")]
     private static UiScreen Xp(UiSampleServices s)
-        => new UiPanelPreview("XpBar", new XpBar(new FakeXp { AttributePoints = 2, SkillPoints = 1 }));
+    {
+        var xp = new FakeXp { AttributePoints = 2, SkillPoints = 1 };
+        return new UiPanelPreview("XpBar", new XpBar(xp, new FakeLevelUp(), new LevelUpHint(xp, new FakeHeroKeys())));
+    }
+
+    [UiGallery("XpBar", "just levelled")]
+    private static UiScreen XpLevelled(UiSampleServices s)
+    {
+        var xp = new FakeXp { Level = 19, Xp = 240, XpToNext = 13_600, AttributePoints = 5, SkillPoints = 1 };
+        return new UiPanelPreview("XpBar", new XpBar(xp, new FakeLevelUp { Since = 0.1f, Level = 19 }, new LevelUpHint(xp, new FakeHeroKeys())));
+    }
+
+    [UiGallery("XpBar", "nothing to spend")]
+    private static UiScreen XpSpent(UiSampleServices s)
+    {
+        var xp = new FakeXp { SkillPoints = 0 };
+        return new UiPanelPreview("XpBar", new XpBar(xp, new FakeLevelUp(), new LevelUpHint(xp, new FakeHeroKeys())));
+    }
+
+    [UiGallery("LevelUpBanner", "level 19")]
+    private static UiScreen Banner(UiSampleServices s)
+        => new UiPanelPreview("LevelUpBanner", new LevelUpBanner(new FakeLevelUp { Since = 0.1f, Level = 19 }));
 
     [UiGallery("RankPips", "filled, empty, item-bonus")]
     private static UiScreen Pips(UiSampleServices s)

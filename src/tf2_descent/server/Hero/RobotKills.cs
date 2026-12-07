@@ -59,6 +59,9 @@ public interface IKillRoster
 {
     /// <summary>This level's roster; null when the level has no horde.</summary>
     RobotRoster? Roster { get; }
+
+    /// <summary>The kill number the roster's first death takes: the kills told on the level's earlier visits (L27), 0 on a first.</summary>
+    uint FirstKill => 0;
 }
 
 /// <summary>The horde's roster: the current controller's, once it has begun.</summary>
@@ -66,6 +69,8 @@ public interface IKillRoster
 public sealed class HordeKillRoster(HordeService horde) : IKillRoster
 {
     public RobotRoster? Roster => horde.Current is { Begun: true } c ? c.Roster : null;
+
+    public uint FirstKill => horde.Current is { Begun: true } c ? c.FirstKill : 0;
 }
 
 /// <summary>
@@ -152,7 +157,7 @@ public sealed class RobotKills(IKillRoster horde, IEntityDirectory directory, IE
         {
             _roster = roster;
             _told.Clear();
-            _next = 0;
+            _next = roster is null ? 0 : horde.FirstKill;
         }
 
         return roster;

@@ -28,9 +28,18 @@ namespace TF2.Server.Player;
 /// </para>
 /// </summary>
 [SideService(Side.Server)]
+[Precache(PrecacheKind.Sound, EngulfSound)]
 public sealed class TFPlayerConditionEffectArms(IEngineSound sound, TFPlayerCarriers carriers)
     : ITFConditionHook, IOrderedHook
 {
+    /// <summary>
+    /// <c>OnAddBurning</c>'s sound (:7320). Precached here: the server's
+    /// emission of a script whose wave nothing precached is dropped
+    /// (<c>SV_StartSound: misc/flame_engulf.wav not precached</c>, every
+    /// ignition silent; seen live 2026-12-06 under a Pyro robot's flame).
+    /// </summary>
+    public const string EngulfSound = "Fire.Engulf";
+
     public int HookOrder => TFPlayerOrders.ConditionEffectArms;
 
     public void OnAdded(EntityHandle player, TFCond cond)
@@ -38,7 +47,7 @@ public sealed class TFPlayerConditionEffectArms(IEngineSound sound, TFPlayerCarr
         // OnAddBurning (:7320): outside both #ifdefs, so it runs on the server
         // too — and it is the server's sound, networked out to everyone.
         if (cond == TFCond.Burning)
-            sound.EntityEmitSound(player, "Fire.Engulf");
+            sound.EntityEmitSound(player, EngulfSound);
     }
 
     /// <summary>

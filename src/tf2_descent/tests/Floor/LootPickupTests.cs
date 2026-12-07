@@ -114,6 +114,48 @@ public sealed class LootPickupTests
         Assert.True(drop.SeatOf(SlotA)!.Empty);
     }
 
+    /// <summary>
+    /// Australium taken plays MvM's money pickup where the drop lay (the user's
+    /// 2026-12-06 report: "no sound on money pickup"), as stock's currency pack
+    /// does (entity_currencypack.cpp:323-324).
+    /// </summary>
+    [Fact]
+    public void Walking_onto_Australium_plays_the_money_pickup_where_it_lay()
+    {
+        var r = new LootRig();
+        var drop = r.Drop(InRoom(0), australiumA: 25, itemA: false);
+
+        drop.Entity!.OnTouch(PlayerOf(SlotA));
+
+        var played = Assert.Single(r.Engine.Calls, c => c.Member.EndsWith("EmitSoundAtPosition", StringComparison.Ordinal));
+        Assert.Equal(LootFloor.PickupSound, played.ArgAs<string>(0));
+        Assert.Equal(drop.Position, played.ArgAs<Vector>(1));
+        Assert.Equal(1, r.Floor.PickupsHeard);
+    }
+
+    [Fact]
+    public async Task Taking_an_item_alone_plays_no_money_pickup()
+    {
+        var r = new LootRig();
+        var drop = r.Drop(InRoom(0));
+
+        Assert.Equal(TakeOutcome.Taken, await r.Floor.Take(drop, SlotA, touch: false));
+
+        Assert.DoesNotContain(r.Engine.Calls, c => c.Member.EndsWith("EmitSoundAtPosition", StringComparison.Ordinal));
+        Assert.Equal(0, r.Floor.PickupsHeard);
+    }
+
+    [Fact]
+    public void The_money_pickup_is_precached_before_the_level_s_entities()
+    {
+        var r = new LootRig();
+
+        ((IGameLifecycle)r.Floor).OnLevelInitPreEntity("tf2_descent-1-s1");
+
+        Assert.Contains(r.Engine.Calls, c => c.Member.EndsWith("PrecacheScriptSound", StringComparison.Ordinal)
+                                             && c.ArgAs<string>(0) == LootFloor.PickupSound);
+    }
+
     [Fact]
     public async Task A_touch_takes_no_item()
     {

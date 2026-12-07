@@ -107,7 +107,13 @@ public sealed class HordeController(IHordeRules rules, IHordeSpawner spawner, Ho
     /// <paramref name="level"/> at <paramref name="ticksPerSecond"/>. Answers
     /// false, and makes nothing more, when the engine refuses an entity.
     /// </summary>
-    public bool Begin(HordeLevel level, double ticksPerSecond, int partySize, long now, TF2.Descent.Ai.Director.IHullReach? reach = null)
+    /// <remarks>
+    /// With <paramref name="kept"/> (the level's last visit, plan_descent_logic L27) the roster is
+    /// rolled for the party size it was rolled for then, without the robots killed then, and the
+    /// kill numbers go on from the kills told then.
+    /// </remarks>
+    public bool Begin(HordeLevel level, double ticksPerSecond, int partySize, long now, TF2.Descent.Ai.Director.IHullReach? reach = null,
+                      KeptHorde? kept = null)
     {
         if (Begun)
             throw new InvalidOperationException("the horde controller has begun already: one a level");
@@ -117,9 +123,13 @@ public sealed class HordeController(IHordeRules rules, IHordeSpawner spawner, Ho
         Settings = settings;
         Level = level;
         Roster = RobotRoster.Create(r, ticksPerSecond);
-        PartySize = partySize;
+        PartySize = kept?.PartySize ?? partySize;
         Reach = reach;
-        Plan = new SpawnDirector(r).Plan(level, partySize, reach);
+        Kept = kept;
+        FirstKill = kept?.KillsTold ?? 0;
+        Plan = new SpawnDirector(r).Plan(level, PartySize, reach);
+        if (kept is not null)
+            Plan = kept.Without(Plan);
         Roll = Roster.Load(Plan, level);
         Pool = BodyPool.For(settings);
 
@@ -167,6 +177,12 @@ public sealed class HordeController(IHordeRules rules, IHordeSpawner spawner, Ho
         brains.Begin(this, now);
         return true;
     }
+
+    /// <summary>What the level's last visit kept (plan_descent_logic L27), which this roster was rolled with; null on a first visit.</summary>
+    public KeptHorde? Kept { get; private set; }
+
+    /// <summary>The kill number this roster's first death takes: the kills told on the level's earlier visits.</summary>
+    public uint FirstKill { get; private set; }
 
     /// <summary>The hulls' floors the roster was planned with (the level's navigation), or none.</summary>
     public TF2.Descent.Ai.Director.IHullReach? Reach { get; private set; }
@@ -227,6 +243,8 @@ public sealed class HordeController(IHordeRules rules, IHordeSpawner spawner, Ho
         Roster = null;
         Roll = null;
         Plan = null;
+        Kept = null;
+        FirstKill = 0;
         Pool = null;
         Bodies = null;
         Sight = null;

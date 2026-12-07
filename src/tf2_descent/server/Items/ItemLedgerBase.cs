@@ -76,6 +76,20 @@ public abstract class ItemLedgerBase : IItemLedger
         _stock.Clear();
     }
 
+    /// <summary>What this level's floor holds (its items, its kill piles, the breakables each hero broke), for a level left to keep (L27).</summary>
+    public LedgerFloor KeepFloor() => new([.. _floor.Values], [.. _piles.Values], [.. _broken]);
+
+    /// <summary>A level entered again (L27): its floor as it was left goes back, after <see cref="NewLevel"/> cleared the last one.</summary>
+    public void RestoreFloor(LedgerFloor floor)
+    {
+        foreach (var item in floor.Items)
+            _floor[item.Id] = item;
+        foreach (var pile in floor.Piles)
+            _piles[pile.Id] = pile;
+        foreach (var broken in floor.Broken)
+            _broken.Add(broken);
+    }
+
     /// <summary>Sets a hero's state as it stands (facts only: a test's Australium, a planted sheet).</summary>
     internal void Replace(LedgerHero hero) => _heroes[hero.Hero] = hero;
 
@@ -141,7 +155,9 @@ public abstract class ItemLedgerBase : IItemLedger
     public virtual LedgerCorpse? Corpse(string hero) => null;
 
     /// <summary>Hosted, a corpse goes to the Lost &amp; Found when the host reaps its instance: nothing here.</summary>
-    public virtual IReadOnlyList<string> CorpsesLost() => [];
+    public IReadOnlyList<string> CorpsesLost() => CorpsesLost(_ => true);
+
+    public virtual IReadOnlyList<string> CorpsesLost(Func<string, bool> which) => [];
 
     public virtual LedgerCorpse? LostAndFound(string hero) => null;
 
