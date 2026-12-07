@@ -107,6 +107,7 @@ public sealed partial class UiContext
         _ownedTypedCount = 0;
         (_keyOwner, _keyOwnerAll) = (_keyOwnerNext, _keyOwnerAllNext);
         (_keyOwnerNext, _keyOwnerAllNext) = (0, false);
+        BeginDragInput();
 
         for (int i = 0; i < _queued; i++)
         {
@@ -116,6 +117,7 @@ public sealed partial class UiContext
                 case UiInputKind.MouseMove:
                     MouseX = e.X;
                     MouseY = e.Y;
+                    DragMoved(e.X, e.Y);
                     break;
                 case UiInputKind.MouseDown:
                     MouseX = e.X;
@@ -130,8 +132,14 @@ public sealed partial class UiContext
                     break;
                 case UiInputKind.MouseUp:
                 {
+                    DragMoved(e.X, e.Y);
                     MouseX = e.X;
                     MouseY = e.Y;
+                    if (DragReleased(e.X, e.Y))
+                    {
+                        _active = 0;
+                        break;
+                    }
                     uint id = HitTest(e.X, e.Y, scroll: false);
                     if (id != 0 && id == _active)
                     {
@@ -177,6 +185,7 @@ public sealed partial class UiContext
                     break;
                 case UiInputKind.FocusLost:
                     _active = 0;
+                    CancelDrag();
                     break;
             }
         }

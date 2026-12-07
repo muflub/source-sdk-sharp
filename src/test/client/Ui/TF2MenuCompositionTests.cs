@@ -210,6 +210,13 @@ public sealed class TF2MenuCompositionTests : IDisposable
         // The target ID's view slots (the module registers the real engine's):
         // the fake throws on a query the screen never makes.
         services.AddInstance<IPixelVisSlots>(new ViewSlots());
+        // The view targets and the item views (the module registers the engine's, by
+        // ClientEntityFetches): every answer its default; the Descent item tooltip's
+        // model view draws nothing.
+        services.AddInstance<IViewTargets>(
+            (IViewTargets)DispatchProxy.Create(typeof(IViewTargets), typeof(FakeClientEngineAdapters.DefaultAnswers)));
+        services.AddInstance<IItemViewTargets>(
+            (IItemViewTargets)DispatchProxy.Create(typeof(IItemViewTargets), typeof(FakeClientEngineAdapters.DefaultAnswers)));
         // The damage indicator's frame view (the module registers the engine's):
         // a still camera; the adapter only reads it at a hit.
         services.AddInstance<ICurrentView>(new StillView());

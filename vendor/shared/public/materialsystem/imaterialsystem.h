@@ -894,7 +894,7 @@ public:
 
 	virtual void Flush(bool flushHardware = false) = 0;
 
-	virtual void unused_BindLocalCubemap() = 0;
+	virtual void BindLocalCubemap(ITexture * pTexture) = 0;
 
 	// pass in an ITexture (that is build with "rendertarget" "1") or
 	// pass in NULL for the regular backbuffer.

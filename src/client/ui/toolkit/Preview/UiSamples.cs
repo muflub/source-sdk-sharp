@@ -144,6 +144,10 @@ public static class UiSamples
     {
         for (int i = settle - 1; i >= 0; i--)
         {
+            // A sample holding the pointer (UiPointerPreview): moved there before each frame,
+            // so what follows the pointer is laid out where it would be.
+            if (screen is UiPointerPreview held && held.PointerFor(ctx, info) is { } p)
+                ctx.Input(new UiInputEvent(UiInputKind.MouseMove, p.X, p.Y, 0, '\0', 0));
             ctx.BeginFrame(info, now - i / 60.0);
             var ui = ctx.BeginScreen(screen.Name, screen.Layer);
             screen.Describe(ref ui);
@@ -222,3 +226,52 @@ public sealed class UiPartPreview(string name, UiPartPreview.Draw draw, UiLayerK
             draw(ref ui);
     }
 }
+
+/// <summary>
+/// A sample with the pointer held: at a fraction of the screen (near an edge, to preview how a
+/// tooltip that follows the pointer flips), or on an element the previous frame drew by name
+/// (an item the sample hovers). <see cref="UiSamples.Render"/> moves the pointer there before
+/// each frame; the screen itself is drawn as it is.
+/// </summary>
+public sealed class UiPointerPreview : UiScreen
+{
+    private readonly UiScreen _screen;
+    private readonly float _fx, _fy;
+    private readonly string? _element;
+
+    private UiPointerPreview(UiScreen screen, float fx, float fy, string? element)
+    {
+        _screen = screen;
+        _fx = fx;
+        _fy = fy;
+        _element = element;
+    }
+
+    /// <summary>The pointer at (<paramref name="fx"/>, <paramref name="fy"/>) of the screen's width and height.</summary>
+    public static UiPointerPreview At(UiScreen screen, float fx, float fy) => new(screen, fx, fy, null);
+
+    /// <summary>The pointer at the centre of the element named <paramref name="element"/> as the previous frame drew it.</summary>
+    public static UiPointerPreview On(UiScreen screen, string element) => new(screen, 0f, 0f, element);
+
+    /// <summary>The screen under the pointer.</summary>
+    public UiScreen Screen => _screen;
+
+    public override string Name => _screen.Name;
+
+    public override UiLayerKind Layer => _screen.Layer;
+
+    public override void Describe(ref UiFrame ui) => _screen.Describe(ref ui);
+
+    /// <summary>Where the pointer is held for this frame, px; null while the named element is not drawn yet.</summary>
+    public (float X, float Y)? PointerFor(UiContext ctx, in ScreenInfo info)
+    {
+        if (_element is null)
+            return (_fx * info.W, _fy * info.H);
+        var list = ctx.List.AsDrawList();
+        foreach (var e in list.Elements)
+            if (list.Text.Slice(e.NameStart, e.NameLength).SequenceEqual(_element))
+                return (e.Rect.X + e.Rect.W / 2, e.Rect.Y + e.Rect.H / 2);
+        return null;
+    }
+}
+

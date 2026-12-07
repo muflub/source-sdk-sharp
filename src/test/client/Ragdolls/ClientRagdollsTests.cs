@@ -111,6 +111,71 @@ public class ClientRagdollsTests
         return rig;
     }
 
+    // ---- the render scale ---------------------------------------------------------
+
+    private static (BoneMatrix3x4[] Bones, int[] Owned, int Written) Written(Rig rig)
+    {
+        var bones = new BoneMatrix3x4[64];
+        var owned = new int[64];
+        int written = rig.Ragdolls.WriteBones(Owner, bones, owned);
+        return (bones, owned, written);
+    }
+
+    /// <summary>
+    /// A body drawn at a scale (TF2Descent's runt robots, the user's ruling 2026-12-06): its
+    /// simulated bones are scaled about the floor pivot, the solver's elements untouched.
+    /// </summary>
+    [Fact]
+    public void A_scaled_body_draws_its_bones_scaled_about_the_floor_pivot()
+    {
+        Rig rig = Fallen();
+        var (plain, owned, written) = Written(rig);
+        Assert.True(written >= 2, "the stimulus: a body of several elements");
+        Vector pivot = RagdollRender.Pivot(plain, owned.AsSpan(0, written));
+
+        Assert.True(rig.Ragdolls.SetRenderScale(Owner, 0.5f));
+        var (scaled, _, again) = Written(rig);
+
+        Assert.Equal(written, again);
+        for (int i = 0; i < written; i++)
+        {
+            int b = owned[i];
+            Assert.Equal(pivot.X + (plain[b].Row0.W - pivot.X) * 0.5f, scaled[b].Row0.W, 3);
+            Assert.Equal(pivot.Y + (plain[b].Row1.W - pivot.Y) * 0.5f, scaled[b].Row1.W, 3);
+            Assert.Equal(pivot.Z + (plain[b].Row2.W - pivot.Z) * 0.5f, scaled[b].Row2.W, 3);
+            Assert.Equal(plain[b].Row0.X * 0.5f, scaled[b].Row0.X, 4);
+            Assert.Equal(plain[b].Row2.Z * 0.5f, scaled[b].Row2.Z, 4);
+        }
+    }
+
+    [Fact]
+    public void A_body_at_its_models_size_draws_its_bones_as_the_solver_has_them()
+    {
+        Rig rig = Fallen();
+        var (plain, owned, written) = Written(rig);
+
+        Assert.True(rig.Ragdolls.SetRenderScale(Owner, 0f));
+        var (again, _, _) = Written(rig);
+
+        for (int i = 0; i < written; i++)
+            Assert.Equal(plain[owned[i]], again[owned[i]]);
+    }
+
+    [Fact]
+    public void The_floor_pivot_is_the_first_bones_place_across_and_the_lowest_bones_height()
+    {
+        var bones = new BoneMatrix3x4[3];
+        bones[0].Position = new System.Numerics.Vector3(10f, 20f, 30f);
+        bones[1].Position = new System.Numerics.Vector3(40f, 50f, 4f);
+        bones[2].Position = new System.Numerics.Vector3(0f, 0f, 12f);
+
+        Assert.Equal(new Vector(10f, 20f, 4f), RagdollRender.Pivot(bones, [0, 1, 2]));
+    }
+
+    [Fact]
+    public void A_body_with_no_scale_set_has_none()
+        => Assert.False(Make().Ragdolls.SetRenderScale(Owner, 0.5f));
+
     // ---- becoming one ----------------------------------------------------------
 
     [Fact]

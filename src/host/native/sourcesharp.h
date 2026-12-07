@@ -367,6 +367,50 @@ typedef struct SourceSharpViewTargetSetup
 #define SOURCESHARP_VIEWTARGET_ORTHO 1 // the Ortho* extents, not Fov
 #define SOURCESHARP_VIEWTARGET_DRAW_VIEWER 2 // the local player's body draws in this view
 
+// ONE MODEL DRAWN ALONE INTO A VIEW TARGET (the Descent item tooltip's turning
+// view), as managed code decides it: where the model stands and how it is
+// turned, the camera that frames it, the light it is lit by (an ambient cube,
+// face order +x -x +y -y +z -z, and up to two directional lights), the colour
+// the target is cleared to, the pixels to draw and the model's skin and body.
+// IShimViewClient's ItemViewQueue queues one for the frame's render and
+// shell_view_targets.cpp draws it through the studio renderer, the model at
+// rest, adding nothing of its own. Colours are linear, 0 to 1.
+typedef struct SourceSharpItemViewSetup
+{
+	float ModelOrigin[3];
+	float ModelAngles[3]; // pitch, yaw, roll
+	float CameraOrigin[3];
+	float CameraAngles[3];
+	float Fov; // horizontal, degrees
+	float ZNear;
+	float ZFar;
+	float Ambient[18]; // six faces, RGB each
+	float LightDirection[6]; // two lights, the direction each shines along
+	float LightColor[6];
+	float Clear[4]; // RGBA
+	int32_t Width;
+	int32_t Height;
+	int32_t Skin;
+	int32_t Body;
+	int32_t LightCount; // 0 to 2
+} SourceSharpItemViewSetup;
+
+// ONE MODEL OF A CHARACTER VIEW (the Descent inventory's hero, his weapon and his
+// cosmetics), posed by managed code: IShimViewClient's CharacterViewQueue draws
+// several of these together under one SourceSharpItemViewSetup's camera and
+// light. Its name is the NUL-terminated UTF-8 at NameOffset in the call's names
+// buffer; its bones are BoneCount bone-to-world 3x4s (12 floats each, row-major,
+// as matrix3x4_t) from bone FirstBone of the call's bones buffer, one for every
+// bone of the model.
+typedef struct SourceSharpCharacterViewPart
+{
+	int32_t NameOffset;
+	int32_t Skin;
+	int32_t Body;
+	int32_t FirstBone;
+	int32_t BoneCount;
+} SourceSharpCharacterViewPart;
+
 // One dynamic light, as the client asks the engine for it.
 //
 // A dlight is a light the renderer applies at draw time rather than one baked

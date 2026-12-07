@@ -18,6 +18,7 @@
 #include "vgui/IScheme.h"
 #include "vgui/ILocalize.h"
 #include "VGuiMatSurface/IMatSystemSurface.h"
+#include "istudiorender.h"
 #include "tier3/tier3.h"
 #include "tier2/tier2.h"
 #include "filesystem.h"
@@ -62,6 +63,7 @@ void SourceSharp_ConnectTier3(CClientEngineInterfaces& engines, CreateInterfaceF
 		return;
 
 	engines.m_pMdlCache = (IMDLCache*)engineFactory(MDLCACHE_INTERFACE_VERSION, NULL);
+	engines.m_pStudioRender = (IStudioRender*)engineFactory(STUDIO_RENDER_INTERFACE_VERSION, NULL);
 	engines.m_pVGuiCore = (vgui::IVGui*)engineFactory(VGUI_IVGUI_INTERFACE_VERSION, NULL);
 	engines.m_pVGuiInput = (vgui::IInput*)engineFactory(VGUI_INPUT_INTERFACE_VERSION, NULL);
 	engines.m_pVGuiPanel = (vgui::IPanel*)engineFactory(VGUI_PANEL_INTERFACE_VERSION, NULL);

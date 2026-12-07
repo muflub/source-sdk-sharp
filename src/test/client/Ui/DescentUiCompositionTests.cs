@@ -1,6 +1,7 @@
 using System.Reflection;
 
 using SourceSharp.Abi;
+using SourceSharp.Client.Interop;
 using SourceSharp.Client.Ui;
 using SourceSharp.Client.Ui.Screens;
 using SourceSharp.Client.Ui.Screens.Samples;
@@ -54,6 +55,14 @@ public sealed class DescentUiCompositionTests
         // both): a world with nobody in it and a view that sees nothing.
         services.AddInstance<IMinimapWorld>(new NoMinimapWorld());
         services.AddInstance<IMarkerView>(new NoMarkerView());
+        // The TF2 mod's item schema (TF2.Client registers it; nothing loaded here) and the
+        // engine's view targets and item views (ClientEntityFetches registers them), every
+        // answer its default: the item tooltip's model view draws nothing.
+        services.AddInstance(new TF2.Shared.Econ.ItemSchema(engine, new RecordingLog()));
+        services.AddInstance<IViewTargets>(
+            (IViewTargets)System.Reflection.DispatchProxy.Create(typeof(IViewTargets), typeof(FakeClientEngineAdapters.DefaultAnswers)));
+        services.AddInstance<IItemViewTargets>(
+            (IItemViewTargets)System.Reflection.DispatchProxy.Create(typeof(IItemViewTargets), typeof(FakeClientEngineAdapters.DefaultAnswers)));
         SideServices.Register(services, Side.Client, Sources.GetTypes());
         // The client's convars, declared and published as the module's registry does for a mod.
         var convars = new ConVarRegistry(new NoEngineConVars());

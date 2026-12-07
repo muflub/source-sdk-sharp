@@ -331,6 +331,13 @@ public:
 									 const float* pMaxsXYZ, int32_t nMask, const int32_t* pEntityIndices,
 									 int32_t nEntities, SourceSharpMoveTraceResult* pOut) override;
 	int32_t ReadViewTarget(int32_t nTarget, int32_t nWidth, int32_t nHeight, uint8_t* pOut, int32_t nOutBytes) override;
+	int32_t ItemViewQueue(int32_t nTarget, const char* pszModel, const SourceSharpItemViewSetup* pSetup) override;
+	int32_t ItemViewBounds(const char* pszModel, float* pOutMinsMaxs) override;
+	int32_t ItemViewStats(int32_t* pOut4) override;
+	int32_t CharacterViewQueue(int32_t nTarget, const SourceSharpItemViewSetup* pSetup,
+							   const SourceSharpCharacterViewPart* pParts, int32_t nParts, const char* pNames,
+							   int32_t nNameBytes, const float* pBones, int32_t nBoneFloats) override;
+	int32_t CharacterViewStats(int32_t* pOut4) override;
 
 	// What the delegated slots call, set by the tier that owns each object.
 	CWorldRenderClient* m_pWorldRenderClient = nullptr;

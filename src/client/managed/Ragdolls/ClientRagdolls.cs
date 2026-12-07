@@ -169,6 +169,14 @@ public interface IClientRagdolls
     /// </summary>
     int WriteBones(EntityHandle owner, Span<BoneMatrix3x4> bones, Span<int> owned);
 
+    /// <summary>
+    /// The body's bones drawn at <paramref name="scale"/> about its floor pivot
+    /// (<see cref="RagdollRender.Scale"/>), its elements left full size: a render
+    /// scale for a body whose model was drawn scaled (<c>RagdollNetState.ModelScale</c>).
+    /// A scale of 0 or less is the model's own size. False with no body.
+    /// </summary>
+    bool SetRenderScale(EntityHandle owner, float scale) => false;
+
     /// <summary>The body taken apart: the entity went.</summary>
     bool Destroy(EntityHandle owner);
 
@@ -345,9 +353,13 @@ public sealed class ClientRagdolls(
         // is fixed (c_tf_player.cpp:1021); ours has stood fixed since the
         // freeze, so the thaw's work is the unfixing, and the statue
         // crumples where stock's topples stiff.
+        float scale = _bodies[owner].RenderScale;
         Destroy(owner);
 
-        return Become(owner, Vector.Zero, -1, out _, fixedConstraints: false);
+        bool built = Become(owner, Vector.Zero, -1, out _, fixedConstraints: false);
+        if (built)
+            SetRenderScale(owner, scale);
+        return built;
     }
 
     private uint NextSerial()
@@ -456,7 +468,19 @@ public sealed class ClientRagdolls(
             written++;
         }
 
+        if (body.RenderScale != 1f && written > 0 && written <= owned.Length)
+            RagdollRender.Scale(bones, owned[..written], body.RenderScale);
+
         return written;
+    }
+
+    public bool SetRenderScale(EntityHandle owner, float scale)
+    {
+        if (!_bodies.TryGetValue(owner, out RagdollBody? body))
+            return false;
+
+        body.RenderScale = scale > 0f ? scale : 1f;
+        return true;
     }
 
     public bool Destroy(EntityHandle owner)
@@ -632,7 +656,9 @@ public sealed class ClientRagdolls(
         if (body.ListCount <= 0 || body.List[0].Object == 0)
             return false;
 
-        return tails.Write(body.Owner, solver.Origin(body), body.Mins, body.Maxs);
+        // A body drawn bigger than its physics (RagdollRender) is culled by the bigger box.
+        float grow = MathF.Max(body.RenderScale, 1f);
+        return tails.Write(body.Owner, solver.Origin(body), body.Mins * grow, body.Maxs * grow);
     }
 
     //-------------------------------------------------------------------------
@@ -810,4 +836,41 @@ public sealed class NoClientRagdolls : IClientRagdolls
     public int DestroyAll() => 0;
 
     public int StepPoses() => 0;
+}
+
+/// <summary>
+/// A body drawn at a scale its physics is not (the user's ruling, 2026-12-06: TF2Descent's runt
+/// and giant robots leave bodies of their own size). Stock builds every jointed body from the
+/// model's collision data at full size and draws its simulated bones as the solver has them
+/// (c_baseanimating.cpp:1526 skips the model scale for them); this draws them scaled instead,
+/// about a pivot on the floor under the body: the first element's place across, the lowest
+/// simulated bone's height up. The lowest part stays where the solver laid it, so a shrunk body
+/// lies on the floor rather than floating where a full-size one's middle was, and a grown one
+/// rises from it rather than sinking in. The bones the hierarchy hangs off them follow, since
+/// each is its parent's matrix times its own.
+/// </summary>
+public static class RagdollRender
+{
+    /// <summary>The pivot <paramref name="owned"/>'s bones scale about: the first's x and y, the lowest's z.</summary>
+    public static Vector Pivot(ReadOnlySpan<BoneMatrix3x4> bones, ReadOnlySpan<int> owned)
+    {
+        ref readonly BoneMatrix3x4 first = ref bones[owned[0]];
+        float low = first.Row2.W;
+        foreach (int bone in owned)
+            low = MathF.Min(low, bones[bone].Row2.W);
+        return new Vector(first.Row0.W, first.Row1.W, low);
+    }
+
+    /// <summary>Each of <paramref name="owned"/>'s bone-to-world matrices scaled by <paramref name="scale"/> about <see cref="Pivot"/>.</summary>
+    public static void Scale(Span<BoneMatrix3x4> bones, ReadOnlySpan<int> owned, float scale)
+    {
+        Vector pivot = Pivot(bones, owned);
+        foreach (int bone in owned)
+        {
+            ref BoneMatrix3x4 m = ref bones[bone];
+            m.Row0 = new System.Numerics.Vector4(m.Row0.X * scale, m.Row0.Y * scale, m.Row0.Z * scale, pivot.X + (m.Row0.W - pivot.X) * scale);
+            m.Row1 = new System.Numerics.Vector4(m.Row1.X * scale, m.Row1.Y * scale, m.Row1.Z * scale, pivot.Y + (m.Row1.W - pivot.Y) * scale);
+            m.Row2 = new System.Numerics.Vector4(m.Row2.X * scale, m.Row2.Y * scale, m.Row2.Z * scale, pivot.Z + (m.Row2.W - pivot.Z) * scale);
+        }
+    }
 }

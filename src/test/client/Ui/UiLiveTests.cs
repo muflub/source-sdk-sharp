@@ -217,7 +217,7 @@ public class UiLiveTests
     }
 
     private static bool IsFrame(Type t)
-        => t == typeof(UiPanelPreview) || t == typeof(UiScreenGroup) || t == typeof(UiPartPreview)
+        => t == typeof(UiPanelPreview) || t == typeof(UiScreenGroup) || t == typeof(UiPartPreview) || t == typeof(UiPointerPreview)
            || (t.IsGenericType && t.GetGenericTypeDefinition() == typeof(UiPanelPreview<>));
 
     private static bool IsPanel(Type t)

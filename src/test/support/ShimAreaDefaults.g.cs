@@ -470,6 +470,11 @@ internal sealed unsafe class DefaultViewClientArea : IViewClientArea
     public int ClientSolidEntities(int* a0, float* a1, int a2) => default;
     public int ClientClipHullToEntities(float* a0, float* a1, float* a2, float* a3, int a4, int* a5, int a6, MoveTraceBlob* a7) => default;
     public int ReadViewTarget(int a0, int a1, int a2, byte* a3, int a4) => default;
+    public int ItemViewQueue(int a0, byte* a1, ItemViewSetup* a2) => default;
+    public int ItemViewBounds(byte* a0, float* a1) => default;
+    public int ItemViewStats(int* a0) => default;
+    public int CharacterViewQueue(int a0, ItemViewSetup* a1, CharacterViewPart* a2, int a3, byte* a4, int a5, float* a6, int a7) => default;
+    public int CharacterViewStats(int* a0) => default;
 }
 
 /// <summary><see cref="IUserMessagesClientArea"/> for a test with no engine: every call answers its default.</summary>

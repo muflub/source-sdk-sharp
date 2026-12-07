@@ -49,7 +49,7 @@ public sealed class SchemaItemModels(ItemSchema schema, DescentCatalog catalog, 
 /// queues nothing more.
 /// </summary>
 [SideService(Side.Client, As = [typeof(IItemModelView)])]
-public sealed class ItemModelView(IItemModels models, IItemViewTargets items, IViewTargets targets, IGameClock clock)
+public sealed class ItemModelView(IItemModels models, IItemViewTargets items, IViewTargets targets, IGameClock clock, ILog log)
     : IItemModelView
 {
     /// <summary>The view target the item views draw into: 0 is the second camera's, 1 the portal captures'.</summary>
@@ -96,6 +96,10 @@ public sealed class ItemModelView(IItemModels models, IItemViewTargets items, IV
             return known;
         (Float3, Float3)? box = items.Bounds(model, out var mins, out var maxs) ? (mins, maxs) : null;
         _bounds[model] = box;
+        log.Msg(box is { } b
+            ? string.Create(System.Globalization.CultureInfo.InvariantCulture,
+                $"[TF2Descent/ItemView] {model}: bounds ({b.Item1.X:0.#} {b.Item1.Y:0.#} {b.Item1.Z:0.#}) - ({b.Item2.X:0.#} {b.Item2.Y:0.#} {b.Item2.Z:0.#})\n")
+            : $"[TF2Descent/ItemView] {model}: does not load\n");
         return box;
     }
 

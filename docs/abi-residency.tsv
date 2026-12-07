@@ -5,6 +5,7 @@ AssemblyInfo.cs	plumbing	d: InternalsVisibleTo list; shrinks as internals leave	
 BreakGroup.cs	plumbing	a: named by TempEntSpawn.Prepared.cs	-
 BuildInfo.cs	plumbing	c: build stamp the Bootstrap writes and the client HUD reads (user: build/stamp info stays)	-
 BuildStamp.cs	plumbing	c: stamp hashing the Bootstrap/GameLoadContext use; folds into the Bootstrap once SE2 hands the stamp over as data	-
+CharacterViewPart.cs	plumbing	a: named by ShimAreas.g.cs	-
 ClientFrameStage.cs	plumbing	b: value contract: ClientFrameStage_t numbers passed through unchanged	-
 ClientPlayerViewBlob.cs	plumbing	a: named by ShimAreas.g.cs	-
 ClientRenderGroup.cs	plumbing	b: value contract: RenderGroup_t, COMPILE_TIME_ASSERTed at the shell call site	-
@@ -32,6 +33,7 @@ ILog.cs	plumbing	e: the log contract each composition registers over its own con
 ISideModule.cs	plumbing	d: module contract the Bootstrap loads (until SE2 makes the entry raw pointers)	-
 InputButtons.cs	plumbing	a: named by UserCmd.cs	-
 Interpolated.cs	plumbing	b: InterpolationKind + [Interpolated] decorate EngineBlockHead fields	-
+ItemViewSetup.cs	plumbing	a: named by ShimAreas.g.cs	-
 ManagedVtable.cs	plumbing	d: managed-built vtable machinery + per-side registry that outlives reloads	-
 ManagedVtableAttributes.cs	plumbing	d: [ImplementedByManaged]/[ManagedVtable]/[SlotHash]: boundary contract metadata	-
 ManagedVtableHashFiles.cs	plumbing	d: reload check reads slot hashes from disk (Bootstrap Entry.cs:263)	-

@@ -99,7 +99,7 @@ public sealed class ItemModelViewTests
         var models = new Models { Of = { [Base("rocket_launcher")] = Launcher } };
         var engine = new Engine();
         var clock = new Clock();
-        return new Rig(models, engine, clock, new Src.ItemModelView(models, engine, engine, clock));
+        return new Rig(models, engine, clock, new Src.ItemModelView(models, engine, engine, clock, new client::SourceSharp.Abi.RecordingLog()));
     }
 
     //-------------------------------------------------------------------------

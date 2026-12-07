@@ -350,6 +350,7 @@ public sealed class Corpses : IGameLifecycle
             ragdoll.State.PlayerIndex = -1;
             ragdoll.State.Origin = shot.Origin;
             ragdoll.State.Sequence = shot.Sequence;
+            ragdoll.State.ModelScale = shot.Scale == 1f ? 0f : shot.Scale;
             ragdoll.Expire(shot.Lifetime);
         }
         else
@@ -502,4 +503,7 @@ public readonly record struct CorpseShot(string Model, Vector Origin, Vector Ang
 
     /// <summary>Seconds until the server removes it; 0 for none (the cap and the level end alone).</summary>
     public float Lifetime { get; init; }
+
+    /// <summary>The scale it is drawn at (<see cref="RagdollNetState.ModelScale"/>): a render scale, its physics full size; 1 for its model's own.</summary>
+    public float Scale { get; init; } = 1f;
 }

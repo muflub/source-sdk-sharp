@@ -507,6 +507,65 @@ public ref struct UiFrame
         }
     }
 
+    // ---- drag and drop ----
+
+    /// <summary>
+    /// Makes <paramref name="box"/> a click target that can also be dragged: a press on it that
+    /// moves past <see cref="UiContext.DragThresholdPx"/> starts a drag carrying
+    /// (<paramref name="kind"/>, <paramref name="value"/>) as registered here (the next frame's
+    /// input reads it). A press released sooner is a click, as <see cref="Interact"/> answers.
+    /// True while this box's drag is under way.
+    /// </summary>
+    public bool DragSource(UiBox box, int kind, int value)
+    {
+        ref var n = ref Context.Node(box.Index);
+        n.Flags |= UiElementFlags.Interactive;
+        Context.RegisterDragSource(n.Id, new UiDragPayload(kind, value));
+        return Context.IsDragSource(n.Id);
+    }
+
+    /// <summary>
+    /// As <see cref="DragSource(UiBox, int, int)"/>, naming what the box holds under the pointer:
+    /// <paramref name="held"/>, px, as last laid out (an item of a grid the box covers). The drag
+    /// carries the grab, the pointer's offset from its top-left where the press began
+    /// (<see cref="UiDragPayload.GrabX"/>), so the thing can be drawn and dropped where the hand holds it.
+    /// </summary>
+    public bool DragSource(UiBox box, int kind, int value, UiRect held)
+    {
+        ref var n = ref Context.Node(box.Index);
+        n.Flags |= UiElementFlags.Interactive;
+        Context.RegisterDragSource(n.Id, new UiDragPayload(kind, value), held);
+        return Context.IsDragSource(n.Id);
+    }
+
+    /// <summary>
+    /// Makes <paramref name="box"/> a drop target: whether the drag under way is over it, and
+    /// whether one was released on it this frame, judged by where it was laid out last frame
+    /// (the box is kept as a target for that), so whatever sits inside it never takes the drop.
+    /// </summary>
+    public UiDropState DropTarget(UiBox box)
+    {
+        ref var n = ref Context.Node(box.Index);
+        n.Flags |= UiElementFlags.Interactive;
+        if (!Context.TryLastRect(n.Id, out var r))
+            return default;
+        if (Context.Dropped)
+        {
+            bool inside = Context.DropX >= r.X && Context.DropY >= r.Y && Context.DropX < r.X + r.W && Context.DropY < r.Y + r.H;
+            return inside ? new UiDropState(false, true, Context.DroppedPayload, Context.DropX, Context.DropY) : default;
+        }
+        if (!Context.Dragging)
+            return default;
+        bool over = Context.MouseX >= r.X && Context.MouseY >= r.Y && Context.MouseX < r.X + r.W && Context.MouseY < r.Y + r.H;
+        return over ? new UiDropState(true, false, Context.DragPayload, Context.MouseX, Context.MouseY) : default;
+    }
+
+    /// <summary>A drag is under way.</summary>
+    public bool Dragging => Context.Dragging;
+
+    /// <summary>What the drag under way carries; default when none.</summary>
+    public UiDragPayload DragPayload => Context.DragPayload;
+
     /// <summary>Where <paramref name="box"/> was laid out last frame, in pixels: what a press now was aimed at.</summary>
     public bool TryLastRect(UiBox box, out UiRect rect) => Context.TryLastRect(Context.Node(box.Index).Id, out rect);
 

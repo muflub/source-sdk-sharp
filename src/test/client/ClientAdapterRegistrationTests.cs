@@ -246,6 +246,60 @@ public unsafe class ClientAdapterRegistrationTests
         Assert.Equal(new ViewTargetInfo(640, 480, 3, 2), info);
     }
 
+    // The item view's queue: the model's name and the setup's size, answered back.
+    [UnmanagedCallersOnly]
+    private static int QueueItem(void* self, int target, byte* model, ItemViewSetup* setup)
+        => target == 2 && System.Text.Encoding.UTF8.GetString(System.Runtime.InteropServices.MemoryMarshal.CreateReadOnlySpanFromNullTerminated(model))
+                          == "models/weapons/c_models/c_rocketlauncher/c_rocketlauncher.mdl"
+           && setup->Width == 256 && setup->LightCount == 2 ? 1 : 0;
+
+    [Fact]
+    public void TheRegisteredItemViewsQueueThroughTheViewArea()
+    {
+        var setup = new ItemViewSetup { Width = 256, Height = 256, LightCount = 2 };
+        Assert.True(Through<IItemViewTargets, bool>(View, nameof(ShimViewClientFwd.ItemViewQueue),
+                                                    (nint)(delegate* unmanaged<void*, int, byte*, ItemViewSetup*, int>)&QueueItem,
+                                                    v => v.Draw(2, "models/weapons/c_models/c_rocketlauncher/c_rocketlauncher.mdl", setup)));
+    }
+
+    [UnmanagedCallersOnly]
+    private static int BoundsOf(void* self, byte* model, float* out6)
+    {
+        for (int i = 0; i < 6; i++)
+            out6[i] = i < 3 ? -(i + 1) : i;
+        return 1;
+    }
+
+    [Fact]
+    public void TheRegisteredItemViewsAskAModelsBoundsOfTheViewArea()
+    {
+        var (mins, maxs) = Through<IItemViewTargets, (Float3, Float3)>(View, nameof(ShimViewClientFwd.ItemViewBounds),
+                                                                       (nint)(delegate* unmanaged<void*, byte*, float*, int>)&BoundsOf,
+                                                                       v => v.Bounds("m.mdl", out var lo, out var hi) ? (lo, hi) : default);
+
+        Assert.Equal((-1f, -2f, -3f), (mins.X, mins.Y, mins.Z));
+        Assert.Equal((3f, 4f, 5f), (maxs.X, maxs.Y, maxs.Z));
+    }
+
+    // The character view's queue: the parts, the names and the bones as the caller laid them out.
+    [UnmanagedCallersOnly]
+    private static int QueueCharacter(void* self, int target, ItemViewSetup* setup, CharacterViewPart* parts, int partCount,
+                                      byte* names, int nameBytes, float* bones, int boneFloats)
+        => target == 3 && setup->Width == 300 && partCount == 2 && parts[1].NameOffset == 6 && parts[1].FirstBone == 2
+           && nameBytes == 10 && names[6] == (byte)'g' && boneFloats == 36 && bones[35] == 7f ? 1 : 0;
+
+    [Fact]
+    public void TheRegisteredCharacterViewsQueueThroughTheViewArea()
+    {
+        var setup = new ItemViewSetup { Width = 300, Height = 512 };
+        CharacterViewPart[] parts = [new() { BoneCount = 2 }, new() { NameOffset = 6, FirstBone = 2, BoneCount = 1 }];
+        var bones = new float[36];
+        bones[35] = 7f;
+        Assert.True(Through<ICharacterViewTargets, bool>(View, nameof(ShimViewClientFwd.CharacterViewQueue),
+                                                         (nint)(delegate* unmanaged<void*, int, ItemViewSetup*, CharacterViewPart*, int, byte*, int, float*, int, int>)&QueueCharacter,
+                                                         v => v.Draw(3, setup, parts, "body\0\0gun\0"u8.ToArray(), bones)));
+    }
+
     // The pixel visibility's query counts (C7): the visible query's count and the counting query's.
     [UnmanagedCallersOnly]
     private static void QueryPixelsOf(void* self, int visible, int count, int* answer)

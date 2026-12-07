@@ -41,6 +41,7 @@ class ISoundEmitterSystemBase;
 class ISpatialPartition;
 class IShadowMgr;
 class IStaticPropMgrClient;
+class IStudioRender;
 class IVDebugOverlay;
 class IVEfx;
 class IVEngineClient;
@@ -84,6 +85,7 @@ public:
 	IPhysicsCollision* m_pPhysCollision = nullptr;
 	IPhysicsSurfaceProps* m_pPhysProps = nullptr;
 	IMDLCache* m_pMdlCache = nullptr;
+	IStudioRender* m_pStudioRender = nullptr;
 	IMaterialSystem* m_pMaterials = nullptr;
 	IMaterialSystemHardwareConfig* m_pHardwareConfig = nullptr;
 	ICvar* m_pCvar = nullptr;

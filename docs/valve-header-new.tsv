@@ -1296,3 +1296,5 @@ src/server/managed/SpawnEyeHeight.cs	ports CTFPlayer::Spawn's SetViewOffset( Get
 src/tf2/shared/TempEnts/TeTFExplosion.cs	ports DT_TETFExplosion's send table (tf_fx.cpp:122-131)
 src/tf2/client/TempEnts/ClientTeTFExplosion.cs	ports TFExplosionCallback and C_TETFExplosion::PostDataUpdate (tf_fx_explosions.cpp:43-226)
 src/tf2/client/Ui/TFHitSounds.cs	ports the tf_dingalingaling arm of CAccountPanel::DisplayDamageFeedback and its convars (tf_hud_account.cpp:88-174, 569-617)
+src/shared/native/item_view_math.h	the two 3x4 operations of mathlib (MatrixInvert, ConcatTransforms, mathlib_base.cpp) the item view needs, for a module that links no mathlib
+src/test/native/item_view_math_test.cpp	holds item_view_math.h to mathlib (MatrixInvert, ConcatTransforms)

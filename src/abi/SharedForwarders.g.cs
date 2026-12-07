@@ -2267,7 +2267,7 @@ internal unsafe struct ShimStandaloneClientFwd : IForwarderTable
 }
 
 /// <summary>
-/// <c>IShimViewClient</c> through its forwarders (SSFwd_ShimViewClient): 34 slot(s).
+/// <c>IShimViewClient</c> through its forwarders (SSFwd_ShimViewClient): 39 slot(s).
 /// </summary>
 [StructLayout(LayoutKind.Sequential)]
 internal unsafe struct ShimViewClientFwd : IForwarderTable
@@ -2376,6 +2376,21 @@ internal unsafe struct ShimViewClientFwd : IForwarderTable
 
     // int32_t IShimViewClient::ReadViewTarget( int32_t, int32_t, int32_t, uint8_t *, int32_t )
     public delegate* unmanaged<void*, int, int, int, void*, int, int> ReadViewTarget;
+
+    // int32_t IShimViewClient::ItemViewQueue( int32_t, const char *, const SourceSharpItemViewSetup * )
+    public delegate* unmanaged<void*, int, byte*, void*, int> ItemViewQueue;
+
+    // int32_t IShimViewClient::ItemViewBounds( const char *, float * )
+    public delegate* unmanaged<void*, byte*, void*, int> ItemViewBounds;
+
+    // int32_t IShimViewClient::ItemViewStats( int32_t * )
+    public delegate* unmanaged<void*, void*, int> ItemViewStats;
+
+    // int32_t IShimViewClient::CharacterViewQueue( int32_t, const SourceSharpItemViewSetup *, const SourceSharpCharacterViewPart *, int32_t, const char *, int32_t, const float *, int32_t )
+    public delegate* unmanaged<void*, int, void*, void*, int, byte*, int, void*, int, int> CharacterViewQueue;
+
+    // int32_t IShimViewClient::CharacterViewStats( int32_t * )
+    public delegate* unmanaged<void*, void*, int> CharacterViewStats;
 }
 
 /// <summary>

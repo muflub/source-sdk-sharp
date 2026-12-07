@@ -703,6 +703,35 @@ int32_t CShimViewClient::ReadViewTarget(int32_t nTarget, int32_t nWidth, int32_t
 	return m_pViewTargetsClient->ReadViewTarget(nTarget, nWidth, nHeight, pOut, nOutBytes);
 }
 
+int32_t CShimViewClient::ItemViewQueue(int32_t nTarget, const char* pszModel, const SourceSharpItemViewSetup* pSetup)
+{
+	return m_pViewTargetsClient->ItemViewQueue(nTarget, pszModel, pSetup);
+}
+
+int32_t CShimViewClient::ItemViewBounds(const char* pszModel, float* pOutMinsMaxs)
+{
+	return m_pViewTargetsClient->ItemViewBounds(pszModel, pOutMinsMaxs);
+}
+
+int32_t CShimViewClient::ItemViewStats(int32_t* pOut4)
+{
+	return m_pViewTargetsClient->ItemViewStats(pOut4);
+}
+
+int32_t CShimViewClient::CharacterViewQueue(int32_t nTarget, const SourceSharpItemViewSetup* pSetup,
+											const SourceSharpCharacterViewPart* pParts, int32_t nParts,
+											const char* pNames, int32_t nNameBytes, const float* pBones,
+											int32_t nBoneFloats)
+{
+	return m_pViewTargetsClient->CharacterViewQueue(nTarget, pSetup, pParts, nParts, pNames, nNameBytes, pBones,
+													nBoneFloats);
+}
+
+int32_t CShimViewClient::CharacterViewStats(int32_t* pOut4)
+{
+	return m_pViewTargetsClient->CharacterViewStats(pOut4);
+}
+
 int32_t CShimDiagnosticsClient::ClientNotShipped(int32_t iIndex, char* pOutName, int32_t nNameBytes, char* pOutReason,
 												 int32_t nReasonBytes, int32_t* pOutCount, int32_t* pOutTotal)
 {

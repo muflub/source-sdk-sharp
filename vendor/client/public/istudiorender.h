@@ -129,10 +129,13 @@ struct ColorMeshInfo_t
 
 struct DrawModelInfo_t
 {
-	alignas(8) unsigned char unused_m_pStudioHdr[24];
+	studiohdr_t* m_pStudioHdr;
+	studiohwdata_t* m_pHardwareData;
+	StudioDecalHandle_t m_Decals;
 	int m_Skin;
 	int m_Body;
-	alignas(8) unsigned char unused_m_HitboxSet[16];
+	int m_HitboxSet;
+	void* m_pClientEntity;
 	int m_Lod;
 	ColorMeshInfo_t* m_pColorMeshes;
 	bool m_bStaticLighting;
@@ -179,19 +182,20 @@ public:
 	virtual void unused_GetAmbientLightDirections() = 0;
 	virtual void SetAmbientLightColors(const Vector4D* pAmbientOnlyColors) = 0;
 	virtual void SetAmbientLightColors(const Vector* pAmbientOnlyColors) = 0;
-	virtual void unused_SetLocalLights() = 0;
+	virtual void SetLocalLights(int numLights, const LightDesc_t* pLights) = 0;
 
 	// Sets information about the camera location + orientation
-	virtual void unused_SetViewState() = 0;
+	virtual void SetViewState(const Vector& viewOrigin, const Vector& viewRight, const Vector& viewUp,
+							  const Vector& viewPlaneNormal) = 0;
 
 	// Allocates flex weights for use in rendering
 	// NOTE: Pass in a non-null second parameter to lock delayed flex weights
-	virtual void unused_LockFlexWeights() = 0;
-	virtual void unused_UnlockFlexWeights() = 0;
+	virtual void LockFlexWeights(int nWeightCount, float** ppFlexWeights, float** ppFlexDelayedWeights = NULL) = 0;
+	virtual void UnlockFlexWeights() = 0;
 
 	// Used to allocate bone matrices to be used to pass into DrawModel
-	virtual void unused_LockBoneMatrices() = 0;
-	virtual void unused_UnlockBoneMatrices() = 0;
+	virtual matrix3x4_t* LockBoneMatrices(int nBoneCount) = 0;
+	virtual void UnlockBoneMatrices() = 0;
 
 	// LOD stuff
 	virtual void unused_GetNumLODs() = 0;
@@ -200,7 +204,7 @@ public:
 
 	// Sets the color/alpha modulation
 	virtual void SetColorModulation(float const* pColor) = 0;
-	virtual void unused_SetAlphaModulation() = 0;
+	virtual void SetAlphaModulation(float flAlpha) = 0;
 
 	// Draws the model
 	virtual void DrawModel(DrawModelResults_t * pResults, const DrawModelInfo_t& info, matrix3x4_t* pBoneToWorld,
@@ -257,3 +261,5 @@ public:
 
 	virtual void unused_GetMaterialOverride() = 0;
 };
+
+#define STUDIO_RENDER_INTERFACE_VERSION "VStudioRender025"

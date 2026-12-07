@@ -242,6 +242,7 @@ public sealed class ClientSsRagdoll : ClientStandaloneEntity, ISaveCustom
 
         if (IsRagdoll)
         {
+            _ragdolls.SetRenderScale(Handle, State.ModelScale);
             if (State.DissolveStart > 0f)
                 _dissolves?.Begin(Handle, State.DissolveStart);
             return;
@@ -262,6 +263,11 @@ public sealed class ClientSsRagdoll : ClientStandaloneEntity, ISaveCustom
         // (RagdollIce), the gold for good.
         IsRagdoll = _ragdolls.Become(Handle, State.Force, State.ForceBone, out _,
                                      fixedConstraints: State.Gold || State.Ice);
+
+        // The body's drawn size (RagdollNetState.ModelScale): a runt's small, a giant's big, its
+        // physics full size either way.
+        if (IsRagdoll)
+            _ragdolls.SetRenderScale(Handle, State.ModelScale);
 
         if (IsRagdoll && !State.Velocity.Equals(Vector.Zero))
             _ragdolls.AddVelocity(Handle, State.Velocity);

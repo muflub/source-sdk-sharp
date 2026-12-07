@@ -1283,6 +1283,11 @@ internal unsafe interface IViewClientArea
     int ClientSolidEntities(int* a0, float* a1, int a2);
     int ClientClipHullToEntities(float* a0, float* a1, float* a2, float* a3, int a4, int* a5, int a6, MoveTraceBlob* a7);
     int ReadViewTarget(int a0, int a1, int a2, byte* a3, int a4);
+    int ItemViewQueue(int a0, byte* a1, ItemViewSetup* a2);
+    int ItemViewBounds(byte* a0, float* a1);
+    int ItemViewStats(int* a0);
+    int CharacterViewQueue(int a0, ItemViewSetup* a1, CharacterViewPart* a2, int a3, byte* a4, int a5, float* a6, int a7);
+    int CharacterViewStats(int* a0);
 }
 
 /// <summary>
@@ -1328,6 +1333,11 @@ internal sealed unsafe class ViewClientArea : IViewClientArea
     public int ClientSolidEntities(int* a0, float* a1, int a2) { return _shim.Table->ClientSolidEntities(_shim.Self, a0, a1, a2); }
     public int ClientClipHullToEntities(float* a0, float* a1, float* a2, float* a3, int a4, int* a5, int a6, MoveTraceBlob* a7) { return _shim.Table->ClientClipHullToEntities(_shim.Self, a0, a1, a2, a3, a4, a5, a6, a7); }
     public int ReadViewTarget(int a0, int a1, int a2, byte* a3, int a4) { return _shim.Table->ReadViewTarget(_shim.Self, a0, a1, a2, a3, a4); }
+    public int ItemViewQueue(int a0, byte* a1, ItemViewSetup* a2) { return _shim.Table->ItemViewQueue(_shim.Self, a0, a1, a2); }
+    public int ItemViewBounds(byte* a0, float* a1) { return _shim.Table->ItemViewBounds(_shim.Self, a0, a1); }
+    public int ItemViewStats(int* a0) { return _shim.Table->ItemViewStats(_shim.Self, a0); }
+    public int CharacterViewQueue(int a0, ItemViewSetup* a1, CharacterViewPart* a2, int a3, byte* a4, int a5, float* a6, int a7) { return _shim.Table->CharacterViewQueue(_shim.Self, a0, a1, a2, a3, a4, a5, a6, a7); }
+    public int CharacterViewStats(int* a0) { return _shim.Table->CharacterViewStats(_shim.Self, a0); }
 }
 
 /// <summary>

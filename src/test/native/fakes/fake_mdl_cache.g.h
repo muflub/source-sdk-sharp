@@ -41,7 +41,7 @@ public:
 
 	void unused_GetStudioHdr() override {}
 
-	void unused_GetHardwareData() override {}
+	studiohwdata_t* GetHardwareData(MDLHandle_t handle) override { return {}; }
 
 	vcollide_t* GetVCollide(MDLHandle_t handle) override { return {}; }
 
