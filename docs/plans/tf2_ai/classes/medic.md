@@ -325,7 +325,9 @@ Pop (stock `:631-701`, then ours):
     goes with him and the rally pop above takes the first enemy known near. Live at 19aba81980 (cp_granary, dedicated ts 1, a Stock
     Medic, Heavy, Soldier, Pyro and Demoman a team, six runs) 96 % of the full-bar decides held past the beam were held for no
     enemy known near the patient, the patient fired in the last second on 0.8 % of them, and the Medic gathered at a rally on
-    21 % of them: the full bar did not take the team to the fight;
+    21 % of them: the full bar did not take the team to the fight. A/B at 146c70eda0 against 19aba81980 (12 runs an arm, the same
+    config): the call fired 5 times on cp_granary and none on ctf_2fort, with no measured difference in objective progress
+    (cp_granary points changed 4.17 against 3.92, p 0.69; ctf_2fort first on the objective 60.4 s against 61.3 s, p 0.75);
   - the save, for the stock gun, the Quick-Fix and the Vaccinator: stock's (the patient under half, the Medic under 50 and
     hurt, under 25), and the team being wiped: an enemy in sight and two teammates dead within 1,000 u in the last 3 s, or
     one dead with calling teammates (at or under 75 % within 1,000 u) making three.

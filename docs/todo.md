@@ -141,28 +141,20 @@ From batch 14's lane reviews and the landing (round 2 wave 3), one row each with
 lane named.
 
 - r5dem2 (review b22 D2, D3): a jump's water is the takeoff's nav cell (`JumpWater`), its surface only to a voxel (16 u: the `.nav3d` floor leaf is a run of wet voxels, and the surface lies in its top one). One wet voxel prices dry, two a wade with the surface at its lowest, three or more are refused. The stretch's blast goes off 42.8 u over its start (`JumpPlannerTests.TheStretchsBlastGoesOffAboveAnyWade`, at the tip of tf2ai-R5-dem2), so stock's test (the unit over the feet under the surface) prices it dry in any wade; a recipe that fires before it rises (the up family's early shots) is priced by the voxel-coarse surface, which may misprice water between 1 and 16 u deep. Still open: the surface's own height (sense it, or read the water brush's top), the route links' pass (searched dry: `JumpPlaces` asks with no water), a `.navhull` level (no table: dry), and water movement in the simulator, which a takeoff deeper than a wade would need instead of its refusal (owner: the jump lane).
-- r5med: the class pick's room test runs every frame for every living bot (`TFBotClassPick.Seat`: `rooms.InRespawnRoom`, a walk of
-  the rooms with a brush test each, and `GetActiveWeapon` for a Medic; pinned bots pay it unused). Measure it with lane fast's
-  counters; if it counts, ask only for unpinned bots and at most every 0.5 s (the draw is 1 to 2 s).
-- r5med (review §7): the Pocket's route floor (`TFMedicPocket.PocketRouteFloor`) acts on any beam, bonded or not, and shuts links
-  landing within 450 u of the Medic too: tell `NoLinkFloor` only once `_pocketBonded` or while the latch holds, and watch
-  `ai.jump.link.refused.pocket` and the Pocket's first arrival.
-- r5med (review §7): the pocket's 540 u hysteresis keys on the chosen patient (`TFMedicPocket.PocketPick`, `_patient.Id == _pocket`),
-  not on a beam that has connected: key it on the HUD's beam patient (`_beamSlot == _pocket.Slot`).
-- r5med (review §7): the class pick never reads what `joinclass` answered (`TFBotClassPick.Ask`): a refused living change (a
-  stalemate, a class limit, a gate) still starts the window and the stay and counts in `changes` and `reevaluated`, and in setup is
-  asked again every draw. Read the player's class on the next frames and take the stamps back when it did not change.
-- r5med (review §7): `/ai/classes`' `held` and `kept_*` count each draw of a living bot in the room (a death counted once): count once
-  per visit to the room, or name the change where the routes are read.
-- r5med: a heard Medic call is answered again in the second after its caller was healed whole (`TFMedicHeal.Called`: the answered
-  call clears `_caller`, so `call.Speaker != _caller` takes the same call once more), a one-decide flick back to the caller; key the
-  answer on the call's tick, not on the caller.
-- r5med: the user's Über push (2026-12-05) still does not fire live for the stock gun. At 3490e092e4 (dedicated, ts 1, a Medic, Heavy,
-  Soldier, Pyro and Demoman a team, `ai_tf_medic_trace 2`, six runs a map) every filled bar popped (cp_granary 7 of 7, ctf_2fort 3 of 3),
-  but as saves and Kritz pops: no advance or rally pop. On full-bar decides an enemy was known ahead (the fight or the advance) on
-  2.6 % (cp_granary, all a Kritz Medic's) and 0.6 % (ctf_2fort); on ctf_2fort the lead never held with it (an enemy Medic known alive).
-  Read why a full-bar Medic so seldom knows an enemy near his patient (he hangs back; the patient's fights out of his sight) and
-  whether the lead should count an enemy Medic whose bar was seen spent.
+- r5med4 (review r5-med4 §5): a bonded Pocket's route floor (`TFMedicPocket.PocketRouteFloor`, `NoLinkFloor` 1000) shuts every
+  blast link, also one landing within the beam's 450 u of his Medic, which `PocketHoldsJump` would let him take. The floor is one
+  number a bot (`IJumpAdvisor.Floor`); a link landing near the Medic needs the planner told the Medic's place (a per-link test,
+  `TFMedicPocket.LeavesTheMedic`, in the route's link search). No Pocket ran live in lane r5med4: watch
+  `ai.jump.link.refused.pocket` and the Pocket's first arrival when it lands.
+- r5med4: the stock gun's Über push still seldom fires live, for want of a fight near the patient, not a gate. At 19aba81980
+  (dedicated ts 1, a Stock Medic, Heavy, Soldier, Pyro and Demoman a team, six runs a map, `medic.held_*`) the gate that held the
+  push on cp_granary was "no enemy known near the patient" on 96 % of the full-bar decides past the beam (team 0.5 %, lead 1.2 %);
+  the patient had fired in the last second on 0.8 % of them and the Medic saw an enemy on 1.3 %. C.6.1's charged push
+  (146c70eda0: a Medic at his rally, full and leading, calls the push) fired 5 times in 12 cp_granary runs and none on ctf_2fort,
+  and the A/B (12 runs an arm, same config) found no difference: cp_granary points changed 4.17 against 3.92 (p 0.69), ctf_2fort's
+  first on the objective 61.3 s against 60.4 s (p 0.75); push pops 4 of 13 against 2 of 10. Still open: the full-bar Medic's
+  patient is not where the fighting is (the team play's place, not the pop); on ctf_2fort the Medic fills his bar about once in
+  six runs (`medic.ready_said` 2 in 12) and has no patient on 42 to 50 % of his ready decides.
 
 ## Two derived jump edges on ctf_2fort no body can take (2026-11-24)
 

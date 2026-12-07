@@ -130,6 +130,147 @@ public sealed class TFClassReevaluateTests
     }
 
     /// <summary>
+    /// A change the game refused takes its stamps back (the r5med row: the pick never read what <c>joinclass</c> answered): bot 3 asks for
+    /// the Medic at 12 s and his seat still shows the Soldier at 13 s, so the change is not counted (changes, reevaluated), and the window it
+    /// would have shut lets bot 4 change at 15 s; the control, bot 3 seen as a Medic at 12.2 s, keeps the change and bot 4 is held.
+    /// </summary>
+    [Fact]
+    public void ARefusedChangeTakesItsStampsBack()
+    {
+        (int Changes, int Reevaluated, int Held, int TakenBack, int Sent) Run(bool took)
+        {
+            var commands = new Commands();
+            var convars = new ConVarRegistry(new NamedConVars(new Dictionary<string, string>
+            {
+                ["ai_bot_classes_ready"] = "scout,sniper,demoman,medic,heavy,pyro,spy,engineer",
+            }));
+            var pick = new TFBotClassPick(null!, null!, null!, commands, null!, new TFBotPins(), null!, null!, convars.Declare<AiBotClassesReadyConVar>(),
+                                          null!, null!, null!, null!, null!, null!);
+            void At(float now, params TFClassSeat[] seats) => pick.Step(now, false, seats, Red(5), new int[(int)TFClass.CountAll], Cooldown, Stay, true);
+            At(10f, Living(3));
+            At(12f, Living(3));
+            At(12.2f, Living(3) with { Desired = took ? TFClass.Medic : TFClass.Soldier });
+            At(13f, Living(3) with { Desired = took ? TFClass.Medic : TFClass.Soldier }, Living(4));
+            At(15f, Living(4));
+            return (pick.Clock.Changes, pick.Clock.Reevaluated, pick.Clock.Held, pick.Clock.TakenBack, commands.Sent.Count);
+        }
+
+        Assert.Equal(((1, 1, 0, 1, 2), (1, 1, 1, 0, 1)), (Run(took: false), Run(took: true)));
+    }
+
+    private static TFClassSeat NewPlayer(TFClassSeat seat) => seat with { Player = new EntityHandle(0x0002_0000u | (uint)seat.Slot) };
+
+    /// <summary>
+    /// A refused change ends the asking for the visit (the Fable review of r5med4, finding 4: each ask shut the window for the others):
+    /// bot 3's change refused (his seat stays a Soldier), he stands in the room 10 s to 30 s and asks once; out of the room and back, he
+    /// asks again.
+    /// </summary>
+    [Fact]
+    public void ARefusedBotAsksNoMoreThisVisit()
+    {
+        for (float t = 10f; t <= 30f; t += 0.5f)
+            Step(t, true, Living(3));
+        Assert.Equal(1, Changes);
+        Step(31f, true, Living(3, inRoom: false));
+        for (float t = 32f; t <= 36f; t += 0.5f)
+            Step(t, true, Living(3));
+        Assert.Equal(2, Changes);
+    }
+
+    /// <summary>
+    /// A take-back restores only its own stamps (finding 4): with a 0.2 s window, bot 3's change at 12 s (refused) and dead bot 4's at
+    /// 12.3 s (taken), bot 3's take-back at 13 s leaves the window's last change at 12.3 s.
+    /// </summary>
+    [Fact]
+    public void ATakeBackLeavesALaterChangesStamp()
+    {
+        void At(float now, params TFClassSeat[] seats) => _pick.Step(now, false, seats, Red(5), new int[(int)TFClass.CountAll], 0.2f, Stay, true);
+        At(10f, Living(3));
+        At(12f, Living(3));
+        At(12.3f, Living(3), new TFClassSeat(4, Player(4), (int)TFTeam.Red, TFClass.Soldier, false, null));
+        At(12.5f, Living(3), new TFClassSeat(4, Player(4), (int)TFTeam.Red, TFClass.Medic, false, null));
+        At(13f, Living(3));
+        Assert.Equal((1, 12.3f), (_pick.Clock.TakenBack, _pick.Clock.LastAt));
+    }
+
+    /// <summary>
+    /// A change asked by a bot who then left the game is not taken back by the next player in his slot (finding 4): bot 3 asks at 12 s,
+    /// another player sits in slot 3 at 12.2 s still a Soldier, and nothing is taken back.
+    /// </summary>
+    [Fact]
+    public void ANewPlayerInTheSlotTakesNothingBack()
+    {
+        Step(10f, true, Living(3));
+        Step(12f, true, Living(3));
+        Step(12.2f, true, NewPlayer(Living(3)));
+        Step(13f, true, NewPlayer(Living(3)));
+        Assert.Equal((0, 1), (_pick.Clock.TakenBack, _pick.Clock.Changes));
+    }
+
+    /// <summary>
+    /// The hold and the keep are counted once a visit each (the Fable review of r5med4, finding 8: one set served both): dead bot 4's change
+    /// at 10 s shuts the window; bot 3 in the room is kept by his class keep, then, the keep let go, held by the window: one of each.
+    /// </summary>
+    [Fact]
+    public void AKeepThenAHoldInOneVisitCountBoth()
+    {
+        Step(10f, true, new TFClassSeat(4, Player(4), (int)TFTeam.Red, TFClass.Soldier, false, null), Living(3, holds: true));
+        for (float t = 10.5f; t <= 14f; t += 0.5f)
+            Step(t, true, Living(3, holds: true));
+        for (float t = 14.5f; t <= 20f; t += 0.5f)
+            Step(t, true, Living(3));
+        Assert.Equal((1, 1), (_pick.Clock.Kept(TFClass.Soldier), _pick.Clock.Held));
+    }
+
+    /// <summary>
+    /// A bot gone from the game takes his once-a-visit marks with him (finding 8): bot 3's keep counted, another player in slot 3 standing in
+    /// the room with the class keep is counted again.
+    /// </summary>
+    [Fact]
+    public void ANewPlayerInTheSlotCountsHisOwnKeep()
+    {
+        for (float t = 10f; t <= 14f; t += 0.5f)
+            Step(t, true, Living(3, holds: true));
+        for (float t = 14.5f; t <= 18f; t += 0.5f)
+            Step(t, true, NewPlayer(Living(3, holds: true)));
+        Assert.Equal(2, _pick.Clock.Kept(TFClass.Soldier));
+    }
+
+    /// <summary>
+    /// A living bot's keep is counted once a visit to his respawn room (the r5med row: each draw was counted): held there through three
+    /// draws (10 s to 20 s) it is one; out of the room and back, a second visit's keep is another.
+    /// </summary>
+    [Fact]
+    public void ALivingKeepIsCountedOnceAVisit()
+    {
+        for (float t = 10f; t <= 20f; t += 0.5f)
+            Step(t, true, Living(3, holds: true));
+        Assert.Equal(1, _pick.Clock.Kept(TFClass.Soldier));
+        Step(21f, true, Living(3, inRoom: false, holds: true));
+        for (float t = 22f; t <= 26f; t += 0.5f)
+            Step(t, true, Living(3, holds: true));
+        Assert.Equal((2, 0), (_pick.Clock.Kept(TFClass.Soldier), Changes));
+    }
+
+    /// <summary>
+    /// A living bot's refusal by the window is counted once a visit: bot 3 changes at 12 s, bot 4 waits in the room through the window's
+    /// draws (13 s to 30 s) and is held once; out and back in, once more.
+    /// </summary>
+    [Fact]
+    public void ALivingHoldIsCountedOnceAVisit()
+    {
+        Step(10f, true, Living(3));
+        Step(12f, true, Living(3));
+        for (float t = 13f; t <= 30f; t += 0.5f)
+            Step(t, true, Living(4));
+        Assert.Equal((1, 1), (Changes, _pick.Clock.Held));
+        Step(31f, true, Living(4, inRoom: false));
+        for (float t = 32f; t <= 36f; t += 0.5f)
+            Step(t, true, Living(4));
+        Assert.Equal((1, 2), (Changes, _pick.Clock.Held));
+    }
+
+    /// <summary>
     /// A death starts the draw again (stock rebuilds the bot's behaviour at every spawn, NextBotPlayer.h:550): a draw started at 10 s and
     /// run out while he was out of the room is not carried over his death, so back in the room at 30 s he waits a new 1 to 2 s, and changes
     /// by 32 s. (The dead seat holds his class, so the death itself makes no change.)
@@ -186,6 +327,18 @@ public sealed class TFClassReevaluateTests
         (TFBotClassPick dead, List<bool> askedDead) = Reading(on: true, alive: false);
         Assert.False(dead.Seat(3, Player(3), TFClass.Soldier, null).InSpawnRoom);
         Assert.Equal((0, 0), (askedOff.Count, askedDead.Count));
+    }
+
+    /// <summary>The frame's measure counts the room tests asked (the r5med row: 3.3 µs a test live): one for the living bot with the convar on, none off or dead.</summary>
+    [Fact]
+    public void TheFramesMeasureCountsTheRoomTestsAsked()
+    {
+        (TFBotClassPick on, _) = Reading(on: true, alive: true);
+        (TFBotClassPick off, _) = Reading(on: false, alive: true);
+        (TFBotClassPick dead, _) = Reading(on: true, alive: false);
+        foreach (TFBotClassPick pick in new[] { on, off, dead })
+            pick.Seat(3, Player(3), TFClass.Soldier, null);
+        Assert.Equal((1L, 0L, 0L), (on.RoomTests, off.RoomTests, dead.RoomTests));
     }
 
     /// <summary>

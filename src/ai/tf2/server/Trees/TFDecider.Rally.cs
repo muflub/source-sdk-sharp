@@ -229,9 +229,11 @@ public sealed partial class TFDecider
             _rallyHeld = false;
         if (_rallyHeld)
         {
-            // C.6.1's charged push: a Medic at the rally with his Über full and leading calls the push there, whoever called the rally
+            // C.6.1's charged push: a Medic at the rally with his Über full and leading, his patient in the beam (ClassPlay.ChargedToPush)
+            // and the team gathered (RallyLeast, the coordinator's ruling of 2026-12-06), calls the push there, whoever called the rally
             // (medic.md: push when his team has Über and the enemy does not), and the team at it goes with him.
-            if (_classPlay.ChargedToPush && _now >= _rallyComeAt && _self.Origin.DistanceTo(_rally.Place) <= RallyGatherUnits && PushGoal() is not null)
+            if (_classPlay.ChargedToPush && _now >= _rallyComeAt && _self.Origin.DistanceTo(_rally.Place) <= RallyGatherUnits
+                && Gathered(_rally.Place) >= RallyLeast && PushGoal() is not null)
             {
                 Say(CalloutKind.Push, _rally.Place);
                 _memory.Said(CalloutKind.Push, _rally.Place, _now);

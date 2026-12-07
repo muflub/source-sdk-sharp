@@ -72,25 +72,53 @@ public sealed class TFMedicPocketTests
     }
 
     /// <summary>
-    /// The beam's hysteresis (the Fable review's C4): a pocket who is the patient is held to the beam's 540 u stick reach, so at 500 u he
-    /// keeps the beam over a Heavy 100 u off (stock's tolerance alone would switch: 400 u nearer); the control, the same 500 u with the
-    /// Heavy the patient after the pocket stood 800 u off, is not taken back until within the 450 u connect reach.
+    /// The beam's hysteresis (the Fable review's C4): a pocket the HUD shows beamed is held to the beam's 540 u stick reach, so at 500 u he
+    /// keeps the beam over a Heavy 100 u off (stock's tolerance alone would switch: 400 u nearer); the control is
+    /// <see cref="APocketGivenWayIsTakenBackOnlyWithinTheConnectReach"/>.
     /// </summary>
     [Fact]
     public void ATakenPocketIsHeldToTheBeamsStickReach()
     {
-        TFField f = MedicField();
+        TFField f = TFMedicTests.Field(TFMedicTests.Hud(beam: Soldier.Slot));
         f.StepDrawn(Medic(Mid), TFField.Ctf(), TFMedicTests.Mate(Soldier, East(300f), TFClass.Soldier));
         IntentCommand held = f.StepDrawn(Medic(Mid), TFField.Ctf(), TFMedicTests.Mate(Soldier, East(500f), TFClass.Soldier),
                                          TFMedicTests.Mate(Heavy, East(-100f), TFClass.HeavyWeapons));
         Assert.Equal(Soldier, held.Look.Actor);
+    }
 
-        TFField g = MedicField();
+    /// <summary>
+    /// The stick reach's control: the pocket 800 u off gives way to a Heavy 100 u off, the HUD then beaming the Heavy; back at 500 u,
+    /// unbeamed, the pocket is held to the 450 u connect reach and not taken back.
+    /// </summary>
+    [Fact]
+    public void APocketGivenWayIsTakenBackOnlyWithinTheConnectReach()
+    {
+        TFField g = TFMedicTests.Field(TFMedicTests.Hud(beam: Soldier.Slot));
         g.StepDrawn(Medic(Mid), TFField.Ctf(), TFMedicTests.Mate(Soldier, East(300f), TFClass.Soldier));
         g.StepDrawn(Medic(Mid), TFField.Ctf(), TFMedicTests.Mate(Soldier, East(800f), TFClass.Soldier), TFMedicTests.Mate(Heavy, East(-100f), TFClass.HeavyWeapons));
+        g.Hud = TFMedicTests.Hud(beam: Heavy.Slot);
         IntentCommand notBack = g.StepDrawn(Medic(Mid), TFField.Ctf(), TFMedicTests.Mate(Soldier, East(500f), TFClass.Soldier),
                                             TFMedicTests.Mate(Heavy, East(-100f), TFClass.HeavyWeapons));
         Assert.Equal(Heavy, notBack.Look.Actor);
+    }
+
+    /// <summary>
+    /// The stick reach is the connected beam's (docs/todo.md's r5med row: it keyed on the chosen patient): a pocket chosen but not
+    /// beamed (the HUD's beam on nobody) at 500 u gives way, as any pocket beyond the 450 u connect reach does, to a Heavy 100 u off;
+    /// the same pocket the HUD shows beamed keeps it (<see cref="ATakenPocketIsHeldToTheBeamsStickReach"/>).
+    /// </summary>
+    [Fact]
+    public void AnUnbeamedPocketIsNotHeldToTheStickReach()
+    {
+        Assert.Equal((Heavy, Soldier), (Beamed(0), Beamed(Soldier.Slot)));
+
+        static ActorId Beamed(int beam)
+        {
+            TFField f = TFMedicTests.Field(TFMedicTests.Hud(beam: beam));
+            f.StepDrawn(Medic(Mid), TFField.Ctf(), TFMedicTests.Mate(Soldier, East(300f), TFClass.Soldier));
+            return f.StepDrawn(Medic(Mid), TFField.Ctf(), TFMedicTests.Mate(Soldier, East(500f), TFClass.Soldier),
+                               TFMedicTests.Mate(Heavy, East(-100f), TFClass.HeavyWeapons)).Look.Actor;
+        }
     }
 
     /// <summary>A better rank in sight within stock's 750 u takes the pocket's place (SelectPreferred): a Demoman pocket gives way to a Heavy 500 u off.</summary>
@@ -298,8 +326,8 @@ public sealed class TFMedicPocketTests
     }
 
     /// <summary>
-    /// A Pocket under a Medic's beam does not rocket-jump 1,390 u from where the Medic beams him; off the beam he takes the same jump,
-    /// as the stock Soldier does under a beam (the rule is the Pocket's).
+    /// A Pocket under a Medic's beam (held 4 s first, standing back at x = 100: bonded) does not rocket-jump 1,390 u from where the Medic
+    /// beams him; off the beam he takes the same jump, as the stock Soldier does under a beam (the rule is the Pocket's).
     /// </summary>
     [Fact]
     public void ABeamedPocketDoesNotJumpAwayFromHisMedic()
@@ -307,12 +335,33 @@ public sealed class TFMedicPocketTests
         int Jumps(string archetype, TFHud hud)
         {
             TFField f = SoldierAs(archetype, hud, new TFJumpAdvice());
+            int start = f.Tick;
+            do
+                f.Step(TFField.Self(new AiVector(100f, 256f, 0f)), TFField.Ctf());
+            while ((f.Tick - start) * 0.015f < 4f);
             return Enumerable.Range(0, 20).Select(_ => f.Step(TFField.Self(new AiVector(300f, 256f, 0f), velocity: new AiVector(240f, 0f, 0f)), TFField.Ctf()))
                              .Count(i => f.BeginsJump(i));
         }
 
         Assert.Equal((0, 1, 1), (Jumps(TFMedicPocket.Archetype, SoldierHud(healer: MedicSlot)), Jumps(TFMedicPocket.Archetype, SoldierHud()),
                                  Jumps(TFSoldierClass.Stock, SoldierHud(healer: MedicSlot))));
+    }
+
+    /// <summary>
+    /// The jump hold is the bonded Pocket's, as his route floor is (the Fable review of r5med4, finding 5): under a beam of under a second
+    /// (a top-up, under <see cref="TFMedicPocket.BondSeconds"/>) the Pocket takes the book's jump 1,390 u from where he is beamed, and the
+    /// takeoff refuses nothing for the Pocket.
+    /// </summary>
+    [Fact]
+    public void ATopUpsBeamHoldsNoJump()
+    {
+        var ear = new RouteEar();
+        TFField f = SoldierAs(TFMedicPocket.Archetype, SoldierHud(healer: MedicSlot), ear);
+        int start = f.Tick, jumps = 0;
+        do
+            jumps += f.BeginsJump(f.Step(TFField.Self(new AiVector(300f, 256f, 0f), velocity: new AiVector(240f, 0f, 0f)), TFField.Ctf())) ? 1 : 0;
+        while ((f.Tick - start) * 0.015f < 1f);
+        Assert.Equal((true, 0), (jumps > 0, ear.Refused.Count(r => r == SourceSharp.Ai.TF2.Jump.JumpLinkRefusal.Pocket)));
     }
 
     /// <summary>What the tree tells the route of its jumps: the floor it last said, and its refusals at a takeoff; the book's one plan east.</summary>
@@ -330,9 +379,9 @@ public sealed class TFMedicPocketTests
     }
 
     /// <summary>
-    /// The Pocket's jump hold tells the route (the Fable review's C2): beamed, he tells his route planner a floor no blast link passes
-    /// (<see cref="TFMedicPocket.NoLinkFloor"/>), and the book's jump he holds back is a refusal for the Pocket at its takeoff. Off the beam,
-    /// and the stock Soldier under the same beam, tell the Soldier's floor (90) and refuse nothing for the Pocket.
+    /// The Pocket's jump hold tells the route (the Fable review's C2): beamed 4 s standing back (bonded), then on his way, he tells his route planner a floor no blast link
+    /// passes (<see cref="TFMedicPocket.NoLinkFloor"/>), and the book's jump he holds back is a refusal for the Pocket at its takeoff. Off the
+    /// beam, and the stock Soldier under the same beam, tell the Soldier's floor (90) and refuse nothing for the Pocket.
     /// </summary>
     [Fact]
     public void ABeamedPocketTellsHisRouteNoBlastLink()
@@ -341,6 +390,10 @@ public sealed class TFMedicPocketTests
         {
             var ear = new RouteEar();
             TFField f = SoldierAs(archetype, hud, ear);
+            int start = f.Tick;
+            do
+                f.Step(TFField.Self(new AiVector(100f, 256f, 0f)), TFField.Ctf());
+            while ((f.Tick - start) * 0.015f < 4f);
             for (int k = 0; k < 20; k++)
                 f.Step(TFField.Self(new AiVector(300f, 256f, 0f), velocity: new AiVector(240f, 0f, 0f)), TFField.Ctf());
             return (ear.Floor, ear.Refused.Count(r => r == SourceSharp.Ai.TF2.Jump.JumpLinkRefusal.Pocket));
@@ -351,6 +404,27 @@ public sealed class TFMedicPocketTests
         Assert.True(refused > 0, "the held jump is told");
         Assert.Equal((TFDecider.RocketJumpHealthFloor, 0), Run(TFMedicPocket.Archetype, SoldierHud()));
         Assert.Equal((TFDecider.RocketJumpHealthFloor, 0), Run(TFSoldierClass.Stock, SoldierHud(healer: MedicSlot)));
+    }
+
+    /// <summary>
+    /// The no-link floor is the bonded Pocket's (docs/todo.md's r5med row: it acted on any beam): a beam of a moment (1 s, a top-up, under
+    /// <see cref="TFMedicPocket.BondSeconds"/>) leaves his route the Soldier's own floor; held 4 s, the floor plans no blast link.
+    /// </summary>
+    [Fact]
+    public void OnlyABondedPocketTellsHisRouteNoBlastLink()
+    {
+        Assert.Equal((TFDecider.RocketJumpHealthFloor, TFMedicPocket.NoLinkFloor), (FloorAfter(1f), FloorAfter(4f)));
+
+        static float FloorAfter(float seconds)
+        {
+            var ear = new RouteEar();
+            TFField f = SoldierAs(TFMedicPocket.Archetype, SoldierHud(healer: MedicSlot), ear);
+            int start = f.Tick;
+            do
+                f.Step(TFField.Self(Mid), TFField.Ctf());
+            while ((f.Tick - start) * 0.015f < seconds);
+            return ear.Floor;
+        }
     }
 
     /// <summary>

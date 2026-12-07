@@ -66,6 +66,8 @@ public sealed class TFClassPickServiceTests
     public void ABotInsideItsStayDoesNotChange()
     {
         Step(10f, Soldier(3, alive: false));
+        // The game took the change (his asked-for class shows it), so its stamps stand (TFBotClassPick.ConfirmSeconds).
+        Step(10.2f, Soldier(3, alive: false) with { Desired = TFClass.Medic });
         Step(50f, Soldier(3, alive: true));
         Step(100f, Soldier(3, alive: false));
         Assert.Equal((1, 1), (Changes, _pick.Clock.Held));

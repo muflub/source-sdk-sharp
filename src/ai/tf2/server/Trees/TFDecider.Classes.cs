@@ -165,7 +165,8 @@ public sealed partial class TFDecider
 
         /// <summary>
         /// Whether the class has a charge that should take its team in now (the plan's C.6.1, ruled 2026-11-02: "a Medic bot at the rally
-        /// has Über ≥ 100 % ... they go"): read by the team stance at a rally, as of the class's last decide. None by default.
+        /// has Über ≥ 100 % ... they go"; for the Medic, his patient in the beam too): read by the team stance at a rally with the team
+        /// gathered, as of the class's last decide. None by default.
         /// </summary>
         public virtual bool ChargedToPush => false;
 

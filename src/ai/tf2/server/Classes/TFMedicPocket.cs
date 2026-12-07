@@ -151,7 +151,8 @@ public sealed partial class TFDecider
             // pocket out of reach and beamed 28 % of his life (wave 2's stock pick: 49 %).
             // Taken (the patient now), he is held to the beam's stick reach (BeamHold, 540 u), not given way at its 450 u connect reach (the
             // Fable review's C4: a pocket at 451 u flipped against a teammate in reach and back at 449 u, each flip a patient change).
-            float pocketAt = DistanceTo(pocket), reach = _patient.Known && _patient.Id == _pocket ? BeamHold : BeamReach;
+            // Keyed on the HUD's beam on him (a beam that connected), not on the patient chosen.
+            float pocketAt = DistanceTo(pocket), reach = _beamSlot == _pocket.Slot ? BeamHold : BeamReach;
             if (!pocket.Sighted || pocketAt > reach)
             {
                 for (int i = 0; i < _mateCount; i++)
@@ -342,14 +343,16 @@ public sealed partial class TFDecider
         }
 
         /// <summary>
-        /// Whether <paramref name="plan"/> lands beyond the beam's reach of his Medic, the beam on him or lost within the latch: the book's
-        /// jump for the stretch ahead, or a link of a route planned before he had a Medic (his floor now plans none,
-        /// <see cref="PocketRouteFloor"/>), told to the book as a refusal at its takeoff.
+        /// Whether <paramref name="plan"/> lands beyond the beam's reach of his Medic, bonded (the beam held
+        /// <see cref="TFMedicPocket.BondSeconds"/>, on him or lost within the latch), as his route floor is (<see cref="PocketRouteFloor"/>):
+        /// the book's jump for the stretch ahead, or a link of a route planned before the bond (his floor now plans none), told to the book
+        /// as a refusal at its takeoff. A top-up's beam holds no jump (the Fable review of r5med4, finding 5: the floor let the planner route
+        /// a link the takeoff then refused).
         /// </summary>
         public bool PocketHoldsJump(Jump.JumpPlan plan)
         {
             PocketRead();
-            if (_pocketMedic == 0)
+            if (_pocketMedic == 0 || !_pocketBonded)
                 return false;
             var touch = new AiVector(plan.Touch.X, plan.Touch.Y, plan.Touch.Z);
             if (!TFMedicPocket.LeavesTheMedic(touch, MedicPlace()))
@@ -370,11 +373,15 @@ public sealed partial class TFDecider
             D.Jumps?.Floor(D._bot, JumpFloor);
         }
 
-        /// <summary>The floor his route planner is told: <see cref="TFMedicPocket.NoLinkFloor"/> with a Medic (the beam on him or the latch), else <paramref name="floor"/>.</summary>
+        /// <summary>
+        /// The floor his route planner is told: <see cref="TFMedicPocket.NoLinkFloor"/> with a Medic bonded (the beam held
+        /// <see cref="TFMedicPocket.BondSeconds"/>, on him or lost within the latch), else <paramref name="floor"/>: a top-up's beam does not
+        /// shut his blast links.
+        /// </summary>
         public float PocketRouteFloor(float floor)
         {
             PocketRead();
-            return _pocketMedic != 0 ? TFMedicPocket.NoLinkFloor : floor;
+            return _pocketMedic != 0 && _pocketBonded ? TFMedicPocket.NoLinkFloor : floor;
         }
 
         /// <summary>An enemy within <see cref="TFMedicPocket.PeelReach"/> of his Medic is worth <see cref="TFMedicPocket.PeelBonus"/> more.</summary>

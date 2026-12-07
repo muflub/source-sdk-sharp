@@ -70,15 +70,50 @@ public sealed class TFClassChanges
         return best;
     }
 
-    /// <summary>The bot in <paramref name="slot"/> changed class at <paramref name="now"/>.</summary>
-    public void Changed(int slot, float now, bool setup)
+    /// <summary>The bot in <paramref name="slot"/> changed class at <paramref name="now"/>; what it stamped, to take back (<see cref="TakeBack"/>).</summary>
+    public ChangeStamp Changed(int slot, float now, bool setup)
     {
+        var stamp = new ChangeStamp(slot, setup, now, _lastAt, _botAt.TryGetValue(slot, out float was) ? was : null);
         Changes++;
         if (setup)
-            return;
+            return stamp;
         _lastAt = now;
         _botAt[slot] = now;
+        return stamp;
     }
+
+    /// <summary>What a change stamped (<paramref name="At"/>) over: the window's last change and the bot's own before it.</summary>
+    public readonly record struct ChangeStamp(int Slot, bool Setup, float At, float LastAt, float? BotAt);
+
+    /// <summary>
+    /// A change the game did not make (the bot's class unchanged after its <c>joinclass</c>: a stalemate, a class limit, a gate): it is
+    /// not counted, and the window and the bot's stay are as they were before it (the r5med row).
+    /// </summary>
+    public void TakeBack(in ChangeStamp stamp, bool living)
+    {
+        Changes--;
+        TakenBack++;
+        if (living)
+            Reevaluated--;
+        if (stamp.Setup)
+            return;
+        // Only the stamps still this change's go back: a later change's stand (the Fable review of r5med4, finding 4).
+        if (_lastAt == stamp.At)
+            _lastAt = stamp.LastAt;
+        if (_botAt.TryGetValue(stamp.Slot, out float own) && own == stamp.At)
+        {
+            if (stamp.BotAt is { } at)
+                _botAt[stamp.Slot] = at;
+            else
+                _botAt.Remove(stamp.Slot);
+        }
+    }
+
+    /// <summary>The bot in <paramref name="slot"/> left the game: his stay goes with him.</summary>
+    public void Forget(int slot) => _botAt.Remove(slot);
+
+    /// <summary>Changes taken back (<see cref="TakeBack"/>).</summary>
+    public int TakenBack { get; private set; }
 
     public void Refused() => Held++;
 
@@ -153,6 +188,9 @@ public sealed class TFBotClassPick(AiBots bots, IEnginePlayers players, TFPlayer
     /// <summary>A refused pick is asked again after this long.</summary>
     public const float RetrySeconds = 3f;
 
+    /// <summary>How long a change asked has to show in the bot's asked-for class before it is taken as refused (the mod answers on the frame).</summary>
+    public const float ConfirmSeconds = 0.5f;
+
     /// <summary>The respawn room's re-evaluation waits a draw between these (stock's <c>RandomFloat( 1.f, 2.f )</c>, tf_bot_behavior.cpp:161).</summary>
     public const float ReevaluateLeast = 1f, ReevaluateMost = 2f;
 
@@ -171,6 +209,11 @@ public sealed class TFBotClassPick(AiBots bots, IEnginePlayers players, TFPlayer
         Clock.Reset();
         _weighed.Clear();
         _kept.Clear();
+        _roomHeld.Clear();
+        _roomKept.Clear();
+        _refusedVisit.Clear();
+        _seatPlayer.Clear();
+        _asked.Clear();
         _askedAt.Clear();
         _reevaluateAt.Clear();
     }
@@ -180,6 +223,35 @@ public sealed class TFBotClassPick(AiBots bots, IEnginePlayers players, TFPlayer
     private readonly Dictionary<int, float> _askedAt = new();
     private readonly Dictionary<int, bool> _weighed = new();
     private readonly HashSet<int> _kept = new();
+
+    /// <summary>The living bots whose hold (<see cref="TFClassChanges.Held"/>) and whose keep (<see cref="TFClassChanges.Kept"/>) this visit to their respawn room was counted, each once a visit.</summary>
+    private readonly HashSet<int> _roomHeld = new(), _roomKept = new();
+
+    /// <summary>The living bots whose change the game refused this visit to their respawn room (taken back): they ask no more until the visit ends.</summary>
+    private readonly HashSet<int> _refusedVisit = new();
+
+    /// <summary>The player each slot was last seated with: a new one (a bot gone, another in its slot) forgets the slot (<see cref="ForgetSlot"/>).</summary>
+    private readonly Dictionary<int, EntityHandle> _seatPlayer = new();
+
+    /// <summary>A visit to the respawn room is over (he left it, or died): its once-a-visit counts and its refusal are forgotten.</summary>
+    private void EndVisit(int slot)
+    {
+        _roomHeld.Remove(slot);
+        _roomKept.Remove(slot);
+        _refusedVisit.Remove(slot);
+    }
+
+    /// <summary>The slot's bot left the game (another player sits in it): everything the pick kept for him goes, his stay with it.</summary>
+    private void ForgetSlot(int slot)
+    {
+        EndVisit(slot);
+        _asked.Remove(slot);
+        _weighed.Remove(slot);
+        _kept.Remove(slot);
+        _askedAt.Remove(slot);
+        _reevaluateAt.Remove(slot);
+        Clock.Forget(slot);
+    }
     private readonly List<TFMeter> _meters = new();
     private readonly int[] _red = new int[(int)TFClass.CountAll], _blue = new int[(int)TFClass.CountAll];
     private readonly List<(int Slot, TFClass To, float Gain)> _wants = new();
@@ -196,6 +268,13 @@ public sealed class TFBotClassPick(AiBots bots, IEnginePlayers players, TFPlayer
 
     /// <summary>Picks sent (first picks and changes), for the facts and the log.</summary>
     public int Picks { get; private set; }
+
+    /// <summary>The frames' seat reads (<see cref="Seat"/>, the room and keep tests among them): their Stopwatch ticks summed, the frames, and the room tests asked (the r5med row's measure).</summary>
+    public long SeatTicks { get; private set; }
+
+    public long SeatFrames { get; private set; }
+
+    public long RoomTests { get; private set; }
 
     /// <summary>The stance of a team in the mode: symmetric for CTF and 5CP; attack and defence are read when the mode says (P8).</summary>
     public static TFTeamStance StanceOf(int team) => TFTeamStance.Symmetric;
@@ -220,6 +299,7 @@ public sealed class TFBotClassPick(AiBots bots, IEnginePlayers players, TFPlayer
     public void OnPostThink(float frameTime)
     {
         _seats.Clear();
+        long began = System.Diagnostics.Stopwatch.GetTimestamp();
         foreach (AiBot bot in bots.Bots)
         {
             EntityHandle player = bots.Applier.PlayerOf(bot.Id);
@@ -228,6 +308,9 @@ public sealed class TFBotClassPick(AiBots bots, IEnginePlayers players, TFPlayer
             TFClass desired = carriers.Part<TFPlayerClass>(player.EntryIndex)?.Desired ?? TFClass.Undefined;
             _seats.Add(Seat(bot.Id.Slot, player, desired, pins.Of(bot.Id)));
         }
+
+        SeatTicks += System.Diagnostics.Stopwatch.GetTimestamp() - began;
+        SeatFrames++;
 
         CountTeams();
         Step(clock.Now, round.InSetup, _seats, _red, _blue, cooldown.Value, stay.Value, reevaluate.Value);
@@ -241,7 +324,9 @@ public sealed class TFBotClassPick(AiBots bots, IEnginePlayers players, TFPlayer
     public TFClassSeat Seat(int slot, EntityHandle player, TFClass desired, TFBotPin? pin)
     {
         bool alive = players.IsAlive(player);
-        bool inRoom = alive && reevaluate.Value && rooms.InRespawnRoom(player, sameTeamOnly: true);
+        bool asks = alive && reevaluate.Value;
+        RoomTests += asks ? 1 : 0;
+        bool inRoom = asks && rooms.InRespawnRoom(player, sameTeamOnly: true);
         return new TFClassSeat(slot, player, players.GetTeam(player), desired, alive, pin,
                                HoldsClass(buildings, player, desired) || TFMedicClassKeep.Keeps(medigunMeters, players, player, desired, alive, _meters), inRoom);
     }
@@ -261,6 +346,10 @@ public sealed class TFBotClassPick(AiBots bots, IEnginePlayers players, TFPlayer
         foreach (TFClassSeat seat in seats)
         {
             int slot = seat.Slot, team = seat.Team;
+            if (_seatPlayer.TryGetValue(slot, out EntityHandle was) && was != seat.Player)
+                ForgetSlot(slot);
+            _seatPlayer[slot] = seat.Player;
+            ReadAsked(seat, now);
             if (team is not ((int)TFTeam.Red or (int)TFTeam.Blue))
                 continue;
             TFClass desired = seat.Desired;
@@ -283,7 +372,10 @@ public sealed class TFBotClassPick(AiBots bots, IEnginePlayers players, TFPlayer
             {
                 _weighed[slot] = false;
                 _kept.Remove(slot);
-                if (!reevaluate || !seat.InSpawnRoom || !DrawRan(slot, now))
+                // A visit to the room ends when he leaves it: its refusal and keep were counted once (the r5med row: each draw counted).
+                if (!seat.InSpawnRoom)
+                    EndVisit(slot);
+                if (!reevaluate || !seat.InSpawnRoom || !DrawRan(slot, now) || _refusedVisit.Contains(slot))
                     continue;
                 // The draw has run in the respawn room: stock's ShouldReEvaluateCurrentClass, its class keep first (CanChangeClass).
                 (TFClass livingTo, float livingGain) = Gain(desired, counts, team);
@@ -291,17 +383,19 @@ public sealed class TFBotClassPick(AiBots bots, IEnginePlayers players, TFPlayer
                     continue;
                 if (seat.HoldsClass)
                 {
-                    Clock.Keep(desired);
+                    if (_roomKept.Add(slot))
+                        Clock.Keep(desired);
                     continue;
                 }
 
-                if (Want(seat, livingTo, livingGain, now, setup, cooldownSeconds, staySeconds))
+                if (Want(seat, livingTo, livingGain, now, setup, cooldownSeconds, staySeconds, living: true))
                     _wantsLiving.Add(slot);
                 continue;
             }
 
-            // A death starts the respawn room's draw again (stock's behaviour is rebuilt at the spawn).
+            // A death starts the respawn room's draw again (stock's behaviour is rebuilt at the spawn), and ends his visit to the room.
             _reevaluateAt.Remove(slot);
+            EndVisit(slot);
             if (_weighed.GetValueOrDefault(slot) || seat.HoldsClass)
             {
                 // A death whose change the class keep stopped, counted once (the keep re-read each frame: it may let go).
@@ -320,14 +414,44 @@ public sealed class TFBotClassPick(AiBots bots, IEnginePlayers players, TFPlayer
 
         foreach (var w in _wants)
         {
-            if (w.Slot != won.Slot)
+            if (w.Slot != won.Slot && (!_wantsLiving.Contains(w.Slot) || _roomHeld.Add(w.Slot)))
                 Clock.Refused();
         }
 
         Ask(_wantsPlayer[won.Slot], won.To);
-        Clock.Changed(won.Slot, now, setup);
-        if (_wantsLiving.Contains(won.Slot))
+        TFClassChanges.ChangeStamp stamp = Clock.Changed(won.Slot, now, setup);
+        bool living = _wantsLiving.Contains(won.Slot);
+        if (living)
             Clock.ChangedLiving();
+        _asked[won.Slot] = new AskedChange(won.To, now, stamp, living);
+    }
+
+    /// <summary>A change asked (<c>joinclass</c>) and not yet seen in the bot's seat: its class, when, its stamps, and whether he was alive.</summary>
+    private readonly record struct AskedChange(TFClass To, float At, TFClassChanges.ChangeStamp Stamp, bool Living);
+
+    private readonly Dictionary<int, AskedChange> _asked = new();
+
+    /// <summary>
+    /// What <c>joinclass</c> answered, read off the seat (the r5med row: a refused change kept its stamps): the asked-for class shown, the
+    /// change stands; not shown within <see cref="ConfirmSeconds"/>, its stamps are taken back.
+    /// </summary>
+    private void ReadAsked(in TFClassSeat seat, float now)
+    {
+        if (!_asked.TryGetValue(seat.Slot, out AskedChange asked))
+            return;
+        if (seat.Desired == asked.To)
+        {
+            _asked.Remove(seat.Slot);
+            return;
+        }
+
+        if (now - asked.At < ConfirmSeconds && now >= asked.At)
+            return;
+        Clock.TakeBack(asked.Stamp, asked.Living);
+        _asked.Remove(seat.Slot);
+        // Refused alive: no more asks this visit (each ask would shut the window for the others for its confirm time, every draw).
+        if (asked.Living && seat.Alive && seat.InSpawnRoom)
+            _refusedVisit.Add(seat.Slot);
     }
 
     /// <summary>What a bot playing <paramref name="desired"/> gains by changing (<see cref="TFClassComposition.Change"/>), its own seat left out of <paramref name="counts"/>.</summary>
@@ -339,12 +463,16 @@ public sealed class TFBotClassPick(AiBots bots, IEnginePlayers players, TFPlayer
         return (to, gain);
     }
 
-    /// <summary>A change worth <paramref name="gain"/> asks for the window: held when it is shut or the bot's stay has not passed.</summary>
-    private bool Want(in TFClassSeat seat, TFClass to, float gain, float now, bool setup, float cooldownSeconds, float staySeconds)
+    /// <summary>
+    /// A change worth <paramref name="gain"/> asks for the window: held when it is shut or the bot's stay has not passed. A
+    /// <paramref name="living"/> bot's hold is counted once a visit to his respawn room, as a death's is once a death.
+    /// </summary>
+    private bool Want(in TFClassSeat seat, TFClass to, float gain, float now, bool setup, float cooldownSeconds, float staySeconds, bool living = false)
     {
         if (!Clock.Open(now, cooldownSeconds, setup) || !Clock.Stayed(seat.Slot, now, staySeconds, setup))
         {
-            Clock.Refused();
+            if (!living || _roomHeld.Add(seat.Slot))
+                Clock.Refused();
             return false;
         }
 
