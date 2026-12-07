@@ -990,4 +990,19 @@ public sealed class RoundTimerTests
         Assert.Equal(0f, atTheEvent);
         Assert.InRange(memory.RoundTimeLeft(Now()), 598f, 600f);
     }
+
+    /// <summary>Review P5: the round facts read a real HUD timer's pause: running false, paused true, resumed false.</summary>
+    [Fact]
+    public void TheRoundFactsSayARealTimerStandsPaused()
+    {
+        var rig = new Rig();
+        var facts = new TFRoundFacts(null!, null!, rig.Timers, rig.Engine);
+        var timer = AnnouncingTimer(rig);
+        rig.Input(timer, "Resume");
+        bool running = facts.RoundTimerPaused;
+        rig.Input(timer, "Pause");
+        bool paused = facts.RoundTimerPaused;
+        rig.Input(timer, "Resume");
+        Assert.Equal((false, true, false), (running, paused, facts.RoundTimerPaused));
+    }
 }

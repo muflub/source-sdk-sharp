@@ -78,6 +78,24 @@ public sealed class TFAttackDefenseModeTests
         Assert.Equal((false, true), (before, map.Value));
     }
 
+    /// <summary>
+    /// Review R2: the convar outlives a level, so a level's init sets it false before any bot can read the last level's
+    /// answer; the level's first round sets it again. Reached as the lifecycle driver finds it.
+    /// </summary>
+    [Fact]
+    public void ALevelsInitClearsTheConVar()
+    {
+        var tf = new TFModeRig();
+        var map = Stored();
+        var rules = new TFAttackDefenseMode(new ModeSlot { Current = tf.Payload }, new ObjectiveRig().Entities, map);
+        rules.OnRoundStart(new TeamplayRoundStartArgs(false));
+        bool before = map.Value;
+        var services = new ServiceContainer();
+        services.AddInstance(typeof(TFAttackDefenseMode), rules);
+        new SourceSharp.Server.LifecycleDriver(new RecordingLog(), services).LevelInitPreEntity("cp_gorge");
+        Assert.Equal((true, false), (before, map.Value));
+    }
+
     /// <summary>The answer and the convar after one ask, with the active mode and the map's objective entities as built.</summary>
     private static (bool Answer, bool ConVar) Asked(Func<TFModeRig, ITeamRoundMode?> mode, Action<ObjectiveRig> map)
     {
