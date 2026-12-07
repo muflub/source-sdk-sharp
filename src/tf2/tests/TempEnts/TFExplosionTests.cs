@@ -64,6 +64,48 @@ public sealed class TFExplosionTests
         Assert.Equal(TeTFExplosion.NoCustomParticle, sent.CustomParticleIndex);
     }
 
+    /// <summary>
+    /// A rocket's burst is told to the blast's hooks, its point and its owner, before its damage:
+    /// stock's <c>CSoundEnt::InsertSound( SOUND_COMBAT, ... )</c>, the AI's ear for an explosion the
+    /// players hear from their client's temp entity alone (Descent's robots never heard one).
+    /// </summary>
+    [Fact]
+    public void A_rockets_burst_is_told_to_the_blast_hooks_with_its_owner()
+    {
+        var rig = new ProjectileRig();
+        rig.Engine.Returns("Entities.GetOrigin", new Vector(10f, 20f, 30f));
+        var rocket = rig.Rocket();
+        rig.Directory.Instance = rocket;
+        rig.Effects.Projectile(TFProjectileEffectsFacts.Attack(3), TFProjectileEffectsFacts.Script("tf_weapon_rocketlauncher"),
+                               new ShotDamage(90f), 0f);
+
+        rocket.OnTouch(EntityHandle.None);
+
+        var heard = Assert.Single(rig.Blasts.Heard);
+        Assert.Equal(new Vector(10f, 20f, 30f), heard.Origin);
+        Assert.True((heard.Blast.Bits & DamageType.Blast) != 0, $"the blast's bits were {heard.Blast.Bits}");
+        Assert.NotEqual(EntityHandle.None, heard.Attacker);
+    }
+
+    /// <summary>The blast applier's chain is one the side composes (an unregistered IHooks chain leaves its consumer unbuilt).</summary>
+    [Fact]
+    public void The_TF_player_registrar_registers_the_blast_chain()
+    {
+        var registry = new HookRegistry();
+        new TF2.Server.Player.TFPlayerRegistrar().Register(registry);
+
+        Assert.Contains(typeof(TF2.Server.Projectiles.ITFBlastHook), registry.Hooks);
+    }
+
+    private sealed class HookRegistry : SourceSharp.Abi.ISideServiceRegistry
+    {
+        public List<Type> Hooks { get; } = [];
+        public void Add<TService, TImplementation>() where TService : class where TImplementation : class, TService { }
+        public void AddInstance<TService>(TService instance) where TService : class { }
+        public void AddFactory<TService>(Func<SourceSharp.Abi.IServiceLocator, TService> factory) where TService : class { }
+        public void AddHooks<THook>() where THook : class => Hooks.Add(typeof(THook));
+    }
+
     [Fact]
     public void A_pipe_whose_fuse_runs_out_on_the_floor_sends_its_explosion_off_the_floor()
     {

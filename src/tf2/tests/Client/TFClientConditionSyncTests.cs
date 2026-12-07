@@ -182,8 +182,51 @@ public sealed class TFClientConditionCarrierTests
         Assert.All(writes, c => Assert.Equal(1, (int)c.Args[1]!));
     }
 
+    //---------------------------------------------------------------------
+    // A client hot reload (2026-12-06, TF2 live): the carrier is rebuilt over
+    // the entity the engine kept and OnSpawn does not run, so after
+    // cs_cl_reload the carriers registry was empty until the server next
+    // changed the carrier -- the slot keys forecast nothing and did nothing.
+    //---------------------------------------------------------------------
+
+    [Fact]
+    public void A_carrier_rebuilt_by_a_reload_answers_for_its_player_with_no_decode()
+    {
+        var carriers = new client::TF2.Client.Player.TFClientCarriers();
+        var (data, _) = Rig(carriers: carriers);
+        Assert.Null(carriers.Of(3));
+
+        data.OnRestored();
+
+        Assert.Same(data, carriers.Of(3));
+    }
+
+    [Fact]
+    public void A_carrier_rebuilt_by_a_reload_does_not_add_its_carried_conditions_again()
+    {
+        var (data, calls) = Rig();
+
+        data.OnRestored();
+        data.OnDataChanged(default, DataUpdateType.DataTableChanged);
+
+        Assert.Empty(calls.Calls);
+    }
+
+    [Fact]
+    public void A_resource_rebuilt_by_a_reload_is_the_live_one_again()
+    {
+        var resources = new client::TF2.Client.Player.TFClientPlayerResources();
+        var resource = new client::TF2.Client.Player.ClientTFPlayerResource(
+            new client::SourceSharp.Abi.RecordingEngine(), resources);
+
+        resource.OnRestored();
+
+        Assert.Same(resource, resources.Live);
+    }
+
     /// <summary>A carrier over one shell at index 3, its words opening on the burning bit.</summary>
-    private static (ClientTFPlayerData data, RecordingHook calls) Rig(client::SourceSharp.Client.IClientStandalones? shell = null)
+    private static (ClientTFPlayerData data, RecordingHook calls) Rig(client::SourceSharp.Client.IClientStandalones? shell = null,
+                                                                      client::TF2.Client.Player.TFClientCarriers? carriers = null)
     {
         var engine = new client::SourceSharp.Abi.RecordingEngine();
         var standalones = shell ?? new OneShell();
@@ -191,7 +234,7 @@ public sealed class TFClientConditionCarrierTests
         var log = new client::SourceSharp.Abi.RecordingLog();
         var classes = new client::TF2.Shared.TFClassTable(log, new ClientFiles(TFClassTableTests.Files.Shipped()));
         var calls = new RecordingHook();
-        var data = new ClientTFPlayerData(engine, new client::TF2.Client.Player.TFClientCarriers(),
+        var data = new ClientTFPlayerData(engine, carriers ?? new client::TF2.Client.Player.TFClientCarriers(),
                                           standalones, resources, engine, classes,
                                           new ClientDriver(new HookList([calls])), log);
         data.State.BindLocal();

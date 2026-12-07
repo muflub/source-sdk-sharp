@@ -143,7 +143,7 @@ public class TFEurekaMenuTests
                                     new ChatFeedTests.RecordingEngineClient(sent),
                                     new FakeOwners { Active = held },
                                     new OneStandalone(player ? new TestPlayer(engine) : null),
-                                    engine, buildings,
+                                    new RecordingEntitySounds(engine), buildings,
                                     new NoPlayerData(), new AttributeHooks());
         return (ui, arsenal, engine, sent, buildings);
     }
@@ -228,7 +228,7 @@ public class TFEurekaMenuTests
         ui.Teleport(TFEurekaTeleportTargets.TeleporterExit);
         Assert.Empty(sent);
         Assert.Contains(engine.Calls,
-                        c => c.Member == "Sound.EntityEmitSound" && c.ArgAs<string>(1) == TFEurekaMenuUi.DenySound);
+                        c => c.Member == "EntitySounds.EmitFrom" && c.ArgAs<string>(1) == TFEurekaMenuUi.DenySound);
         Assert.False(ui.WantsTeleport);
     }
 

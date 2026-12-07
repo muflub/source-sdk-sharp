@@ -913,6 +913,35 @@ public sealed class TFDeathDropsTests
         Assert.Equal(0.5f, pack.AmmoRatio);                        // :57
     }
 
+    /// <summary>
+    /// <c>CTFAmmoPack</c> is a <c>CItem</c> (tf_ammo_pack.h:23), and its Spawn runs
+    /// <c>CItem::Spawn</c> (tf_ammo_pack.cpp:47): the pickup box bloated by
+    /// <c>ITEM_PICKUP_BOX_BLOAT</c> (item_world.cpp:178) and the body made a
+    /// trigger nothing stands on (<c>CreateItemVPhysicsObject</c>, :131-137). The
+    /// trigger is what reaches <c>PackTouch</c>: the Debris group never meets a
+    /// player in the solver. Found live 2026-12-06: a Soldier with an empty rocket
+    /// reserve walked through a dead soldier's pack (solid 6, flags 0) and took nothing.
+    /// </summary>
+    [Fact]
+    public void The_pack_is_a_trigger_a_player_reaches_past_its_box()
+    {
+        var rig = new Rig();
+        var (pack, engine, _) = rig.BuildPack(10f);
+
+        var mine = engine.Calls.Where(c => c.Member is "Entities.SetSolidity" or "Entities.UseTriggerBounds"
+                                           && c.ArgAs<EntityHandle>(0) == pack.Handle).ToList();
+        int solidAt = mine.FindLastIndex(c => c.Member == "Entities.SetSolidity");
+        Assert.True(solidAt >= 0, "the pack's spawn never set its solidity");
+        Assert.Equal((SolidType.VPhysics, SolidFlags.Trigger | SolidFlags.NotStandable),
+                     (mine[solidAt].ArgAs<SolidType>(1), mine[solidAt].ArgAs<SolidFlags>(2)));
+
+        // The reach lands after the solidity, which rewrites the flags it rides on.
+        int reachAt = mine.FindLastIndex(c => c.Member == "Entities.UseTriggerBounds");
+        Assert.True(reachAt > solidAt, string.Join(", ", mine.Select(c => c.Member)));
+        Assert.True(mine[reachAt].ArgAs<bool>(1));
+        Assert.Equal(24f, mine[reachAt].ArgAs<float>(2));
+    }
+
     [Fact]
     public void The_init_throws_it_off_the_corpse_within_the_ragdoll_band()
     {

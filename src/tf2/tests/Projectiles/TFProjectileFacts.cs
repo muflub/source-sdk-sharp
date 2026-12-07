@@ -80,6 +80,17 @@ internal sealed class ProjectileRig
     public Resupply Health { get; } = new();
 
     public TFBlastApplier Blast { get; }
+
+    /// <summary>The blasts <see cref="Blast"/> told its hooks, in order.</summary>
+    public BlastEars Blasts { get; } = new();
+
+    /// <summary>An <see cref="ITFBlastHook"/> that keeps what it was told.</summary>
+    public sealed class BlastEars : ITFBlastHook
+    {
+        public List<(Vector Origin, TFBlast Blast, EntityHandle Attacker)> Heard { get; } = [];
+
+        public void Blasted(Vector origin, in TFBlast blast, EntityHandle attacker) => Heard.Add((origin, blast, attacker));
+    }
     public TFProjectileEffects Effects { get; }
 
     /// <summary>The one birth the weapons' launches and a caller's own spawn share.</summary>
@@ -127,7 +138,7 @@ internal sealed class ProjectileRig
 
         Blast = new(Engine, Engine, Engine, Scopes, HitGroups, Inflictors, Classes, Log,
                     Engine, Owners, Hooks, Health, Engine, Engine, Directory, Carriers,
-                    preroundPush ?? DeclaredConVars.Fresh<TFPreroundPushFromDamageEnableConVar>(), new TF2.Tests.Rules.ListHooks<TF2.Server.Projectiles.ITFSelfBlastHook>());
+                    preroundPush ?? DeclaredConVars.Fresh<TFPreroundPushFromDamageEnableConVar>(), new TF2.Tests.Rules.ListHooks<TF2.Server.Projectiles.ITFSelfBlastHook>(), new TF2.Tests.Rules.ListHooks<TF2.Server.Projectiles.ITFBlastHook>(Blasts));
         // The registered defaults for the convars the sticky's arm and
         // air-burst radius read, as the game would answer; a fact turns them.
         // The blow's force scales are held off.

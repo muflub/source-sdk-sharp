@@ -78,7 +78,7 @@ public class TFEngyMenuKeyTests
         var sent = new List<string>();
         var ui = new TFDestroyMenuUi(arsenal, engine, new NoLocalisation(),
                                      new ChatFeedTests.RecordingEngineClient(sent), buildings,
-                                     new OneStandalone(new TestPlayer(engine)), engine);
+                                     new OneStandalone(new TestPlayer(engine)), new RecordingEntitySounds(engine));
         return (ui, arsenal, engine, sent, buildings);
     }
 
@@ -168,7 +168,7 @@ public class TFEngyMenuKeyTests
         Assert.True(ui.Key(ClientKeyBinding.Slot1));
         Assert.Empty(sent);
         Assert.Contains(engine.Calls,
-                        c => c.Member == "Sound.EntityEmitSound" && c.ArgAs<string>(1) == TFDestroyMenuUi.DenySound);
+                        c => c.Member == "EntitySounds.EmitFrom" && c.ArgAs<string>(1) == TFDestroyMenuUi.DenySound);
     }
 
     [Fact]

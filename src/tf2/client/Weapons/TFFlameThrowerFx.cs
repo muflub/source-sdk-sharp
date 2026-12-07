@@ -6,6 +6,7 @@
 //=============================================================================//
 
 using SourceSharp.Abi;
+using SourceSharp.Client.Sounds;
 using SourceSharp.Client;
 using SourceSharp.Client.Interop;
 using SourceSharp.Client.Standalone;
@@ -37,7 +38,8 @@ public sealed class TFFlameThrowerFx(IEngineEffects effects, IEngineEntityRender
                                     ITFPlayerData data,
                                     IClientStandalones standalones, TFClientPlayerResources resources,
                                     IClientSoundController sounds, IEngineSound engineSound,
-                                    IWeaponViewModelBearer bearers, TFWeaponScripts scripts)
+                                    IWeaponViewModelBearer bearers, TFWeaponScripts scripts,
+                                    IClientEntitySounds emits)
     : IWeaponDrawEffect
 {
     public const int ChannelStatic = 6, SoundLevelNorm = 75;
@@ -419,7 +421,7 @@ public sealed class TFFlameThrowerFx(IEngineEffects effects, IEngineEntityRender
     private void StopFlame(Gun gun, EntityHandle weapon)
     {
         if (gun.StartPatch != 0 || gun.LoopPatch != 0)
-            engineSound.EntityEmitSound(weapon, SoundName(CategoryOf(Arm.Stop)));
+            Emit(weapon, CategoryOf(Arm.Stop));
 
         Kill(ref gun.StartPatch);
         Kill(ref gun.LoopPatch);
@@ -488,8 +490,12 @@ public sealed class TFFlameThrowerFx(IEngineEffects effects, IEngineEntityRender
         patch = 0;
     }
 
-    private void Emit(EntityHandle weapon, WeaponScriptSound? category) =>
-        engineSound.EntityEmitSound(weapon, SoundName(category));
+    private void Emit(EntityHandle weapon, WeaponScriptSound? category)
+    {
+        // Stock's silence: a category the script names no sound for plays nothing.
+        if (SoundName(category) is { Length: > 0 } name)
+            emits.EmitFrom(weapon, name);
+    }
 
     /// <summary>The script sound a category names; null is stock's silence.</summary>
     private string SoundName(WeaponScriptSound? category) => category is { } kind ? scripts.Get(WeaponName)?.Sound(kind) ?? "" : "";

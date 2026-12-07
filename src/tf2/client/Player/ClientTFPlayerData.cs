@@ -77,6 +77,18 @@ public sealed class ClientTFPlayerData : ClientStandaloneEntity
 
     public override void OnSpawn() => _carriers.Track(this);
 
+    /// <summary>
+    /// A client reload rebuilt this over the entity the engine kept: entered
+    /// again, and the carried words are the synced ones (the arms already ran
+    /// for them before the reload; a default here would add them all again).
+    /// </summary>
+    public override void OnRestored()
+    {
+        _carriers.Track(this);
+        if (PlayerHandle() != EntityHandle.None)
+            _syncedConditions = State.Conditions();
+    }
+
     public override void OnDataChanged(ReadOnlySpan<byte> blob, DataUpdateType updateType)
     {
         Decodes++;

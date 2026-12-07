@@ -33,7 +33,7 @@ Entries by owner (the file keeps its order; this is the index):
   its follow-up is "Game logic the ABI pass left unreferenced" under client
   port follow-ups.
 - **TF2**: Pyro vision's facts; the convar callbacks and waiting-for-players default.
-- **descent and the host**: the hosted-reload hazard; descent-death's k3s run and gate 2x; the horde's smoothing cost; the horde never hears a rocket burst; the motion worker's Windows CI timeout.
+- **descent and the host**: the hosted-reload hazard; descent-death's k3s run and gate 2x; the horde's smoothing cost; the motion worker's Windows CI timeout.
 - **Unowned infrastructure**: the vtable trap's re-entry; -assertstack per
   DLL; sdk-links/windows.txt; the ai leg's 10 s waits under load.
 - **The perf pass** (after the port, user ruling 2026-10-12): the ViewEffects
@@ -250,19 +250,6 @@ is unknown (the follower's was 96%), and from 137590cf5a the members on one
 thread share the margin from a cell. Next step: read `HordePaths.Find`'s own
 timer (its `Stopwatch` mean) in one Descent soak at 8239232727 and at the tip.
 Owner: Descent's horde (src/tf2_descent/server/Horde/Nav).
-
-## The horde never hears a hero's rocket burst (2026-12-06)
-
-A TF rocket's explosion emits no sound on the server (its blast is `TFBlastApplier.Apply`,
-src/tf2/server/Projectiles/TFBlastApplier.cs; the explosion's effect and sound are the client's),
-so `HordeHearingTap` never sees a `SoundKind.Explosion` from a hero and horde.json's
-`senses.hearing.explosion` (5120) reaches only blasts a server sound names. Live at e4edfead4f on
-tf2_descent-1-s1 (debug): each rocket queued one sound (the launch, Gunfire) and its burst none,
-while the console logged `tf_projectile_rocket exploded at (2912.0, 4400.0, 22.0)`. The launch is
-heard two rooms off, so a shot still draws robots (L28). Next step: a blast hook on
-`TFBlastApplier.Apply` (an `IHooks<ITFBlastHook>` as `ITFSelfBlastHook` is) and a Descent tap that
-queues an Explosion at the blast's origin for its owner's seat. Owner: the TF port (the hook),
-then Descent's horde (src/tf2_descent/server/Horde/Senses).
 
 ## Descent prints TF2's "no SteamID: inventory lasts this session" line (2026-12-06)
 

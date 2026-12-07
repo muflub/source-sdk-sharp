@@ -222,6 +222,9 @@ public sealed class TF2MenuCompositionTests : IDisposable
         // the side services): every member its default; the composition only builds it.
         services.AddInstance<IFxGameSounds>(
             (IFxGameSounds)DispatchProxy.Create(typeof(IFxGameSounds), typeof(FakeClientEngineAdapters.DefaultAnswers)));
+        // The menus' deny sound goes through the client's entity sounds, the same instance
+        // ClientModule registers beside it.
+        services.AddInstance<SourceSharp.Client.Sounds.IClientEntitySounds>(new RecordingEntitySounds(_engine));
         // The damage indicator's noise draws (the module registers the engine's
         // stream): the lowest draw, deterministic and in range.
         services.AddInstance<IUniformRandom>(new DefaultForwarders.LowestRandom());

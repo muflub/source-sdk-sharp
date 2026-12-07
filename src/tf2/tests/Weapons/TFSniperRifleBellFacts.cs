@@ -31,12 +31,12 @@ public class TFSniperRifleBellFacts
         rig.Charged(10f);
         rig.Frame(10f);
 
-        var ring = rig.Engine.Last("Sound.EntityEmitSound");
+        var ring = rig.Engine.Last("EntitySounds.EmitFrom");
         Assert.Equal(rig.Player.Handle, ring!.Value.ArgAs<EntityHandle>(0));
         Assert.Equal("TFPlayer.ReCharged", ring!.Value.ArgAs<string>(1));
 
         rig.Frame(10.1f);
-        Assert.Equal(1, rig.Engine.CountOf("Sound.EntityEmitSound"));
+        Assert.Equal(1, rig.Engine.CountOf("EntitySounds.EmitFrom"));
     }
 
     [Fact]
@@ -52,7 +52,7 @@ public class TFSniperRifleBellFacts
         rig.Charged(14f);
         rig.Frame(14f);
 
-        Assert.Equal(2, rig.Engine.CountOf("Sound.EntityEmitSound"));
+        Assert.Equal(2, rig.Engine.CountOf("EntitySounds.EmitFrom"));
     }
 
     [Fact]
@@ -62,7 +62,7 @@ public class TFSniperRifleBellFacts
         rig.Charged(10f, held: 2f);
         rig.Frame(10f);
 
-        Assert.Equal(0, rig.Engine.CountOf("Sound.EntityEmitSound"));
+        Assert.Equal(0, rig.Engine.CountOf("EntitySounds.EmitFrom"));
     }
 
     [Fact]
@@ -74,7 +74,7 @@ public class TFSniperRifleBellFacts
         rig.Frame(10f);
         rig.Frame(10.1f);
 
-        Assert.Equal(0, rig.Engine.CountOf("Sound.EntityEmitSound"));
+        Assert.Equal(0, rig.Engine.CountOf("EntitySounds.EmitFrom"));
     }
 
     [Fact]
@@ -85,7 +85,7 @@ public class TFSniperRifleBellFacts
         rig.Charged(10f);
         rig.Frame(10f);
 
-        Assert.Equal(0, rig.Engine.CountOf("Sound.EntityEmitSound"));
+        Assert.Equal(0, rig.Engine.CountOf("EntitySounds.EmitFrom"));
     }
 
     // ---------------------------------------------------------------------
@@ -113,7 +113,16 @@ public class TFSniperRifleBellFacts
 
         var standalones = new Standalones { ByIndex = { [Local] = player } };
         return new BellRig(engine, weapon, player,
-                       new ClientBell(switchConVar, engine, standalones, engine));
+                       new ClientBell(switchConVar, new Sounds(engine), standalones, engine));
+    }
+
+    /// <summary>The client's entity sounds (the emit path that plays), into the engine's log.</summary>
+    private sealed class Sounds(ClientEngine engine) : client::SourceSharp.Client.Sounds.IClientEntitySounds
+    {
+        public void EmitFrom(EntityHandle entity, string soundName, Vector? origin = null)
+            => engine.RecordCall("EntitySounds.EmitFrom", entity, soundName);
+
+        public void StopFrom(EntityHandle entity, string soundName) { }
     }
 
     private sealed class BellRig(ClientEngine engine, ClientWeapon weapon, ClientPlayer player, ClientBell bell)
