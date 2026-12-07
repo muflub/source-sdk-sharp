@@ -17,6 +17,7 @@ namespace SourceSharp.Ai.Tests.Inspect;
 /// (<c>/ai/bot/&lt;slot&gt;</c>) or a replay frame (<c>/ai/replay/bot/&lt;slot&gt;</c>)
 /// was asked (the live gate's "ServerALC did NOT unload" at shutdown).
 /// </summary>
+[Collection(ProcessWide.Name)]
 public sealed class AiJsonTests
 {
     /// <summary>The routes' old spelling: the serializer with the inspector's options (camel case, vectors as arrays, NaN spelled out).</summary>

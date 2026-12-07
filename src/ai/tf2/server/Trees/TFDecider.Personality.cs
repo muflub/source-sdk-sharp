@@ -29,7 +29,9 @@ public sealed partial class TFDecider
     /// </summary>
     internal float Weigh(string branch, float score)
     {
-        if (!(score > 0f) || branch == Deliver)
+        if (!RoundKeeps(branch))
+            return 0f;
+        if (!(score > 0f) || branch is Deliver or RoundOverBranch)
             return score;
         (float drive, int number) = Lean(branch);
         return MathF.Min(score * drive * RoleWeight(branch) * SentryWeight(branch) * ClassWeight(branch) * ScoreNoise.Factor(_scoreSeed, number, _now, _tick, _p.ScoreNoise), ScoreCeiling);

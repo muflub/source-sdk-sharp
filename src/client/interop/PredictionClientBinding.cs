@@ -59,7 +59,8 @@ public sealed unsafe class PredictionClientBinding(Crossings crossings, ISideMod
                    (i, t, a) => game.GetDuckRelease(i, t, a),
                    (i, c) => game.GetAirSpeedCap(i, c),
                    (i, f, s, m) => game.GetHighMaxSpeed(i, f, s, m),
-                   (i, y, ft, ti) => game.GetChargeYawCap(i, y, ft, ti)));
+                   (i, y, ft, ti) => game.GetChargeYawCap(i, y, ft, ti),
+                   i => game.GetWaterCheck(i)));
 
     /// <summary>
     /// The WHOLE of ProcessMovement, in C#, for the client's native forwarder.

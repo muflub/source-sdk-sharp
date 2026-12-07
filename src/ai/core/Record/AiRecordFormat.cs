@@ -122,9 +122,13 @@ public static class AiRecordFormat
     /// event kinds: lane r3spy's 63 (a disguise seen put on) and 64 (a building destroyed), and lane r3hit's 65,
     /// <see cref="AiEventKind.HitSeen"/>, what the bot's client showed of its own hit, in the place of
     /// <see cref="AiEventKind.DealtDamage"/>'s health left: every record encodes as format 12's did, and a format-12 file's
-    /// DealtDamage replays as it was made; the number makes a format-12 build refuse a file whose hits it would not read.
+    /// DealtDamage replays as it was made; the number makes a format-12 build refuse a file whose hits it would not read;
+    /// format 14 (lane r5evt) eighteen event kinds, 66 to 83: the round's, its timer's and the objectives' events a team
+    /// game sends every client (<see cref="AiEventKind.RoundStarted"/> to <see cref="AiEventKind.FlagCaptured"/>, TF2's
+    /// teamplay events). Every record encodes as format 13's did, and a file of formats 1 to 13 replays as it was made: it
+    /// holds none of the kinds. The number makes a format-13 build refuse a file whose events it would not know.
     /// </summary>
-    public const ushort Version = 13;
+    public const ushort Version = 14;
 
     /// <summary>The largest payload a reader accepts; anything bigger is a corrupt length.</summary>
     public const int MaxPayload = 1 << 24;

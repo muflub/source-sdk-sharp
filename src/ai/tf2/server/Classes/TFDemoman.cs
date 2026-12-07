@@ -1177,6 +1177,8 @@ public sealed partial class TFDecider
             into.Add(new("demoman.sentry_pick_decides", _sentryPicks));
             into.Add(new("demoman.sentry_stand_decides", _sentryStands));
             into.Add(new("demoman.sentry_walk_decides", _sentryWalks));
+            into.Add(new("demoman.sentry_corners", _sentryCorners));
+            into.Add(new("demoman.sentry_no_corners", _sentryNoCorners));
             into.Add(new("demoman.sentry_throws", _sentryThrows));
             into.Add(new("demoman.sentry_no_aim", _sentryNoAim));
             into.Add(new("demoman.sentry_aims", _sentryAims));

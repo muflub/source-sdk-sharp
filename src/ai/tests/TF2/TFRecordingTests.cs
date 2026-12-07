@@ -78,6 +78,46 @@ public sealed class TFRecordingTests
         Assert.True(r.Identical, $"{r.RecordedIntentCount} recorded, {r.ReplayedIntentCount} replayed");
     }
 
+    /// <summary>
+    /// Format 14 (lane r5evt): a recording that holds the round's and the points' events replays as it was made. The Scout
+    /// hears a capture begun, then his team lose the round, and crouches live (the losers' crouch); the replay reads the
+    /// same events back and decides the same intents, byte for byte.
+    /// </summary>
+    [Fact]
+    public void ARecordingWithTheRoundsAndThePointsEventsReplaysIdentically()
+    {
+        var bytes = new MemoryStream();
+        var recorder = new AiRecorder(bytes, Recordings.Header);
+        var session = new AiSession(new InlineTransport(), recorder, Recordings.Header.Slots, Recordings.Header.SightedCapacity)
+        {
+            World = World(), Curves = SourceSharp.Ai.Tests.Skills.Curves.Game(), Deciders = Decider,
+        };
+        session.AddBot(Scout, 5, Levels);
+        TFHud kit = ScoutKit();
+        for (int tick = 1; tick <= 90; tick++)
+        {
+            if (tick == 20)
+                session.Push(AiEvent.Game(AiEventKind.PointContested, Scout, new Tick(tick), 1, TFField.Blue, 2f, new AiVector(TFField.Red, 0f, 0f)));
+            if (tick == 40)
+                session.Push(AiEvent.Game(AiEventKind.RoundWon, Scout, new Tick(tick), TFField.Blue, 1, 200f));
+            AiSnapshot snap = session.Snapshots.BeginWrite(new Tick(tick));
+            PerceivedView v = snap.Add(Scout, TFField.Self(new AiVector(2048f, 256f, 0f), weapon: Bat, clip: 0, playerClass: TFClass.Scout));
+            v.SetGameHud(kit);
+            session.Publish(snap);
+        }
+
+        session.Drain(wait: true);
+        byte[] recording = bytes.ToArray();
+        Assert.Equal(2, Recordings.Records(recording).Count(r => r.Type == AiRecordType.Event
+                                                                  && AiEvent.IsGameEvent(AiRecordFormat.ReadEvent(new BinaryReader(new MemoryStream(r.Payload))).Kind)));
+        IntentCommand[] intents = [.. Recordings.Records(recording).Where(r => r.Type == AiRecordType.Intent)
+                                                 .Select(r => AiRecordFormat.ReadIntent(new BinaryReader(new MemoryStream(r.Payload))))];
+        Assert.Contains(intents, i => i.FromTick.Value > 40 && i.Move.Kind == MoveKind.Crouch);
+        Assert.DoesNotContain(intents, i => i.FromTick.Value < 40 && i.Move.Kind == MoveKind.Crouch);
+        AiReplayResult r = AiReplayer.Replay(new MemoryStream(recording), new InlineTransport(), World(), SourceSharp.Ai.Tests.Skills.Curves.Game(), Decider, null);
+        Assert.True(r.Identical, $"{r.RecordedIntentCount} recorded, {r.ReplayedIntentCount} replayed");
+    }
+
     /// <summary>The HUD's recorded bytes read back as the same kit, meters and mates.</summary>
     [Fact]
     public void AHudsRecordedBytesReadBackAsTheSameHud()

@@ -329,26 +329,27 @@ public sealed class TFSniperRound5Tests
         Assert.True(seconds.Distinct().Count() > 1, $"the second Sniper always took {seconds[0]}");
     }
 
-    /// <summary>
-    /// Four spots in stock's band, two Snipers: each keeps to the band and to its own spots (the first 0 or 2, the second 1 or
-    /// 3), so no coin of either meets any coin of the other, and the first does not start at the band's first spot every life
-    /// (review r5-snp2: with a team, rank % n had no coin).
-    /// </summary>
+    private static readonly int[] EightCoins = [.. Enumerable.Range(0, 8)];
+
+    /// <summary>Four spots in stock's band, two Snipers: the first Sniper does not start at the band's first spot every time (review r5-snp2: with a team, rank % n had no coin).</summary>
     [Fact]
     public void ATeamsFirstSniperIsDrawnAmongItsBandSpots()
-    {
-        int[] coins = [.. Enumerable.Range(0, 8)];
-        int[] firsts = [.. coins.Select(c => TFSniperClass.FirstSpot(stock: 4, n: 6, draw: 0, rank: 0, snipers: 2, coin: c))];
-        int[] seconds = [.. coins.Select(c => TFSniperClass.FirstSpot(stock: 4, n: 6, draw: 0, rank: 1, snipers: 2, coin: c))];
-        Assert.Equal(new[] { 0, 2 }, firsts.Distinct().Order().ToArray());
-        Assert.Equal(new[] { 1, 3 }, seconds.Distinct().Order().ToArray());
-        Assert.Empty(firsts.Intersect(seconds));
-    }
+        => Assert.Equal(new[] { 0, 1, 2, 3 }, EightCoins.Select(c => TFSniperClass.FirstSpot(stock: 4, n: 6, draw: 0, rank: 0, snipers: 2, coin: c)).Distinct().Order().ToArray());
+
+    /// <summary>The second Sniper keeps to the band too, under every coin.</summary>
+    [Fact]
+    public void ATeamsSecondSniperKeepsToTheBand()
+        => Assert.All(EightCoins, c => Assert.InRange(TFSniperClass.FirstSpot(stock: 4, n: 6, draw: 0, rank: 1, snipers: 2, coin: c), 0, 3));
+
+    /// <summary>Under every coin the two take different spots.</summary>
+    [Fact]
+    public void ATeamsTwoSnipersTakeDifferentBandSpots()
+        => Assert.All(EightCoins, c => Assert.NotEqual(TFSniperClass.FirstSpot(4, 6, 0, rank: 0, snipers: 2, coin: c), TFSniperClass.FirstSpot(4, 6, 0, rank: 1, snipers: 2, coin: c)));
 
     /// <summary>
-    /// Over lists of 1 to 12 spots, every band length, 2 to 6 Snipers (no more than spots) and 200 coins: each rank's spots are
-    /// in the list and its own (no two ranks share one), and every band spot is some rank's (review b22 S4: the floored stride
-    /// left band spots unused, and with a band of three the first Sniper never left spot 0).
+    /// Over lists of 1 to 12 spots, every band length, 2 to 6 Snipers (no more than spots) and 200 team coins: every rank's spot
+    /// is in the list, no two ranks take one under a coin, and every band spot is some rank's under some coin (review b22 S4: the
+    /// floored stride left band spots unused, and with a band of three the first Sniper never left spot 0).
     /// </summary>
     [Fact]
     public void ATeamsSpotsAreInRangeApartAndUseTheWholeBand()
@@ -359,18 +360,62 @@ public sealed class TFSniperRound5Tests
             {
                 for (int snipers = 2; snipers <= Math.Min(6, n); snipers++)
                 {
-                    var byRank = Enumerable.Range(0, snipers)
-                        .Select(r => Enumerable.Range(0, 200).Select(c => TFSniperClass.FirstSpot(stock, n, 0, r, snipers, c)).ToHashSet()).ToArray();
                     string at = $"n {n}, band {stock}, {snipers} Snipers";
-                    Assert.All(byRank, set => Assert.All(set, i => Assert.InRange(i, 0, n - 1)));
-                    for (int a = 0; a < snipers; a++)
+                    var used = new HashSet<int>();
+                    for (int c = 0; c < 200; c++)
                     {
-                        for (int b = a + 1; b < snipers; b++)
-                            Assert.True(!byRank[a].Overlaps(byRank[b]), $"{at}: ranks {a} and {b} share a spot");
+                        int[] spots = [.. Enumerable.Range(0, snipers).Select(r => TFSniperClass.FirstSpot(stock, n, 0, r, snipers, c))];
+                        Assert.All(spots, i => Assert.InRange(i, 0, n - 1));
+                        Assert.True(spots.Distinct().Count() == snipers, $"{at}, coin {c}: two ranks share a spot ({string.Join(",", spots)})");
+                        used.UnionWith(spots);
                     }
 
-                    var used = byRank.SelectMany(x => x).ToHashSet();
                     Assert.True(Enumerable.Range(0, stock).All(used.Contains), $"{at}: a band spot no rank takes");
+                }
+            }
+        }
+    }
+
+    /// <summary>
+    /// Snipers who count the team differently never meet when their ranks differ (review b22 S5): three Snipers, a band of six,
+    /// slot 2 knowing both others (rank 0 of 3) and slot 5 only slot 2 (rank 1 of 2), under every team coin; they met one time in
+    /// six when each rank's spots were strided by its count.
+    /// </summary>
+    [Fact]
+    public void TwoRanksCountingTheTeamDifferentlyNeverMeet()
+    {
+        int[] met = [.. Enumerable.Range(0, 60).Where(c => TFSniperClass.FirstSpot(6, 6, 0, rank: 0, snipers: 3, c) == TFSniperClass.FirstSpot(6, 6, 0, rank: 1, snipers: 2, c))];
+        Assert.Empty(met);
+    }
+
+    /// <summary>
+    /// Over lists of 1 to 12 spots, every band length and 40 team coins: any two different ranks, each under any count of 2 to 6
+    /// Snipers it may hold (no more than spots), take different spots.
+    /// </summary>
+    [Fact]
+    public void DifferentRanksNeverMeetWhateverEachCounts()
+    {
+        for (int n = 1; n <= 12; n++)
+        {
+            for (int stock = 0; stock <= n; stock++)
+            {
+                for (int c = 0; c < 40; c++)
+                {
+                    for (int ca = 2; ca <= Math.Min(6, n); ca++)
+                    {
+                        for (int cb = 2; cb <= Math.Min(6, n); cb++)
+                        {
+                            for (int ra = 0; ra < ca; ra++)
+                            {
+                                for (int rb = 0; rb < cb; rb++)
+                                {
+                                    if (ra != rb)
+                                        Assert.True(TFSniperClass.FirstSpot(stock, n, 0, ra, ca, c) != TFSniperClass.FirstSpot(stock, n, 0, rb, cb, c),
+                                                    $"n {n}, band {stock}, coin {c}: rank {ra} of {ca} and rank {rb} of {cb} meet");
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -430,9 +475,11 @@ public sealed class TFSniperRound5Tests
     /// <c>player_team</c>, then the row with its team and class), nobody in sight.
     /// </summary>
     private static AiVector? FirstGoalByBoard(int slot, params (int Slot, TFClass Class)[] rows)
+        => FirstGoalByBoard(slot, TFSniperPlayTests.SeedOf(TFSniperClass.Marksman), rows);
+
+    private static AiVector? FirstGoalByBoard(int slot, ulong seed, params (int Slot, TFClass Class)[] rows)
     {
-        TFField f = new(slot: slot, seed: TFSniperPlayTests.SeedOf(TFSniperClass.Marksman), weapons: TFSniperPlayTests.Weapons,
-                        mates: [.. rows.Select(r => r.Slot)]);
+        TFField f = new(slot: slot, seed: seed, weapons: TFSniperPlayTests.Weapons, mates: [.. rows.Select(r => r.Slot)]);
         foreach ((int row, TFClass cls) in rows)
             f.Memory.Apply(AiEvent.ScoreboardRow(f.Bot, new Tick(1), new ActorId(row, 1), 0, 0, 0, TFField.Red, (int)cls));
         return FirstGoal(f);
@@ -451,6 +498,183 @@ public sealed class TFSniperRound5Tests
             Assert.True(lower is { } a && higher is { } b && a.DistanceTo(b) > 1f, $"slot 1 {lower}, slot {other} {higher}");
         }
     }
+
+    /// <summary>
+    /// Three Snipers of one team, slot 2 told of slots 5 and 7 by the scoreboard and slot 5 told of slot 2 alone (review b22 S5),
+    /// over 30 seeds of each: slots 2 and 5 head for different spots. Each drew its own coin, and they met when both took spot 3.
+    /// </summary>
+    [Fact]
+    public void SnipersCountingTheTeamDifferentlyHeadForDifferentSpots()
+    {
+        for (ulong seed = 1; seed <= 30; seed++)
+        {
+            AiVector? two = FirstGoalByBoard(2, seed, (5, TFClass.Sniper), (7, TFClass.Sniper)), five = FirstGoalByBoard(5, seed + 1000, (2, TFClass.Sniper));
+            Assert.True(two is { } a && five is { } b && a.DistanceTo(b) > 1f, $"seed {seed}: slot 2 {two}, slot 5 {five}");
+        }
+    }
+
+    /// <summary>
+    /// A Sniper at slot 4 that drew its first spot alone is told, before it gets there, of a teammate Sniper at slot 1 (his
+    /// <c>player_team</c> and his scoreboard row): it draws again, and heads for the spot of the second of two Snipers, not the
+    /// first's (live, cp_granary and ctf_2fort: every Sniper drew before it knew the others at the map's first spawn, and one that
+    /// kept that draw met a teammate's ranked spot).
+    /// </summary>
+    [Fact]
+    public void ASniperToldOfAMateBeforeItsSpotDrawsAgain()
+    {
+        TFField f = new(slot: 4, seed: TFSniperPlayTests.SeedOf(TFSniperClass.Marksman), weapons: TFSniperPlayTests.Weapons);
+        AiVector? alone = FirstGoal(f);
+        f.Memory.Apply(AiEvent.ActorTeam(f.Bot, new Tick(2), new ActorId(1, 1), TFField.Red, 0));
+        f.Memory.Apply(AiEvent.ScoreboardRow(f.Bot, new Tick(2), new ActorId(1, 1), 0, 0, 0, TFField.Red, (int)TFClass.Sniper));
+        f.Hud = TFSniperPlayTests.Kit();
+        f.StepDrawn(TFSniperPlayTests.Me(TFField.RedSpawn), TFField.Ctf());
+        AiVector? redrawn = f.Decider.Doing.HasGoal ? f.Decider.Doing.Goal : null;
+        AiVector? second = FirstGoalByBoard(4, (1, TFClass.Sniper)), first = FirstGoalByBoard(1, (4, TFClass.Sniper));
+        Assert.True(redrawn is { } r && second is { } s2 && first is { } f1 && r.DistanceTo(s2) < 1f && r.DistanceTo(f1) > 1f,
+                    $"alone {alone}, redrawn {redrawn}, second's {second}, first's {first}");
+        Assert.Equal(1L, f.Decider.ClassCounters().Single(kv => kv.Key == "sniper.first_redraws").Value);
+    }
+
+    /// <summary>
+    /// A Sniper already at its first spot is told of a teammate Sniper at a lower slot: it stays (no second draw once there; the
+    /// first-spawn race is over by then, and a relocation goes by its own rules).
+    /// </summary>
+    [Fact]
+    public void ASniperAtItsSpotIsNotMovedByANewMate()
+    {
+        TFField f = new(slot: 4, seed: TFSniperPlayTests.SeedOf(TFSniperClass.Marksman), weapons: TFSniperPlayTests.Weapons);
+        AiVector spot = FirstGoal(f) ?? throw new InvalidOperationException("no spot");
+        for (int n = 0; n < 3; n++)
+        {
+            f.Hud = TFSniperPlayTests.Kit();
+            f.StepDrawn(TFSniperPlayTests.Me(spot), TFField.Ctf());
+        }
+
+        f.Memory.Apply(AiEvent.ActorTeam(f.Bot, new Tick(2), new ActorId(1, 1), TFField.Red, 0));
+        f.Memory.Apply(AiEvent.ScoreboardRow(f.Bot, new Tick(2), new ActorId(1, 1), 0, 0, 0, TFField.Red, (int)TFClass.Sniper));
+        for (int n = 0; n < 3; n++)
+        {
+            f.Hud = TFSniperPlayTests.Kit();
+            f.StepDrawn(TFSniperPlayTests.Me(spot), TFField.Ctf());
+        }
+
+        Assert.Equal(0L, f.Decider.ClassCounters().Single(kv => kv.Key == "sniper.first_redraws").Value);
+    }
+
+    /// <summary>
+    /// A Sniper that reached its first spot and was moved off it (a heal, a knock-back) is not redrawn by a teammate Sniper told
+    /// of after: the first draw ended at its arrival (review r5-cls finding 10).
+    /// </summary>
+    [Fact]
+    public void ASniperMovedOffItsFirstSpotIsNotRedrawnByANewMate()
+    {
+        TFField f = new(slot: 4, seed: TFSniperPlayTests.SeedOf(TFSniperClass.Marksman), weapons: TFSniperPlayTests.Weapons);
+        AiVector spot = FirstGoal(f) ?? throw new InvalidOperationException("no spot");
+        for (int n = 0; n < 3; n++)
+        {
+            f.Hud = TFSniperPlayTests.Kit();
+            f.StepDrawn(TFSniperPlayTests.Me(spot), TFField.Ctf());
+        }
+
+        f.Hud = TFSniperPlayTests.Kit();
+        f.StepDrawn(TFSniperPlayTests.Me(spot - new AiVector(600f, 0f, 0f)), TFField.Ctf());
+        f.Memory.Apply(AiEvent.ActorTeam(f.Bot, new Tick(2), new ActorId(1, 1), TFField.Red, 0));
+        f.Memory.Apply(AiEvent.ScoreboardRow(f.Bot, new Tick(2), new ActorId(1, 1), 0, 0, 0, TFField.Red, (int)TFClass.Sniper));
+        f.Hud = TFSniperPlayTests.Kit();
+        f.StepDrawn(TFSniperPlayTests.Me(spot - new AiVector(600f, 0f, 0f)), TFField.Ctf());
+        Assert.Equal(0L, f.Decider.ClassCounters().Single(kv => kv.Key == "sniper.first_redraws").Value);
+    }
+
+    /// <summary>
+    /// A Sniper that drew with one teammate Sniper known (slot 4, rank 0 of two) and is told of another above it (slot 9) draws no
+    /// second spot: its rank and its being one of a team are what the draw reads, and neither changed (review r5-cls finding 10).
+    /// </summary>
+    [Fact]
+    public void ACountAloneChangingDrawsNoSecondSpot()
+    {
+        TFField f = new(slot: 4, seed: TFSniperPlayTests.SeedOf(TFSniperClass.Marksman), weapons: TFSniperPlayTests.Weapons, mates: [7, 9]);
+        f.Memory.Apply(AiEvent.ScoreboardRow(f.Bot, new Tick(1), new ActorId(7, 1), 0, 0, 0, TFField.Red, (int)TFClass.Sniper));
+        _ = FirstGoal(f) ?? throw new InvalidOperationException("no spot");
+        f.Memory.Apply(AiEvent.ScoreboardRow(f.Bot, new Tick(2), new ActorId(9, 1), 0, 0, 0, TFField.Red, (int)TFClass.Sniper));
+        f.Hud = TFSniperPlayTests.Kit();
+        f.StepDrawn(TFSniperPlayTests.Me(TFField.RedSpawn), TFField.Ctf());
+        Assert.Equal(0L, f.Decider.ClassCounters().Single(kv => kv.Key == "sniper.first_redraws").Value);
+    }
+
+    /// <summary>
+    /// A spot a teammate Sniper is seen standing at is taken (stock skips a hint another bot owns): slot 3, seeing a teammate
+    /// Sniper at slot 9 off by the spawn, heads for one spot; seeing him standing at that spot, for another.
+    /// </summary>
+    [Fact]
+    public void ASpotATeammateSniperIsSeenStandingAtIsTaken()
+    {
+        AiVector mine = FirstGoal(3, Mate(9, TFClass.Sniper)) ?? throw new InvalidOperationException("no spot");
+        ActorFacts there = TFSniperPlayTests.Drawn(new ActorId(9, 1), mine, TFClass.Sniper, team: TFField.Red);
+        AiVector? other = FirstGoal(3, there);
+        Assert.True(other is { } o && o.DistanceTo(mine) > 96f, $"spot {mine}, with the teammate standing there {other}");
+    }
+
+    private static readonly AiVector SpotHere = new(1000f, 500f, 0f);
+
+    /// <summary>A teammate Sniper seen 4 s ago standing on the spot takes it.</summary>
+    [Fact]
+    public void ATeammateSniperSeenWithinTheWindowTakesTheSpot()
+        => Assert.True(TFSniperClass.Takes(dead: false, secondsSinceSeen: 4f, SpotHere, SpotHere));
+
+    /// <summary>Seen 6 s ago, past the 5 s window, he no longer takes it: he may have gone.</summary>
+    [Fact]
+    public void ATeammateSniperSeenPastTheWindowDoesNotTakeTheSpot()
+        => Assert.False(TFSniperClass.Takes(dead: false, secondsSinceSeen: 6f, SpotHere, SpotHere));
+
+    /// <summary>A dead teammate seen on it a moment ago does not take it.</summary>
+    [Fact]
+    public void ADeadTeammateSniperDoesNotTakeTheSpot()
+        => Assert.False(TFSniperClass.Takes(dead: true, secondsSinceSeen: 0f, SpotHere, SpotHere));
+
+    /// <summary>One 100 u off on the flat, past the 96 u reach, does not take it.</summary>
+    [Fact]
+    public void ATeammateSniperPastTheReachDoesNotTakeTheSpot()
+        => Assert.False(TFSniperClass.Takes(dead: false, secondsSinceSeen: 0f, SpotHere + new AiVector(100f, 0f, 0f), SpotHere));
+
+    /// <summary>Every spot taken, the draw still takes one, as stock doubles up: the start's.</summary>
+    [Fact]
+    public void WithEverySpotTakenTheDrawStillTakesOne()
+        => Assert.Equal(2, TFSniperClass.PickSpot(4, 2, -1, _ => false, _ => false, _ => true));
+
+    /// <summary>A free spot is drawn before a taken one: from 2, with 2 taken, 3.</summary>
+    [Fact]
+    public void AFreeSpotIsDrawnBeforeATakenOne()
+        => Assert.Equal(3, TFSniperClass.PickSpot(4, 2, -1, _ => false, _ => false, i => i == 2));
+
+    /// <summary>A free spot near is drawn before a free one far: from 2, with 2 far, 3.</summary>
+    [Fact]
+    public void ANearFreeSpotIsDrawnBeforeAFarOne()
+        => Assert.Equal(3, TFSniperClass.PickSpot(4, 2, -1, _ => false, i => i == 2, _ => false));
+
+    /// <summary>
+    /// A Soldier seen standing at a Sniper's spot does not take it: only a teammate Sniper does (slot 3, told of a teammate Sniper
+    /// at slot 9 by the scoreboard; its spot is the same with a teammate Soldier at slot 8 standing on it).
+    /// </summary>
+    [Fact]
+    public void ATeammateSoldierStandingAtASpotDoesNotTakeIt()
+    {
+        AiVector mine = FirstGoalByBoard(3, (9, TFClass.Sniper)) ?? throw new InvalidOperationException("no spot");
+        TFField f = new(slot: 3, seed: TFSniperPlayTests.SeedOf(TFSniperClass.Marksman), weapons: TFSniperPlayTests.Weapons, mates: [8, 9]);
+        f.Memory.Apply(AiEvent.ScoreboardRow(f.Bot, new Tick(1), new ActorId(9, 1), 0, 0, 0, TFField.Red, (int)TFClass.Sniper));
+        f.Memory.Apply(AiEvent.ScoreboardRow(f.Bot, new Tick(1), new ActorId(8, 1), 0, 0, 0, TFField.Red, (int)TFClass.Soldier));
+        AiVector? with = FirstGoal(f, TFSniperPlayTests.Drawn(new ActorId(8, 1), mine, TFClass.Soldier, team: TFField.Red));
+        Assert.True(with is { } w && w.DistanceTo(mine) < 1f, $"spot {mine}, with a Soldier standing there {with}");
+    }
+
+    /// <summary>The team coin differs between the teams for one spot list, so red's ranks do not mirror blue's.</summary>
+    [Fact]
+    public void TheTeamCoinDiffersByTeam()
+        => Assert.NotEqual(TFSniperClass.TeamCoin(2, [10, 20, 30]), TFSniperClass.TeamCoin(3, [10, 20, 30]));
+
+    /// <summary>The team coin differs between spot lists for one team, so another watch turns the ranks again.</summary>
+    [Fact]
+    public void TheTeamCoinDiffersBySpotList()
+        => Assert.NotEqual(TFSniperClass.TeamCoin(2, [10, 20, 30]), TFSniperClass.TeamCoin(2, [10, 20, 31]));
 
     /// <summary>
     /// A lone Sniper (slots 3 to 8) that sees an enemy Sniper (slot 2, below it) and a teammate Soldier (slot 9) draws its first

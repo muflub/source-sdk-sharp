@@ -21,7 +21,8 @@ namespace SourceSharp.Ai.Server.Senses;
 [SideService(Side.Server)]
 public sealed class AiBotRoutes(AiBots bots, AiRoster roster, AiSenses senses, VisionPass vision, IEngineFrame frame, IEngineEntities entities,
                                 ServerAiSession ai, IAiNavigation nav, AimMeter aim, SourceSharp.Ai.Server.Chat.IBotChatReport? chat = null, AiNav? navField = null, IEngineEntityRender? modelNames = null,
-                                AiMainBudget? budget = null, SourceSharp.Ai.Server.Experience.ExperienceService? experience = null)
+                                AiMainBudget? budget = null, SourceSharp.Ai.Server.Experience.ExperienceService? experience = null,
+                                IAiGameCounters? gameCounters = null)
 {
     private AiWorkerPool Pool => ai.Pool;
 
@@ -89,7 +90,7 @@ public sealed class AiBotRoutes(AiBots bots, AiRoster roster, AiSenses senses, V
         new("GET", "/ai/bot/", "one bot's inspector: /ai/bot/<slot>[/memory|skills|perception|trace]"),
         new("GET", "/ai/aim", "the aim meter: each bot's account of each player it saw, shot at or hit (in-sight ticks, firing, crosshair error, first shot, shots, hits by weapon and band, leaves); ?reset=1 starts afresh"),
         new("GET", "/ai/steps", "how far each bot went each tick, all bots together: a histogram of steps, the runs of ticks it stood between steps, and ?reset=1 to start afresh"),
-        new("GET", "/ai/counters", "the AI's counters: ai.sense.us, ai.publish.us, ai.apply.us, ai.main.us (300-tick means), ai.brain.us per decide, ai.pool.* (threads, busy µs a second), ai.steps.* (skipped, faulted, in flight), ai.experience.* (the experience feed), process.threads"),
+        new("GET", "/ai/counters", "the AI's counters: ai.sense.us, ai.publish.us, ai.apply.us, ai.main.us (300-tick means), ai.brain.us per decide, ai.pool.* (threads, busy µs a second), ai.steps.* (skipped, faulted, in flight), ai.experience.* (the experience feed), a game's own (IAiGameCounters: a game's taps' counts, such as its round, timer and objective events heard), process.threads"),
         new("GET", "/ai/experience", "the bots' experience store (ai_experience_db): state (on, memory, off), path, map key (map, checksum, mode), rounds, rows per table, the snapshot the brains read (rows, rounds, hash), flushes and the last one's age, the refusal"),
     ];
 
@@ -134,7 +135,7 @@ public sealed class AiBotRoutes(AiBots bots, AiRoster roster, AiSenses senses, V
                 + $"\"ai.sync\":{(senses.Session.Transport.Inline ? 1 : 0)},\"ai.lockstep\":{(senses.Session.Lockstep ? 1 : 0)},\"ai.lockstep.brain_waits\":{senses.Session.Counters.LockstepWaits},\"ai.lockstep.tick_start_waits\":{senses.Session.Counters.TickStartWaits},\"ai.lockstep.drive_waits\":{ai.Drives.LockstepWaits},\"ai.pool.threads\":{Pool.Threads},\"ai.pool.alive\":{Pool.Alive},\"ai.pool.os_threads\":{WorkerThreads()},\"ai.pool.us\":{senses.PoolUsPerSecond:F1},"
                 + $"\"ai.pool.ran\":{Pool.Ran},\"ai.pool.faults\":{Pool.Faults},\"ai.steps.skipped\":{senses.Session.Counters.StepsSkipped},\"ai.steps.faulted\":{senses.Session.Counters.StepsFaulted},\"ai.steps.held\":{senses.Session.Counters.StepsHeld},"
                 + $"\"ai.steps.inflight\":{senses.Session.Counters.InFlight},\"ai.steps.inflight.max\":{senses.Session.Counters.InFlightMax},\"process.threads\":{ProcessThreads()},"
-                + $"{BudgetCounters()}{ChatCounters()}{experience?.Counters() ?? ""}"
+                + $"{BudgetCounters()}{ChatCounters()}{experience?.Counters() ?? ""}{gameCounters?.Counters() ?? ""}"
                 + $"\"nav.building\":{(nav.Building ? 1 : 0)},\"nav.build.percent\":{nav.BuildProgress?.Percent ?? -1},\"nav.version\":{nav.Version},"
                 + $"\"nav.map\":{AiJson.Quote(nav.Current?.Map ?? "")},\"nav.cells\":{nav.Current?.Nav.Graph.CellCount ?? 0},\"nav.refusal\":{AiJson.Quote(nav.Refusal)}}}"));
 

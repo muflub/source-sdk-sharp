@@ -68,6 +68,7 @@ public sealed partial class TFDecider
             _wasFull = _bannerOut = false;
             _lastRage = -1f;
             _shellId = int.MinValue; // a respawn asks the spot again from where he stands (review r5-sol5 B1)
+            DropCorner();
             _gunSince = _fullSince = _foughtAt = _bannerOutSince = _bannerRestUntil = default;
         }
 
@@ -84,6 +85,20 @@ public sealed partial class TFDecider
             into.Add(new("soldier.shell_spots_seeing", _shellSpotsSeeing));
             into.Add(new("soldier.shell_spots_blind", _shellSpotsBlind));
             into.Add(new("soldier.shell_no_spot", _shellNoSpot));
+            into.Add(new("soldier.shell_no_spot_off_graph", _shellMisses[(int)ShellSpotMiss.GunOffGraph]));
+            into.Add(new("soldier.shell_no_spot_unseen", _shellMisses[(int)ShellSpotMiss.Unseen]));
+            into.Add(new("soldier.shell_no_spot_past_band", _shellMisses[(int)ShellSpotMiss.PastBand]));
+            into.Add(new("soldier.shell_no_spot_not_walked", _shellMisses[(int)ShellSpotMiss.NotWalked]));
+            into.Add(new("soldier.shell_no_spot_refused", _shellMisses[(int)ShellSpotMiss.Refused]));
+            into.Add(new("soldier.corner_stands", _cornerStands));
+            into.Add(new("soldier.corner_none", _cornerNone));
+            into.Add(new("soldier.corner_peeks", _cornerPeeks));
+            into.Add(new("soldier.corner_peeks_seeing", _cornerPeeksSeeing));
+            into.Add(new("soldier.corner_peeks_reached", _cornerPeeksReached));
+            into.Add(new("soldier.corner_peeks_stepped_on", _cornerPeeksSteppedOn));
+            into.Add(new("soldier.corner_blind_give_ups", _cornerBlindGiveUps));
+            into.Add(new("soldier.corner_seen_give_ups", _cornerSeenGiveUps));
+            into.Add(new("soldier.corner_peek_rockets", _cornerPeekRockets));
             into.Add(new("soldier.shell_walk_give_ups", _shellWalkGiveUps));
             into.Add(new("soldier.gun_loads", _gunLoads));
             into.Add(new("soldier.pyro_feet_shots", _pyroFeetShots));
@@ -121,6 +136,16 @@ public sealed partial class TFDecider
         public override void Hands()
         {
             Tally();
+            // A round's start (its freeze, as his own HUD shows it) begins a new take: a gun in the same place under the same id is
+            // shelled on a new clock, and its corner worked out again.
+            if (D.HeldStill && !_heldStill)
+            {
+                _shellId = int.MinValue;
+                DropCorner();
+            }
+
+            _heldStill = D.HeldStill;
+
             if (D.Kit is not { } kit)
             {
                 D.GeneralHands();
@@ -505,7 +530,16 @@ public sealed partial class TFDecider
         private readonly (int Id, Tick Until)[] _skips = [.. Enumerable.Repeat((int.MinValue, default(Tick)), ShellSkipsKept)];
         private bool _shellHolding, _shellAtSpot;
         private AiVector? _shellSpot;
+        private AiVector _shellGunAt;
+        private AiRandom? _cornerRng;
+        private bool _heldStill; // the last decide's freeze: a freeze's first decide alone begins a new take
+
+        /// <summary>The corner's draw (stock's <c>RandomInt</c>), a stream of its own so the other draws keep theirs.</summary>
+        private AiRandom CornerRng => _cornerRng ??= new AiRandom(D._seed ^ 0x534F_4352UL);
         private int _shellSpotsSeeing, _shellSpotsBlind, _shellNoSpot, _shellWalkGiveUps;
+
+        // The table's "no spot" by why (ShellSpotMiss), counted when the table answers it (once a take).
+        private readonly int[] _shellMisses = new int[Enum.GetValues<ShellSpotMiss>().Length];
         private Tick _shellWalkSince;
         private float _shellSetOff;
 
@@ -586,11 +620,23 @@ public sealed partial class TFDecider
                 return true;
             if (!MayShell || !ShellTarget(out SeenSentry sentry))
                 return false;
-            if (sentry.Id != _shellId)
+
+            // A new take: another sentry, or one under the same id that stands elsewhere (hauled, rebuilt).
+            if (sentry.Id != _shellId || sentry.At.DistanceTo(_shellGunAt) > MovedGunUnits)
             {
-                (_shellId, _shellHolding, _shellAtSpot, _shellSpotFor) = (sentry.Id, false, false, int.MinValue);
+                (_shellId, _shellGunAt, _shellHolding, _shellAtSpot, _shellSpotFor) = (sentry.Id, sentry.At, false, false, int.MinValue);
                 (_shellWalkSince, _shellSetOff) = (D._now, D._self.Origin.DistanceTo(sentry.At));
+                DropCorner();
             }
+            else if (D._now - _shellRunStamp > DecideSchedule.Period)
+            {
+                // A return to the take after a way out: the walk's clock starts again, and so does the look at a spot, the port's
+                // stock abandon timer (2 s in position not attacking, :711-713, invalidated by OnResume, :803). The shelling time
+                // runs on: stock has none to restart.
+                (_shellWalkSince, _shellSetOff, _shellAtSpot) = (D._now, D._self.Origin.DistanceTo(sentry.At), false);
+            }
+
+            _shellRunStamp = D._now;
 
             float range = TFKnowledge.SentryRange, dist = D._self.Origin.DistanceTo(sentry.At);
             _shellDecides++;
@@ -636,7 +682,10 @@ public sealed partial class TFDecider
                     return true;
                 }
 
-                // The sight table says no place in the band the bot walks to sees it.
+                // The sight table says no place out of its range the bot walks to sees it: a corner in its range, out of its
+                // sight, to peek from (stock's corner stand), else it is given up.
+                if (Corner(sentry))
+                    return GoCorner(sentry);
                 _shellNoSpot++;
                 GiveUp(sentry, "no spot sees a sentry");
                 return false;
@@ -688,6 +737,255 @@ public sealed partial class TFDecider
             return false;
         }
 
+        // ------------------------------------------------------------------ the corner (a nest seen from nowhere out of its range)
+
+        private int _cornerFor = int.MinValue, _cornerGun = -1, _cornerPeekClip, _cornerLastClip, _cornerBlindPeeks;
+        private AiVector? _corner;
+        private AiVector _cornerPeek;
+        private readonly List<int> _cornerRoute = new();
+        private bool _cornerPeeking, _cornerPeekSaw, _cornerPeekOn, _cornerReturning;
+        private Tick _cornerPeekSince, _cornerRestUntil, _cornerWalkStamp = new(-1_000_000), _cornerAtStamp = new(-1_000_000), _cornerRunStamp = new(-1_000_000);
+        private Tick _cornerReturnSince, _cornerRouteAt, _shellRunStamp = new(-1_000_000);
+        private AiVector _cornerPeekAim, _cornerBackAim;
+        private int _cornerCell = -1, _cornerSeenGiveUps;
+        private int _cornerStands, _cornerNone, _cornerPeeks, _cornerPeeksSeeing, _cornerPeeksReached, _cornerPeeksSteppedOn, _cornerBlindGiveUps, _cornerPeekRockets;
+
+        /// <summary>
+        /// He keeps out of sentries' ranges (the reflex that runs him out of a gun's sight, the objectives weighed inside one) but on a
+        /// decide straight after one he spent at his corner or in a peek. Hurt to half, he keeps out again.
+        /// </summary>
+        public override bool AvoidsSentries => !(MayShell && D._now - _cornerAtStamp <= DecideSchedule.Period);
+
+        /// <summary>
+        /// On the walk to his corner he does not stop at the range's edge (the corner is in the range), but walks the corner search's
+        /// way, out of the gun's sight, and a gun that sees him still runs him out (<see cref="AvoidsSentries"/>; the walk
+        /// stands for stock's <c>SAFEST_ROUTE</c>, tf_bot_destroy_enemy_sentry.cpp:649).
+        /// </summary>
+        public override bool HoldsAtSentryEdges => AvoidsSentries && !(MayShell && D._now - _cornerWalkStamp <= DecideSchedule.Period);
+
+        /// <summary>The flag branches weigh a place in a sentry's range shy throughout: the corner's leave is the corner play's alone.</summary>
+        public override bool ShiesFromSentryObjectives => true;
+
+        /// <summary>Whether <paramref name="sentry"/> is shelled from a corner.</summary>
+        private bool Cornering(SeenSentry sentry) => _cornerFor == sentry.Id && _corner is not null;
+
+        /// <summary>The corner play's state let go (a new take, a death).</summary>
+        private void DropCorner() => (_cornerFor, _corner, _cornerPeeking, _cornerReturning) = (int.MinValue, null, false, false);
+
+        /// <summary>
+        /// The corner to shell <paramref name="sentry"/> from when no place out of its range sees it, worked out once a take: stock's
+        /// corner stand (<c>ComputeCornerAttackSpot</c>, tf_bot_destroy_enemy_sentry.cpp:451-523, the Demoman's in stock,
+        /// <see cref="TFDemomanSentryKill.CornerStand"/>): a cell out of the gun's sight the bot walks to without crossing its fire, by
+        /// walking edges only, beside a cell in it, the peek; not in the enemy's respawn room nor at a corner found blind for this gun
+        /// (the band spot's rules). The gun's facing is not in a bot's view (<c>ThingFacts</c> has no angles), so the peek is the
+        /// step into its sight whatever way it looks. The Direct Hit's alone (the user's ruling, 2026-11-26: "direct hit should
+        /// focus on sentry"; two of its rockets kill a sentry of any level unrepaired, two stock rockets do not: the A/B measured only
+        /// it). False for none, and for a peek onto the gun's own cell (a table where the gun sees nothing round it).
+        /// </summary>
+        private bool Corner(SeenSentry sentry)
+        {
+            // Kept while the play runs decide on decide; a return to it after any way out (another branch, the sentry no longer his
+            // target) works it out again from where he stands, as stock's OnResume does (tf_bot_destroy_enemy_sentry.cpp:799-815).
+            bool resumed = D._now - _cornerRunStamp > DecideSchedule.Period;
+            _cornerRunStamp = D._now;
+            if (_cornerFor == sentry.Id && !resumed)
+                return _corner is not null;
+            bool fresh = _cornerFor != sentry.Id; // a resume keeps the take's blind peeks and is not counted a stand
+            if (!fresh && _corner is not null && RouteAgain(sentry))
+            {
+                // A decide away keeps the corner while a way to it stands; the peek in hand is let go.
+                (_cornerPeeking, _cornerReturning) = (false, false);
+                return true;
+            }
+
+            (_cornerFor, _corner, _cornerPeeking, _cornerReturning, _cornerRestUntil) = (sentry.Id, null, false, false, D._now);
+            if (fresh)
+                _cornerBlindPeeks = 0;
+            if (D.Kit is not { } kit || !DirectHit(kit))
+                return false;
+            if (D._graph is { } graph && D._memory.World.Sight is { } sight)
+            {
+                CellId from = graph.FindCell(D._self.Origin + new AiVector(0f, 0f, 1f));
+                int gun = TFSoldierShellSpots.GunCell(graph, sentry.At), id = sentry.Id;
+                if (from.Index >= 0 && gun >= 0
+                    && TFDemomanSentryKill.CornerStand(graph, sight, from.Index, gun, sentry.At, TFKnowledge.SentryRange, out int peek,
+                                                       c => !graph.Cell(c).Admits(ClearanceClass.Stand) || ShellSpotRefused(id, graph.Cell(c).Centre), walkOnly: true,
+                                                       _cornerRoute, CornerRng.NextInt, peekNotGun: true) is >= 0 and var corner)
+                {
+                    (_corner, _cornerPeek, _cornerGun, _cornerCell, _cornerRouteAt) = (graph.Cell(corner).Centre, graph.Cell(peek).Centre, gun, corner, D._now);
+                    // The follower stops short of a goal: the peek is aimed past the peek cell's middle, into the fire, and the way back
+                    // past the corner's, out of it, where the floor there is the cell's own.
+                    (_cornerPeekAim, _cornerBackAim) = (TFDemomanSentryKill.OverAim(graph, peek, _corner.Value), TFDemomanSentryKill.OverAim(graph, corner, _cornerPeek));
+                    _cornerStands += fresh ? 1 : 0;
+                    return true;
+                }
+            }
+
+            _cornerNone += fresh ? 1 : 0;
+            return false;
+        }
+
+        /// <summary>Whether he stands in the gun's fire by the table (his cell seen from the gun's within its range).</summary>
+        private bool InCornerFire(SeenSentry sentry)
+        {
+            if (D._graph is not { } graph || D._memory.World.Sight is not { } sight || _cornerGun < 0)
+                return false;
+            CellId at = graph.FindCell(D._self.Origin + new AiVector(0f, 0f, 1f));
+            return at.Index >= 0 && TFDemomanSentryKill.InFire(graph, sight, _cornerGun, sentry.At, TFKnowledge.SentryRange, at.Index);
+        }
+
+        /// <summary>The walk's way worked out again from where he stands, to the corner taken (stock's repath, :647-649); kept when none is found.</summary>
+        private bool RouteAgain(SeenSentry sentry)
+        {
+            _cornerRouteAt = D._now;
+            if (D._graph is not { } graph || D._memory.World.Sight is not { } sight || _cornerCell < 0 || _cornerGun < 0)
+                return false;
+            CellId from = graph.FindCell(D._self.Origin + new AiVector(0f, 0f, 1f));
+            if (from.Index < 0)
+                return false;
+            var way = new List<int>();
+            if (TFDemomanSentryKill.CornerStand(graph, sight, from.Index, _cornerGun, sentry.At, TFKnowledge.SentryRange, out _, walkOnly: true, route: way,
+                                                target: _cornerCell) < 0)
+                return false;
+            _cornerRoute.Clear();
+            _cornerRoute.AddRange(way);
+            return true;
+        }
+
+        /// <summary>
+        /// The walk's next goal: the corner search's way, <see cref="CornerRouteLead"/> on from its cell nearest him; at its end the
+        /// aim past the corner, so the follower's stop is on the corner, whichever side he comes from.
+        /// </summary>
+        private AiVector CornerWalkGoal()
+            => D._graph is { } graph ? TFDemomanSentryKill.RouteGoal(graph, _cornerRoute, D._self.Origin, CornerRouteLead, _cornerBackAim) : _cornerBackAim;
+
+        /// <summary>
+        /// The corner play: to the corner along the search's way; there, with <see cref="CornerPeekRockets"/> loaded in the launcher and
+        /// rested, a peek, the step into the gun's sight with the look on its place (reached once he stands in its fire by the table,
+        /// then on toward the gun within <see cref="CornerPeekReach"/> of the corner while the view does not show it), held where the
+        /// view first shows it while the hands fire (<see cref="Shell"/>, inside the range only in a peek), and back to the corner
+        /// once the peek's rockets are out or <see cref="CornerPeekSeconds"/> pass. Its shelling time runs from the first peek that
+        /// showed the gun; <see cref="CornerBlindPeeks"/> peeks in a row that never did give it up, and the corner is not taken again.
+        /// </summary>
+        private bool GoCorner(SeenSentry sentry)
+        {
+            AiVector corner = _corner!.Value, self = D._self.Origin;
+            bool seen = SentryInView(sentry, out _);
+            bool inFire = InCornerFire(sentry);
+            var look = new LookIntent(LookKind.Point, sentry.At + new AiVector(0f, 0f, SentryBody), ActorId.None, AimPoint.Body, 0f, 0);
+            if (_shellHolding && (D._now - _shellSince) * D._tick > SoldierShellGiveUpSeconds)
+            {
+                GiveUp(sentry, "gave up on a sentry");
+                return false;
+            }
+
+            if (_cornerPeeking)
+            {
+                _cornerAtStamp = D._now;
+                if (seen && !_cornerPeekSaw)
+                {
+                    (_cornerPeekSaw, _cornerBlindPeeks) = (true, 0);
+                    _cornerPeeksSeeing++;
+                    if (!_shellHolding)
+                        (_shellHolding, _shellSince) = (true, D._now);
+                }
+
+                // Rockets are the launcher's clip falling while it is out: another weapon's clip is not read.
+                if (D.HoldingLauncher)
+                {
+                    _cornerPeekRockets += _cornerLastClip >= 0 ? Math.Max(0, _cornerLastClip - D._self.Clip) : 0;
+                    _cornerLastClip = D._self.Clip;
+                }
+                else
+                {
+                    _cornerLastClip = -1;
+                }
+
+                bool spent = D.HoldingLauncher && D._self.Clip <= Math.Max(0, _cornerPeekClip - CornerPeekRockets);
+                if (!spent && (D._now - _cornerPeekSince) * D._tick <= CornerPeekSeconds)
+                {
+                    if (!_cornerPeekOn && inFire)
+                    {
+                        // Where he stands is in the gun's fire by the table (the aim past the peek cell's middle brings the follower
+                        // onto it). The table's sight is a 128 u node's, so the eye here may not see the gun.
+                        // Not seen, he steps on toward it until the view shows it, within CornerPeekReach of the corner.
+                        _cornerPeekOn = true;
+                        _cornerPeeksReached++;
+                        _cornerPeeksSteppedOn += seen ? 0 : 1;
+                    }
+
+                    if (seen || (_cornerPeekOn && self.DistanceTo(corner) >= CornerPeekReach))
+                        D._move = MoveIntent.Hold;
+                    else
+                        D.GoTo(_cornerPeekOn ? sentry.At : _cornerPeekAim, MoveSpeed.Run);
+                    D._look = look;
+                    D._verdict = "peeking at a sentry";
+                    return true;
+                }
+
+                (_cornerPeeking, _cornerReturning, _cornerReturnSince, _cornerRestUntil) = (false, true, D._now, D._now + (int)(CornerRestSeconds / D._tick));
+                if (!_cornerPeekSaw && ++_cornerBlindPeeks >= CornerBlindPeeks)
+                {
+                    _cornerBlindGiveUps++;
+                    _blindSpots[_blindNext] = (sentry.Id, corner);
+                    _blindNext = (_blindNext + 1) % _blindSpots.Length;
+                    GiveUp(sentry, "no line of fire from a corner");
+                    return false;
+                }
+            }
+
+            if (_cornerReturning && (D._now - _cornerReturnSince) * D._tick <= CornerReturnSeconds
+                && self.DistanceTo(_cornerBackAim) > Server.Nav.NavFollower.ArriveRadius)
+            {
+                // Back from a peek, in or by the gun's sight, until he is at rest at the corner (the follower's stop short of the aim
+                // past it): not run out of the range, and not asked whether the gun sees the corner on the way.
+                _cornerAtStamp = D._now;
+                D.GoTo(_cornerBackAim, MoveSpeed.Run);
+                D._look = look;
+                D._verdict = "to a sentry's corner";
+                return true;
+            }
+
+            _cornerReturning = false;
+            bool atCorner = !inFire && self.DistanceTo(corner) <= CornerArriveUnits;
+            if (!atCorner)
+            {
+                _cornerWalkStamp = D._now;
+                if ((D._now - _cornerRouteAt) * D._tick >= CornerRepathSeconds)
+                    RouteAgain(sentry);
+                D.GoTo(CornerWalkGoal(), MoveSpeed.Run);
+                D._verdict = "to a sentry's corner";
+                return true;
+            }
+
+            if (seen && !_cornerPeeking)
+            {
+                // The table calls the corner out of the gun's sight and his eye sees the gun: no place to wait out a reload in.
+                // It is left blind, as a corner whose peeks never showed the gun.
+                _cornerSeenGiveUps++;
+                _blindSpots[_blindNext] = (sentry.Id, corner);
+                _blindNext = (_blindNext + 1) % _blindSpots.Length;
+                GiveUp(sentry, "a corner the gun sees");
+                return false;
+            }
+
+            (_cornerReturning, _cornerAtStamp) = (false, D._now);
+            if (D._now >= _cornerRestUntil && D.HoldingLauncher && D._self.Clip >= CornerPeekRockets)
+            {
+                (_cornerPeeking, _cornerPeekSaw, _cornerPeekOn, _cornerPeekSince, _cornerPeekClip, _cornerLastClip) = (true, false, false, D._now, D._self.Clip, D._self.Clip);
+                _cornerPeeks++;
+                D.GoTo(_cornerPeekAim, MoveSpeed.Run);
+                D._look = look;
+                D._verdict = "peeking at a sentry";
+                return true;
+            }
+
+            D._move = MoveIntent.Hold;
+            D._look = look;
+            D._verdict = "at a sentry's corner";
+            return true;
+        }
+
         /// <summary>
         /// Where to shell <paramref name="sentry"/> from, picked once a sentry: a place the map's sight table says sees it, in the
         /// band (the Direct Hit's out to its <see cref="DirectFar"/>), walked to, nearest the bot (<see cref="TFSoldierShellSpots"/>);
@@ -703,10 +1001,15 @@ public sealed partial class TFDecider
             if (D._memory.World.Sight is { } sight && D._graph is { } graph && (sight is Server.Nav.ILongSight || sight.Range >= range * SoldierShellNear))
             {
                 int gun = sentry.Id;
-                AiVector? found = TFSoldierShellSpots.Find(graph, sight, sentry.At, D._self.Origin, range * SoldierShellNear, far, out bool asked,
-                                                           at => ShellSpotRefused(gun, at));
+                AiVector? found = TFSoldierShellSpots.Find(graph, sight, sentry.At, D._self.Origin, range * SoldierShellNear, far, FireReach, out bool asked,
+                                                           out ShellSpotMiss miss, at => ShellSpotRefused(gun, at));
                 if (asked)
+                {
                     (_shellSpotFor, _shellSpot) = (sentry.Id, found);
+                    if (found is null)
+                        _shellMisses[(int)miss]++;
+                }
+
                 return found;
             }
 
@@ -753,7 +1056,9 @@ public sealed partial class TFDecider
             if (D._targetSighted || D.Busy || !MayShell || !ShellTarget(out SeenSentry sentry) || !SentryInView(sentry, out AiVector at))
                 return;
             float dist = D._self.Origin.DistanceTo(at);
-            if (!D.HoldingLauncher || D._self.Clip <= 0 || dist < TFKnowledge.SentryRange * SoldierShellNear || dist > FireReach)
+            // Inside the range only in a peek this decide's play ran.
+            bool corner = Cornering(sentry) && _cornerPeeking && _cornerAtStamp == D._now;
+            if (!D.HoldingLauncher || D._self.Clip <= 0 || (dist < TFKnowledge.SentryRange * SoldierShellNear && !corner) || dist > FireReach)
             {
                 if (LeadFree(at))
                     LeadDirectHit(at);
@@ -860,6 +1165,34 @@ public sealed partial class TFDecider
     public const int BlindSpotsKept = 8;
 
     public const float BlindSpotReach = 128f;
+
+    /// <summary>
+    /// The corner play (a nest no place out of its range sees, lane r5sol6): the rockets a peek fires (two Direct Hit rockets
+    /// kill a sentry of any level unrepaired: 2 x 112 over its 216), how long a peek lasts at most, the rest at the corner between
+    /// peeks, how near the corner and the peek count as reached, and the peeks that never show the gun before it is given up.
+    /// </summary>
+    public const int CornerPeekRockets = 2, CornerBlindPeeks = 2;
+
+    public const float CornerPeekSeconds = 3f, CornerRestSeconds = 0.5f, CornerArriveUnits = 32f;
+
+    /// <summary>
+    /// How long a way back from a peek may take before he is walked out as on the way in (a return held in the fire), and how
+    /// often the walk to the corner is worked out again from where he stands (stock repaths every second, :647-649).
+    /// </summary>
+    public const float CornerReturnSeconds = 2f, CornerRepathSeconds = 1f;
+
+    /// <summary>How far along the corner search's way the walk's next goal lies (a few of a map's 16 u cells, so the planner keeps to the way).</summary>
+    public const float CornerRouteLead = 128f;
+
+    /// <summary>A remembered sentry this far from where its take began is another gun under the same id (hauled, or rebuilt).</summary>
+    public const float MovedGunUnits = 64f;
+
+    /// <summary>
+    /// How far from the corner a peek that reached its cell blind steps on toward the gun (lane r5sol6: a peek showed the gun one time
+    /// in four, the table's sight being a 128 u node's): two nodes, toward the gun as stock's Soldier with no safe spot walks at it
+    /// (tf_bot_destroy_enemy_sentry.cpp:775-777).
+    /// </summary>
+    public const float CornerPeekReach = 256f;
 
     /// <summary>A Pyro facing the bot within this, and within this reach (its deflection 128 u and a rocket's 256 u of flight over a reaction), would send a rocket back.</summary>
     public const float PyroFacingDegrees = 30f, PyroReflectReach = 384f;

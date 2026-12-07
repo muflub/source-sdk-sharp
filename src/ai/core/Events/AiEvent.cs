@@ -136,6 +136,67 @@ public enum AiEventKind : byte
     /// </summary>
     BuildingDestroyed = 64,
 
+    // the round, its timer, the objectives (format 14, lane r5evt): a team game's events, which every client is sent and its
+    // HUD shows (TF2's teamplay events). A team is the game's number; a point is the game's index of it.
+
+    /// <summary>A round began (the pre-round): Code 1 when the whole map was reset; Amount the round timer's seconds left (-1 none), as each timer-bearing kind carries it.</summary>
+    RoundStarted = 66,
+
+    /// <summary>The pre-round is over and the round is under way: Amount the round timer's seconds left (-1 none).</summary>
+    RoundActive = 67,
+
+    /// <summary>A team won the round: Code the team, Code2 the game's win reason, Amount the round's length in seconds; Position's X 1 for a full round, Y 1 if it was won in sudden death.</summary>
+    RoundWon = 68,
+
+    /// <summary>Sudden death or a stalemate began: Code the game's reason.</summary>
+    RoundStalemate = 69,
+
+    /// <summary>The setup's time ran out, the gates open: Amount the round timer's seconds left (-1 none).</summary>
+    SetupFinished = 70,
+
+    /// <summary>The round is being restarted.</summary>
+    RoundRestart = 71,
+
+    /// <summary>The map is over.</summary>
+    GameOver = 72,
+
+    /// <summary>The round timer the HUD shows changed (or the bot joined and read it): Amount its seconds left (-1 none).</summary>
+    TimerUpdated = 73,
+
+    /// <summary>Time was added to the round timer: Code the timer (the game's entity index), Code2 the seconds, Amount its seconds left now (-1 none).</summary>
+    TimerTimeAdded = 74,
+
+    /// <summary>A counting-down (setup) timer's whole second: Code the seconds, Amount the HUD timer's seconds left (-1 none).</summary>
+    TimerSecondsLeft = 75,
+
+    /// <summary>A capture of point Code began: Code2 the team taking it, Position's X the team that owns it, Amount the seconds since it last changed hands.</summary>
+    PointContested = 76,
+
+    /// <summary>Point Code was captured by team Code2.</summary>
+    PointCaptured = 77,
+
+    /// <summary>A capture of point Code was blocked by Other; Code2 the slot of the capper whose death blocked it (0 none).</summary>
+    CaptureBlocked = 78,
+
+    /// <summary>The cappers left point Code: Amount the seconds of the capture still to go.</summary>
+    CaptureBroken = 79,
+
+    /// <summary>Point Code, owned by team Code2, was locked.</summary>
+    PointLocked = 80,
+
+    /// <summary>Point Code, owned by team Code2, was unlocked.</summary>
+    PointUnlocked = 81,
+
+    /// <summary>
+    /// Something happened to team Code2's flag: Code the game's flag event (TF2's pick-up 1, capture 2, defend 3, dropped 4,
+    /// returned 5), Other who did it (none unset), Position's X the slot of the carrier a defence was of, Y 1 for a pick-up
+    /// from home.
+    /// </summary>
+    FlagEvent = 82,
+
+    /// <summary>Team Code captured a flag and has Code2 captures.</summary>
+    FlagCaptured = 83,
+
     // recorded only, as Observed records (§3.4.4's hit rate): no brain is told
     /// <summary>The actor fired: Code the weapon's kind, Amount the rounds the fire took. A trigger pull, however many pellets it throws.</summary>
     ShotFired = 50,
@@ -386,6 +447,24 @@ public readonly record struct AiEvent(
     /// <summary><see cref="AiEventKind.HitDealt"/>: for the recording, never a brain.</summary>
     public static AiEvent HitDealt(ActorId actor, Tick tick, ActorId victim, float damage, int weaponKind, int range)
         => new(AiEventKind.HitDealt, actor, tick, victim, default, default, damage, weaponKind, range);
+
+    /// <summary>A round, timer or objective event of <paramref name="kind"/> with no actor (RoundStarted to FlagCaptured but CaptureBlocked and FlagEvent).</summary>
+    public static AiEvent Game(AiEventKind kind, ActorId bot, Tick tick, int code = 0, int code2 = 0, float amount = 0f, AiVector at = default)
+        => new(kind, bot, tick, ActorId.None, at, default, amount, code, code2);
+
+    /// <summary>A capture of <paramref name="point"/> blocked by <paramref name="blocker"/>; <paramref name="victimSlot"/> the capper whose death did it (0 none).</summary>
+    public static AiEvent CaptureBlocked(ActorId bot, Tick tick, int point, ActorId blocker, int victimSlot)
+        => new(AiEventKind.CaptureBlocked, bot, tick, blocker, default, default, 0f, point, victimSlot);
+
+    /// <summary>
+    /// <paramref name="player"/> did flag event <paramref name="type"/> to <paramref name="team"/>'s flag; a defence names the
+    /// carrier's slot (<paramref name="carrierSlot"/>), a pick-up whether the flag was <paramref name="home"/>.
+    /// </summary>
+    public static AiEvent Flag(ActorId bot, Tick tick, int type, int team, ActorId player, int carrierSlot = 0, bool home = false)
+        => new(AiEventKind.FlagEvent, bot, tick, player, new AiVector(carrierSlot, home ? 1f : 0f, 0f), default, 0f, type, team);
+
+    /// <summary>Whether <paramref name="kind"/> is one of format 14's round, timer and objective events.</summary>
+    public static bool IsGameEvent(AiEventKind kind) => kind is >= AiEventKind.RoundStarted and <= AiEventKind.FlagCaptured;
 
     public static AiEvent Killed(ActorId bot, Tick tick, ActorId attacker)
         => new(AiEventKind.Killed, bot, tick, attacker, default, default, 0f, 0, 0);

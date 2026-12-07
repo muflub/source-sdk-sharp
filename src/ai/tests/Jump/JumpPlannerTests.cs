@@ -102,7 +102,7 @@ public class JumpPlannerTests
     public void ATakeoffDeeperThanAWadeIsRefusedAndAPuddleIsDry()
     {
         Vector takeoff = OpenPlan.Recipe.Takeoff;
-        JumpPlanned deep = Planner(Hall(), water: WaterNear(takeoff, JumpWater.Of(takeoff.Z, takeoff.Z + 48f, 16f))).Plan(Along());
+        JumpPlanned deep = Planner(Hall(), water: WaterNear(takeoff, JumpWater.Of(takeoff.Z, takeoff.Z + 64f, 16f))).Plan(Along());
         Assert.Equal((null, JumpRefusal.Water), (deep.Plan, deep.Refusal));
         JumpPlan puddle = Planner(Hall(), water: WaterNear(takeoff, JumpWater.Of(takeoff.Z, takeoff.Z + 16f, 16f))).Plan(Along()).Plan
                           ?? throw new InvalidOperationException("no plan from the puddle");
@@ -110,12 +110,11 @@ public class JumpPlannerTests
     }
 
     /// <summary>
-    /// Where the stretch's blast goes off: the body has risen 42.8 u over its start (at this commit), over the deepest wade (a body
-    /// waist deep, 41 u, is swimming: stock's WaterMove past WL_Feet), so stock's test finds it out of any wade's water and the game
-    /// charges the airborne 0.6. The measure the todo row names.
+    /// Where the stretch's blast goes off: the body has risen 42.8 u over its start (at this commit), under TF's 53 u waist
+    /// (JumpWater.Waist), so a wade from about 44 u deep prices this blast in water, by stock's test (BlastJumpSim.InWater).
     /// </summary>
     [Fact]
-    public void TheStretchsBlastGoesOffAboveAnyWade()
+    public void TheStretchsBlastGoesOffAbout43UOverItsStart()
     {
         JumpPlan plan = OpenPlan;
         BlastJumpSim sim = Sim(Hall());

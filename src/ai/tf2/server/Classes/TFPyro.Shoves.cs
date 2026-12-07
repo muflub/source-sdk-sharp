@@ -403,9 +403,11 @@ public sealed partial class TFDecider
                 if (air)
                     (q, v) = (q - new AiVector(0f, 0f, 0.5f * g * FlightStep * FlightStep), v - new AiVector(0f, 0f, g * FlightStep));
                 // A solid at the body's middle, or under it more than a step over its feet (a railing, a kerb: an airborne
-                // body steps up nothing), is a wall (review r5pyr, finding 2).
+                // body steps up nothing), is a wall (review r5pyr, finding 2); in the air, more than a few units where the
+                // column rises from the last one by more than a walkable slope does (review r5pyr2, finding 5).
                 float solid = columns is null ? float.NegativeInfinity : SolidUnder(columns, q);
-                int next = columns is not null && (!TFDemomanSentryKill.Free(columns, q + new AiVector(0f, 0f, BodyMiddle)) || solid > q.Z + StepRise)
+                int next = columns is not null && (!TFDemomanSentryKill.Free(columns, q + new AiVector(0f, 0f, BodyMiddle))
+                                                   || solid > q.Z + (air ? AirborneRise(columns, p, q, solid) : StepRise))
                     ? Wall : NextCell(graph, columns, cur, p, q, v, team);
                 if (next == Wall)
                 {
@@ -531,6 +533,38 @@ public sealed partial class TFDecider
 
             return float.NegativeInfinity;
         }
+
+        /// <summary>
+        /// How far over an airborne body's feet the solid under it at <paramref name="q"/> (<paramref name="solid"/>) may stand
+        /// before it is a wall, coming from <paramref name="p"/>. A column's floor is the highest solid in its 16 u square
+        /// (map-tools' <c>NavClearanceBuilder.Floor</c>), so over a walkable slope it stands up to a voxel's rise above the floor
+        /// under the body, and the step's <see cref="StepRise"/> is allowed; but no walkable slope rises from the last column's
+        /// floor to this one's by more than <see cref="WalkableRise"/> per column of the way between them, so such a rise is a
+        /// kerb or a railing, which a body in the air steps up none of (stock's <c>AirMove</c> has no step move):
+        /// <see cref="AirborneKerbRise"/>. A kerb no higher than a slope's rise is not told from one here (docs/todo.md: map-tools'
+        /// per-leaf floor normal).
+        /// </summary>
+        private static float AirborneRise(VoxelColumns columns, AiVector p, AiVector q, float solid)
+        {
+            int dx = Math.Abs(columns.ColumnX(q.X) - columns.ColumnX(p.X)), dy = Math.Abs(columns.ColumnY(q.Y) - columns.ColumnY(p.Y));
+            float rise = solid - SolidUnder(columns, p);
+            return rise <= WalkableRise * columns.VoxelSize * MathF.Sqrt(dx * dx + dy * dy) + FloorUnitSlack ? StepRise : AirborneKerbRise;
+        }
+
+        /// <summary>
+        /// The most a walkable floor rises per unit across: the slope of stock's steepest ground (a normal's z of 0.7,
+        /// gamemovement.cpp's <c>plane.normal[2] &lt; 0.7</c>, and map-tools' default <c>FloorNormalZ</c>): tan(acos 0.7).
+        /// </summary>
+        public const float WalkableRise = 1.0202f;
+
+        /// <summary>
+        /// A column's floor is to the unit (review r5-cls finding 16): the steepest walkable slope's 16.3 u a column can read 17
+        /// by its floors, past <see cref="WalkableRise"/>'s 16.3.
+        /// </summary>
+        public const float FloorUnitSlack = 1f;
+
+        /// <summary>Over a rise no slope makes, how far a solid may stand over an airborne body's feet (a float's slack: none in the game).</summary>
+        public const float AirborneKerbRise = 2f;
 
         private static bool Holds(in NavCell c, AiVector p) => p.X >= c.MinX && p.X < c.MaxX && p.Y >= c.MinY && p.Y < c.MaxY;
 

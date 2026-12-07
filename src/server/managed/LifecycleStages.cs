@@ -382,6 +382,12 @@ public enum LifecycleStage
     /// table and reads nothing of anyone else's.
     /// </summary>
     RejoinScores = 2530,
+
+    /// <summary>
+    /// The teamplay events' link to their hooks (TeamplayEventLink, lane r5evt): it does nothing at any stage, and is a
+    /// participant only so the side builds it; its own value because no two participants may share one.
+    /// </summary>
+    TeamplayEvents = 2540,
 }
 
 /// <summary>

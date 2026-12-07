@@ -88,6 +88,12 @@ public sealed class TFJumps : IFrameLifecycle, IGameLifecycle, IDebugRouteProvid
     private readonly JumpDesk _desk;
     private readonly RocketJumpProgram _program;
     private LoadedNav? _level;
+
+    /// <summary>The open level's water by cell (<see cref="JumpWater"/>), which the planner and both link passes read; null for none.</summary>
+    private JumpWater? _water;
+
+    /// <summary>The water brushes read from the open level's map file; -1 when none was read.</summary>
+    private int _waterBrushes = -1;
     private Task<VoxelColumns>? _reading;
     private float _tick = BlastJumpSims.TickSeconds;
     private double _openMs;
@@ -251,6 +257,8 @@ public sealed class TFJumps : IFrameLifecycle, IGameLifecycle, IDebugRouteProvid
             // The reader is immutable; the columns are read off the game's thread and picked up below.
             _reading = now is null ? null : Task.Run(() => VoxelColumns.FromNav(now.File.Source));
             _desk.Book.Columns = null;
+            // The last level's water is not this one's (review r5-cls finding 13).
+            (_water, _waterBrushes) = (null, -1);
         }
 
         if (_reading is { IsCompleted: true } read)
@@ -275,15 +283,23 @@ public sealed class TFJumps : IFrameLifecycle, IGameLifecycle, IDebugRouteProvid
 
         VoxelColumns columns = read.Result;
         JumpLauncher launcher = JumpLauncher.Rocket(script);
+        TFWaterBrushes? brushes = string.Equals(_brushesMap, level.Map, StringComparison.OrdinalIgnoreCase) ? _brushes : null;
+        _waterBrushes = brushes?.Brushes.Count ?? -1;
         JumpPilotLimits limits = JumpPilotLimits.Of(TFViewVectors.Params, _classes[TFClass.Soldier].MaxSpeed, _tick, PlannerTurn);
+        _water = JumpWater.Of(level, brushes);
+        double waterMs = System.Diagnostics.Stopwatch.GetElapsedTime(start).TotalMilliseconds;
         _desk.Open(JumpPlanner.Of(level.Nav.Graph, _sims.Create(columns, launcher, _tick), _sims.Create(JumpEnvelope.OpenAir(), launcher, _tick), limits,
-                                  new JumpSearchSettings(), new JumpPlanSettings(), JumpWater.Of(level)));
+                                  new JumpSearchSettings(), new JumpPlanSettings(), _water));
+        double deskMs = System.Diagnostics.Stopwatch.GetElapsedTime(start).TotalMilliseconds;
         StartLinks(level, columns, launcher, limits);
+        double rocketMs = System.Diagnostics.Stopwatch.GetElapsedTime(start).TotalMilliseconds;
         StartStickyLinks(level, columns);
         _openMs = System.Diagnostics.Stopwatch.GetElapsedTime(start).TotalMilliseconds;
         _state = "open";
+        // The open's parts, each its own span (review r5-cls round 2, finding 6): the water table, the desk's simulators, the
+        // rocket links' start, the sticky links' start.
         _log.Msg(string.Create(CultureInfo.InvariantCulture,
-            $"[SourceSharp/Ai] TF2 rocket jumps: the simulator is up for {level.Map} ({columns.Width} by {columns.Depth} columns of {columns.VoxelSize:F0}, tick {_tick:F4} s, {_openMs:F1} ms on the game's thread)\n"));
+            $"[SourceSharp/Ai] TF2 rocket jumps: the simulator is up for {level.Map} ({columns.Width} by {columns.Depth} columns of {columns.VoxelSize:F0}, tick {_tick:F4} s, {_openMs:F1} ms on the game's thread: water {waterMs:F1}, desk {deskMs - waterMs:F1}, rocket links {rocketMs - deskMs:F1}, sticky links {_openMs - rocketMs:F1})\n"));
     }
 
     /// <summary>
@@ -312,6 +328,20 @@ public sealed class TFJumps : IFrameLifecycle, IGameLifecycle, IDebugRouteProvid
     }
 
     /// <summary>
+    /// The water brushes of <paramref name="map"/>'s file (<see cref="TFWaterBrushes"/>), or null when the file could not be read:
+    /// handed on by the bot game, which reads the map file once at the level's load for its own brushes too
+    /// (<c>TFBotGame.Map</c>), and taken when the jumps open on a level of that name. Without them the water comes from the
+    /// nav's voxels alone.
+    /// </summary>
+    public void LevelWater(string map, TFWaterBrushes? brushes) => (_brushesMap, _brushes) = (map, brushes);
+
+    private string? _brushesMap;
+    private TFWaterBrushes? _brushes;
+
+    /// <summary>The water brushes last handed on, and the level they are for.</summary>
+    internal (string? Map, TFWaterBrushes? Brushes) HandedWater => (_brushesMap, _brushes);
+
+    /// <summary>
     /// Starts finding the level's links: the simulators and the seeds made here, on the game's thread, the cache read
     /// or the pass run on a task. The slot is the level's own, so a pass of a level gone publishes nowhere anyone reads.
     /// </summary>
@@ -326,14 +356,14 @@ public sealed class TFJumps : IFrameLifecycle, IGameLifecycle, IDebugRouteProvid
         _linkSkip = skip;
         if (skip is { } told)
             _log.Msg(string.Create(CultureInfo.InvariantCulture, $"[SourceSharp/Ai] TF2 blast links for {level.Map}: told to skip landings within {told.Radius:F0} of ({told.At.X:F0} {told.At.Y:F0} {told.At.Z:F0}) (ai_tf_links_skip)\n"));
-        string key = JumpLinkCache.InputsKey(launcher, limits, search, places, seeds, skip);
+        string key = JumpLinkCache.InputsKey(launcher, limits, search, places, seeds, skip, _water);
         var cache = new JumpLinkCache();
         // A level named by its files' hashes has a cache; one that is not (a fact's) has none.
         string? path = _nav.CacheDirectory is { } dir && level.BspSha256.Length >= 16 && level.NavSha256.Length >= 16
             ? new NavGraphCache(dir, NavEdgeCosts.Default).SidePathFor(level.Map, level.BspSha256, level.NavSha256, level.NumbersKey, cache.Suffix)
             : null;
         var work = new JumpLinkWork(level.Nav.Graph, columns, _sims.Create(columns, launcher, _tick), _sims.Create(JumpEnvelope.OpenAir(), launcher, _tick), limits, search, places,
-                                    seeds, new NavLinkCosts { RunSpeed = limits.RunSpeed }, cache, path, key, ThreadCpuClock.Micros(), skip);
+                                    seeds, new NavLinkCosts { RunSpeed = limits.RunSpeed }, cache, path, key, ThreadCpuClock.Micros(), skip, _water);
         var costs = new NavLinkCosts { RunSpeed = limits.RunSpeed };
         _linkCosts = costs;
         _learning = _snapshots is null ? null
@@ -418,7 +448,7 @@ public sealed class TFJumps : IFrameLifecycle, IGameLifecycle, IDebugRouteProvid
         JumpSearchSettings search = JumpSearchSettings.ForSticky(launcher, _tick);
         JumpPlacesSettings places = JumpPlacesSettings.Of(TFNavProfile.ModNumbers);
         int[] seeds = Seeds(level.Nav.Graph);
-        string key = JumpLinkCache.InputsKey(launcher, limits, search, places, seeds, _linkSkip);
+        string key = JumpLinkCache.InputsKey(launcher, limits, search, places, seeds, _linkSkip, _water);
         var cache = new JumpLinkCache(kind: "sticky");
         string? path = _nav.CacheDirectory is { } dir && level.BspSha256.Length >= 16 && level.NavSha256.Length >= 16
             ? new NavGraphCache(dir, NavEdgeCosts.Default).SidePathFor(level.Map, level.BspSha256, level.NavSha256, level.NumbersKey, cache.Suffix)
@@ -426,7 +456,7 @@ public sealed class TFJumps : IFrameLifecycle, IGameLifecycle, IDebugRouteProvid
         var costs = new NavLinkCosts { RunSpeed = limits.RunSpeed };
         var work = new JumpLinkWork(level.Nav.Graph, columns, _sims.Create(columns, launcher, _tick, TFClass.Demoman),
                                     _sims.Create(JumpEnvelope.OpenAir(), launcher, _tick, TFClass.Demoman), limits, search, places, seeds, costs, cache, path, key,
-                                    ThreadCpuClock.Micros(), _linkSkip);
+                                    ThreadCpuClock.Micros(), _linkSkip, _water);
         JumpHealPlace[] healPlaces = _placed is null ? [] : JumpHeals.PlacesOf(_placed.Read());
         int max = _classes[TFClass.Demoman].MaxHealth > 0 ? _classes[TFClass.Demoman].MaxHealth : Trees.TFDemomanClass.MaxHealth;
         _stickyState = "finding";
@@ -765,7 +795,7 @@ public sealed class TFJumps : IFrameLifecycle, IGameLifecycle, IDebugRouteProvid
         json.Append(CultureInfo.InvariantCulture,
             $"\"ai.jump.work.pieces\":{d.Planned + d.Predicted},\"ai.jump.work.flights\":{d.Flights},\"ai.jump.work.floods\":{d.Floods},\"ai.jump.work.cpu.us\":{d.WorkMicros:F0},"
             + $"\"ai.jump.work.faults\":{d.Faults},\"ai.jump.open.ms\":{_openMs:F1},"
-            + $"\"ai.jump.water.wade\":{((_desk.Planner as JumpPlanner)?.Water?.Wades ?? -1)},\"ai.jump.water.deep\":{((_desk.Planner as JumpPlanner)?.Water?.Deeps ?? -1)},"
+            + $"\"ai.jump.water.brushes\":{_waterBrushes},\"ai.jump.water.wade\":{((_desk.Planner as JumpPlanner)?.Water?.Wades ?? -1)},\"ai.jump.water.deep\":{((_desk.Planner as JumpPlanner)?.Water?.Deeps ?? -1)},"
             + $"\"links.jump_health\":{(_jumpHealth ? "true" : "false")},\"links.by_health\":{LinksByHealth()},\"links.weighed_by_health\":{LinksWeighedByHealth()},\"heals.places\":{_heals?.Places.Count ?? 0},"
             + $"\"links.state\":{AiJson.Quote(_linkState)},\"links\":{_linkSet?.Links.Count ?? 0},\"links.shape\":{(_linkOutcome is { } lo ? lo.Set.Links.Count : 0)},\"links.from_cache\":{(_linkOutcome?.FromCache == true ? "true" : "false")},"
             + $"\"links.cpu.ms\":{_linkOutcome?.CpuMs ?? 0d:F1},\"links.pass.ms\":{_linkOutcome?.PassMs ?? 0d:F1},\"links.candidates\":{_linkOutcome?.Candidates ?? 0},\"links.flights\":{_linkOutcome?.Flights ?? 0},\"links.seeds\":{_linkSeeds},\"links.skip\":{AiJson.Quote(_linkSkip?.ToString() ?? "")},"

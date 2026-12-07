@@ -3471,6 +3471,8 @@ public sealed class ClientModule : ISideModule, IClientModule, IConVarHost, ICli
 
     public float GetChargeYawCap(int playerIndex, float yaw, float frametime, float tickInterval) => _movementRules.Rules.ChargeYawCap(playerIndex, yaw, frametime, tickInterval);
 
+    public WaterCheckRules? GetWaterCheck(int playerIndex) => _movementRules.Rules.WaterCheck(playerIndex);
+
     //-------------------------------------------------------------------------
     // The client half of the standalone entity hierarchy.
     //-------------------------------------------------------------------------

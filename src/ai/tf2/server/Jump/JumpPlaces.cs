@@ -195,6 +195,7 @@ public sealed class JumpPlaces
     private bool[]? _played;
     private int _unplayed;
     private readonly JumpSkip? _skip;
+    private readonly JumpWater? _water;
     private int _skipped;
     private readonly Dictionary<(int From, int To), List<JumpCandidate>> _alternates = [];
 
@@ -206,9 +207,15 @@ public sealed class JumpPlaces
     /// jump from there is on nobody's route.
     /// </param>
     /// <param name="skip">A place no proposal may land in (lane G6b), or null for none.</param>
+    /// <param name="water">
+    /// The level's water by cell (<see cref="JumpWater"/>), or null for none: a takeoff in a wade is searched and flown in it, as the
+    /// planner's (review b22 D2), and one deeper than a wade makes no link. Today only that refusal changes a link: every link's
+    /// blast goes off over any wade the table makes (review r5-cls finding 6).
+    /// </param>
     public JumpPlaces(NavGraph graph, VoxelColumns columns, JumpSearch search, GraphJumpWalk walk, in JumpEnvelope envelope, JumpPlacesSettings settings,
-                      IReadOnlyList<int>? seeds = null, JumpSkip? skip = null)
+                      IReadOnlyList<int>? seeds = null, JumpSkip? skip = null, JumpWater? water = null)
     {
+        _water = water;
         _graph = graph;
         _columns = columns;
         _search = search;
@@ -302,11 +309,14 @@ public sealed class JumpPlaces
     /// </summary>
     private JumpLink? Search(in JumpCandidate c, ref int flights)
     {
-        JumpSearchResult result = _search.Find(new JumpAsk(c.Takeoff, c.Landing, _settings.Tolerance, c.Families));
+        JumpWaterAt water = _water?.At(new CellId(c.From)) ?? JumpWaterAt.Dry;
+        if (water.Deep)
+            return null;
+        JumpSearchResult result = _search.Find(new JumpAsk(c.Takeoff, c.Landing, _settings.Tolerance, c.Families, WaterSurface: water.Surface));
         flights += result.Flights;
         if (result.Found is not { } found || found.Robustness < _search.Settings.Keep)
             return null;
-        JumpOutcome flown = _search.Fly(found.Recipe);
+        JumpOutcome flown = _search.Fly(found.Recipe, water.Surface);
         flights++;
         CellId to = _graph.FindCell(new AiVector(flown.Rest.X, flown.Rest.Y, flown.Rest.Z));
         return to.IsValid && MathF.Abs(_graph.Cell(to).FloorZ - flown.Rest.Z) <= _search.Settings.HeightTolerance

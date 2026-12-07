@@ -233,6 +233,11 @@ public sealed class ServerModule : ISideModule, IServerModule, IConVarHost, IHie
             locator => new Hooks<IPlayerMarkerHook>(locator, locator.Require<ILog>()));
         _services.AddFactory<IHooks<IAdminHook>>(
             locator => new Hooks<IAdminHook>(locator, locator.Require<ILog>()));
+        // The teamplay events' listeners (lane r5evt): TeamplayEventLink calls them as each event is dispatched. The
+        // link is built on first ask, which the lifecycle driver makes once the game events are registered (Initialize).
+        _services.AddFactory<IHooks<ITeamplayEventHook>>(
+            locator => new Hooks<ITeamplayEventHook>(locator, locator.Require<ILog>()));
+        _services.Add<TeamplayEventLink>();
 
         // This side's movement runner, over this module's engine
         // (plan_abi_hotreload D8): the player-command binding runs the
@@ -4692,6 +4697,8 @@ public sealed class ServerModule : ISideModule, IServerModule, IConVarHost, IHie
     public void GetDuckRelease(int playerIndex, float curTime, bool inAir) => _movementRules.Rules.DuckRelease(playerIndex, curTime, inAir);
 
     public float GetChargeYawCap(int playerIndex, float yaw, float frametime, float tickInterval) => _movementRules.Rules.ChargeYawCap(playerIndex, yaw, frametime, tickInterval);
+
+    public WaterCheckRules? GetWaterCheck(int playerIndex) => _movementRules.Rules.WaterCheck(playerIndex);
 
     public Vector GetParachuteFallCap(int playerIndex, Vector velocity) => _movementRules.Rules.ParachuteFallCap(playerIndex, velocity);
 

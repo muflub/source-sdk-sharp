@@ -88,17 +88,26 @@ public class TFJumpsTests
 
     private sealed record Rig(TFJumps Jumps, Navigation Nav, Log Log)
     {
+        /// <summary>The rig with <paramref name="water"/>'s brushes handed to its jumps, as the bot game hands a level's on.</summary>
+        public Rig Handed((string Map, TFWaterBrushes? Brushes)? water)
+        {
+            if (water is { } w)
+                Jumps.LevelWater(w.Map, w.Brushes);
+            return this;
+        }
+
         /// <summary>The experience's slot the service reads its snapshots from, when a fact gave it one.</summary>
         public ExperienceSlot? Snapshots { get; init; }
     }
 
     private static Rig Service(bool script = true, ITFLevelEntities? placed = null, string? cache = null, string? skip = null, ExperienceSlot? snapshots = null,
-                               TFBlastLinks? published = null, bool sticky = false)
+                               TFBlastLinks? published = null, bool sticky = false, (string Map, TFWaterBrushes? Brushes)? water = null)
     {
         var log = new Log();
         var nav = new Navigation { CacheDirectory = cache };
         return new Rig(new TFJumps(Sims(), new global::TF2.Shared.TFWeaponScripts(log, new LauncherScript(script, sticky)), Classes(), nav, log, placed, published: published,
-                                   skip: DeclaredConVars.Holding<TFLinksSkipConVar>(skip), snapshots: snapshots), nav, log);
+                                   skip: DeclaredConVars.Holding<TFLinksSkipConVar>(skip), snapshots: snapshots), nav, log)
+               .Handed(water);
     }
 
     /// <summary>
@@ -117,9 +126,10 @@ public class TFJumpsTests
     }
 
     /// <summary>The service with the level's navigation set and its desk open.</summary>
-    private static Rig Opened(ITFLevelEntities? placed = null, string? cache = null, LoadedNav? level = null, string? skip = null, ExperienceSlot? snapshots = null)
+    private static Rig Opened(ITFLevelEntities? placed = null, string? cache = null, LoadedNav? level = null, string? skip = null, ExperienceSlot? snapshots = null,
+                              (string Map, TFWaterBrushes? Brushes)? water = null)
     {
-        Rig rig = Service(placed: placed, cache: cache, skip: skip, snapshots: snapshots);
+        Rig rig = Service(placed: placed, cache: cache, skip: skip, snapshots: snapshots, water: water);
         rig.Nav.Current = level ?? Level();
         rig.Jumps.OnPreThink(TickSeconds);
         Assert.False(rig.Jumps.Desk.IsOpen, "the desk opened in the frame the navigation was set: its free space was read on the game's thread");
@@ -137,6 +147,140 @@ public class TFJumpsTests
         using var json = System.Text.Json.JsonDocument.Parse(rig.Jumps.Json());
         Assert.Equal((0, 0), (json.RootElement.GetProperty("ai.jump.water.wade").GetInt32(), json.RootElement.GetProperty("ai.jump.water.deep").GetInt32()));
         Assert.NotNull(((JumpPlanner)rig.Jumps.Desk.Planner!).Water);
+    }
+
+    private static int WaterBrushes(Rig rig)
+    {
+        using var json = System.Text.Json.JsonDocument.Parse(rig.Jumps.Json());
+        return json.RootElement.GetProperty("ai.jump.water.brushes").GetInt32();
+    }
+
+    /// <summary>The jumps open with the water brushes handed on for their level (review b22 D2): the map file's one brush.</summary>
+    [JumpMapFact]
+    public void TheJumpsTakeTheWaterBrushesHandedForTheirLevel()
+        => Assert.Equal(1, WaterBrushes(Opened(water: (JumpRecording.Map, TFWaterBrushes.Read(OneWaterBrush())))));
+
+    /// <summary>Brushes handed on for another level are not taken: none read (-1).</summary>
+    [JumpMapFact]
+    public void WaterBrushesHandedForAnotherLevelAreNotTaken()
+        => Assert.Equal(-1, WaterBrushes(Opened(water: ("ss_another_map", TFWaterBrushes.Read(OneWaterBrush())))));
+
+    /// <summary>
+    /// The level's water goes with its navigation (review r5-cls finding 13): open with one brush handed on, then the navigation
+    /// gone, none read (-1). An open that fails follows a navigation change, which has cleared it already.
+    /// </summary>
+    [JumpMapFact]
+    public void TheLevelsWaterGoesWithItsNavigation()
+    {
+        Rig rig = Opened(water: (JumpRecording.Map, TFWaterBrushes.Read(OneWaterBrush())));
+        Assert.Equal(1, WaterBrushes(rig));
+        rig.Nav.Current = null;
+        rig.Jumps.OnPreThink(TickSeconds);
+        Assert.Equal(-1, WaterBrushes(rig));
+    }
+
+    private static byte[] OneWaterBrush() => global::SourceSharp.Ai.Tests.TF2.TFWaterBrushesTests.Bsp((0x20, (0f, 0f, -50f, 100f, 100f, 30f)));
+
+    /// <summary>A fresh jumps service, nothing opened, for a fact elsewhere that hands it a level's water.</summary>
+    internal static TFJumps Jumps() => Service().Jumps;
+
+    // ------------------------------------------------------------------ the level's water through the jumps (review r5-cls finding 5)
+
+    private const string WaterYardMap = "ss_water_yard";
+
+    /// <summary>
+    /// A yard of 96 by 64 columns with a block 16 columns square raised three tenths of the blast's rise, its own nav (the
+    /// pass finds links onto the block). <paramref name="wet"/>: every floor leaf is two wet voxels (its run 32 u, the voxel
+    /// bound's wade), a dry leaf over it.
+    /// </summary>
+    private static LoadedNav WaterYard(bool wet)
+    {
+        float height = 16f * MathF.Round(0.3f * Envelope().Rise / 16f);
+        var src = new FakeNavSource();
+        for (int x = 0; x < 96; x++)
+        {
+            for (int y = 0; y < 64; y++)
+            {
+                float floor = x >= 44 && x < 60 && y >= 24 && y < 40 ? height : 0f;
+                if (!wet)
+                {
+                    src.Add(x, y, floor);
+                    continue;
+                }
+
+                int under = src.Add(x, y, floor, water: true, top: floor + 32f);
+                src.Stack(under, src.Add(x, y, floor + 32f, walkable: false));
+            }
+        }
+
+        DerivedNav d = NavGraphFromNav3d.Derive(src, TFNavProfile.ModNumbers, NavEdgeCosts.Default, []);
+        return new LoadedNav(WaterYardMap, new NavFile(NavFile.Nav3d, $"maps/{WaterYardMap}.nav3d", src, new OpenSpace()), d, new MapEntities([], null),
+                             "0123456789abcdef0123456789abcdef", "fedcba9876543210fedcba9876543210", false, 0);
+    }
+
+    /// <summary>The yard's water brushes: one over the whole yard, its top 400 u up (deep everywhere).</summary>
+    private static (string, TFWaterBrushes?) DeepWater()
+        => (WaterYardMap, TFWaterBrushes.Read(global::SourceSharp.Ai.Tests.TF2.TFWaterBrushesTests.Bsp((0x20, (-16f, -16f, -64f, 96f * 16f + 16f, 64f * 16f + 16f, 400f)))));
+
+    /// <summary>Both link passes on <paramref name="level"/>, <paramref name="water"/> handed on for it, cached in <paramref name="cache"/>.</summary>
+    private static Rig WaterLinks(LoadedNav level, (string, TFWaterBrushes?) water, string? cache = null) => StickyDone(level, cache, water);
+
+    private static int Count(Rig rig, string key)
+    {
+        using var json = System.Text.Json.JsonDocument.Parse(rig.Jumps.Json());
+        return json.RootElement.GetProperty(key).GetInt32();
+    }
+
+    /// <summary>
+    /// The jumps sort the level's water by its map file's brushes: the yard's two wet voxels a cell read a wade by the voxels
+    /// alone, and deep by the brush's top.
+    /// </summary>
+    [Fact]
+    public void TheLevelsWaterIsSortedByItsMapFilesBrushes()
+    {
+        Rig rig = WaterLinks(WaterYard(wet: true), DeepWater());
+        Assert.True(Count(rig, "ai.jump.water.deep") > 0 && Count(rig, "ai.jump.water.wade") == 0, rig.Jumps.Json());
+    }
+
+    /// <summary>The control: the same yard dry has rocket links and sticky links, which the facts below take away.</summary>
+    [Fact]
+    public void TheDryYardHasRocketAndStickyLinks()
+    {
+        Rig rig = WaterLinks(WaterYard(wet: false), DeepWater());
+        Assert.True(rig.Jumps.LinkSet!.Links.Count > 0 && rig.Jumps.StickySet!.Links.Count > 0, rig.Jumps.Json());
+    }
+
+    /// <summary>The rocket links' pass reads the level's water: from takeoffs all deep, no link.</summary>
+    [Fact]
+    public void TheRocketLinksPassMakesNoLinkFromDeepWater()
+        => Assert.Equal(0, WaterLinks(WaterYard(wet: true), DeepWater()).Jumps.LinkSet!.Links.Count);
+
+    /// <summary>The sticky links' pass reads it too: from takeoffs all deep, no link.</summary>
+    [Fact]
+    public void TheStickyLinksPassMakesNoLinkFromDeepWater()
+        => Assert.Equal(0, WaterLinks(WaterYard(wet: true), DeepWater()).Jumps.StickySet!.Links.Count);
+
+    /// <summary>
+    /// The links' cache key holds the water, for both kinds: the wet yard's links cached while its water is the voxels' wade, the
+    /// same yard (the same graph and file names, so the same cache files) with deep brushes handed on is not served them but
+    /// searched again, and finds none.
+    /// </summary>
+    [Fact]
+    public void ALevelWhoseWaterChangedIsNotServedItsCachedLinks()
+    {
+        string dir = Path.Combine(Path.GetTempPath(), "r5cls-water-cache-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            Rig wade = WaterLinks(WaterYard(wet: true), (WaterYardMap, null), dir);
+            Assert.True(wade.Jumps.LinkSet!.Links.Count > 0 && wade.Jumps.StickySet!.Links.Count > 0, $"the wading yard found no links to cache: {wade.Jumps.Json()}");
+            Rig deep = WaterLinks(WaterYard(wet: true), DeepWater(), dir);
+            Assert.Equal((0, 0), (deep.Jumps.LinkSet!.Links.Count, deep.Jumps.StickySet!.Links.Count));
+        }
+        finally
+        {
+            if (Directory.Exists(dir))
+                Directory.Delete(dir, recursive: true);
+        }
     }
 
     /// <summary>Waits for the worker's task to have answered <paramref name="answers"/> stretches.</summary>
@@ -377,12 +521,14 @@ public class TFJumpsTests
     }
 
     /// <summary>A service with the sticky launcher's script, <paramref name="level"/> set, its sticky links' work ended and the rocket's.</summary>
-    private static Rig StickyDone(LoadedNav level, string? cache = null)
+    private static Rig StickyDone(LoadedNav level, string? cache = null, (string Map, TFWaterBrushes? Brushes)? water = null)
     {
-        Rig rig = Service(sticky: true, cache: cache);
+        Rig rig = Service(sticky: true, cache: cache, water: water);
         rig.Nav.Current = level;
         rig.Jumps.OnPreThink(TickSeconds);
-        Assert.True(rig.Jumps.Reading!.Wait(TimeSpan.FromSeconds(60)));
+        // A small level's free space can be read before the frame that started it looks (the yard's is): then the desk opened in
+        // that frame and there is no read left to wait on.
+        Assert.True(rig.Jumps.Reading?.Wait(TimeSpan.FromSeconds(60)) ?? true);
         rig.Jumps.OnPreThink(TickSeconds);
         Task work = rig.Jumps.StickyWork ?? throw new Xunit.Sdk.XunitException("no sticky links' work was started");
         Assert.True(((IAsyncResult)work).AsyncWaitHandle.WaitOne(TimeSpan.FromSeconds(300)), "the sticky links' work did not end in five minutes");

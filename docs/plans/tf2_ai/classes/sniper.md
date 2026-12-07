@@ -498,6 +498,26 @@ the README's rule keeps the Sniper not Ready. The rifle barely hits: that waits 
 That is 0.41 crit swings a crit jar, against 0.15 in batch 13's arm (74 crit jars, 11 crit swings, its own build, so
 an indication only).
 
+### 4.11 The first spot at a map's first spawn (lane r5cls, 2026-12-06)
+
+- **The draw.** A team's first spots are placed by rank alone and turned by a coin the team shares (`TFSniperClass.FirstSpot`,
+  `TeamCoin`), so two Snipers of different ranks never take one spot, whatever count each holds (review b22 S5).
+- **The redraw is kept on its mechanism (coordinator's ruling, 2026-12-06).** The brief brought it back only on a measure
+  showing sharing without it and none with it; the lane's measure (1 of 24 teams against 0 of 24, a build holding S5 and the
+  redraw together, near-repeat runs) cannot show that (review r5-cls finding 2), and the condition is waived. The mechanism:
+  `sniper.first_redraws` was 1 or 2 for every Sniper in every run of the lane's batch, so every first draw at a map's first
+  spawn is made alone, by the lone formula, before the scoreboard tells the bot of its team's other Snipers; without the
+  redraw the rank and the team coin never act there.
+- **Relocations and respawns.** A spot a teammate Sniper is seen standing at is taken (stock skips a hint another bot owns). A
+  spot whose walk is given up is kept for the level (coordinator's ruling on review r5-cls round 2, finding 2): a rank whose own
+  spot is kept draws a spot no other rank's first draw owns; nothing is given up or kept while the round holds the walk (frozen,
+  or a setup on the HUD); with every spot given up the memory starts again. A respawn the game counts (the bot's `self.life`
+  meter, from the spawn hook) ends the life, as stock's bot restarts its behaviour at a spawn.
+- **Measured (r5cls, 2026-12-06, three runs a map, three Marksmen a team, 240 game s, dedicated ts 1; before = 49f0d9ea8c, after
+  = 34db4e0825's runtime):** spots given up on cp_gravelpit (a setup map) 60 before, 48 after; on cp_granary 1 and 1. Sniper
+  samples walking to a spot: granary 53.8 % and 54.1 %, gravelpit 63.3 % and 66.1 %. Team samples with two Snipers heading for
+  one spot: granary 88 and 111, gravelpit 243 and 227. Three near-repeat runs a map: no measured change in sharing either way.
+
 ---
 
 ## 5. Sources

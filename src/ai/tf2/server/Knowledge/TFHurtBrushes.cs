@@ -107,11 +107,11 @@ public sealed class TFHurtBrushes(IReadOnlyList<HurtBrushVolume> volumes)
     }
 
     /// <summary>The lumps' indices in the header (bspfile.h's LUMP_*).</summary>
-    private const int EntitiesLump = 0, PlanesLump = 1, NodesLump = 5, LeafsLump = 10, ModelsLump = 14, LeafBrushesLump = 17, BrushesLump = 18,
+    internal const int EntitiesLump = 0, PlanesLump = 1, NodesLump = 5, LeafsLump = 10, ModelsLump = 14, LeafBrushesLump = 17, BrushesLump = 18,
                       BrushSidesLump = 19;
 
     /// <summary>Lump <paramref name="index"/> of <paramref name="bsp"/>, unpacked when it is stored LZMA-packed.</summary>
-    private static byte[] Lump(ReadOnlySpan<byte> bsp, int index)
+    internal static byte[] Lump(ReadOnlySpan<byte> bsp, int index)
     {
         int at = 8 + index * 16;
         int offset = BinaryPrimitives.ReadInt32LittleEndian(bsp[at..]);
@@ -164,27 +164,33 @@ public sealed class TFHurtBrushes(IReadOnlyList<HurtBrushVolume> volumes)
         return new TFHurtBrushes(volumes);
     }
 
-    /// <summary>The brushes of every leaf under node <paramref name="node"/> (a child under 0 is the leaf -1 - child).</summary>
-    private static void Walk(int node, byte[] nodes, byte[] leaves, byte[] leafBrushes, HashSet<int> into)
+    /// <summary>
+    /// The brushes of every leaf under node <paramref name="node"/> (a child under 0 is the leaf -1 - child). Each node is walked
+    /// once and each index checked in 64-bit arithmetic, so a damaged tree (a cycle, an index past its lump) ends the walk there.
+    /// </summary>
+    internal static void Walk(int node, byte[] nodes, byte[] leaves, byte[] leafBrushes, HashSet<int> into)
     {
         var stack = new Stack<int>();
+        var seen = new HashSet<int>();
         stack.Push(node);
         while (stack.Count > 0)
         {
             int n = stack.Pop();
+            if (!seen.Add(n))
+                continue;
             if (n < 0)
             {
-                int leaf = -1 - n;
+                long leaf = -1L - n;
                 if ((leaf + 1) * LeafBytes > leaves.Length)
                     continue;
-                int first = BinaryPrimitives.ReadUInt16LittleEndian(leaves.AsSpan(leaf * LeafBytes + 24));
-                int count = BinaryPrimitives.ReadUInt16LittleEndian(leaves.AsSpan(leaf * LeafBytes + 26));
+                int first = BinaryPrimitives.ReadUInt16LittleEndian(leaves.AsSpan((int)leaf * LeafBytes + 24));
+                int count = BinaryPrimitives.ReadUInt16LittleEndian(leaves.AsSpan((int)leaf * LeafBytes + 26));
                 for (int i = 0; i < count && (first + i + 1) * 2 <= leafBrushes.Length; i++)
                     into.Add(BinaryPrimitives.ReadUInt16LittleEndian(leafBrushes.AsSpan((first + i) * 2)));
                 continue;
             }
 
-            if ((n + 1) * NodeBytes > nodes.Length)
+            if ((n + 1L) * NodeBytes > nodes.Length)
                 continue;
             stack.Push(BinaryPrimitives.ReadInt32LittleEndian(nodes.AsSpan(n * NodeBytes + 4)));
             stack.Push(BinaryPrimitives.ReadInt32LittleEndian(nodes.AsSpan(n * NodeBytes + 8)));

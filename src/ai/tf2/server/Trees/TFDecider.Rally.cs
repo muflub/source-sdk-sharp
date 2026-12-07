@@ -667,14 +667,16 @@ public sealed partial class TFDecider
     /// <summary>Opening pushes, for the facts and the route: a team-stance bot that went straight for the point at a round's start.</summary>
     public int OpeningPushes { get; private set; }
 
+    /// <summary>Whether the round holds the bot: frozen, or a setup on the HUD (the gates shut).</summary>
+    internal bool RoundHeld => HeldStill || (_view.Objectives is { } o && o.All.Any(x => x.Setup));
+
     /// <summary>
     /// Every decide alive: a round's start holds the bot (frozen, or a setup on the HUD); the first decide it is no longer
     /// held, its opening begins.
     /// </summary>
     private void NoteOpening()
     {
-        bool held = HeldStill || (_view.Objectives is { } o && o.All.Any(x => x.Setup));
-        if (held)
+        if (RoundHeld)
             (_roundOpeningWait, _roundOpening) = (true, false);
         else if (_roundOpeningWait)
             (_roundOpeningWait, _roundOpening) = (false, true);

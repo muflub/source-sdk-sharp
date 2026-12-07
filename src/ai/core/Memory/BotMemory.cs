@@ -334,6 +334,14 @@ public sealed class BotMemory
             return;
         }
 
+        // The round's and the objectives' events are the game's, told alike to every client: none is about an actor to
+        // remember, and the bot's own flag pick-up is one of them.
+        if (AiEvent.IsGameEvent(e.Kind))
+        {
+            GameEvent(e);
+            return;
+        }
+
         if (e.Other == Bot && e.Kind is not (AiEventKind.Killed or AiEventKind.Damaged or AiEventKind.BuildingDestroyed))
             return;
 
@@ -576,6 +584,87 @@ public sealed class BotMemory
                 break;
         }
     }
+
+    // ------------------------------------------------------------------ the round and the objectives (format 14)
+
+    /// <summary>
+    /// A round, timer or objective event (lane r5evt): what the deciders read of them kept. A point captured is lost or
+    /// taken by the bot's team as it stands when told; a bot on no game team counts neither.
+    /// </summary>
+    private void GameEvent(in AiEvent e)
+    {
+        switch (e.Kind)
+        {
+            case AiEventKind.RoundRestart or AiEventKind.GameOver:
+                RoundEnd = null;
+                break;
+            case AiEventKind.RoundStarted or AiEventKind.RoundActive:
+                RoundEnd = null;
+                RoundTimer = (e.Tick, e.Amount);
+                break;
+            case AiEventKind.SetupFinished or AiEventKind.TimerUpdated or AiEventKind.TimerTimeAdded or AiEventKind.TimerSecondsLeft:
+                RoundTimer = (e.Tick, e.Amount);
+                break;
+            case AiEventKind.RoundWon:
+                RoundEnd = (e.Code, e.Tick);
+                break;
+            case AiEventKind.PointContested:
+                Contests++;
+                LastContest = (e.Code, (int)e.Position.X, e.Code2, e.Tick);
+                break;
+            case AiEventKind.PointCaptured when TeamRule.IsGameTeam(Team):
+                if (e.Code2 == Team)
+                {
+                    PointsTaken++;
+                    LastPointTaken = (e.Code, e.Tick);
+                }
+                else
+                {
+                    PointsLost++;
+                    LastPointLost = (e.Code, e.Tick);
+                }
+
+                break;
+        }
+    }
+
+    /// <summary>
+    /// The round's end as the bot's HUD showed it (<see cref="AiEventKind.RoundWon"/>): the winning team (0 none) and when;
+    /// null while a round runs (a round's start, restart or going live clears it, and the game's end: stock's
+    /// <c>RoundHasBeenWon</c> is the win state only).
+    /// </summary>
+    public (int Winner, Tick When)? RoundEnd { get; private set; }
+
+    /// <summary>
+    /// The round timer as the bot's HUD last showed it with a timer event (format 14's timer-bearing kinds carry it in
+    /// Amount): when, and its seconds left then (-1: no timer); null before any.
+    /// </summary>
+    public (Tick Told, float SecondsLeft)? RoundTimer { get; private set; }
+
+    /// <summary>
+    /// Seconds left on the round timer at <paramref name="now"/>, counted down from what the bot was last shown: 0 with no
+    /// timer (stock's <c>CTFBot::GetTimeLeftToCapture</c> answers 0 then, tf_bot.cpp:2275-2286), never below 0;
+    /// infinite before the bot was shown any.
+    /// </summary>
+    public float RoundTimeLeft(Tick now)
+        => RoundTimer is not { } t ? float.PositiveInfinity
+           : t.SecondsLeft < 0f ? 0f
+           : MathF.Max(0f, t.SecondsLeft - (now - t.Told) * Dt);
+
+    /// <summary>Captures begun the bot was told of, all told, and the last: the point, its owner, the team taking it, when.</summary>
+    public int Contests { get; private set; }
+
+    public (int Point, int Owner, int Capping, Tick When) LastContest { get; private set; }
+
+    /// <summary>Points the bot's team lost (another team captured them), all told, and the last: which and when.</summary>
+    public int PointsLost { get; private set; }
+
+    public (int Point, Tick When) LastPointLost { get; private set; }
+
+    /// <summary>Points the bot's team captured, all told, and the last: which and when.</summary>
+    public int PointsTaken { get; private set; }
+
+    public (int Point, Tick When) LastPointTaken { get; private set; }
 
     /// <summary>The last order a teammate gave in team chat (B.5, Q5): what, who, when; None before one.</summary>
     public (OrderKind Kind, ActorId From, Tick When) LastOrder { get; private set; }

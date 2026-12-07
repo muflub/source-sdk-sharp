@@ -2197,6 +2197,34 @@ public sealed class TFMovementRulesTests
     }
 
     /// <summary>
+    /// The water check is TF's (<c>CTFGameMovement::CheckWater</c>, tf_gamemovement.cpp:1452-1530): the waist 12 u over the hull's
+    /// middle, the eyes asked first, no current, and nobody held under while not cursed.
+    /// </summary>
+    [Fact]
+    public void The_water_check_is_TFs_shape()
+    {
+        var players = new TFMovementFixtures.Players();
+        players.Add(Index, TFClass.Soldier);
+        var rules = TFMovementFixtures.Rules(players);
+
+        Assert.Equal(new WaterCheckRules(12f, EyesFirst: true, Currents: false, ForceEyes: false), rules.WaterCheck(Index));
+    }
+
+    /// <summary>A player in TF_COND_SWIMMING_CURSE is held eyes-deep (:1504-1507).</summary>
+    [Fact]
+    public void The_swimming_curse_holds_the_player_under()
+    {
+        var players = new TFMovementFixtures.Players();
+        var state = players.Add(Index, TFClass.Soldier);
+        var rules = TFMovementFixtures.Rules(players);
+
+        var cursed = default(TFCondMask);
+        cursed.Set(TFCond.SwimmingCurse);
+        state.SetConditions(in cursed);
+        Assert.True(rules.WaterCheck(Index)?.ForceEyes);
+    }
+
+    /// <summary>
     /// The scout's full press is raised to the max speed it stands under
     /// (<c>HighMaxSpeedMove</c>, tf_gamemovement.cpp:886-895): forward held at
     /// the client's reference speed under the 520 max walks at 520, the side

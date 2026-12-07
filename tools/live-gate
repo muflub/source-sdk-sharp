@@ -4164,6 +4164,23 @@ def step_trigger(g):
 WIND_CARRIES = 32
 
 
+# HOW HIGH OVER THE TRIGGER'S FLOOR THE PLAIN SETPOS PUTS THE PLAYER. Eight units (main's measured floor; z 0 was four
+# units INTO it, gate_flakes_findings section 2) landed the player, on its first command, on the fan room's debris in
+# 1 pass of 24 (2026-12-06 at 88354dab85, `--steps join,...,trigger`): the plan line read `ground 1 groundmass 10`, and
+# with physics ground under a player whose shadow had not yet left `outside`, VPhysicsShadowUpdate's move arm put the
+# player back at the shadow (player.cpp:8404-8441; PlayerShadowRecovery's `move`), as stock does. From 48 units up the
+# player is in the air for its first commands, the arm that runs is far-untouched (it stays), and the shadow, aimed at
+# the player each command, is teleported to it before the player lands on anything.
+PLAIN_SETPOS_LIFT = 48.0
+
+
+def plain_setpos_target(inside, landed):
+    """Where the trigger step's plain setpos puts the player: over the trigger's floor (where the player just landed,
+    else 88 under `inside`), PLAIN_SETPOS_LIFT up, in open air above the room's debris. PURE."""
+    floor_z = landed[2] if landed else inside[2] - 88.0
+    return [inside[0], inside[1], floor_z + PLAIN_SETPOS_LIFT]
+
+
 def _trigger_in_still_air(g, trigger):
     """step_trigger's body, with the scenario's wind off."""
     g.teleport(trigger["outside"], settle=1.5)
@@ -4201,10 +4218,7 @@ def _trigger_in_still_air(g, trigger):
     # AND A PLAIN SETPOS, which does not re-aim it: vphysics teleports a shadow
     # that far from its target, so it is caught up as fast, with no managed
     # snap (plan_physics_managed A18; stock has none).
-    # IN OPEN AIR, eight units over the floor the player just landed on (main's
-    # measured floor; z 0 was four units INTO it, gate_flakes_findings section 2).
-    floor_z = landed[2] if landed else trigger["inside"][2] - 88.0
-    target = [trigger["inside"][0], trigger["inside"][1], floor_z + 8.0]
+    target = plain_setpos_target(trigger["inside"], landed)
     plain = shadow_catch_up(g, lambda: g.api.cmd("setpos %s %s %s" % tuple(target)), target)
     g.check(plain is not None and plain <= SHADOW_CATCHES_UP_IN,
             "and a plain setpos's shadow caught up too: in %s command(s)" % plain)
@@ -12929,6 +12943,13 @@ def self_test():
     finally:
         globals()["_displays"], globals()["_run"] = saved
     ok(order == ["run"], "--self-test takes no hold on the displays: %r" % order)
+
+    #-- the plain setpos lands in open air over the fan room's debris ------
+    ok(plain_setpos_target([-3395, 5838, 92], [-3395, 5838, 2.0]) == [-3395, 5838, 50.0]
+       and plain_setpos_target([-3395, 5838, 92], None) == [-3395, 5838, 52.0],
+       "the plain setpos target is the landed floor, else 88 under inside, plus the lift")
+    ok(PLAIN_SETPOS_LIFT >= 40.0,
+       "the plain setpos starts the player in the air, over the debris a +8 target landed on (groundmass 10)")
 
     #-- the shadow trace is read for our own player only -----------------
     trace = ["[cs_sv_playershadow_trace] #7 plan cmd 1: origin (1, 2, 3) old (0, 0, 0) shadow (1, 2, 3)",

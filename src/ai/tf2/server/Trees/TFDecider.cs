@@ -185,9 +185,19 @@ public sealed partial class TFDecider : IDecider
             for (int i = 0; i < branches.Length; i++)
                 _branchNames[i] = $"{_subtree}: {branches[i].Name}";
         }
+        else if (AliveDecided && RespawnedAlive())
+        {
+            // Respawned without a death (a round's restart respawns everyone where they stand): stock's bot restarts its
+            // behaviour at every spawn (CTFBot::Spawn), so the life ends here as at a class changed alive (review r5-cls
+            // finding 4: Snipers walked back from spawn to the spots they held before the restart).
+            EndLife(died: false);
+            Respawns++;
+        }
 
+        _life = Kit?.Meter(Senses.TFLifeMeters.Life, -1f) ?? -1f;
         AliveDecided = true;
 
+        ReadRound();
         ReadObjectives();
         ReadCourse();
         ReadPoints();
@@ -280,7 +290,8 @@ public sealed partial class TFDecider : IDecider
             new BtScored<TFDecider>(PointsBranch, d => d.Weigh(PointsBranch, d.PointsUtility()), Act("points", d => d.GoPoints()), new BtCommit(2f, 0.1f)),
             new BtScored<TFDecider>(TeamBranch, d => d.Weigh(TeamBranch, d.TeamUtility()), Act("team", d => d.GoTeam()), new BtCommit(2f, 0.1f)),
             new BtScored<TFDecider>(ClassBranch, d => d.Weigh(ClassBranch, d.ClassUtility()), Act("class place", d => d.GoClassPlace()), new BtCommit(2f, 0.1f)),
-            new BtScored<TFDecider>(Roam, d => d.Weigh(Roam, 0.1f), Act("roam", d => d.GoRoam()), new BtCommit(1f, 0.05f)))
+            new BtScored<TFDecider>(Roam, d => d.Weigh(Roam, 0.1f), Act("roam", d => d.GoRoam()), new BtCommit(1f, 0.05f)),
+            new BtScored<TFDecider>(RoundOverBranch, d => d.Weigh(RoundOverBranch, d.RoundOverUtility()), Act("round lost", d => d.GoRoundLost()), new BtCommit(1f, 0.05f)))
         {
             Interrupt = d => d._interrupted,
         };
@@ -411,6 +422,10 @@ public sealed partial class TFDecider : IDecider
         if (_target is null)
             return 0f;
         if (!_targetSighted && !SightJustLost)
+            return 0.3f;
+        // An attacker pushing for its capture with the timer short stops only for one near (stock's isPushingToCapture,
+        // tf_bot_capture_point.cpp:70-84): further off it goes on, the hands firing as it goes.
+        if (PushingToCapture && _targetDist >= AttackerStopsFor)
             return 0.3f;
         float near = Role == TFTeamRole.Attack && FetchUtility() > 0f ? AttackerStopsFor : FightFar;
         return _targetDist < near ? 0.8f : 0.6f;
@@ -642,6 +657,22 @@ public sealed partial class TFDecider : IDecider
         var side = new AiVector(-to.Y, to.X, 0f);
         AiVector dir = to * approach + side * _strafeSign;
         _move = dir.Length < 0.05f ? MoveIntent.Hold : new MoveIntent(MoveKind.Strafe, MoveSpeed.Run, 0, default, default, default, default, dir.Normalised(), false, 0);
+    }
+
+    /// <summary>The bot's lives meter (<see cref="Senses.TFLifeMeters.Life"/>) at its last decide alive; -1 with none read.</summary>
+    private float _life = -1f;
+
+    /// <summary>The respawns without a death the decider has ended a life for (<see cref="RespawnedAlive"/>): <c>life.respawns</c> in the counters.</summary>
+    public long Respawns { get; private set; }
+
+    /// <summary>
+    /// Whether the game respawned the bot since its last decide, alive at both: its lives meter, the game's own count of its
+    /// spawns, rose. Without the meter (a HUD that has none) nothing is read as a respawn.
+    /// </summary>
+    private bool RespawnedAlive()
+    {
+        float life = Kit?.Meter(Senses.TFLifeMeters.Life, -1f) ?? -1f;
+        return _life >= 0f && life > _life;
     }
 
     /// <summary>

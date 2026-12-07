@@ -731,6 +731,886 @@ public sealed class TFSoldierPlayTests
         Assert.Equal((1L, 1L), (Counter(f, "soldier.shell_no_spot"), Counter(f, "soldier.shell_give_ups")));
     }
 
+    /// <summary>The table's "no spot", split by why: the counters of each reason after one sentry is given up for none.</summary>
+    private static (long OffGraph, long Unseen, long PastBand, long NotWalked, long Refused) Misses(TFField f)
+        => (Counter(f, "soldier.shell_no_spot_off_graph"), Counter(f, "soldier.shell_no_spot_unseen"), Counter(f, "soldier.shell_no_spot_past_band"),
+            Counter(f, "soldier.shell_no_spot_not_walked"), Counter(f, "soldier.shell_no_spot_refused"));
+
+    /// <summary>No place out of the gun's range sees it (a nest seen from nowhere out of its reach): the miss is counted unseen.</summary>
+    [Fact]
+    public void ANestSeenFromNowhereIsCountedUnseen()
+    {
+        var f = SightField(Kit(DirectHit, Shotgun, Shovel), _ => false);
+        FirstSpot(f);
+        Assert.Equal((0L, 1L, 0L, 0L, 0L), Misses(f));
+    }
+
+    /// <summary>
+    /// Only places past the Direct Hit's band (1,500 u) see the gun, within the hands' reach (2,000 u): the miss is counted past
+    /// the band, not unseen.
+    /// </summary>
+    [Fact]
+    public void AGunSeenOnlyPastTheBandIsCountedPastTheBand()
+    {
+        var f = SightField(Kit(DirectHit, Shotgun, Shovel), at => at.X < 1900f);
+        FirstSpot(f);
+        Assert.Equal((0L, 0L, 1L, 0L, 0L), Misses(f));
+    }
+
+    /// <summary>The floor with its north row cut off from the rest: no way onto it.</summary>
+    private static NavGraph NorthRowCut()
+    {
+        var b = new NavGraphBuilder();
+        var ids = new CellId[TFField.Length, TFField.Width];
+        for (int x = 0; x < TFField.Length; x++)
+        {
+            for (int y = 0; y < TFField.Width; y++)
+            {
+                ids[x, y] = b.AddCell(new NavCell(x * TFField.CellSize, y * TFField.CellSize, (x + 1) * TFField.CellSize, (y + 1) * TFField.CellSize, 0f,
+                                                  ClearanceClasses.Stand | ClearanceClasses.Crouch, NavCellFlags.None, 1f));
+            }
+        }
+
+        for (int x = 0; x < TFField.Length; x++)
+        {
+            for (int y = 0; y < TFField.Width; y++)
+            {
+                if (x + 1 < TFField.Length)
+                    b.AddBoth(ids[x, y], ids[x + 1, y], NavEdgeType.Walk);
+                if (y + 1 < TFField.Width - 1)
+                    b.AddBoth(ids[x, y], ids[x, y + 1], NavEdgeType.Walk);
+            }
+        }
+
+        return b.Build();
+    }
+
+    /// <summary>Only the north row sees the gun and no way leads onto it: the miss is counted not walked to.</summary>
+    [Fact]
+    public void ABandSeenButNotWalkedToIsCountedNotWalked()
+    {
+        NavGraph cut = NorthRowCut();
+        var f = new TFField(weapons: Weapons, floor: cut, sight: new GunSight(cut, at => at.Y > 448f), tune: p => p with { GlanceRate = 0f, ScoreNoise = 0f })
+        {
+            Hud = Kit(DirectHit, Shotgun, Shovel),
+        };
+        FirstSpot(f);
+        Assert.Equal((0L, 0L, 0L, 1L, 0L), Misses(f));
+    }
+
+    /// <summary>Every seeing place in the band lies in the enemy's respawn room: the miss is counted refused.</summary>
+    [Fact]
+    public void ABandAllInTheEnemysRoomIsCountedRefused()
+    {
+        TeamZone room = new(TFField.Blue, ZoneKind.RespawnRoom, new AiVector(1500f, 384f, -16f), new AiVector(2600f, 512f, 200f));
+        var f = SightField(Kit(DirectHit, Shotgun, Shovel), at => at.Y > 448f && at.X > 1700f, zones: [room]);
+        FirstSpot(f);
+        Assert.Equal((0L, 0L, 0L, 0L, 1L), Misses(f));
+    }
+
+    /// <summary>A gun on no cell and none near it: the miss is counted off the graph.</summary>
+    [Fact]
+    public void AGunOffTheGraphIsCountedOffTheGraph()
+    {
+        var f = SightField(Kit(DirectHit, Shotgun, Shovel), _ => true);
+        ThingFacts ledge = Sentry with { Origin = new AiVector(3500f, 900f, 0f) };
+        f.StepSeeing(TFField.Self(ShellFrom, clip: 4), TFField.Ctf(), [ledge]);
+        f.Step(TFField.Self(ShellFrom, clip: 4), TFField.Ctf());
+        Assert.Equal((1L, 0L, 0L, 0L, 0L), Misses(f));
+    }
+
+    // A nest seen from nowhere out of its range: only the floor's south rows east of 2,700 u see the gun, all of them inside its
+    // range, so the band has no spot and the corner is a cell out of that sight beside it.
+    private static bool NestSight(AiVector at) => at.X > 2700f && at.Y < 192f;
+
+    // The point the nest guards, on the points stance, where a Direct Hit's shelling (0.675) outweighs the points (0.5).
+    private static readonly ObjectiveKnowledge NestPoint
+        = new([new Objective(20, ObjectiveKind.Capture, TFField.Blue, 1 << TFField.Red, ObjectiveState.Open, new AiVector(3300f, 256f, 0f))]);
+
+    /// <summary>A Direct Hit Soldier on the points stance over the nest's sight, who saw the nest from <see cref="ShellFrom"/>: his first goal.</summary>
+    private static (TFField Field, AiVector Goal) NestField()
+    {
+        var f = SightField(Kit(DirectHit, Shotgun, Shovel), NestSight, mates: [3]);
+        f.Decider.HoldStance(TFStance.Points);
+        f.StepSeeing(TFField.Self(ShellFrom, clip: 4), NestPoint, [Sentry]);
+        f.Step(TFField.Self(ShellFrom, clip: 4), NestPoint);
+        return (f, f.Decider.Doing.Goal);
+    }
+
+    /// <summary>The corner and its peek of a Direct Hit Soldier who saw the nest from <see cref="ShellFrom"/>, on a fresh field.</summary>
+    private static (TFField Field, AiVector Corner, AiVector Peek) CornerField(int clip = 4) => CornerField(clip, out _);
+
+    /// <summary><see cref="CornerField(int)"/>, with the decide at the corner.</summary>
+    private static (TFField Field, AiVector Corner, AiVector Peek) CornerField(int clip, out IntentCommand atCorner)
+    {
+        (TFField f, _) = NestField();
+        AiVector corner = WalkToCorner(f, NestPoint);
+        atCorner = f.Step(TFField.Self(corner, clip: clip), NestPoint);
+        return (f, corner, f.Decider.Doing.Goal);
+    }
+
+    /// <summary>
+    /// Walks him along his goals (the corner search's way, a leg at a time) with the launcher empty, so at the corner he waits there
+    /// rather than peek: the corner, where the verdict turns to waiting.
+    /// </summary>
+    private static AiVector WalkToCorner(TFField f, ObjectiveKnowledge objectives)
+    {
+        for (int k = 0; k < 100 && f.Decider.Doing.Verdict == "to a sentry's corner"; k++)
+        {
+            AiVector goal = f.Decider.Doing.Goal;
+            f.Step(TFField.Self(goal, clip: 0), objectives);
+            if (f.Decider.Doing.Verdict == "at a sentry's corner")
+                return goal;
+        }
+
+        throw new InvalidOperationException($"never came to the corner: {f.Decider.Doing.Verdict}");
+    }
+
+    /// <summary>
+    /// No place out of the nest's range sees it, and a cell out of its sight lies beside its fire: he goes to that corner (stock's
+    /// corner stand, tf_bot_destroy_enemy_sentry.cpp:451-523) rather than give the sentry up (<see cref="ASentryNoSpotSeesIsGivenUp"/>
+    /// is the control: a gun that sees nothing has no fire to stand beside).
+    /// </summary>
+    [Fact]
+    public void ANestSeenFromNowhereIsShelledFromACorner()
+    {
+        (TFField f, _) = NestField();
+        Assert.Equal((TFDecider.ClassBranch, "to a sentry's corner", 0L, 1L), (f.Branch, f.Decider.Doing.Verdict, Counter(f, "soldier.shell_give_ups"), Counter(f, "soldier.corner_stands")));
+        AiVector corner = WalkToCorner(f, NestPoint);
+        Assert.False(NestSight(corner), $"the corner is out of the gun's sight: {corner}");
+        Assert.True(corner.DistanceTo(Sentry.Origin) < TFKnowledge.SentryRange, $"and inside its range: {corner}");
+    }
+
+    /// <summary>A field of 16 u cells, a map's size (cp_granary's are 16 u): 256 x 48 of them over x 0..4,096, y 0..768.</summary>
+    private static NavGraph FineGrid()
+    {
+        const float size = 16f;
+        const int length = 256, width = 48;
+        var b = new NavGraphBuilder();
+        var ids = new CellId[length, width];
+        for (int x = 0; x < length; x++)
+        {
+            for (int y = 0; y < width; y++)
+                ids[x, y] = b.AddCell(new NavCell(x * size, y * size, (x + 1) * size, (y + 1) * size, 0f, ClearanceClasses.Stand | ClearanceClasses.Crouch, NavCellFlags.None, 1f));
+        }
+
+        for (int x = 0; x < length; x++)
+        {
+            for (int y = 0; y < width; y++)
+            {
+                if (x + 1 < length)
+                    b.AddBoth(ids[x, y], ids[x + 1, y], NavEdgeType.Walk);
+                if (y + 1 < width)
+                    b.AddBoth(ids[x, y], ids[x, y + 1], NavEdgeType.Walk);
+            }
+        }
+
+        return b.Build();
+    }
+
+    /// <summary>A Direct Hit Soldier on the points stance over <paramref name="grid"/> and the nest's sight.</summary>
+    private static TFField NestFieldOn(NavGraph grid)
+    {
+        var f = new TFField(weapons: Weapons, floor: grid, sight: new GunSight(grid, NestSight), mates: [3], tune: p => p with { GlanceRate = 0f, ScoreNoise = 0f })
+        {
+            Hud = Kit(DirectHit, Shotgun, Shovel),
+        };
+        f.Decider.HoldStance(TFStance.Points);
+        f.StepSeeing(TFField.Self(ShellFrom, clip: 4), NestPoint, [Sentry]);
+        f.Step(TFField.Self(ShellFrom, clip: 4), NestPoint);
+        return f;
+    }
+
+    /// <summary>
+    /// The corner is found however many cells lie between him and the fire: on a field of 16 u cells (256 x 48), the walk from
+    /// <see cref="ShellFrom"/> to the fire's edge passes about 8,000 of them, past the Demoman's search of 6,000.
+    /// </summary>
+    [Fact]
+    public void ACornerFarAcrossFineCellsIsFound()
+    {
+        TFField f = NestFieldOn(FineGrid());
+        Assert.Equal(("to a sentry's corner", 1L, 0L), (f.Decider.Doing.Verdict, Counter(f, "soldier.corner_stands"), Counter(f, "soldier.corner_none")));
+    }
+
+    /// <summary>At the corner with the launcher loaded, he peeks: the step is to the cell beside it in the gun's sight, his look on the gun.</summary>
+    [Fact]
+    public void AtTheCornerHePeeksIntoTheGunsSight()
+    {
+        (TFField f, AiVector corner, AiVector peek) = CornerField();
+        Assert.Equal(("peeking at a sentry", 1L), (f.Decider.Doing.Verdict, Counter(f, "soldier.corner_peeks")));
+        // The goal is the peek cell aimed a follower's stop past its middle, into the fire: within a cell, that stop and the corner's
+        // arrival of where he stands.
+        float reach = TFField.CellSize + SourceSharp.Ai.Server.Nav.NavFollower.ArriveRadius + TFDecider.CornerArriveUnits;
+        Assert.True(NestSight(peek) && peek.DistanceTo(corner) <= reach, $"corner {corner}, peek {peek}");
+    }
+
+    /// <summary>
+    /// The peek shows the gun inside its range: he stops there and fires the launcher at it, where out of a corner a sentry in
+    /// range is never shelled (<see cref="ASentryInViewFromTheBandIsShelled"/> is the band's, and the general play keeps out).
+    /// </summary>
+    [Fact]
+    public void APeekThatShowsTheGunFiresAtIt()
+    {
+        (TFField f, _, AiVector peek) = CornerField();
+        IntentCommand shot = f.StepSeeing(TFField.Self(peek, clip: 4), NestPoint, [Sentry]);
+        Assert.True(peek.DistanceTo(Sentry.Origin) < TFKnowledge.SentryRange, $"the stimulus: inside the range ({peek.DistanceTo(Sentry.Origin)})");
+        Assert.Equal((ActionKind.Fire, MoveKind.Hold, "peeking at a sentry"), (shot.Action.Kind, shot.Move.Kind, f.Decider.Doing.Verdict));
+        Assert.True(shot.Look.Point.DistanceTo(Sentry.Origin) < 64f, $"at the gun: {shot.Look.Point}");
+    }
+
+    /// <summary>
+    /// The peek stops where the view first shows the gun, short of the peek cell (the least step into its fire); not seen there,
+    /// he steps on (the control).
+    /// </summary>
+    [Fact]
+    public void APeekStopsWhereTheGunFirstShows()
+    {
+        (TFField f, AiVector corner, AiVector peek) = CornerField();
+        AiVector between = corner + ((peek - corner) * 0.25f);
+        IntentCommand blind = f.Step(TFField.Self(between, clip: 4), NestPoint);
+        Assert.True(between.DistanceTo(peek) > TFDecider.CornerArriveUnits, $"the stimulus: short of the peek ({between.DistanceTo(peek)})");
+        Assert.Equal(MoveKind.Follow, blind.Move.Kind);
+        IntentCommand seen = f.StepSeeing(TFField.Self(between, clip: 4), NestPoint, [Sentry]);
+        Assert.Equal((MoveKind.Hold, "peeking at a sentry"), (seen.Move.Kind, f.Decider.Doing.Verdict));
+    }
+
+    /// <summary>
+    /// A peek that shows the gun by the corner, its rockets out with the gun still in view: he goes back past the corner, the sentry kept
+    /// (the corner is asked whether the gun sees it only once he is at rest there).
+    /// </summary>
+    [Fact]
+    public void APeekSeenByTheCornerStepsBackNotGivenUp()
+    {
+        (TFField f, AiVector corner, AiVector peek) = CornerField();
+        AiVector between = corner + ((peek - corner) * 0.25f);
+        f.StepSeeing(TFField.Self(between, clip: 4), NestPoint, [Sentry]);
+        f.StepSeeing(TFField.Self(between, clip: 2), NestPoint, [Sentry]);
+        f.StepSeeing(TFField.Self(between, clip: 2), NestPoint, [Sentry]);
+        Assert.Equal(("to a sentry's corner", 0L, 0L), (f.Decider.Doing.Verdict, Counter(f, "soldier.shell_give_ups"), Counter(f, "soldier.corner_seen_give_ups")));
+    }
+
+    /// <summary>
+    /// Peeks that show the gun shell it for the shelling time from the first (15 s), then give it up: kept at 10 s, given up at 16 s.
+    /// </summary>
+    [Fact]
+    public void CorneringGivesUpAfterTheShellingTime()
+    {
+        (TFField f, _, AiVector peek) = CornerField();
+        for (int k = 0; k < ShellDecides(10f); k++)
+            f.StepSeeing(TFField.Self(peek, clip: 4), NestPoint, [Sentry]);
+        Assert.Equal((TFDecider.ClassBranch, 0L), (f.Branch, Counter(f, "soldier.shell_give_ups")));
+        for (int k = 0; k < ShellDecides(6f); k++)
+            f.StepSeeing(TFField.Self(peek, clip: 4), NestPoint, [Sentry]);
+        Assert.Equal(1L, Counter(f, "soldier.shell_give_ups"));
+    }
+
+    /// <summary>
+    /// A round's start (its freeze) between two spells of shelling begins a new take: 10 s, the freeze, 10 s more, and nothing is
+    /// given up, where 16 s on one clock is (<see cref="CorneringGivesUpAfterTheShellingTime"/>).
+    /// </summary>
+    [Fact]
+    public void ARoundsFreezeStartsANewShellingClock()
+    {
+        (TFField f, _, AiVector peek) = CornerField();
+        for (int k = 0; k < ShellDecides(10f); k++)
+            f.StepSeeing(TFField.Self(peek, clip: 4), NestPoint, [Sentry]);
+        f.StepSeeing(TFField.Self(peek, clip: 4, extra: SelfFlags.Frozen), NestPoint, [Sentry]);
+        for (int k = 0; k < ShellDecides(10f); k++)
+            f.StepSeeing(TFField.Self(peek, clip: 4), NestPoint, [Sentry]);
+        Assert.Equal(0L, Counter(f, "soldier.shell_give_ups"));
+    }
+
+    /// <summary>A freeze of several decides begins one take: the corner is worked out once more, not once a decide.</summary>
+    [Fact]
+    public void AFreezeBeginsOneTake()
+    {
+        (TFField f, _, AiVector peek) = CornerField();
+        for (int k = 0; k < 6; k++)
+            f.StepSeeing(TFField.Self(peek, clip: 4, extra: SelfFlags.Frozen), NestPoint, [Sentry]);
+        Assert.Equal(2L, Counter(f, "soldier.corner_stands"));
+    }
+
+    /// <summary>
+    /// A decide away keeps the corner while its way stands: over twelve seeds, each bot that took one and waits at it is, after an enemy
+    /// in sight for a decide, waiting at the same corner again (a corner drawn anew would send some elsewhere).
+    /// </summary>
+    [Fact]
+    public void ADecideAwayKeepsTheCorner()
+    {
+        int kept = 0;
+        for (ulong seed = 1; seed <= 12; seed++)
+        {
+            NavGraph g = TFField.Floor();
+            var f = new TFField(seed: seed, weapons: Weapons, floor: g, sight: new GunSight(g, NestSight), mates: [3], tune: p => p with { GlanceRate = 0f, ScoreNoise = 0f })
+            {
+                Hud = Kit(DirectHit, Shotgun, Shovel),
+            };
+            f.Decider.HoldStance(TFStance.Points);
+            f.StepSeeing(TFField.Self(ShellFrom, clip: 4), NestPoint, [Sentry]);
+            f.Step(TFField.Self(ShellFrom, clip: 4), NestPoint);
+            if (f.Decider.Doing.Verdict != "to a sentry's corner")
+                continue;
+            AiVector corner = WalkToCorner(f, NestPoint);
+            f.StepSeeing(TFField.Self(corner, clip: 0), NestPoint, [], null, ScoutBy(corner));
+            for (int k = 0; k < ShellDecides(3f) && f.Branch != TFDecider.ClassBranch; k++)
+                f.Step(TFField.Self(corner, clip: 0), NestPoint);
+            Assert.Equal((seed, "at a sentry's corner"), (seed, f.Decider.Doing.Verdict));
+            kept++;
+        }
+
+        Assert.True(kept >= 4, $"the stimulus: bots that took the corner ({kept})");
+    }
+
+    /// <summary>
+    /// The corner is drawn among every approach (stock's <c>RandomInt</c>), on a stream of the bot's own: over twelve seeds the nest
+    /// gets more than one corner (without the draw every bot takes the first found).
+    /// </summary>
+    [Fact]
+    public void TheCornerIsDrawnPerBot()
+    {
+        var corners = new HashSet<AiVector>();
+        int taken = 0;
+        for (ulong seed = 1; seed <= 12; seed++)
+        {
+            NavGraph g = TFField.Floor();
+            var f = new TFField(seed: seed, weapons: Weapons, floor: g, sight: new GunSight(g, NestSight), mates: [3], tune: p => p with { GlanceRate = 0f, ScoreNoise = 0f })
+            {
+                Hud = Kit(DirectHit, Shotgun, Shovel),
+            };
+            f.Decider.HoldStance(TFStance.Points);
+            f.StepSeeing(TFField.Self(ShellFrom, clip: 4), NestPoint, [Sentry]);
+            f.Step(TFField.Self(ShellFrom, clip: 4), NestPoint);
+            if (f.Decider.Doing.Verdict != "to a sentry's corner")
+                continue;   // a seed whose bot keeps to the point (its draws of the tree's ties)
+            taken++;
+            corners.Add(WalkToCorner(f, NestPoint));
+        }
+
+        Assert.True(taken >= 4, $"the stimulus: bots that took the corner ({taken})");
+        Assert.True(corners.Count > 1, $"{corners.Count} corner(s)");
+    }
+
+    /// <summary>
+    /// The peek cell reached and the gun not in view (the table's sight is a 128 u node's): he steps on toward the gun, counted,
+    /// where with the gun in view he holds (<see cref="APeekThatShowsTheGunFiresAtIt"/>).
+    /// </summary>
+    [Fact]
+    public void ABlindPeekCellStepsOnTowardTheGun()
+    {
+        (TFField f, _, AiVector peek) = CornerField();
+        IntentCommand on = f.Step(TFField.Self(peek, clip: 4), NestPoint);
+        Assert.Equal((MoveKind.Follow, "peeking at a sentry"), (on.Move.Kind, f.Decider.Doing.Verdict));
+        Assert.True(f.Decider.Doing.Goal.DistanceTo(Sentry.Origin) < TFField.CellSize, $"toward the gun: {f.Decider.Doing.Goal}");
+        Assert.Equal((1L, 1L), (Counter(f, "soldier.corner_peeks_reached"), Counter(f, "soldier.corner_peeks_stepped_on")));
+    }
+
+    /// <summary>The step on ends <see cref="TFDecider.CornerPeekReach"/> from the corner: 200 u on he still walks, 300 u on he holds.</summary>
+    [Fact]
+    public void TheStepOnEndsAtItsReach()
+    {
+        (TFField f, AiVector corner, AiVector peek) = CornerField();
+        f.Step(TFField.Self(peek, clip: 4), NestPoint);
+        AiVector toGun = new AiVector(Sentry.Origin.X - corner.X, Sentry.Origin.Y - corner.Y, 0f).Normalised();
+        IntentCommand near = f.Step(TFField.Self(corner + (toGun * 200f), clip: 4), NestPoint);
+        IntentCommand far = f.Step(TFField.Self(corner + (toGun * 300f), clip: 4), NestPoint);
+        Assert.Equal((MoveKind.Follow, MoveKind.Hold, "peeking at a sentry"), (near.Move.Kind, far.Move.Kind, f.Decider.Doing.Verdict));
+    }
+
+    /// <summary>Once the peek's two rockets are out (the clip down from 4 to 2) he steps back to the corner.</summary>
+    [Fact]
+    public void ThePeeksRocketsOutHeStepsBack()
+    {
+        (TFField f, AiVector corner, AiVector peek) = CornerField();
+        f.StepSeeing(TFField.Self(peek, clip: 3), NestPoint, [Sentry]);
+        Assert.Equal("peeking at a sentry", f.Decider.Doing.Verdict);
+        f.StepSeeing(TFField.Self(peek, clip: 2), NestPoint, [Sentry]);
+        AiVector back = f.Decider.Doing.Goal;
+        Assert.Equal("to a sentry's corner", f.Decider.Doing.Verdict);
+        Assert.True(!NestSight(back) && back.DistanceTo(corner) <= TFDecider.CornerArriveUnits + SourceSharp.Ai.Server.Nav.NavFollower.ArriveRadius, $"corner {corner}, back {back}");
+    }
+
+    /// <summary>At the corner with one rocket loaded he waits there, his look on the gun's place: a peek is two rockets.</summary>
+    [Fact]
+    public void WithOneRocketHeWaitsAtTheCorner()
+    {
+        (TFField f, _, _) = CornerField(1, out IntentCommand atCorner);
+        Assert.Equal(("at a sentry's corner", MoveKind.Hold, 0L), (f.Decider.Doing.Verdict, atCorner.Move.Kind, Counter(f, "soldier.corner_peeks")));
+    }
+
+    /// <summary>Two peeks that never show the gun give it up (the table's sight said the step would): counted, and the branch left.</summary>
+    [Fact]
+    public void TwoBlindPeeksGiveTheSentryUp()
+    {
+        (TFField f, AiVector corner, AiVector peek) = CornerField();
+        for (int n = 0; n < 2; n++)
+        {
+            for (int k = 0; k < ShellDecides(TFDecider.CornerPeekSeconds + 0.2f); k++)
+                f.Step(TFField.Self(peek, clip: 4), NestPoint);
+            for (int k = 0; k < ShellDecides(TFDecider.CornerRestSeconds + 0.2f) && n == 0; k++)
+                f.Step(TFField.Self(corner, clip: 4), NestPoint);
+        }
+
+        Assert.Equal((2L, 1L, 1L), (Counter(f, "soldier.corner_peeks"), Counter(f, "soldier.corner_blind_give_ups"), Counter(f, "soldier.shell_give_ups")));
+        Assert.NotEqual(TFDecider.ClassBranch, f.Branch);
+    }
+
+    /// <summary>
+    /// The gun in view inside its range while the corner is his way: he does not run out of its range (the general play's reflex,
+    /// <see cref="TFDecider.SentryVerdict"/>); hurt to half he does (the control: shelling needs health over half).
+    /// </summary>
+    [Fact]
+    public void WhileCorneringASentryInRangeIsNotRunFrom()
+    {
+        (TFField f, _, AiVector peek) = CornerField();
+        f.StepSeeing(TFField.Self(peek, clip: 4), NestPoint, [Sentry]);
+        Assert.NotEqual(TFDecider.SentryVerdict, f.Decider.Doing.Verdict);
+        f.StepSeeing(TFField.Self(peek, clip: 4) with { Health = 80 }, NestPoint, [Sentry]);
+        Assert.Equal(TFDecider.SentryVerdict, f.Decider.Doing.Verdict);
+    }
+
+    // ------------------------------------------------------------------ the corner's ways out and its walk
+
+    private static readonly ObjectiveKnowledge FarPoint
+        = new([new Objective(21, ObjectiveKind.Capture, TFField.Blue, 1 << TFField.Red, ObjectiveState.Open, new AiVector(700f, 256f, 0f))]);
+
+    /// <summary>
+    /// The objective moves on mid-peek (the nest no longer guards it): two decides on, the gun in view inside its range runs him out of
+    /// it.
+    /// </summary>
+    [Fact]
+    public void TheObjectiveMovingOnEndsTheCornersLeaveToStayInRange()
+    {
+        (TFField f, _, AiVector peek) = CornerField();
+        for (int k = 0; k < 3; k++)
+            f.StepSeeing(TFField.Self(peek, clip: 4), FarPoint, [Sentry]);
+        Assert.Equal(TFDecider.SentryVerdict, f.Decider.Doing.Verdict);
+    }
+
+    /// <summary>
+    /// The nest unseen past the shelling memory (45 s) mid-take while another branch has him (an enemy in sight; the walk clock does
+    /// not end the take first, as it did when he stood alone): seen again in range, it runs him out.
+    /// </summary>
+    [Fact]
+    public void TheSentryForgottenEndsTheCornersLeaveToStayInRange()
+    {
+        (TFField f, _, AiVector peek) = CornerField();
+        ActorFacts scout = ScoutBy(peek);
+        for (int k = 0; k < ShellDecides(TFDecider.SoldierShellMemorySeconds + 1f); k++)
+            f.StepSeeing(TFField.Self(peek, clip: 4), NestPoint, [], null, scout);
+        Assert.Equal(0L, Counter(f, "soldier.shell_give_ups"));
+        f.StepSeeing(TFField.Self(peek, clip: 4), NestPoint, [Sentry]);
+        Assert.Equal(TFDecider.SentryVerdict, f.Decider.Doing.Verdict);
+    }
+
+    /// <summary>An enemy Scout in sight 300 u west of <paramref name="at"/>.</summary>
+    private static ActorFacts ScoutBy(AiVector at)
+        => new(Enemy, at + new AiVector(-300f, 0f, 0f), AiVector.Zero, TFField.Launcher, ActorActivity.None, 1f, TFField.Blue, (int)TFClass.Scout);
+
+    /// <summary>Another branch takes him mid-peek (an enemy in sight): the gun in view inside its range runs him out.</summary>
+    [Fact]
+    public void AnotherBranchEndsTheCornersLeaveToStayInRange()
+    {
+        (TFField f, _, AiVector peek) = CornerField();
+        var scout = new ActorFacts(Enemy, peek + new AiVector(-300f, 0f, 0f), AiVector.Zero, TFField.Launcher, ActorActivity.None, 1f, TFField.Blue, (int)TFClass.Scout);
+        for (int k = 0; k < 3; k++)
+            f.StepSeeing(TFField.Self(peek, clip: 4), NestPoint, [Sentry], null, scout);
+        Assert.NotEqual(TFDecider.ClassBranch, f.Branch);
+        Assert.Equal(TFDecider.SentryVerdict, f.Decider.Doing.Verdict);
+    }
+
+    /// <summary>On the walk to the corner a gun that sees him inside its range runs him out (the walk keeps out of its fire).</summary>
+    [Fact]
+    public void OnTheWalkAGunThatSeesHimRunsHimOut()
+    {
+        (TFField f, _) = NestField();
+        AiVector leg = f.Decider.Doing.Goal;
+        f.Step(TFField.Self(leg, clip: 0), NestPoint);
+        AiVector inRange = new(2700f, 256f, 0f);
+        f.StepSeeing(TFField.Self(inRange, clip: 0), NestPoint, [Sentry]);
+        f.StepSeeing(TFField.Self(inRange, clip: 0), NestPoint, [Sentry]);
+        Assert.Equal(TFDecider.SentryVerdict, f.Decider.Doing.Verdict);
+    }
+
+    /// <summary>
+    /// The walk keeps to the search's way a leg at a time from where he stands: no goal more than a leg (128 u) and a cell on from him;
+    /// and he never stops at the range's edge on the way (the corner is in the range).
+    /// </summary>
+    [Fact]
+    public void TheWalkToTheCornerGoesALegAtATimeWithoutStoppingAtTheEdge()
+    {
+        (TFField f, _) = NestField();
+        var verdicts = new List<string>();
+        AiVector at = ShellFrom;
+        for (int k = 0; k < 100 && f.Decider.Doing.Verdict == "to a sentry's corner"; k++)
+        {
+            AiVector goal = f.Decider.Doing.Goal;
+            Assert.True(goal.DistanceTo(at) <= TFDecider.CornerRouteLead + (2f * TFField.CellSize), $"leg {k}: {at} to {goal}");
+            at = goal;
+            f.Step(TFField.Self(at, clip: 0), NestPoint);
+            verdicts.Add(f.Decider.Doing.Verdict);
+        }
+
+        Assert.DoesNotContain(TFDecider.SentryEdgeVerdict, verdicts);
+        Assert.Equal("at a sentry's corner", verdicts[^1]);
+    }
+
+    /// <summary>Back from a peek with the gun still in view, he does not fire: inside the range he fires only in a peek.</summary>
+    [Fact]
+    public void BackFromAPeekHeDoesNotFire()
+    {
+        (TFField f, _, AiVector peek) = CornerField();
+        f.StepSeeing(TFField.Self(peek, clip: 3), NestPoint, [Sentry]);
+        IntentCommand back = f.StepSeeing(TFField.Self(peek, clip: 2), NestPoint, [Sentry]);
+        Assert.Equal("to a sentry's corner", f.Decider.Doing.Verdict);
+        Assert.NotEqual(ActionKind.Fire, back.Action.Kind);
+    }
+
+    /// <summary>The peek's rockets are counted as they leave (the clip falling), not by the decides that fire: two here.</summary>
+    [Fact]
+    public void ThePeeksRocketsAreCounted()
+    {
+        (TFField f, _, AiVector peek) = CornerField();
+        f.StepSeeing(TFField.Self(peek, clip: 4), NestPoint, [Sentry]);
+        f.StepSeeing(TFField.Self(peek, clip: 4), NestPoint, [Sentry]);
+        f.StepSeeing(TFField.Self(peek, clip: 3), NestPoint, [Sentry]);
+        f.StepSeeing(TFField.Self(peek, clip: 2), NestPoint, [Sentry]);
+        Assert.Equal(2L, Counter(f, "soldier.corner_peek_rockets"));
+    }
+
+    /// <summary>A stock launcher takes no corner (the Direct Hit's play, the kit the A/B measured): the nest is given up.</summary>
+    [Fact]
+    public void AStockLauncherTakesNoCorner()
+    {
+        // On the flag map, where a stock launcher's shelling (0.45) is taken up: the nest is given up, no corner taken.
+        var f = SightField(StockKit(), NestSight);
+        FirstSpot(f);
+        Assert.Equal((0L, 1L), (Counter(f, "soldier.corner_stands"), Counter(f, "soldier.shell_no_spot")));
+    }
+
+    /// <summary>
+    /// A way out of the take mid-peek (the objective moves on for a decide) lets the corner go: back on the nest's point he works the
+    /// corner out again from where he stands, rather than carry on a peek begun before; a resume is not counted a stand.
+    /// </summary>
+    [Fact]
+    public void AWayOutLetsTheCornerGo()
+    {
+        (TFField f, _, AiVector peek) = CornerField();
+        f.Step(TFField.Self(peek, clip: 4), FarPoint);
+        for (int k = 0; k < ShellDecides(3f) && f.Branch != TFDecider.ClassBranch; k++)
+            f.Step(TFField.Self(ShellFrom, clip: 4), NestPoint);
+        Assert.Equal((1L, "to a sentry's corner"), (Counter(f, "soldier.corner_stands"), f.Decider.Doing.Verdict));
+    }
+
+    /// <summary>
+    /// On a map's 16 u cells the peek is reached once he stands in the gun's fire, not within 32 u of the peek's middle: still on the
+    /// corner cell he walks on and nothing is counted; on the peek cell it is.
+    /// </summary>
+    [Fact]
+    public void OnFineCellsThePeekIsReachedInTheFire()
+    {
+        TFField f = NestFieldOn(FineGrid());
+        AiVector corner = WalkToCorner(f, NestPoint);
+        IntentCommand still = f.Step(TFField.Self(corner, clip: 4), NestPoint);
+        Assert.Equal(("peeking at a sentry", MoveKind.Follow, 0L), (f.Decider.Doing.Verdict, still.Move.Kind, Counter(f, "soldier.corner_peeks_reached")));
+        AiVector at = corner;
+        for (int k = 0; k < 3; k++)
+        {
+            at = Followed(at, f.Decider.Doing.Goal);
+            f.Step(TFField.Self(at, clip: 4), NestPoint);
+        }
+
+        Assert.Equal(1L, Counter(f, "soldier.corner_peeks_reached"));
+    }
+
+    /// <summary>Where the follower leaves him walking at <paramref name="goal"/> from <paramref name="at"/>: it stops just inside its arrive radius short of a goal (NavFollower.cs:487), and does not move for one already that near.</summary>
+    private static AiVector Followed(AiVector at, AiVector goal)
+    {
+        float stop = SourceSharp.Ai.Server.Nav.NavFollower.ArriveRadius - 0.1f, d = goal.DistanceTo(at);
+        return d <= stop ? at : goal - ((goal - at) * (stop / d));
+    }
+
+    /// <summary>
+    /// On fine cells the way back from a peek leaves the fire: the peek walked into the gun's sight by the follower, its rockets out,
+    /// the follower's walk back brings him to the corner.
+    /// </summary>
+    [Fact]
+    public void OnFineCellsTheWayBackLeavesTheFire()
+    {
+        TFField f = NestFieldOn(FineGrid());
+        AiVector corner = WalkToCorner(f, NestPoint);
+        f.Step(TFField.Self(corner, clip: 4), NestPoint);
+        AiVector at = corner;
+        for (int k = 0; k < 2; k++)
+        {
+            at = Followed(at, f.Decider.Doing.Goal);
+            f.StepSeeing(TFField.Self(at, clip: 4), NestPoint, [Sentry]);
+        }
+
+        f.StepSeeing(TFField.Self(at, clip: 2), NestPoint, [Sentry]);
+        Assert.Equal("to a sentry's corner", f.Decider.Doing.Verdict);
+        for (int k = 0; k < 3; k++)
+        {
+            at = Followed(at, f.Decider.Doing.Goal);
+            f.Step(TFField.Self(at, clip: 2), NestPoint);
+        }
+
+        Assert.Equal("at a sentry's corner", f.Decider.Doing.Verdict);
+    }
+
+    /// <summary>The corner is not in the enemy's respawn room: with the first corner's place in one, the corner is elsewhere.</summary>
+    [Fact]
+    public void TheCornerIsNotInTheEnemysSpawnRoom()
+    {
+        AiVector first = CornerField().Corner;
+        TeamZone room = new(TFField.Blue, ZoneKind.RespawnRoom, first - new AiVector(40f, 40f, 16f), first + new AiVector(40f, 40f, 200f));
+        var f = SightField(Kit(DirectHit, Shotgun, Shovel), NestSight, mates: [3], zones: [room]);
+        f.Decider.HoldStance(TFStance.Points);
+        f.StepSeeing(TFField.Self(ShellFrom, clip: 4), NestPoint, [Sentry]);
+        f.Step(TFField.Self(ShellFrom, clip: 4), NestPoint);
+        AiVector corner = WalkToCorner(f, NestPoint);
+        Assert.True(room.Contains(first), $"the control: the open field's corner is in the room ({first})");
+        Assert.False(room.Contains(corner), $"{corner}");
+    }
+
+    /// <summary>A corner given up blind is not taken again: the nest taken again after its 45 s gets a corner more than 128 u from it.</summary>
+    [Fact]
+    public void ABlindCornerIsNotTakenAgain()
+    {
+        (TFField f, AiVector corner, AiVector peek) = CornerField();
+        for (int n = 0; n < 2; n++)
+        {
+            for (int k = 0; k < ShellDecides(TFDecider.CornerPeekSeconds + 0.2f); k++)
+                f.Step(TFField.Self(peek, clip: 4), NestPoint);
+            for (int k = 0; k < ShellDecides(TFDecider.CornerRestSeconds + 0.2f) && n == 0; k++)
+                f.Step(TFField.Self(corner, clip: 4), NestPoint);
+        }
+
+        Assert.Equal(1L, Counter(f, "soldier.corner_blind_give_ups"));
+        for (int k = 0; k < ShellDecides(TFDecider.SoldierShellMemorySeconds + 1f); k++)
+            f.Step(TFField.Self(ShellFrom, clip: 4), NestPoint);
+        f.StepSeeing(TFField.Self(ShellFrom, clip: 4), NestPoint, [Sentry]);
+        f.Step(TFField.Self(ShellFrom, clip: 4), NestPoint);
+        AiVector again = WalkToCorner(f, NestPoint);
+        Assert.True(again.DistanceTo(corner) > TFDecider.BlindSpotReach, $"blind {corner}, again {again}");
+    }
+
+    /// <summary>A seeing peek between two blind ones: blind peeks are counted in a row, so nothing is given up.</summary>
+    [Fact]
+    public void ASeeingPeekResetsTheBlindPeeks()
+    {
+        (TFField f, AiVector corner, AiVector peek) = CornerField();
+        void Peek(bool sees)
+        {
+            for (int k = 0; k < ShellDecides(TFDecider.CornerPeekSeconds + 0.2f); k++)
+            {
+                if (sees)
+                    f.StepSeeing(TFField.Self(peek, clip: 4), NestPoint, [Sentry]);
+                else
+                    f.Step(TFField.Self(peek, clip: 4), NestPoint);
+            }
+
+            for (int k = 0; k < ShellDecides(TFDecider.CornerRestSeconds + 0.2f); k++)
+                f.Step(TFField.Self(corner, clip: 4), NestPoint);
+        }
+
+        Peek(false);
+        Peek(true);
+        Peek(false);
+        Assert.True(Counter(f, "soldier.corner_peeks") >= 3, $"the stimulus: three peeks ({Counter(f, "soldier.corner_peeks")})");
+        Assert.Equal((TFDecider.ClassBranch, 0L), (f.Branch, Counter(f, "soldier.corner_blind_give_ups")));
+    }
+
+    /// <summary>The nest seen again under its id 300 u from where the take began is another gun: its corner is worked out again.</summary>
+    [Fact]
+    public void AGunMovedUnderItsIdGetsANewCorner()
+    {
+        (TFField f, _, _) = CornerField();
+        ThingFacts moved = Sentry with { Origin = Sentry.Origin + new AiVector(300f, 0f, 0f) };
+        var back = new AiVector(1200f, 256f, 0f);
+        f.StepSeeing(TFField.Self(back, clip: 4), NestPoint, [moved]);
+        f.Step(TFField.Self(back, clip: 4), NestPoint);
+        Assert.Equal(2L, Counter(f, "soldier.corner_stands"));
+    }
+
+    // ------------------------------------------------------------------ the corner play's details
+
+    /// <summary>
+    /// On the flag map a Direct Hit at his corner keeps to it while he waits: the corner's leave does not make the flag's place in the
+    /// gun's range weigh full.
+    /// </summary>
+    [Fact]
+    public void ADirectHitCornerOnTheFlagMapKeepsToTheCorner()
+    {
+        var f = SightField(Kit(DirectHit, Shotgun, Shovel), NestSight);
+        FirstSpot(f);
+        AiVector corner = WalkToCorner(f, TFField.Ctf());
+        var seen = new List<string>();
+        for (int k = 0; k < ShellDecides(3f); k++)
+        {
+            f.Step(TFField.Self(corner, clip: 0), TFField.Ctf());
+            seen.Add(f.Branch + "/" + f.Decider.Doing.Verdict);
+        }
+
+        Assert.All(seen, v => Assert.Equal(TFDecider.ClassBranch + "/at a sentry's corner", v));
+    }
+
+    /// <summary>A way back held in the fire is run out after its time (2 s): within it the gun in view does not, past it it does.</summary>
+    [Fact]
+    public void AWayBackHeldInTheFireIsRunOutAfterItsTime()
+    {
+        (TFField f, _, AiVector peek) = CornerField();
+        f.StepSeeing(TFField.Self(peek, clip: 4), NestPoint, [Sentry]);
+        f.StepSeeing(TFField.Self(peek, clip: 2), NestPoint, [Sentry]);
+        var within = new List<string>();
+        for (int k = 0; k < ShellDecides(1.5f); k++)
+        {
+            f.StepSeeing(TFField.Self(peek, clip: 2), NestPoint, [Sentry]);
+            within.Add(f.Decider.Doing.Verdict);
+        }
+
+        for (int k = 0; k < ShellDecides(1f); k++)
+            f.StepSeeing(TFField.Self(peek, clip: 2), NestPoint, [Sentry]);
+        Assert.DoesNotContain(TFDecider.SentryVerdict, within);
+        Assert.Equal(TFDecider.SentryVerdict, f.Decider.Doing.Verdict);
+    }
+
+    /// <summary>The leave lasts one decide: the first decide another branch has him the gun in view does not run him out, the second does.</summary>
+    [Fact]
+    public void TheLeaveLastsOneDecide()
+    {
+        (TFField f, _, AiVector peek) = CornerField();
+        f.StepSeeing(TFField.Self(peek, clip: 4), NestPoint, [Sentry]);
+        f.StepSeeing(TFField.Self(peek, clip: 4), NestPoint, [Sentry], null, ScoutBy(peek));
+        string first = f.Decider.Doing.Verdict;
+        f.StepSeeing(TFField.Self(peek, clip: 4), NestPoint, [Sentry], null, ScoutBy(peek));
+        Assert.Equal((false, TFDecider.SentryVerdict), (first == TFDecider.SentryVerdict, f.Decider.Doing.Verdict));
+    }
+
+    /// <summary>At the corner the gun in view (the table called it out of its sight): it is given up there, not waited in for a reload.</summary>
+    [Fact]
+    public void ACornerTheGunSeesIsGivenUp()
+    {
+        (TFField f, AiVector corner, _) = CornerField(1);
+        f.StepSeeing(TFField.Self(corner, clip: 1), NestPoint, [Sentry]);
+        Assert.Equal((1L, 1L), (Counter(f, "soldier.corner_seen_give_ups"), Counter(f, "soldier.shell_give_ups")));
+    }
+
+    /// <summary>A peek another branch cut short is not fired from: the next decides with the gun in view hold no shot at it.</summary>
+    [Fact]
+    public void APeekLeftBehindDoesNotFire()
+    {
+        (TFField f, _, AiVector peek) = CornerField();
+        f.StepSeeing(TFField.Self(peek, clip: 4), NestPoint, [Sentry]);
+        f.StepSeeing(TFField.Self(peek, clip: 4), NestPoint, [Sentry], null, ScoutBy(peek));
+        IntentCommand after = f.StepSeeing(TFField.Self(peek, clip: 4), NestPoint, [Sentry]);
+        Assert.NotEqual(TFDecider.ClassBranch, f.Branch);
+        Assert.False(after.Action.Kind == ActionKind.Fire && after.Look.Point.DistanceTo(Sentry.Origin) < 64f, $"{after.Action.Kind} at {after.Look.Point}");
+    }
+
+    /// <summary>A return to the take after a way out starts its walk clock again (stock's OnResume): 36 s away, past its 34 s, nothing is given up.</summary>
+    [Fact]
+    public void AResumeStartsTheWalkClockAgain()
+    {
+        (TFField f, _) = NestField();
+        ActorFacts scout = ScoutBy(ShellFrom + new AiVector(600f, 0f, 0f));
+        for (int k = 0; k < ShellDecides(36f); k++)
+        {
+            if (k % ShellDecides(10f) == 0)
+                f.StepSeeing(TFField.Self(ShellFrom, clip: 4), NestPoint, [Sentry], null, scout);
+            else
+                f.StepSeeing(TFField.Self(ShellFrom, clip: 4), NestPoint, [], null, scout);
+        }
+
+        for (int k = 0; k < ShellDecides(3f) && f.Branch != TFDecider.ClassBranch; k++)
+            f.Step(TFField.Self(ShellFrom, clip: 4), NestPoint);
+        Assert.Equal((TFDecider.ClassBranch, "to a sentry's corner", 0L), (f.Branch, f.Decider.Doing.Verdict, Counter(f, "soldier.shell_walk_give_ups")));
+    }
+
+    /// <summary>A return to the take keeps its blind peeks: one blind, a way out, the corner worked out again, one more blind, and it is given up.</summary>
+    [Fact]
+    public void AResumeKeepsTheBlindPeeks()
+    {
+        (TFField f, AiVector corner, AiVector peek) = CornerField();
+        for (int k = 0; k < ShellDecides(TFDecider.CornerPeekSeconds + 0.2f); k++)
+            f.Step(TFField.Self(peek, clip: 4), NestPoint);
+        f.StepSeeing(TFField.Self(corner, clip: 4), NestPoint, [], null, ScoutBy(corner));
+        for (int k = 0; k < ShellDecides(3f) && f.Branch != TFDecider.ClassBranch; k++)
+            f.Step(TFField.Self(corner, clip: 0), NestPoint);
+        AiVector again = f.Decider.Doing.Verdict == "at a sentry's corner" ? corner : WalkToCorner(f, NestPoint);
+        f.Step(TFField.Self(again, clip: 4), NestPoint);
+        AiVector aim = f.Decider.Doing.Goal;
+        for (int k = 0; k < ShellDecides(TFDecider.CornerPeekSeconds + 0.2f); k++)
+            f.Step(TFField.Self(aim, clip: 4), NestPoint);
+        Assert.Equal(1L, Counter(f, "soldier.corner_blind_give_ups"));
+    }
+
+    /// <summary>A swap to the shotgun and back mid-peek counts no rockets: only the launcher's clip falling while it is out does.</summary>
+    [Fact]
+    public void ASwapMidPeekCountsNoRockets()
+    {
+        (TFField f, _, AiVector peek) = CornerField();
+        f.StepSeeing(TFField.Self(peek, clip: 4), NestPoint, [Sentry]);
+        f.StepSeeing(TFField.Self(peek, clip: 6, weapon: TFField.Shotgun), NestPoint, [Sentry]);
+        f.StepSeeing(TFField.Self(peek, clip: 4), NestPoint, [Sentry]);
+        Assert.Equal(0L, Counter(f, "soldier.corner_peek_rockets"));
+    }
+
+    /// <summary>The walk is worked out again from where he stands every second (stock's repath): put off the way, his goal is a leg from him.</summary>
+    [Fact]
+    public void TheWalkIsRepathedFromWhereHeStands()
+    {
+        (TFField f, _) = NestField();
+        var off = new AiVector(3600f, 480f, 0f);
+        for (int k = 0; k < ShellDecides(1.2f); k++)
+            f.Step(TFField.Self(off, clip: 0), NestPoint);
+        Assert.Equal("to a sentry's corner", f.Decider.Doing.Verdict);
+        Assert.True(f.Decider.Doing.Goal.DistanceTo(off) <= TFDecider.CornerRouteLead + (2f * TFField.CellSize), $"from {off} to {f.Decider.Doing.Goal}");
+    }
+
+    /// <summary>The floor with the cells <paramref name="crouchOnly"/> picks admitting a crouch alone.</summary>
+    private static NavGraph FloorWith(Func<AiVector, bool> crouchOnly)
+    {
+        var b = new NavGraphBuilder();
+        var ids = new CellId[TFField.Length, TFField.Width];
+        for (int x = 0; x < TFField.Length; x++)
+        {
+            for (int y = 0; y < TFField.Width; y++)
+            {
+                var mid = new AiVector((x + 0.5f) * TFField.CellSize, (y + 0.5f) * TFField.CellSize, 0f);
+                ids[x, y] = b.AddCell(new NavCell(x * TFField.CellSize, y * TFField.CellSize, (x + 1) * TFField.CellSize, (y + 1) * TFField.CellSize, 0f,
+                                                  crouchOnly(mid) ? ClearanceClasses.Crouch : ClearanceClasses.Stand | ClearanceClasses.Crouch, NavCellFlags.None, 1f));
+            }
+        }
+
+        for (int x = 0; x < TFField.Length; x++)
+        {
+            for (int y = 0; y < TFField.Width; y++)
+            {
+                if (x + 1 < TFField.Length)
+                    b.AddBoth(ids[x, y], ids[x + 1, y], NavEdgeType.Walk);
+                if (y + 1 < TFField.Width)
+                    b.AddBoth(ids[x, y], ids[x, y + 1], NavEdgeType.Walk);
+            }
+        }
+
+        return b.Build();
+    }
+
+    /// <summary>A crouch-only cell is no corner (the band spot's standing room): with every cell beside the fire crouch-only, none is taken.</summary>
+    [Fact]
+    public void ACrouchOnlyCellIsNoCorner()
+    {
+        NavGraph g = FloorWith(at => at.X > 2600f && !NestSight(at));
+        var f = new TFField(weapons: Weapons, floor: g, sight: new GunSight(g, NestSight), mates: [3], tune: p => p with { GlanceRate = 0f, ScoreNoise = 0f })
+        {
+            Hud = Kit(DirectHit, Shotgun, Shovel),
+        };
+        f.Decider.HoldStance(TFStance.Points);
+        f.StepSeeing(TFField.Self(ShellFrom, clip: 4), NestPoint, [Sentry]);
+        f.Step(TFField.Self(ShellFrom, clip: 4), NestPoint);
+        Assert.Equal((0L, 1L), (Counter(f, "soldier.corner_stands"), Counter(f, "soldier.corner_none")));
+    }
+
     /// <summary>
     /// Two sentries no spot sees are each given up once, and stay given up (lane r5sol: one give-up slot let them take turns,
     /// asked and given up every decide, 1,435 times in one live run).
@@ -794,6 +1674,170 @@ public sealed class TFSoldierPlayTests
             f.StepSeeing(TFField.Self(Mid, clip: 4), TFField.Ctf(), [Sentry]);
         Assert.NotEqual(TFDecider.ClassBranch, f.Branch);
         Assert.Equal(1, Counter(f, "soldier.shell_give_ups"));
+    }
+
+    /// <summary>
+    /// The band's shelling time runs on across a leave (stock has none to restart; its abandon timer is the look at a spot): 10 s shelling,
+    /// an enemy in sight for a while, 6 s more, and the sentry is given up.
+    /// </summary>
+    [Fact]
+    public void TheShellingTimeRunsOnAcrossALeave()
+    {
+        var f = Field(StockKit());
+        for (int k = 0; k < ShellDecides(10f); k++)
+            f.StepSeeing(TFField.Self(Mid, clip: 4), TFField.Ctf(), [Sentry]);
+        f.StepSeeing(TFField.Self(Mid, clip: 4), TFField.Ctf(), [Sentry], null, ScoutBy(Mid));
+        Assert.NotEqual(TFDecider.ClassBranch, f.Branch);
+        for (int k = 0; k < ShellDecides(6f); k++)
+            f.StepSeeing(TFField.Self(Mid, clip: 4), TFField.Ctf(), [Sentry]);
+        Assert.Equal(1L, Counter(f, "soldier.shell_give_ups"));
+    }
+
+    /// <summary>
+    /// A return to the take starts the look at a spot again (stock's abandon timer, invalidated by OnResume, :803): 0.8 s looking blind,
+    /// an enemy in sight for a while, 0.5 s more at the spot, and nothing is given up.
+    /// </summary>
+    [Fact]
+    public void ALeaveStartsTheLookAtTheSpotAgain()
+    {
+        var f = SightField(Kit(DirectHit, Shotgun, Shovel), at => at.Y > 448f);
+        AiVector spot = FirstSpot(f);
+        for (int k = 0; k < ShellDecides(0.8f); k++)
+            f.Step(TFField.Self(spot, clip: 4), TFField.Ctf());
+        f.StepSeeing(TFField.Self(spot, clip: 4), TFField.Ctf(), [], null, ScoutBy(spot));
+        for (int k = 0; k < ShellDecides(3f) && f.Branch != TFDecider.ClassBranch; k++)
+            f.Step(TFField.Self(spot, clip: 4), TFField.Ctf());
+        for (int k = 0; k < ShellDecides(0.5f); k++)
+            f.Step(TFField.Self(spot, clip: 4), TFField.Ctf());
+        Assert.Equal((0L, "looking for a sentry"), (Counter(f, "soldier.shell_spots_blind"), f.Decider.Doing.Verdict));
+    }
+
+    /// <summary>
+    /// The floor's top row a corridor joined to the rest only at its east end (x 3,840 on), a gun at (1,700, 224) that sees the rest out to
+    /// its range: from the corridor's west end the way in is round by the east, past the gun.
+    /// </summary>
+    internal static NavGraph Corridor()
+    {
+        var b = new NavGraphBuilder();
+        var ids = new CellId[TFField.Length, TFField.Width];
+        for (int x = 0; x < TFField.Length; x++)
+        {
+            for (int y = 0; y < TFField.Width; y++)
+                ids[x, y] = b.AddCell(new NavCell(x * TFField.CellSize, y * TFField.CellSize, (x + 1) * TFField.CellSize, (y + 1) * TFField.CellSize, 0f,
+                                                  ClearanceClasses.Stand | ClearanceClasses.Crouch, NavCellFlags.None, 1f));
+        }
+
+        for (int x = 0; x < TFField.Length; x++)
+        {
+            for (int y = 0; y < TFField.Width; y++)
+            {
+                if (x + 1 < TFField.Length)
+                    b.AddBoth(ids[x, y], ids[x + 1, y], NavEdgeType.Walk);
+                if (y + 1 < TFField.Width && (y + 1 < TFField.Width - 1 || x >= 60))
+                    b.AddBoth(ids[x, y], ids[x, y + 1], NavEdgeType.Walk);
+            }
+        }
+
+        return b.Build();
+    }
+
+    /// <summary>Eyes see each other on the same side of the corridor's wall, within the gun's range alone (no band spot sees it).</summary>
+    internal sealed class RangeSight(NavGraph graph) : ICellSight, SourceSharp.Ai.Server.Nav.ILongSight
+    {
+        public float Range => 1024f;
+
+        public float LongRange => 3000f;
+
+        public bool Visible(int a, int b) => VisibleFar(a, b);
+
+        public bool VisibleFar(int a, int b)
+        {
+            AiVector p = graph.Cell(a).Centre, q = graph.Cell(b).Centre;
+            return (p.Y > 448f) == (q.Y > 448f) && p.DistanceTo(q) <= TFKnowledge.SentryRange;
+        }
+
+        public float Exposure(int cell) => 0f;
+    }
+
+    private static readonly ThingFacts CorridorGun = Sentry with { Origin = new AiVector(1700f, 224f, 0f) };
+
+    private static readonly ObjectiveKnowledge CorridorPoint
+        = new([new Objective(22, ObjectiveKind.Capture, TFField.Blue, 1 << TFField.Red, ObjectiveState.Open, new AiVector(1700f, 288f, 0f))]);
+
+    /// <summary>A Direct Hit Soldier on the corridor's field who saw the gun from <paramref name="start"/>: his corner.</summary>
+    private static (TFField Field, AiVector Corner) CorridorCorner(AiVector start)
+    {
+        NavGraph g = Corridor();
+        var f = new TFField(weapons: Weapons, floor: g, sight: new RangeSight(g), mates: [3], tune: p => p with { GlanceRate = 0f, ScoreNoise = 0f })
+        {
+            Hud = Kit(DirectHit, Shotgun, Shovel),
+        };
+        f.Decider.HoldStance(TFStance.Points);
+        f.StepSeeing(TFField.Self(start, clip: 4), CorridorPoint, [CorridorGun]);
+        f.Step(TFField.Self(start, clip: 4), CorridorPoint);
+        Assert.Equal("to a sentry's corner", f.Decider.Doing.Verdict);
+        return (f, WalkToCorner(f, CorridorPoint));
+    }
+
+    /// <summary>
+    /// From where the way in enters on the far side (the corridor's west end, round by the east), the corner is on the side he comes in
+    /// by: the search runs from his own cell, as stock's (:497), never through the fire.
+    /// </summary>
+    [Fact]
+    public void AWayInFromTheFarSideTakesACornerOnThatSide()
+    {
+        (_, AiVector corner) = CorridorCorner(new AiVector(300f, 480f, 0f));
+        Assert.True(corner.X > CorridorGun.Origin.X, $"{corner}");
+    }
+
+    /// <summary>
+    /// A decide away keeps the corner only while a way to it stands: his corner east of the gun taken from the corridor, back from a leave
+    /// on the west floor (no way east but through the fire) he takes a corner on the west side.
+    /// </summary>
+    [Fact]
+    public void AReturnWithNoWayToTheCornerTakesAnother()
+    {
+        (TFField f, AiVector first) = CorridorCorner(new AiVector(300f, 480f, 0f));
+        var west = new AiVector(300f, 224f, 0f);
+        f.StepSeeing(TFField.Self(west, clip: 0), CorridorPoint, [], null, ScoutBy(west + new AiVector(100f, 0f, 0f)));
+        for (int k = 0; k < ShellDecides(3f) && f.Branch != TFDecider.ClassBranch; k++)
+            f.Step(TFField.Self(west, clip: 0), CorridorPoint);
+        AiVector again = WalkToCorner(f, CorridorPoint);
+        Assert.True(first.X > CorridorGun.Origin.X && again.X < CorridorGun.Origin.X, $"first {first}, again {again}");
+    }
+
+    /// <summary>
+    /// In the range off the gun's sight (the corridor right over it), where the only way to the fire's edge leaves the range: a corner is
+    /// found, the search having no reach.
+    /// </summary>
+    [Fact]
+    public void FromAPocketInTheRangeACornerIsFound()
+    {
+        (TFField f, _) = CorridorCorner(new AiVector(1700f, 480f, 0f));
+        Assert.Equal((1L, 0L), (Counter(f, "soldier.corner_stands"), Counter(f, "soldier.corner_none")));
+    }
+
+    /// <summary>
+    /// After the way back's time, held in the fire on fine cells, the walk's goal brings the follower out of it: it is aimed past the
+    /// corner, so its stop is not in the peek cell.
+    /// </summary>
+    [Fact]
+    public void AfterTheWayBacksTimeTheWalkLeavesThePeekCell()
+    {
+        TFField f = NestFieldOn(FineGrid());
+        AiVector corner = WalkToCorner(f, NestPoint);
+        f.Step(TFField.Self(corner, clip: 4), NestPoint);
+        AiVector at = corner;
+        for (int k = 0; k < 2; k++)
+        {
+            at = Followed(at, f.Decider.Doing.Goal);
+            f.StepSeeing(TFField.Self(at, clip: 4), NestPoint, [Sentry]);
+        }
+
+        for (int k = 0; k < ShellDecides(TFDecider.CornerReturnSeconds + 0.3f); k++)
+            f.Step(TFField.Self(at, clip: 2), NestPoint);
+        Assert.True(NestSight(at), $"the stimulus: held in the fire ({at})");
+        Assert.False(NestSight(Followed(at, f.Decider.Doing.Goal)), $"from {at} to {f.Decider.Doing.Goal}");
     }
 
     /// <summary>

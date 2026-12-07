@@ -12,8 +12,7 @@ lists the closed ones that code or docs still cite.
 Entries by owner (the file keeps its order; this is the index):
 
 - **The live gate** (tools/live-gate, tools/daily-gate): live-gate's
-  trigger step and its plain setpos's shadow; the step log around a managed
-  reload's swap; chat's second
+  step log around a managed reload's swap; chat's second
   client exits during connect; no step covers screen shakes and fades; a
   rename cannot be driven on a Steam client; gib-ragdoll's budget and the
   fan debris' friction crossings.
@@ -155,31 +154,25 @@ From batch 13's lane reviews (round 2 wave 3), one row each with its change poin
 - r3sol: the Direct Hit's sentry focus is entered little. Lane r5sol led its look onto the gun (5b35df41ff), set its
   view gate at the gun's half width (f5c22d4397), sent a Direct Hit Soldier to shell a sentry guarding his objective
   (e44970cdea), chose the shelling spot by the sight table's long-line pass (6c7ec5be0a, 59d60f0498) and closed review
-  r5-sol5's holes in it (4163aabd9f, ebfff9a448). A/B at ebfff9a448, cp_granary, Nest Engineers, dedicated, 6 runs an
-  arm: Soldier-scored sentry kills 1.8+-1.1 focus on, 1.3+-0.9 off (not significant; 2.0 and 1.3 at 59d60f0498); 3.0
-  direct rockets a run. Give-ups a run, on and off: no spot the table finds 6.0 and 6.2, reached blind 2.3 and 1.7,
-  never reached 0.3 and 0, shelled past 15 s about 0; the spot saw the gun 0.3 and 0.5 times. A nest is built where
-  nothing outside its range sees it. Next: a spot inside the range round a corner (the gun's facing is not in a bot's
-  view: `ThingFacts` has no angles), or the table's "no spot" split by why (no sight, not walked to). The default stays
-  1 (user 2026-11-26).
-- r5pyr: the Pyro's push flight lets an airborne body climb a kerb up to a step over its feet (`TFPyro.Shoves.cs` `Fly`, the wall test `solid > q.Z + StepRise`), where in the air a body steps up nothing (stock's `AirMove` has no step move). Input: `ARailingAtTheRimStopsTheBody`'s layout with the rail 20 u high instead of 32: a level push leaves at 592 u/s flat and 100 u/s up, the feet are 5.8 u up at the rail 54 u on, and 20 is under 23.8, so the body lands on the rail, slides off and reads Lethal. Walling that rail needs an airborne tolerance under 14.2 u. The free space cannot give one: it is the nav's 16 u voxel columns (`VoxelColumns.FromNav`), each with one floor height per span, so over a walkable slope (normal z down to the nav's `FloorNormalZ`, about 45 degrees) a column's floor lies up to 16 u from the floor under the body's point, and an airborne tolerance under that walls a body flying low over a slope. The nav3d reader gives no per-leaf slope (MapFormats 1.0.8). Next: a flat-floor flag or floor normal per leaf in the nav3d (map-tools), then a tolerance of a few units over flat columns and the step over sloped ones, with a fact on the 20 u rail and one on a 45-degree slope (review r5pyr2, finding 5).
-- r5snp: a Sniper's first spot is drawn before it knows of its team's other Snipers: on cp_granary (two Marksmen on
-  red, six runs) every Sniper drew its first spot alone and learnt of the other only after (the dropped redraw's
-  counters, `sniper.first_redraws` 1 and `sniper.first_snipers` 2 in every run). With slots whose gap is a multiple of
-  the band's spots, the slot draw can then put both on one spot; the six runs showed none (0 of 6 within 100 u, with
-  and without a redraw). The idea: draw the first spot again while the bot has not reached it and its team's Snipers
-  change (kept at tag `archive/r5snp2-redraw`, with two facts). It comes back only with a measure that shows sharing
-  without it and none with it, and with the 2 of 6 runs where the lower-slot Sniper went "to the point" at 15 s
-  (`ObjectiveUnattended`) explained. Snipers who count the team differently can also meet since the first spots are drawn by
-  rank and coin (review b22 S5): three Snipers and a band of six, slot 2 knowing both others (rank 0 of 3, spots 0 and 3)
-  and slot 5 knowing only slot 2 (rank 1 of 2, spots 1, 3 and 5) take spot 3 together one time in six.
+  r5-sol5's holes in it (4163aabd9f, ebfff9a448). Lane r5sol6 split the table's "no spot" by why (b2c707b82f): on
+  cp_granary every miss was a nest no place out of its range sees (70 of 70 focus on, 60 of 60 off; none past the band,
+  not walked to or refused), so a Soldier now shells such a nest from stock's corner stand (5fe764f8af, 6ca7ed5bdb: a
+  cell out of the gun's sight beside its fire, peeked from with two rockets loaded, the gun's facing unused). A/B,
+  cp_granary, Nest Engineers, dedicated ts 1, 12 runs an arm, two games at a time, focus on / off: before (b2c707b82f)
+  Soldier-scored sentry kills 3.92+-3.12 / 2.58+-1.62, first capture 83.6 s (11 of 12 runs) / 84.9 s; after
+  (6ca7ed5bdb) 3.25+-1.22 / 3.67+-2.15, first capture 77.8 s / 93.8 s (11 of 12): no difference past the noise. The
+  no-spot give-ups went to 0 (5.8 and 5.0 a run before); corners a run 5.8 / 12.0, peeks 4.3 / 10.7, of them showing the
+  gun 1.1 / 2.9, shots fired inside the range 11.1 / 38.3. Next: a peek shows the gun one time in four, as the table's
+  128 u sight nodes call a cell seen that the bot's eye is not; step on toward the gun until the view shows it (bounded),
+  or pick the peek by a finer line. The default stays 1 (user 2026-11-26).
+- r5pyr: the Pyro's push flight still lets an airborne body climb a kerb no higher than a walkable slope rises in a 16 u column (16.3 u straight across, 23.1 u across a corner). A column's floor in the free space is its highest solid (map-tools' `NavClearanceBuilder.Floor`), so a 45-degree slope and a 16 u kerb read alike, and the airborne wall tolerance there stays the step's 18 u (`TFPyro.Shoves.cs` `AirborneRise`); a rise past that from the last column is a kerb, walled within 2 u (`ALowRailingAtTheRimStopsTheAirborneBody`, the 20 u rail; `AWalkableSlopePastTheRimIsNoWallToTheAirborneBody` holds the slope). Next (map-tools): a floor normal, or the lowest floor beside the highest, per grounded leaf in the `.nav3d` (MapFormats 1.0.8 has neither), then a tolerance of a few units over flat columns, with a fact on a 14 u kerb (review r5pyr2, finding 5).
 
 ## TF2 bots: batch 14's open items (2026-11-27)
 
 From batch 14's lane reviews and the landing (round 2 wave 3), one row each with its change pointer. Owner: the class
 lane named.
 
-- r5dem2 (review b22 D2, D3): a jump's water is the takeoff's nav cell (`JumpWater`), its surface only to a voxel (16 u: the `.nav3d` floor leaf is a run of wet voxels, and the surface lies in its top one). One wet voxel prices dry, two a wade with the surface at its lowest, three or more are refused. The stretch's blast goes off 42.8 u over its start (`JumpPlannerTests.TheStretchsBlastGoesOffAboveAnyWade`, at the tip of tf2ai-R5-dem2), so stock's test (the unit over the feet under the surface) prices it dry in any wade; a recipe that fires before it rises (the up family's early shots) is priced by the voxel-coarse surface, which may misprice water between 1 and 16 u deep. Still open: the surface's own height (sense it, or read the water brush's top), the route links' pass (searched dry: `JumpPlaces` asks with no water), a `.navhull` level (no table: dry), and water movement in the simulator, which a takeoff deeper than a wade would need instead of its refusal (owner: the jump lane).
+- r5dem2 (review b22 D2, D3): a jump's water is the takeoff's nav cell (`JumpWater`), its surface the map file's water brush's own top over the cell (`TFWaterBrushes`, read by `TFJumps` as it opens), sorted by stock's levels: dry under a unit, a wade under the hull's middle (41 u), deep over it and refused; the route links' pass (`JumpPlaces`, rocket and sticky) asks and flies in it and makes no link from deep water, and the links' cache key holds it on a wet level. Still open: a `.navhull` level (no table: dry), a cell no brush covers (the floor leaf's voxels, which read deep water as a wade where the leaf is split), and water movement in the simulator, which a takeoff deeper than a wade would need instead of its refusal (owner: the jump lane).
 - r5med4 (review r5-med4 §5): a bonded Pocket's route floor (`TFMedicPocket.PocketRouteFloor`, `NoLinkFloor` 1000) shuts every
   blast link, also one landing within the beam's 450 u of his Medic, which `PocketHoldsJump` would let him take. The floor is one
   number a bot (`IJumpAdvisor.Floor`); a link landing near the Medic needs the planner told the Medic's place (a per-link test,
@@ -236,6 +229,14 @@ closes to heroes: a hero's items are the ledger's, saved by the unhosted save
 since L29 (src/tf2_descent/server/Save). Nothing of Descent's is lost; the
 line misled the user. Next step: say nothing in a game whose inventory gate
 closes it (ask `ITFLocalInventoryGate` before the line). Owner: the TF2 port.
+
+## The horde's step world answers no water (2026-12-06)
+
+Descent's horde body moves with TF's hull through the base movement loop (`src/tf2_descent/server/Horde/Motion/MotionStep.cs`,
+`MovementRules.Stock with`), and its step world's `PointContents` answers 0, so a robot never reads water at all: it walks
+through any. Players now take TF's water check (`MovementRules.WaterCheck`, lane r5cls: the waist 53 u). When the horde's world
+reads contents, its rules want TF's shape too (`WaterCheck = _ => new WaterCheckRules(TFMovementRules.WaistRise, true, false,
+false)`), with a fact on a robot standing in 45 u water. Owner: the Descent lane.
 
 ## The client prediction still walks through box-solid entities (2026-11-15)
 
@@ -304,20 +305,6 @@ unless `--keep` (`own_games`). Still unowned, so a SIGKILL of the tool leaves th
 `tools/tf2-gate`, `tools/concurrent-start`, `tools/stock-ab/stock-ab`, `tools/loadprof/lp`, `tools/debug-api run`, and
 a `make headless` run by hand. **Next:** in each, add `SOURCESHARP_OWNER=str(os.getpid())` (bash: `$$`) to the game's
 launch environment unless its keep switch (`--keep`, `--keep-stalled`) is given, with a self-test check of that choice.
-
-## live-gate's trigger step: a plain setpos's player is put back where it was (2026-12-05)
-
-"and a plain setpos's shadow caught up too: in None command(s)" fails about 1 pass in 8: 1 of 3 and 1 of 6 at
-c5e4161747 and e4bd8e474a, 0 of 8 at faa81b1ba6 (`tools/live-gate --steps join,...,trigger`, the full order up to it,
-debug, one player: `status` 1 humans, 0 bots). shadow_catch_up's diagnostic in the failing pass: 204 plan lines in
-its 3 s; the first three at the trigger's `outside` ([-3843, 2894, 0], where setpos_exact had just put the player),
-ONE at the setpos target ([-3395, 5838, 12.9]), and every line after it back at `outside`, origin and shadow
-together. So the measurement was taken: the player went to the target for one command and was then returned to
-its shadow's old place, rather than the shadow being teleported to the player (vphysics teleports a shadow more than
-24 units from its target: plan_physics_managed A18). That is the game's (the player shadow's reconcile racing the
-vphysics teleport), not the gate's. **Owner:** the physics boundary. **Next:** check stock with the A/B probe
-technique (a plain setpos across dm_lockdown, ~3,000 units, repeated), and if stock never snaps back, read the
-order of VPhysicsShadowUpdate against the shadow's teleport in PlayerShadow.
 
 ## live-gate's step log: the lines around a managed reload's swap go unread (2026-12-05)
 

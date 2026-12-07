@@ -1069,6 +1069,21 @@ public sealed class TFMovementRules : IMovementRules
     }
 
     /// <summary>
+    /// <c>CTFGameMovement::CheckWater</c>'s waist (tf_gamemovement.cpp:1477): the hull's middle and 12 more, so a TF player wades
+    /// to 53 u where the base swims from 41.
+    /// </summary>
+    public const float WaistRise = 12f;
+
+    /// <summary>
+    /// <c>CTFGameMovement::CheckWater</c> (tf_gamemovement.cpp:1452-1530) against the base's: the waist <see cref="WaistRise"/> up,
+    /// the eyes asked before it, no water current (the override has no <c>MASK_CURRENT</c> block), and a player in
+    /// TF_COND_SWIMMING_CURSE held eyes-deep (:1504-1507). Not ported here: the override's clear of the jumping flag on landing
+    /// in water (:1471), the water entry and exit times (:1513-1521) and the speed refresh on a change of level (:1524-1527).
+    /// </summary>
+    public WaterCheckRules? WaterCheck(int playerIndex)
+        => new(WaistRise, EyesFirst: true, Currents: false, ForceEyes: _players.Predicted(playerIndex)?.InCond(TFCond.SwimmingCurse) == true);
+
+    /// <summary>
     /// Stock's <c>m_flCurrentTauntMoveSpeed</c>: the running speed of the
     /// sliding taunt's accel ramp (:683-690), zeroed whenever the sliding arm
     /// does not run (:712). Entity-local like the stun's fade trio above: no

@@ -70,17 +70,10 @@ public sealed partial class TFDecider
     /// <summary>The stage this decide made for: the point the bot's team may take next, or null.</summary>
     public Objective? Stage => _stage;
 
-    /// <summary>A move between two decides faster than this (sv_maxvelocity) is the game's, not the body's.</summary>
-    public const float CourseMovedSpeed = 3500f;
-
-    /// <summary>A body this near one of its team's spawns (each way across, and up or down) after such a move was respawned there.</summary>
-    public const float CourseSpawnUnits = 96f;
-
     private readonly ImmutableArray<Knowledge.TFCourseEnd> _ends = [];
     private readonly bool[] _endReached = [];
     private readonly Tick[] _endAsideUntil = [];
     private int _end = -1;
-    private AiVector _endsLastAt;
     private Tick _endsLastTick;
 
     /// <summary>
@@ -205,32 +198,10 @@ public sealed partial class TFDecider
     }
 
     /// <summary>
-    /// A new life forgets the ends: alive after a decide dead (<see cref="ForgetEnds"/> from the dead branch), or put on one of
-    /// the team's spawns by a move faster than a body goes, as a round's restart respawns everyone without a death.
+    /// The ends are read this life: a new life forgets them (<see cref="ForgetEnds"/>, from the life's end: a death, a class
+    /// changed alive, or a respawn the game counts, as a round's restart respawns everyone without a death).
     /// </summary>
-    private void NoteEndLife()
-    {
-        if (_endsLastTick.Value > 0 && _now > _endsLastTick)
-        {
-            float seconds = (_now.Value - _endsLastTick.Value) * _tick;
-            if (_self.Origin.DistanceTo(_endsLastAt) > CourseMovedSpeed * seconds && OnOwnSpawn())
-                ForgetEnds();
-        }
-
-        (_endsLastAt, _endsLastTick) = (_self.Origin, _now);
-    }
-
-    private bool OnOwnSpawn()
-    {
-        foreach (TeamSpawn s in _map.TeamSpawns)
-        {
-            AiVector d = _self.Origin - s.Position;
-            if (s.Team == _self.Team && MathF.Abs(d.X) <= CourseSpawnUnits && MathF.Abs(d.Y) <= CourseSpawnUnits && MathF.Abs(d.Z) <= CourseSpawnUnits)
-                return true;
-        }
-
-        return false;
-    }
+    private void NoteEndLife() => _endsLastTick = _now;
 
     /// <summary>A new life: no end reached, none set aside.</summary>
     private void ForgetEnds()

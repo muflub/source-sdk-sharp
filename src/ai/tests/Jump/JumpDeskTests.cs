@@ -60,22 +60,55 @@ public class JumpDeskTests
         Assert.Equal(0, desk.Settle());
     }
 
-    /// <summary>A worker already at the desk is waited for: Settle returns only once its stretch is answered.</summary>
+    /// <summary>
+    /// A worker already at the desk is waited for: Settle returns only once its stretch is answered. The worker is held
+    /// INSIDE the planner (<see cref="Gated"/>) while Settle is asked, so it is at the desk, not merely started; and it
+    /// runs on a thread of its own, not the pool, which the parallel suite at load 60-85 left starved for 10 s
+    /// (docs/todo.md's "ai leg's 10 s waits": the cue's Task.Run never started).
+    /// </summary>
     [Fact]
-    public async Task SettleWaitsForAWorkerAlreadyAtIt()
+    public void SettleWaitsForAWorkerAlreadyAtIt()
     {
-        JumpDesk desk = Desk(out _);
-        Task? worker = null;
-        using var started = new ManualResetEventSlim(false);
-        desk.Cue = () => worker = Task.Run(() => { started.Set(); desk.Work(); });
+        var gated = new Gated(JumpPlannerTests.Planner(JumpPlannerTests.Hall()));
+        var desk = new JumpDesk(new JumpBook(new JumpBookSettings()), new JumpTally());
+        desk.Open(gated);
+        var worker = new Thread(() => desk.Work()) { IsBackground = true, Name = "jump-desk-worker" };
+        desk.Cue = worker.Start;
         Assert.Null(desk.Book.Advise(At(160f)));
-        Assert.True(started.Wait(TimeSpan.FromSeconds(10)), "the control: the cue started a worker");
+        Assert.True(gated.Entered.Wait(TimeSpan.FromSeconds(30)), "the control: the worker is at the desk, inside the planner");
 
-        desk.Settle();
+        int settled = -1;
+        var settler = new Thread(() => settled = desk.Settle()) { IsBackground = true, Name = "jump-desk-settle" };
+        settler.Start();
+        Assert.False(settler.Join(TimeSpan.FromMilliseconds(200)), "Settle does not return while the worker is at it");
+        gated.Release.Set();
+        Assert.True(settler.Join(TimeSpan.FromSeconds(30)), "and returns once the worker has answered");
 
+        Assert.Equal(0, settled);
         Assert.Equal(0, desk.Book.Counts.Waiting);
         Assert.NotNull(desk.Book.Advise(At(204f, 112)));
-        await worker!.WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.True(worker.Join(TimeSpan.FromSeconds(30)), "the worker's work ended");
+    }
+
+    /// <summary>A planner that says when it is asked, and answers only once released.</summary>
+    private sealed class Gated(IJumpPlanner inner) : IJumpPlanner
+    {
+        public ManualResetEventSlim Entered { get; } = new(false);
+
+        public ManualResetEventSlim Release { get; } = new(false);
+
+        public long Flights => inner.Flights;
+
+        public int Floods => inner.Floods;
+
+        public JumpPlanned Plan(in JumpStretchAsk ask)
+        {
+            Entered.Set();
+            Release.Wait();
+            return inner.Plan(ask);
+        }
+
+        public JumpOutcome Predict(in JumpRecipe recipe, in JumpStart start) => inner.Predict(recipe, start);
     }
 
     [Fact]
