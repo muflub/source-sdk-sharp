@@ -228,7 +228,7 @@ public sealed class HordeController(IHordeRules rules, IHordeSpawner spawner, Ho
         if (far)
         {
             _nextFar = now + _farInterval;
-            _far!.Tick(Roster!, Sight, brains.TakeFarSounds(), now);
+            _far!.Tick(Roster!, Sight, brains.TakeFarSounds(), now, brains.HeroPoses);
             FarTicks++;
         }
     }

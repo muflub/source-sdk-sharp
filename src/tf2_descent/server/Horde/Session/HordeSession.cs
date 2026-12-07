@@ -297,6 +297,8 @@ public sealed class HordeSession(IRobotMotion motion, IRobotActionSink actions, 
         }
     }
 
+    public ReadOnlySpan<HeroPose> HeroPoses => _poses.AsSpan(0, _brains is null ? 0 : _gathered);
+
     public ReadOnlySpan<SoundEvent> TakeFarSounds()
     {
         int n = _farCount;

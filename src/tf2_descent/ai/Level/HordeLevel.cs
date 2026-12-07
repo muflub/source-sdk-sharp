@@ -71,8 +71,10 @@ public sealed record HordeBoss(string Template, int ArenaRoom, PackMarker Spot, 
 /// <summary>
 /// The level as the horde sees it (plan_descent_logic 3.3 to 3.5): rooms, doors, the room
 /// graph and its distances, the seed and depth the roster is rolled from, and the boss. A
-/// later package (WO1) fills it from what the level ships. Immutable; every query after
-/// <see cref="Create"/> reads precomputed tables and allocates nothing.
+/// later package (WO1) fills it from what the level ships. Immutable but for which doors are
+/// closed (<see cref="SetDoorClosed"/>: a sound's walk through a closed door is longer, L27; the game
+/// thread's, as every hearing is); every query after <see cref="Create"/> reads precomputed tables
+/// and allocates nothing.
 /// </summary>
 public sealed class HordeLevel
 {
@@ -84,6 +86,9 @@ public sealed class HordeLevel
     private readonly int[] _doorOf;        // rooms × rooms: the door joining two neighbours, -1 for none
     private readonly int[][] _roomDoors;   // per room, its doors
     private readonly float[] _doorPath;    // doors × doors: the shortest walk between two doors, through doors
+    private readonly float[] _muffle;      // per door: the units its crossing adds to a sound's walk while closed, 0 while open
+    private readonly float[] _muffledPath; // doors × doors: as _doorPath, each door crossed adding its muffle (the first's not counted)
+    private int _closed;                   // doors closed now
 
     private HordeLevel(ulong seed, int depth, ImmutableArray<HordeRoom> rooms, ImmutableArray<HordeDoor> doors, HordeBoss? boss,
         int[] hops, int[] next, int[] doorOf, int[][] roomDoors, float[] doorPath)
@@ -98,6 +103,8 @@ public sealed class HordeLevel
         _doorOf = doorOf;
         _roomDoors = roomDoors;
         _doorPath = doorPath;
+        _muffle = new float[doors.Length];
+        _muffledPath = new float[doorPath.Length];
     }
 
     public ulong Seed { get; }
@@ -131,24 +138,68 @@ public sealed class HordeLevel
     /// How far a sound walks from <paramref name="a"/> in room <paramref name="roomA"/> to
     /// <paramref name="b"/> in room <paramref name="roomB"/>: a straight line inside one room,
     /// else the shortest walk out through one of A's doors, door to door, and in through one
-    /// of B's. It never goes through a wall: <see cref="float.PositiveInfinity"/> when no door
-    /// path joins the rooms.
+    /// of B's, each closed door crossed adding its muffle (<see cref="SetDoorClosed"/>). It never
+    /// goes through a wall: <see cref="float.PositiveInfinity"/> when no door path joins the rooms.
     /// </summary>
     public float PathDistance(int roomA, AiVector a, int roomB, AiVector b)
     {
         if (roomA == roomB) return a.DistanceTo(b);
         float best = float.PositiveInfinity;
         int n = Doors.Length;
+        var path = _closed > 0 ? _muffledPath : _doorPath;
         foreach (int da in _roomDoors[roomA])
         {
-            float toDoor = a.DistanceTo(Doors[da].Position);
+            float toDoor = a.DistanceTo(Doors[da].Position) + _muffle[da];
             foreach (int db in _roomDoors[roomB])
             {
-                float d = toDoor + _doorPath[da * n + db] + Doors[db].Position.DistanceTo(b);
+                float d = toDoor + path[da * n + db] + Doors[db].Position.DistanceTo(b);
                 if (d < best) best = d;
             }
         }
         return best;
+    }
+
+    /// <summary>Whether <paramref name="door"/> is closed (<see cref="SetDoorClosed"/>); every door is open as the level is made.</summary>
+    public bool DoorClosed(int door) => _muffle[door] > 0f;
+
+    /// <summary>
+    /// Closes <paramref name="door"/> to sound, a crossing of it adding <paramref name="muffle"/> units to a
+    /// sound's walk (horde.json's <c>senses.hearing.closedDoor</c>; 0 or less opens it), or opens it. Doors
+    /// and rooms are as they were: a route, the room graph and its distances do not change. Recomputes the
+    /// door-to-door walks (doors³) when a door changes; allocates nothing.
+    /// </summary>
+    public void SetDoorClosed(int door, float muffle)
+    {
+        ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual((uint)door, (uint)Doors.Length, nameof(door));
+        float now = muffle > 0f ? muffle : 0f;
+        if (_muffle[door] == now)
+            return;
+        _closed += (now > 0f ? 1 : 0) - (_muffle[door] > 0f ? 1 : 0);
+        _muffle[door] = now;
+        int n = Doors.Length;
+        // A step from door i to door j is a straight walk inside a room both open into, and crosses j (the walk's first
+        // door is the caller's); then Floyd-Warshall over the steps, as Create's walks.
+        Array.Fill(_muffledPath, float.PositiveInfinity);
+        for (int k = 0; k < n; k++) _muffledPath[k * n + k] = 0f;
+        foreach (int[] doors in _roomDoors)
+            foreach (int i in doors)
+                foreach (int j in doors)
+                    if (i != j)
+                    {
+                        float step = Doors[i].Position.DistanceTo(Doors[j].Position) + _muffle[j];
+                        if (step < _muffledPath[i * n + j]) _muffledPath[i * n + j] = step;
+                    }
+        for (int k = 0; k < n; k++)
+            for (int i = 0; i < n; i++)
+            {
+                float ik = _muffledPath[i * n + k];
+                if (float.IsPositiveInfinity(ik)) continue;
+                for (int j = 0; j < n; j++)
+                {
+                    float via = ik + _muffledPath[k * n + j];
+                    if (via < _muffledPath[i * n + j]) _muffledPath[i * n + j] = via;
+                }
+            }
     }
 
     /// <summary>

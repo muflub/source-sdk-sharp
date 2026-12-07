@@ -121,6 +121,29 @@ public sealed class HordeWakeCommand(HordeService horde, ILog log)
     }
 }
 
+/// <summary>
+/// <c>tf2_descent_horde_door &lt;door&gt; &lt;0|1&gt;</c>: closes a door of the level to the horde's hearing (1), a
+/// sound's walk through it then longer by horde.json's <c>senses.hearing.closedDoor</c>, or opens it (0) (L27,
+/// 2026-12-06). No generated level's doorway closes yet: this is how a closed one is tried live.
+/// </summary>
+[ConCommand("tf2_descent_horde_door", Flags = ConVarFlags.Cheat,
+            Help = "tf2_descent_horde_door <door> <0|1>: close a door of the level to the horde's hearing (1) or open it (0)")]
+public sealed class HordeDoorCommand(HordeService horde, IHordeRules rules, ILog log)
+{
+    public void Execute(int door, int closed)
+    {
+        if (horde.Current is not { Begun: true } c || (uint)door >= (uint)c.Level!.Doors.Length)
+        {
+            log.Msg($"[TF2Descent/Horde] door: no door {door}\n");
+            return;
+        }
+
+        c.Level.SetDoorClosed(door, closed != 0 ? (float)rules.Rules.Content.Horde.Senses.Hearing.ClosedDoor : 0f);
+        var d = c.Level.Doors[door];
+        log.Msg($"[TF2Descent/Horde] door: door {door} (rooms {d.RoomA} and {d.RoomB}) is {(c.Level.DoorClosed(door) ? "closed" : "open")} to the horde's hearing\n");
+    }
+}
+
 /// <summary><c>tf2_descent_horde_lend &lt;robot&gt;</c>: lends a robot a body by hand, where it stands.</summary>
 [ConCommand("tf2_descent_horde_lend", Flags = ConVarFlags.Cheat, Help = "tf2_descent_horde_lend <robot>: lend a robot row a body where it stands")]
 public sealed class HordeLendCommand(HordeService horde, IHordeClock clock, ILog log)

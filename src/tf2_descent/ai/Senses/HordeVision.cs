@@ -1,5 +1,6 @@
 using SourceSharp.Ai;
 using TF2.Descent.Ai.Brains;
+using TF2.Descent.Ai.Level;
 
 namespace TF2.Descent.Ai.Senses;
 
@@ -25,20 +26,22 @@ public interface IHordeSightSink
 /// A lent body's eye as the vision pass needs it: where, which way (degrees),
 /// how far and how wide it sees, and how long a hero must stay clear to be
 /// recognised and stay hidden to be lost, in ticks; within <see cref="Around"/>
-/// units it sees whichever way it faces (still never through a wall). Not present: no brain.
+/// units it sees whichever way it faces (still never through a wall); <see cref="Room"/> is the
+/// level room it stands in (-1: none, which no room cap reaches). Not present: no brain.
 /// </summary>
 public readonly record struct BodyEye(bool Present, AiVector Eye, float Yaw, float Range, float CosHalfCone, int RecognizeTicks, int LostTicks,
-                                      float Around = 0f);
+                                      float Around = 0f, int Room = -1);
 
 /// <summary>
 /// A hero as the vision pass looks at it: its eye and chest (the two sample points), feet (what
 /// is told) and velocity; <see cref="SightScale"/>, the multiplier on every robot's range for
 /// him (the dark and his room's light: 1 is a robot's own range); <see cref="Veil"/>, whether robots may
 /// recognise him at all this tick (his respawn's grace); <see cref="LampReach"/>, how far his lit
-/// lamp shows him however dark it is (0: out; his Lamplighter folded in: <c>SightSenses.LampReach</c>), up to a robot's own range.
+/// lamp shows him however dark it is (0: out; his Lamplighter folded in: <c>SightSenses.LampReach</c>), up to a robot's own range;
+/// <see cref="Room"/>, the level room he stands in (-1: none).
 /// </summary>
 public readonly record struct HeroTarget(bool Present, AiVector Eye, AiVector Chest, AiVector Feet, AiVector Velocity, float SightScale = 1f,
-                                         HeroVeil Veil = HeroVeil.None, float LampReach = 0f);
+                                         HeroVeil Veil = HeroVeil.None, float LampReach = 0f, int Room = -1);
 
 /// <summary>
 /// Whether the robots may recognise a hero this tick (plan_descent_logic 3.6; this lane's rule
@@ -66,12 +69,17 @@ public enum HeroVeil : byte
 
 /// <summary>Every stage of one robot-hero pair as it stands now, for the dev print: nothing is told and nothing kept.</summary>
 public readonly record struct SightProbe(float Distance, float Range, bool InRange, float OffConeDeg, float HalfConeDeg, bool InCone, bool InPvs,
-                                         bool EyeClear, bool ChestClear, HeroVeil Veil, bool Held, bool Watching);
+                                         bool EyeClear, bool ChestClear, HeroVeil Veil, bool Held, bool Watching, int RoomsApart = -1, int MaxRooms = int.MaxValue)
+{
+    /// <summary>Whether the hero stands within the robot's room cap (unknown rooms are within it).</summary>
+    public bool InRooms => RoomsApart < 0 || RoomsApart <= MaxRooms;
+}
 
 /// <summary>
 /// The horde's sight (plan_descent_logic HO5; plan_tf2_rpg B.3), the one sense
 /// that needs the engine, on the game thread: every robot-hero pair, in pair
-/// order (body, then hero), through range, the robot's view cone, the hero's
+/// order (body, then hero), through range, the room cap (no more than
+/// <see cref="MaxRooms"/> doors between their rooms, L27), the robot's view cone, the hero's
 /// PVS, then a line to the hero's eye and, if that is blocked, one to its
 /// chest. The cheap stages cost no trace. The lines come from a FIXED budget a
 /// tick (<see cref="Budget"/>), served round-robin: each tick starts where the
@@ -115,11 +123,14 @@ public sealed class HordeVision
     private readonly AiVector[] _lastVel;
     private readonly float[] _fraction;
     private readonly bool[] _watching;
+    private readonly HordeLevel? _level;
     private int _cursor;
 
     public HordeVision(int budget, int bodies, bool[] candidate, bool[] held, long[] firstClear, long[] lastClear, long[] waitingSince,
-                       AiVector[] lastAt, AiVector[] lastVel, float[] fraction, bool[] watching)
+                       AiVector[] lastAt, AiVector[] lastVel, float[] fraction, bool[] watching, HordeLevel? level = null, int maxRooms = int.MaxValue)
     {
+        _level = level;
+        MaxRooms = maxRooms;
         _watching = watching;
         Budget = budget;
         _bodies = bodies;
@@ -133,8 +144,11 @@ public sealed class HordeVision
         _fraction = fraction;
     }
 
-    /// <summary>Sight for bodies 0 to <paramref name="lastBody"/> (0 unused) and <see cref="HordeSlots.Heroes"/> heroes, at <paramref name="budget"/> lines a tick.</summary>
-    public static HordeVision For(int lastBody, int budget = DefaultBudget)
+    /// <summary>
+    /// Sight for bodies 0 to <paramref name="lastBody"/> (0 unused) and <see cref="HordeSlots.Heroes"/> heroes, at <paramref name="budget"/> lines a tick;
+    /// with a <paramref name="level"/>, no robot sees a hero more than <paramref name="maxRooms"/> doors from its room.
+    /// </summary>
+    public static HordeVision For(int lastBody, int budget = DefaultBudget, HordeLevel? level = null, int maxRooms = int.MaxValue)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(budget);
         int pairs = (lastBody + 1) * HordeSlots.Heroes;
@@ -145,8 +159,11 @@ public sealed class HordeVision
         Array.Fill(last, Never);
         Array.Fill(waiting, Never);
         return new HordeVision(budget, lastBody + 1, new bool[pairs], new bool[pairs], first, last, waiting,
-                               new AiVector[pairs], new AiVector[pairs], new float[pairs], new bool[pairs]);
+                               new AiVector[pairs], new AiVector[pairs], new float[pairs], new bool[pairs], level, maxRooms);
     }
+
+    /// <summary>The most doors between a robot's room and a hero's that it sees him across (L27: 2); unlimited with no level.</summary>
+    public int MaxRooms { get; }
 
     public int Budget { get; }
 
@@ -221,7 +238,7 @@ public sealed class HordeVision
         int p = Pair(body, hero);
         return new SightProbe(to.Length, range, to.Length <= range, off, MathF.Acos(Math.Clamp(e.CosHalfCone, -1f, 1f)) * (180f / MathF.PI),
                               flat <= 1f || to.Length <= e.Around || MathF.Cos(off * (MathF.PI / 180f)) >= e.CosHalfCone, PvsOf(in e, hero, lines),
-                              lines.LineClear(e.Eye, t.Eye), lines.LineClear(e.Eye, t.Chest), t.Veil, _held[p], _watching[p]);
+                              lines.LineClear(e.Eye, t.Eye), lines.LineClear(e.Eye, t.Chest), t.Veil, _held[p], _watching[p], RoomsApart(in e, in t), MaxRooms);
     }
 
     /// <summary>One tick of sight.</summary>
@@ -335,10 +352,12 @@ public sealed class HordeVision
         return t.LampReach > 0f ? MathF.Max(range, MathF.Min(e.Range, t.LampReach)) : range;
     }
 
-    private static bool Passes(in BodyEye e, in HeroTarget t, int hero, IHordeLines lines)
+    private bool Passes(in BodyEye e, in HeroTarget t, int hero, IHordeLines lines)
     {
         AiVector to = t.Eye - e.Eye;
         if (to.Length > RangeFor(in e, in t))
+            return false;
+        if (RoomsApart(in e, in t) > MaxRooms)
             return false;
 
         float flat = to.Length2D;
@@ -352,6 +371,10 @@ public sealed class HordeVision
 
         return PvsOf(in e, hero, lines);
     }
+
+    /// <summary>Doors between the robot's room and the hero's on the room graph; -1 when either stands in no room or there is no level.</summary>
+    private int RoomsApart(in BodyEye e, in HeroTarget t) =>
+        _level is null || (uint)e.Room >= (uint)_level.RoomCount || (uint)t.Room >= (uint)_level.RoomCount ? -1 : _level.Distance(e.Room, t.Room);
 
     /// <summary>The robot's box from the hero's eye: the PVS is symmetric enough for a gate.</summary>
     private static bool PvsOf(in BodyEye e, int hero, IHordeLines lines)

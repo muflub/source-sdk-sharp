@@ -56,11 +56,13 @@ public sealed class DownedHordeTests
     {
         var (_, session) = WithAHeroSeen();
         long before = session.Brains!.Session.Counters.EventsIn;
+        long brains = session.Brains.BrainsAdded - session.Brains.BrainsRemoved;
 
         new DownedHordeTap(session).HeroDowned(1, down: true, new Vector(0, 0, 0));
 
         Assert.Equal(1, session.HeroDowns);
-        Assert.Equal(before + 1, session.Brains.Session.Counters.EventsIn);
+        Assert.True(brains >= 1);
+        Assert.Equal(before + brains, session.Brains.Session.Counters.EventsIn);
     }
 
     [Fact]

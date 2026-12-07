@@ -248,15 +248,17 @@ public sealed class HeroGraceSessionTests
         Assert.True(rig.Sees);
         var tap = new DownedHordeTap(rig.Session);
         rig.Horde.Heroes.Heroes.Clear();   // dead: no longer gathered
+        long brains = rig.Session.Brains!.BrainsAdded - rig.Session.Brains.BrainsRemoved;   // every lent body's (the rooms within the wake distance)
 
         tap.HeroDied(Seat, default);
         rig.Horde.Tick(2);
 
-        Assert.Equal((1L, 0L), (tap.Forgotten, tap.Returned));
+        Assert.True(brains >= 1);
+        Assert.Equal((brains, 0L), (tap.Forgotten, tap.Returned));
         Assert.False(rig.Sees);
         Assert.Equal(-1, rig.Horde.Roster.Carried(rig.Horde.Roster.Count - 1).TargetSeat);
         tap.HeroRespawned(Seat, default);
-        Assert.Equal(1L, tap.Returned);
+        Assert.Equal(rig.Session.Brains.BrainsAdded - rig.Session.Brains.BrainsRemoved, tap.Returned);
     }
 
     [Fact]

@@ -162,7 +162,7 @@ public sealed class HordeBrains : IHordeSightSink, IHordeSideSightSink
         };
         var bodies = new Body[pool.LastBody + 1];
         return new HordeBrains(session, roster, pool, level, rules, HordeSkillMap.For(rules.Temperaments.Skills), curves,
-                               new HeroSlots((long)Math.Ceiling(HeroAwaySeconds * ticksPerSecond)), HordeVision.For(pool.LastBody, sightBudget),
+                               new HeroSlots((long)Math.Ceiling(HeroAwaySeconds * ticksPerSecond)), HordeVision.For(pool.LastBody, sightBudget, level, rules.Content.Horde.Senses.Sight.Rooms),
                                poses, tick, bodies, new BodyEye[pool.LastBody + 1], aim, paths, alerts);
     }
 
@@ -508,8 +508,9 @@ public sealed class HordeBrains : IHordeSightSink, IHordeSideSightSink
             }
 
             AiVector at = _poses.Position(b);
+            // Its room for the sight's room cap: the roster's, which the bodies' places refresh at each decision.
             var eye = new BodyEye(true, at + new AiVector(0f, 0f, s.EyeHeight), _poses.Yaw(b), s.Range, s.CosHalfCone, s.RecognizeTicks, s.LostTicks,
-                                  s.Around);
+                                  s.Around, _roster.Room(s.Row));
             // A summoned ally hunts no hero (8.6): it has no eye for them, only for the horde's robots.
             _eyes[b] = s.Side == RobotSide.Heroes ? default : eye;
             _sideEyes[b] = eye;
@@ -529,7 +530,7 @@ public sealed class HordeBrains : IHordeSightSink, IHordeSideSightSink
             ref readonly Hero hero = ref _hero[h];
             _targets[h] = hero.Present
                 ? new HeroTarget(true, hero.Eye, hero.Feet + new AiVector(0f, 0f, 0.6f * (hero.Eye.Z - hero.Feet.Z)), hero.Feet, hero.Velocity,
-                                 hero.SightScale * RoomSight(hero.Room), hero.Veil, (float)_senses.Sight.LampReach(hero.LampReach, hero.Beacon))
+                                 hero.SightScale * RoomSight(hero.Room), hero.Veil, (float)_senses.Sight.LampReach(hero.LampReach, hero.Beacon), hero.Room)
                 : default;
         }
 

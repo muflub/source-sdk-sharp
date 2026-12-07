@@ -26,6 +26,8 @@ internal sealed class FakeSight(HordeLevel level) : IHeroSight
 
     public bool CanSeeInto(int room) => SeeInto[room];
 
+    public bool LooksAt(AiVector point) => CanSee(point);
+
     public void Clear()
     {
         Array.Clear(SeeInto);

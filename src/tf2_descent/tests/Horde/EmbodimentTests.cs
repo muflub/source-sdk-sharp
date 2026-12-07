@@ -20,15 +20,15 @@ public sealed class EmbodimentTests
     //-------------------------------------------------------------------------
 
     [Fact]
-    public void A_room_two_rooms_from_a_hero_wakes_and_its_robots_take_bodies_at_their_posts()
+    public void A_room_three_rooms_from_a_hero_wakes_and_its_robots_take_bodies_at_their_posts()
     {
         var rig = new HordeRig(Row(8));
         rig.HeroIn(0);
-        int[] room2 = rig.In(2);
+        int[] room2 = rig.In(3);   // the wake distance, 3 since L27 (2026-12-06)
 
         var orders = rig.Decide();
 
-        Assert.Contains(HordeOrder.Wake(2), orders.AsSpan().ToArray());
+        Assert.Contains(HordeOrder.Wake(3), orders.AsSpan().ToArray());
         Assert.NotEmpty(room2);
         Assert.All(room2, i => Assert.Contains(i, rig.Promoted()));
         Assert.All(rig.Of(HordeOrderKind.Promote).Where(o => room2.Contains(o.Robot.Index)),
@@ -36,16 +36,16 @@ public sealed class EmbodimentTests
     }
 
     [Fact]
-    public void A_room_three_rooms_from_a_hero_stays_asleep_and_bodiless()
+    public void A_room_four_rooms_from_a_hero_stays_asleep_and_bodiless()
     {
         var rig = new HordeRig(Row(8));
         rig.HeroIn(0);
 
         rig.Step();
 
-        Assert.False(rig.Roster.RoomAwake(3));
-        Assert.All(rig.In(3), i => Assert.Equal(RobotState.Asleep, rig.Roster.State(i)));
-        Assert.DoesNotContain(rig.Promoted(), i => rig.Roster.Room(i) == 3);
+        Assert.False(rig.Roster.RoomAwake(4));
+        Assert.All(rig.In(4), i => Assert.Equal(RobotState.Asleep, rig.Roster.State(i)));
+        Assert.DoesNotContain(rig.Promoted(), i => rig.Roster.Room(i) == 4);
     }
 
     //-------------------------------------------------------------------------

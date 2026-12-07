@@ -320,6 +320,12 @@ Pop (stock `:631-701`, then ours):
     in the beam on the fight or on the advance at an enemy in sight within 900 u (the coordinator's ruling on the Fable
     review's finding 4), without the team or the lead (2026-12-06: the fight alone was true on no full-bar decide in a
     traced cp_granary run);
+  - the charged push (C.6.1, ruled 2026-11-02; lane r5med4): a Medic in the team stance standing within 384 u of the rally he
+    holds, his stock-gun Über full and leading, calls the push there and goes (`ClassPlay.ChargedToPush`); the team at the rally
+    goes with him and the rally pop above takes the first enemy known near. Live at 19aba81980 (cp_granary, dedicated ts 1, a Stock
+    Medic, Heavy, Soldier, Pyro and Demoman a team, six runs) 96 % of the full-bar decides held past the beam were held for no
+    enemy known near the patient, the patient fired in the last second on 0.8 % of them, and the Medic gathered at a rally on
+    21 % of them: the full bar did not take the team to the fight;
   - the save, for the stock gun, the Quick-Fix and the Vaccinator: stock's (the patient under half, the Medic under 50 and
     hurt, under 25), and the team being wiped: an enemy in sight and two teammates dead within 1,000 u in the last 3 s, or
     one dead with calling teammates (at or under 75 % within 1,000 u) making three.

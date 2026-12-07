@@ -2,7 +2,7 @@
   "rosterCapacity": 256,
   "poolBodies": 63,
   "bossBodies": 1,
-  "wakeRooms": 2,
+  "wakeRooms": 3,
   "demoteDelaySeconds": 10,
   "sleepDelaySeconds": 10,
   "farTickHz": 2,
@@ -21,24 +21,26 @@
   },
   "senses": {
     "sight": {
-      "range": 900,
+      "range": 3584,
       "halfConeDeg": 50,
       "aroundRadius": 200,
       "fullLight": 60,
       "darkScale": 0.35,
       "lampReachScale": 1,
-      "beaconReachScale": 1.5
+      "beaconReachScale": 1.5,
+      "rooms": 2
     },
     "hearing": {
-      "rooms": 1,
+      "rooms": 2,
       "unownedRooms": 0,
-      "gunfire": 1000,
-      "explosion": 1200,
+      "gunfire": 4608,
+      "explosion": 5120,
       "footstep": 200,
       "landing": 500,
       "pain": 600,
       "death": 800,
-      "door": 400
+      "door": 400,
+      "closedDoor": 2048
     },
     "packCallReach": 1200
   },

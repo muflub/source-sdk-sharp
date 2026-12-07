@@ -142,9 +142,12 @@ public sealed partial class TFDecider
 
         public override void OneShots()
         {
+            _chargedToPush = false;
             if (Refresh())
                 MedicOneShots();
         }
+
+        public override bool ChargedToPush => _chargedToPush;
 
         public override float Weigh(string branch) => Refresh() ? MedicWeigh(branch) : 1f;
 
@@ -174,6 +177,14 @@ public sealed partial class TFDecider
             into.Add(new("medic.pop_advance_pushes", _popsBy[PopAdvancePush]));
             into.Add(new("medic.pop_saves", _popsBy[PopSave]));
             into.Add(new("medic.pop_fight_pushes", _popsBy[PopFightPush]));
+            into.Add(new("medic.held_patient", _heldBy[HeldPatient]));
+            into.Add(new("medic.held_target", _heldBy[HeldTarget]));
+            into.Add(new("medic.held_beam", _heldBy[HeldBeam]));
+            into.Add(new("medic.held_no_enemy", _heldBy[HeldNoEnemy]));
+            into.Add(new("medic.held_no_push", _heldBy[HeldNoPush]));
+            into.Add(new("medic.held_team", _heldBy[HeldTeam]));
+            into.Add(new("medic.held_lead", _heldBy[HeldLead]));
+            into.Add(new("medic.charged_pushes", D.ChargedPushesCalled));
             into.Add(new("medic.unpatient_decides", _unpatientDecides));
             into.Add(new("medic.patient_finds", _patientFinds));
             into.Add(new("medic.beam_drops", _beamDrops));

@@ -10,7 +10,7 @@ public enum TFTeamPlay : byte
 
 /// <summary>
 /// The team stance as gather, then push (lane Gc's second pass; the main plan's C.6.1 and B.5, ruled 2026-11-02, as the
-/// team stance's body: the no-progress trigger, the Medic's charge and humans' pushes are not built here).
+/// team stance's body: the no-progress trigger and humans' pushes are not built here; the Medic's charge is, lane r5med4).
 ///
 /// <list type="bullet">
 /// <item><b>Gather.</b> A bot in the team stance goes to a rally: the one a teammate called (heard, as every callout is,
@@ -160,6 +160,9 @@ public sealed partial class TFDecider
 
     public int PushesCalled { get; private set; }
 
+    /// <summary>Pushes the bot called at a rally for its charge (<see cref="ClassPlay.ChargedToPush"/>), counted in <see cref="PushesCalled"/> too.</summary>
+    public int ChargedPushesCalled { get; private set; }
+
     public int PushesBegun { get; private set; }
 
     public int PushesTaken { get; private set; }
@@ -226,6 +229,18 @@ public sealed partial class TFDecider
             _rallyHeld = false;
         if (_rallyHeld)
         {
+            // C.6.1's charged push: a Medic at the rally with his Über full and leading calls the push there, whoever called the rally
+            // (medic.md: push when his team has Über and the enemy does not), and the team at it goes with him.
+            if (_classPlay.ChargedToPush && _now >= _rallyComeAt && _self.Origin.DistanceTo(_rally.Place) <= RallyGatherUnits && PushGoal() is not null)
+            {
+                Say(CalloutKind.Push, _rally.Place);
+                _memory.Said(CalloutKind.Push, _rally.Place, _now);
+                PushesCalled++;
+                ChargedPushesCalled++;
+                BeginPush(_now);
+                return;
+            }
+
             float since = (_now - _rally.Tick) * _tick, timeout = RallyTime(_rally);
             if (_rally.Speaker == _bot && (Gathered(_rally.Place) >= RallyNeeded() || since >= timeout))
             {

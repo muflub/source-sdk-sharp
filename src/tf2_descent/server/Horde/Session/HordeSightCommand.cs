@@ -60,6 +60,7 @@ public sealed class HordeSightCommand(HordeSession session, Lamp.IHeroVisibility
         var sb = new StringBuilder();
         sb.Append(CultureInfo.InvariantCulture, $"[TF2Descent/Horde] sight: robot {robot} body {body} -> player {seat}: {Verdict(p)}; ");
         sb.Append(CultureInfo.InvariantCulture, $"distance {p.Distance:0} of range {p.Range:0} ({(p.InRange ? "in" : "OUT")}; x{scale:0.00}, {scaleWhy}); ");
+        sb.Append(CultureInfo.InvariantCulture, $"rooms apart {p.RoomsApart} of {p.MaxRooms} ({(p.InRooms ? "in" : "OUT")}); ");
         sb.Append(CultureInfo.InvariantCulture, $"cone {p.OffConeDeg:0} of {p.HalfConeDeg:0} deg ({(p.InCone ? "in" : "OUT")}); pvs {(p.InPvs ? "yes" : "NO")}; ");
         sb.Append(CultureInfo.InvariantCulture, $"line eye {(p.EyeClear ? "clear" : "blocked")} chest {(p.ChestClear ? "clear" : "blocked")}; ");
         sb.Append(CultureInfo.InvariantCulture, $"grace {grace}, veil {p.Veil}{(p.Watching ? " (watching him since his grace)" : "")}\n");
@@ -70,6 +71,7 @@ public sealed class HordeSightCommand(HordeSession session, Lamp.IHeroVisibility
     public static string Verdict(in SightProbe p) =>
         p.Held ? "SEES him"
         : !p.InRange ? "does not see him: out of range"
+        : !p.InRooms ? "does not see him: too many rooms apart"
         : !p.InCone ? "does not see him: outside its cone"
         : !p.InPvs ? "does not see him: not in his PVS"
         : !p.EyeClear && !p.ChestClear ? "does not see him: no clear line"

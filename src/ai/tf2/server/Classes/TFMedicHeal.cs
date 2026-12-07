@@ -218,6 +218,7 @@ public sealed partial class TFDecider
 
         // The counters.
         private long _pushHeld;
+        private bool _chargedToPush;
         private readonly bool[] _mateDead = new bool[65];
         private readonly Tick[] _mateDeathTicks = new Tick[4];
         private int _mateDeathNext;
@@ -1158,6 +1159,8 @@ public sealed partial class TFDecider
                 return;
             }
 
+            // C.6.1's charged push: the stock gun's full bar leading the enemy's, for the team stance's next decide at a rally.
+            _chargedToPush = _ready && !_releasing && _chargeType == UberCharge && UberLeads();
             if ((_charge >= TraceCharge || D.MedicTraceEvery) && D.MedicTrace is { } trace)
                 trace(PopTrace());
             if (_ready && !_releasing && HoldingMedigun && PopWanted())
@@ -1233,7 +1236,7 @@ public sealed partial class TFDecider
             }
 
             if (!_patient.Known || Carries(_patient))
-                return false;
+                return Held(HeldPatient, false);
             bool covered = (_patient.Conditions & ActorConditions.Invulnerable) != 0;
             if (!covered && TeamWiped())
             {
@@ -1244,19 +1247,38 @@ public sealed partial class TFDecider
             // The push (the user's ruling): the patient's fight (two enemies near him as he fires), his advance on an enemy ahead, or the
             // team's called push with an enemy known near him; each on a good Über target in the beam, with the team around him and the
             // Über leading (the Fable review of r5med, second round, findings 1 and 2: else the charge goes on the Medic alone, or a Scout).
-            if (!GoodTarget(_patient.Class) || !InBeam())
-                return Trade();
-            bool rally = RallyPushes() && EnemyAhead(AiVector.Zero), fight = Push();
+            if (!GoodTarget(_patient.Class))
+                return Held(HeldTarget, Trade());
+            if (!InBeam())
+                return Held(HeldBeam, Trade());
+            bool near = EnemyAhead(AiVector.Zero), rally = RallyPushes() && near, fight = Push();
             if (!fight && !Advance() && !rally)
-                return Trade();
-            if (TeamAround() && UberLeads())
+                return Held(near ? HeldNoPush : HeldNoEnemy, Trade());
+            bool team = TeamAround();
+            if (team && UberLeads())
             {
                 _popWhy = rally ? PopRallyPush : fight ? PopFightPush : PopAdvancePush;
                 return true;
             }
 
             _pushHeld++;
-            return Trade();
+            return Held(team ? HeldLead : HeldTeam, Trade());
+        }
+
+        /// <summary>
+        /// The first of the stock gun's push gates that said no on a ready decide, counted when nothing else pops the charge (lane r5med4:
+        /// which gate holds the push live): no patient (or a carrier), not a good Über target, not in the beam, no enemy known near him
+        /// (<see cref="EnemyAhead"/> in any direction), an enemy near but no fight, advance or called push, the team not around him, the lead.
+        /// </summary>
+        public const int HeldPatient = 0, HeldTarget = 1, HeldBeam = 2, HeldNoEnemy = 3, HeldNoPush = 4, HeldTeam = 5, HeldLead = 6;
+
+        private readonly long[] _heldBy = new long[7];
+
+        private bool Held(int gate, bool pops)
+        {
+            if (!pops)
+                _heldBy[gate]++;
+            return pops;
         }
 
         /// <summary>The rally's push: his own push in the team stance, or a push a teammate called within the push's join time.</summary>
@@ -1486,7 +1508,7 @@ public sealed partial class TFDecider
             (_seekHeld, _spawnSet) = (false, false);
             if (_charge >= 0.9f && died)
                 _dropped++;
-            (_patient, _heal, _caller, _charge, _readyWas, _popDue) = (default, default, default, 0f, false, false);
+            (_patient, _heal, _caller, _charge, _readyWas, _popDue, _chargedToPush) = (default, default, default, 0f, false, false, false);
             (_lastSelfHealth, _lastPatientHealth, _lastPatientSlot, _lookingSince) = (-1, -1, 0, default);
             // The next life's bar starts empty: no bubble is counted for the fall from this life's last reading (the Fable review, C7).
             _chargeWas = 0f;

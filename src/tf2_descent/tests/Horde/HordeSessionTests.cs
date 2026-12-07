@@ -1,6 +1,7 @@
 using SourceSharp.Abi;
 using SourceSharp.Ai;
 using SourceSharp.Server;
+using TF2.Descent.Ai.Brains;
 using TF2.Descent.Ai.Far;
 using TF2.Descent.Ai.Roster;
 using TF2.Descent.Server.Horde;
@@ -20,6 +21,8 @@ internal sealed class IdleBrains : IHordeBrainHost
     public void Tick(long now) { }
 
     public ReadOnlySpan<SoundEvent> TakeFarSounds() => [];
+
+    public ReadOnlySpan<HeroPose> HeroPoses => [];
 
     public void End() { }
 }

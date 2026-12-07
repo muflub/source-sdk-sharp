@@ -660,6 +660,92 @@ public sealed class TFMedicTests
         Assert.Equal(3, Lines(0.8f, sink: true, every: true).Count);
     }
 
+    /// <summary>
+    /// The plan's C.6.1 (ruled 2026-11-02: "a Medic bot at the rally has Über ≥ 100 % ... they go"; medic.md: push when his team has
+    /// Über and the enemy does not): a Medic in the team stance gathering at his rally on a points level with his Über full and
+    /// leading calls the push there and goes; with the bar at half, an enemy Medic in sight alive and taken as charged, or standing
+    /// 600 u from the rally (not at it), he keeps gathering and calls none.
+    /// </summary>
+    [Fact]
+    public void AChargedMedicAtTheRallyCallsThePush()
+    {
+        (TFTeamPlay, int, CalloutKind) AtRally(float charge, bool enemyMedic, float off = 0f)
+        {
+            TFField f = Field(Hud(charge: charge, beam: Soldier.Slot, mates: [Panel(Soldier, 200, 200, East(200f))]), tune: p => p with { Teamwork = 10f });
+            f.Decider.HoldStance(TFStance.Team);
+            ActorFacts[] foes = enemyMedic ? [new ActorFacts(new ActorId(11, 0x4000_0001), East(2600f), AiVector.Zero, TFField.Launcher, ActorActivity.None, 1f, TFField.Blue, (int)TFClass.Medic)] : [];
+            // His own rally, called at the team's front; he stands on it, the Soldier 500 u off (one gathered: not the caller's push).
+            IntentCommand called = f.StepDrawn(Me(Mid), Points(), [Mate(Soldier, East(200f), TFClass.Soldier), .. foes]);
+            Assert.Equal(CalloutKind.Rally, called.Say.Kind);
+            AiVector rally = f.Decider.RallyPlace!.Value;
+            ActorFacts[] seen = [Mate(Soldier, rally + new AiVector(500f, 0f, 0f), TFClass.Soldier), .. foes];
+            CalloutKind said = CalloutKind.None;
+            for (int k = 0; k < 6; k++)
+            {
+                IntentCommand i = f.StepDrawn(Me(rally + new AiVector(0f, off, 0f)), Points(), seen);
+                said = i.Say.Says && said == CalloutKind.None ? i.Say.Kind : said;
+            }
+
+            return (f.Decider.TeamPlay, f.Decider.PushesCalled, said);
+        }
+
+        Assert.Equal(((TFTeamPlay.Push, 1, CalloutKind.Push), (TFTeamPlay.Gather, 0, CalloutKind.None), (TFTeamPlay.Gather, 0, CalloutKind.None)),
+                     (AtRally(1f, enemyMedic: false), AtRally(0.5f, enemyMedic: false), AtRally(1f, enemyMedic: true)));
+        (TFTeamPlay play, int calls, _) = AtRally(1f, enemyMedic: false, off: 600f);
+        Assert.Equal((TFTeamPlay.Gather, 0), (play, calls));
+    }
+
+    private static readonly string[] HeldGates = ["patient", "target", "beam", "no_enemy", "no_push", "team", "lead"];
+
+    /// <summary>The Medic's held-push counters (<c>medic.held_*</c>) in gate order, after eight ready decides with <paramref name="seen"/> in sight.</summary>
+    private static long[] HeldAfter(int beam, params ActorFacts[] seen)
+    {
+        TFField f = Field(Hud(charge: 1f, beam: beam, mates: [Panel(Soldier, 200, 200, East(200f))]));
+        for (int k = 0; k < 8; k++)
+            Assert.False(Pops(f, f.StepDrawn(Me(Mid), TFField.Ctf(), seen)));
+        return [.. HeldGates.Select(g => Counter(f, "medic.held_" + g))];
+    }
+
+    private static string GatesCounted(long[] held) => string.Join(",", Enumerable.Range(0, held.Length).Where(g => held[g] > 0).Select(g => HeldGates[g]));
+
+    /// <summary>
+    /// A held push names the gate that held it (lane r5med4): the patient's fight with an enemy Medic in sight, alive and charged, is held by
+    /// the lead; the same fight with no teammate around the patient, by the team (the first gate asked); each decide counted once.
+    /// </summary>
+    [Fact]
+    public void AHeldFightNamesTheLeadOrTheTeam()
+    {
+        var medicFoe = new ActorFacts(new ActorId(11, 0x4000_0001), East(1200f), AiVector.Zero, TFField.Launcher, ActorActivity.None, 1f, TFField.Blue, (int)TFClass.Medic);
+        ActorFacts[] fight = [Mate(Soldier, East(200f), TFClass.Soldier, activity: ActorActivity.Firing), Foe(Enemy, East(900f)), Foe(Enemy2, East(950f)), medicFoe];
+        long[] lead = HeldAfter(Soldier.Slot, [.. fight, .. TeamBy(East(200f))]), team = HeldAfter(Soldier.Slot, fight);
+        Assert.Equal(("lead", "team"), (GatesCounted(lead), GatesCounted(team)));
+        Assert.InRange(lead[6], 1L, 8L);
+    }
+
+    /// <summary>
+    /// A held push names the gate that held it: the patient standing quiet with an enemy seen 1,200 u off him is held for want of a push
+    /// (no fight, advance or call); with no enemy known, for want of an enemy near him.
+    /// </summary>
+    [Fact]
+    public void AQuietPatientNamesNoPushOrNoEnemy()
+    {
+        ActorFacts[] quiet = [Mate(Soldier, East(200f), TFClass.Soldier), .. TeamBy(East(200f))];
+        Assert.Equal(("no_push", "no_enemy"), (GatesCounted(HeldAfter(Soldier.Slot, [.. quiet, Foe(Enemy, East(1400f))])), GatesCounted(HeldAfter(Soldier.Slot, quiet))));
+    }
+
+    /// <summary>
+    /// A held push names the gate that held it: a Scout patient in the beam, fighting two enemies, is held as no good Über target; a Soldier
+    /// fighting 600 u off, the HUD's beam on nobody, as out of the beam.
+    /// </summary>
+    [Fact]
+    public void ABadTargetOrABeamOffNamesItsGate()
+    {
+        ActorFacts[] foes = [Foe(Enemy, East(900f)), Foe(Enemy2, East(950f)), .. TeamBy(East(200f))];
+        long[] scout = HeldAfter(Soldier.Slot, [Mate(Soldier, East(200f), TFClass.Scout, activity: ActorActivity.Firing), .. foes]);
+        long[] far = HeldAfter(0, [Mate(Soldier, East(600f), TFClass.Soldier, activity: ActorActivity.Firing), .. foes]);
+        Assert.Equal(("target", "beam"), (GatesCounted(scout), GatesCounted(far)));
+    }
+
     /// <summary>The trade: an enemy seen invulnerable 1,200 u off pops the charge; the same enemy not invulnerable does not.</summary>
     [Fact]
     public void AnEnemyUberIsTraded()
