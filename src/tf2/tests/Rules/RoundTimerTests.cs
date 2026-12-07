@@ -941,4 +941,53 @@ public sealed class RoundTimerTests
         Assert.NotEmpty(heard);
         Assert.All(heard, e => Assert.Equal(-1, e.Player));
     }
+
+    /// <summary>
+    /// Lane r5evt, review N1: a real timer through its setup's end into what the bots are told. At
+    /// <c>teamplay_setup_finished</c> the HUD timer reads 0 (the setup's; the round's 600 s is set after the event, stock's
+    /// order), so the event tells the bots 0; the tap's frame read (<see cref="SourceSharp.Ai.TF2.Senses.TFTimerWatch"/>,
+    /// each think here a frame) tells them the round's time, and the bot's memory holds the round's 600 s.
+    /// </summary>
+    [Fact]
+    public void TheBotsHoldTheRoundsTimeAfterTheSetupsEnd()
+    {
+        var bus = new LoopbackEvents();
+        var rig = new Rig(events: bus);
+        var facts = new TFRoundFacts(null!, null!, rig.Timers, rig.Engine);
+        var bot = new SourceSharp.Ai.ActorId(2, 1);
+        float dt = SourceSharp.Ai.Server.Senses.ServerAiSession.TickSeconds;
+        var memory = new SourceSharp.Ai.BotMemory(bot, 8, new SourceSharp.Ai.MemoryParams(4f, 120f), SourceSharp.Ai.MemoryWorld.Empty(dt),
+                                                   new SourceSharp.Ai.HabitStore());
+        var watch = new SourceSharp.Ai.TF2.Senses.TFTimerWatch(dt);
+        SourceSharp.Ai.Tick Now() => new((int)MathF.Round(rig.Now / dt));
+        float atTheEvent = float.NaN;
+        void Tell(object e)
+        {
+            SourceSharp.Ai.AiEvent told = SourceSharp.Ai.TF2.Senses.TFGameEventTap.Of(e, bot, Now(), _ => SourceSharp.Ai.ActorId.None,
+                                                                                      facts.RoundSecondsLeft, facts.RoundTimerPaused);
+            memory.Apply(told);
+            watch.Told(Now(), facts.RoundSecondsLeft, facts.RoundTimerPaused);
+        }
+
+        var setupEnd = new TeamplaySetupFinishedEvent();
+        setupEnd.Fired += _ =>
+        {
+            Tell(default(TeamplaySetupFinishedArgs));
+            atTheEvent = memory.RoundTimeLeft(Now());
+        };
+        bus.Registry!.Subscribe("teamplay_setup_finished", setupEnd.Dispatch);
+        var timer = rig.Timer(("timer_length", "600"), ("setup_length", "5"));
+        rig.Input(timer, "ShowInHUD", "1");
+        rig.Input(timer, "Resume");
+        float end = rig.Now + 6f;
+        while (rig.Now < end)
+        {
+            rig.Run(timer, TeamRoundTimer.ThinkInterval);
+            if (watch.Differs(Now(), facts.RoundSecondsLeft, facts.RoundTimerPaused))
+                Tell(default(TeamplayUpdateTimerArgs));
+        }
+
+        Assert.Equal(0f, atTheEvent);
+        Assert.InRange(memory.RoundTimeLeft(Now()), 598f, 600f);
+    }
 }

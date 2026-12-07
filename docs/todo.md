@@ -54,6 +54,14 @@ Entries by owner (the file keeps its order; this is the index):
 - **Not open work**: the rulings and divergences kept only here, and the
   closed entries still cited, in the last two sections.
 
+## TF2 bots: the hill timer on KOTH is not read (2026-12-07)
+
+Stock's `CTFBot::GetTimeLeftToCapture` reads the enemy team's hill timer on a KOTH level (`tf_bot.cpp:2277-2282`); no
+teamplay event carries it, so the AI's port (`TFDecider.TimeLeftToCapture`, lane r5evt) answers infinite on a level with
+a hill, and none of stock's timer lines (the 120 s push, the 300 s defence, ShouldHurry/ShouldRetreat) moves a bot
+there. Owner: the TF2 AI. Next: read the hill's own timer from the HUD's objectives (`Objective.TimerLeft`, which the
+KOTH source answers per owner team) for the enemy team's point, as the round timer is read each frame.
+
 ## HL2MP warns it cannot listen for TF2's teamplay events (2026-12-07)
 
 The teamplay event classes live in the core's shared source (`src/shared/managed/TeamplayGameEvents.cs`, lane r5evt;

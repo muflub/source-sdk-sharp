@@ -193,6 +193,7 @@ public sealed class TFConVarsTests
         { "tf_classlimit", TFRules, StockSide.Both },
         // stage 2.13's restart freeze: tf_gamerules.cpp:826 (shared, the line before #ifdef GAME_DLL).
         { "tf_player_movement_restart_freeze", TFRules, StockSide.Both },
+        { "tf_attack_defend_map", TFRules, StockSide.Both },
         // stage 2.3's spawn glows: tf_gamerules.cpp:748 (shared).
         { "tf_spawn_glows_duration", TFRules, StockSide.Both },
         // stage 2.3's voice-command suspension: tf_gamerules.cpp:1144 (shared, between the GAME_DLL blocks).

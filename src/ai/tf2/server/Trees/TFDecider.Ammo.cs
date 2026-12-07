@@ -58,7 +58,8 @@ public sealed partial class TFDecider
     private float AmmoErrandUtility()
     {
         TFAmmoErrand terms = _classPlay.Ammo;
-        if (!terms.On || Carrying)
+        // In a hurry, no ammo errand (stock's ShouldHurry YES under the push time, tf_bot_tactical_monitor.cpp:285-311).
+        if (!terms.On || Carrying || PushingToCapture)
             return 0f;
         int pool = _classPlay.AmmoPool;
         return pool >= 0 && pool < terms.Floor && SecondsSince(_ammoEnemySeen) >= AmmoLullSeconds && AmmoPlace(out _) ? terms.Utility : 0f;

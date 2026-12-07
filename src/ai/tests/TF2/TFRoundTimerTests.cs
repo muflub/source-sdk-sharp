@@ -90,4 +90,58 @@ public sealed class TFRoundTimerTests
         f.Step(Bot(At), Front());
         Assert.Equal((TFStance.Team, 0, float.PositiveInfinity), (f.Decider.Stance, f.Decider.TimePulls, f.Decider.TimeLeftToCapture));
     }
+
+    /// <summary>
+    /// Review N5: stock's isPushingToCapture has no distance (tf_bot_capture_point.cpp:70-84): an attacker short of time stops
+    /// for no enemy it sees, 200 u off as well; with time it fights him.
+    /// </summary>
+    [Fact]
+    public void AnAttackerShortOfTimeStopsForNoEnemyNearBy()
+    {
+        var nearAt = new AiVector(At.X - 200f, 256f, 0f);
+        TFField f = LoneWolf();
+        f.Decider.HoldStance(TFStance.Points);
+        f.StepHearing(Bot(At), Front(), [Timer(f, 100f)], new ActorFacts(Enemy, nearAt, default, TFField.Launcher, ActorActivity.None, 1f, Blue));
+        Assert.Equal(TFDecider.PointsBranch, f.Branch);
+        TFField g = LoneWolf();
+        g.Decider.HoldStance(TFStance.Points);
+        g.StepHearing(Bot(At), Front(), [Timer(g, 200f)], new ActorFacts(Enemy, nearAt, default, TFField.Launcher, ActorActivity.None, 1f, Blue));
+        Assert.Equal(TFDecider.Fight, g.Branch);
+    }
+
+    /// <summary>
+    /// Review N5: an attacker short of time is in a hurry (ShouldHurry YES, tf_bot_capture_point.cpp:226): hurt, it runs no
+    /// health errand (the tactical monitor's errands wait on not hurrying, tf_bot_tactical_monitor.cpp:285-303).
+    /// </summary>
+    [Fact]
+    public void AnAttackerShortOfTimeRunsNoHealthErrand()
+    {
+        SelfState hurt = TFField.Self(At, health: 40, playerClass: TFClass.Soldier);
+        TFField f = LoneWolf();
+        f.Decider.HoldStance(TFStance.Points);
+        f.StepHearing(hurt, Front(), [Timer(f, 100f)]);
+        Assert.Equal(TFDecider.PointsBranch, f.Branch);
+        TFField g = LoneWolf();
+        g.Decider.HoldStance(TFStance.Points);
+        g.StepHearing(hurt, Front(), [Timer(g, 200f)]);
+        Assert.Equal(TFDecider.Survive, g.Branch);
+    }
+
+    /// <summary>
+    /// During the setup the HUD timer is the setup's (60 s here): stock's capturer waits for the gates whatever it reads
+    /// (tf_bot_capture_point.cpp:39-46), so no attacker is pulled; the same 60 s after the setup pulls him.
+    /// </summary>
+    [Fact]
+    public void TheSetupsTimerPullsNoAttacker()
+    {
+        var setup = new ObjectiveKnowledge([.. Front().All.Select(o => o with { Setup = true })]);
+        TFField f = LoneWolf();
+        f.Decider.HoldStance(TFStance.Team);
+        f.StepHearing(Bot(At), setup, [Timer(f, 60f)]);
+        Assert.Equal((TFStance.Team, 0), (f.Decider.Stance, f.Decider.TimePulls));
+        TFField g = LoneWolf();
+        g.Decider.HoldStance(TFStance.Team);
+        g.StepHearing(Bot(At), Front(), [Timer(g, 60f)]);
+        Assert.Equal((TFStance.Points, 1), (g.Decider.Stance, g.Decider.TimePulls));
+    }
 }

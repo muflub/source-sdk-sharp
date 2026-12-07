@@ -238,6 +238,13 @@ public sealed class TFStalemateChangeClassTimeConVar : FloatConVar { }
         Help = "When set, prevent player movement during round restart")]
 public sealed class TFPlayerMovementRestartFreezeConVar : BoolConVar { }
 
+// Stock declares tf_attack_defend_map in the same shared block
+// (tf_gamerules.cpp:785); CTFGameRules::IsAttackDefenseMode sets it (:2777),
+// here TFAttackDefenseMode, and a client reads it (its match HUD, the bots'
+// HUD meter rules.attack_defend).
+[ConVar("tf_attack_defend_map", "0", Flags = ConVarFlags.Replicated | ConVarFlags.DevelopmentOnly)]
+public sealed class TFAttackDefendMapConVar : BoolConVar { }
+
 // Stock declares the suspension mode in tf_gamerules.cpp's shared block
 // (tf_gamerules.cpp:1144). Its readers are the voice-command chain's
 // admission gates: TFVoiceMenuCommand's mode-1 refusal (the unconditional

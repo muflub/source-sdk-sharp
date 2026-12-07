@@ -159,7 +159,8 @@ public sealed class TFPointEventTests
         TFField f = LoneWolf();
         f.Decider.HoldStance(TFStance.Team);
         f.StepHearing(Bot(At), Front(), [Lost(f)]);
-        Assert.Equal((TFStance.Team, 0), (f.Decider.Stance, f.Decider.EventPulls));
+        // The stance itself is chosen again on that decide (S5: a loss ends a team stretch); only the pull is the fact's.
+        Assert.Equal(0, f.Decider.EventPulls);
     }
 
     /// <summary>
@@ -241,6 +242,41 @@ public sealed class TFPointEventTests
         Assert.Equal((TFStance.Team, 0), (f.Decider.Stance, f.Decider.EventPulls));
     }
 
+    /// <summary>
+    /// Review N2: a loss heard while the bot was dead starts no just-lost stretch at its respawn three seconds on: stock's timer
+    /// starts dead too, but its Spawn invalidates it (tf_bot.cpp:1336).
+    /// </summary>
+    [Fact]
+    public void ALossHeardWhileDeadStartsNoStretchAtTheRespawn()
+    {
+        TFField f = Field();
+        f.Step(Bot(At), Defence());
+        f.StepHearing(Dead(At), Defence(), [Lost(f)]);
+        for (int i = 0; i < Decides(3f); i++)
+            f.Step(Dead(At), Defence());
+        f.Step(Bot(At), Defence());
+        Assert.False(f.Decider.JustLostPoint);
+        // The control: the same loss heard alive holds the stretch three seconds on.
+        TFField g = Field();
+        g.StepHearing(Bot(At), Defence(), [Lost(g)]);
+        for (int i = 0; i < Decides(3f); i++)
+            g.Step(Bot(At), Defence());
+        Assert.True(g.Decider.JustLostPoint);
+    }
+
+    /// <summary>Review N2: a stretch begun alive ends with the bot's death: respawned a second on, it holds none.</summary>
+    [Fact]
+    public void AStretchEndsWithTheBotsDeath()
+    {
+        TFField f = Field();
+        f.StepHearing(Bot(At), Defence(), [Lost(f)]);
+        Assert.True(f.Decider.JustLostPoint);
+        for (int i = 0; i < Decides(1f); i++)
+            f.Step(Dead(At), Defence());
+        f.Step(Bot(At), Defence());
+        Assert.False(f.Decider.JustLostPoint);
+    }
+
     /// <summary>Review S2: a point taken while the bot was dead ends no stretch at its respawn.</summary>
     [Fact]
     public void APointTakenWhileDeadEndsNoStretchAtTheRespawn()
@@ -254,5 +290,48 @@ public sealed class TFPointEventTests
         int ended = f.Decider.StretchesEnded;
         f.Step(Bot(At), Front());
         Assert.Equal(ended, f.Decider.StretchesEnded);
+    }
+
+    /// <summary>
+    /// Review P3: a class changed alive is a respawn (CTFBot::Spawn), which ends the stretch as a death does: the same loss
+    /// with the class kept holds it.
+    /// </summary>
+    [Fact]
+    public void AClassChangedAliveEndsTheStretch()
+    {
+        TFField f = Field();
+        f.StepHearing(Bot(At), Defence(), [Lost(f)]);
+        f.Step(TFField.Self(At, playerClass: TFClass.Soldier), Defence());
+        Assert.False(f.Decider.JustLostPoint);
+        TFField g = Field();
+        g.StepHearing(Bot(At), Defence(), [Lost(g)]);
+        g.Step(Bot(At), Defence());
+        Assert.True(g.Decider.JustLostPoint);
+    }
+
+    /// <summary>
+    /// A round's restart respawns the bot alive (its lives meter rises, 1 to 2): a new life, as at every <c>CTFBot::Spawn</c>
+    /// (tf_bot.cpp:1336), so a loss told before the respawn and heard at its decide starts no stretch. The control keeps the
+    /// lives at 1: the same loss starts one.
+    /// </summary>
+    [Fact]
+    public void ARoundRestartStartsANewLifeForTheStretch()
+    {
+        Assert.False(HeardAt(respawned: true).Decider.JustLostPoint);
+        Assert.True(HeardAt(respawned: false).Decider.JustLostPoint);
+
+        static TFField HeardAt(bool respawned)
+        {
+            TFField f = Field();
+            for (int n = 0; n < 3; n++)
+            {
+                f.Hud = TFSniperSpotWalkTests.KitAt(1);
+                f.Step(Bot(At), Defence());
+            }
+
+            f.Hud = TFSniperSpotWalkTests.KitAt(respawned ? 2 : 1);
+            f.StepHearing(Bot(At), Defence(), [AiEvent.Game(AiEventKind.PointCaptured, f.Bot, new Tick(f.Tick + 1), 5, Blue)]);
+            return f;
+        }
     }
 }

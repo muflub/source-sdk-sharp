@@ -55,12 +55,12 @@ public sealed class TF2NavTests
     /// <summary>
     /// The river under the bridge (review b22 D2): where the floor leaf's voxels read a wade (its run is a leaf, split where the
     /// clearance changes, so it holds the water's first voxel or two), the map file's water brushes find the river 132 u deep:
-    /// water the simulator cannot fly from. It reads the shipped map and this tree's nav of it, and fails without either.
+    /// water the simulator cannot fly from. It reads the shipped map and this tree's nav of it, a per-tree build output
+    /// (`make ai-nav-tf`), so a tree without the nav skips it as the class's other facts do.
     /// </summary>
-    [NotOnCiFact("reads ctf_2fort.bsp from the TF2 content `make setup` links and this tree's nav of it (`make ai-nav-tf`)")]
+    [PerTreeTFNavFact(Map)]
     public void ItsRiverIsDeepByItsBrushesWhereTheVoxelsReadAWade()
     {
-        Assert.True(File.Exists(TF2Nav.BspPath(Map)) && File.Exists(TF2Nav.NavPath(Map)), $"{TF2Nav.BspPath(Map)} or {TF2Nav.NavPath(Map)} is missing");
         LoadedNav nav = Loaded.Value.Nav!;
         var brushes = SourceSharp.Ai.TF2.Knowledge.TFWaterBrushes.Read(File.ReadAllBytes(TF2Nav.BspPath(Map)));
         SourceSharp.Ai.TF2.Jump.JumpWater byVoxels = SourceSharp.Ai.TF2.Jump.JumpWater.Of(nav)!, byBrushes = SourceSharp.Ai.TF2.Jump.JumpWater.Of(nav, brushes)!;

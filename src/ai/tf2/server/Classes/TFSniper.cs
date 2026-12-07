@@ -543,16 +543,29 @@ public sealed partial class TFDecider
             _ => 1f,
         };
 
+        /// <summary>Watches of an own point a Sniper not on offense defends (<c>sniper.defend_watches</c>).</summary>
+        private long _defendWatches;
+
         public override float PlaceUtility()
         {
             Read();
             return RifleKind < 0 || SpotNow() is null ? 0f : PlaceWeight;
         }
 
-        /// <summary>The objective the Sniper watches: the point in play, the middle between the flags, else the enemy's spawn.</summary>
+        /// <summary>The objective the Sniper watches: an own point to defend when not on offense, the point in play, the middle between the flags, else the enemy's spawn.</summary>
         private bool Watched(out AiVector watch, out bool attack)
         {
             attack = D.Role == TFTeamRole.Attack;
+            // Stock's GetMyControlPoint for a Sniper not on offense (tf_bot.cpp:1988-1996, review N4): a point to defend
+            // comes first, drawn from those the enemy may take (SelectPointToDefend), and the lurk is about it
+            // (tf_bot_sniper_lurk.cpp:469).
+            if (D._onPoints && !D.OnOffense && D.NextOwnPoint() is { } own)
+            {
+                (watch, attack) = (own.Position, false);
+                _defendWatches++;
+                return true;
+            }
+
             if (D._onPoints && D._pointsGoal is { } goal)
             {
                 (watch, attack) = (goal.Position, !D._pointsGoalOwn);
@@ -1419,6 +1432,7 @@ public sealed partial class TFDecider
         public override void Count(List<KeyValuePair<string, long>> into)
         {
             into.Add(new("sniper.zooms", _zooms));
+            into.Add(new("sniper.defend_watches", _defendWatches));
             into.Add(new("sniper.rifle_shots", _rifleShots));
             into.Add(new("sniper.scoped_shots", _scopedShots));
             into.Add(new("sniper.charged_shots", _chargedShots));

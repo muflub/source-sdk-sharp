@@ -195,6 +195,8 @@ public sealed partial class TFDecider : IDecider
         }
 
         _life = Kit?.Meter(Senses.TFLifeMeters.Life, -1f) ?? -1f;
+        if (!AliveDecided)
+            _lifeBegan = tick;
         AliveDecided = true;
 
         ReadRound();
@@ -406,7 +408,9 @@ public sealed partial class TFDecider : IDecider
 
     private float SurviveUtility()
     {
-        if (Carrying || !(WantsHealth || JumpHealDue || PackLinkPlace(out _) || TopsUpAtDispenser) || !HealPlace(out _))
+        // In a hurry, no health errand (stock's ShouldHurry YES under the push time, tf_bot_capture_point.cpp:226, and the
+        // tactical monitor's errands only when not hurrying, tf_bot_tactical_monitor.cpp:285-303).
+        if (Carrying || PushingToCapture || !(WantsHealth || JumpHealDue || PackLinkPlace(out _) || TopsUpAtDispenser) || !HealPlace(out _))
             return 0f;
         return _targetSighted ? 0.82f : 0.9f;
     }
@@ -423,9 +427,10 @@ public sealed partial class TFDecider : IDecider
             return 0f;
         if (!_targetSighted && !SightJustLost)
             return 0.3f;
-        // An attacker pushing for its capture with the timer short stops only for one near (stock's isPushingToCapture,
-        // tf_bot_capture_point.cpp:70-84): further off it goes on, the hands firing as it goes.
-        if (PushingToCapture && _targetDist >= AttackerStopsFor)
+        // An attacker pushing for its capture with the timer short stops for no enemy it sees (stock's isPushingToCapture,
+        // tf_bot_capture_point.cpp:70-84, which has no distance: pushing, it does not suspend for the hunt): it goes on, the
+        // hands firing as it goes.
+        if (PushingToCapture)
             return 0.3f;
         float near = Role == TFTeamRole.Attack && FetchUtility() > 0f ? AttackerStopsFor : FightFar;
         return _targetDist < near ? 0.8f : 0.6f;
@@ -687,6 +692,8 @@ public sealed partial class TFDecider : IDecider
             DiedOnTry();
         else
             _tryOn = false;
+        // A respawn with no death (a class changed alive, a round's restart) is CTFBot::Spawn too, which clears both (review P3).
+        PointsDied();
         _roaming = _defendPicked = _healing = false;
         TeamPlayDied();
         _lastTarget = null;

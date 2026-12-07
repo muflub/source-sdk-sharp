@@ -29,6 +29,8 @@ public sealed class TFRoundFactsTests
 
         public bool StartPaused { get; set; }
 
+        public bool IsPaused => false;
+
         public void SetShowInHud(bool show) { }
 
         public void InputShowInHud(bool show) { }

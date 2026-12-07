@@ -94,6 +94,7 @@ public sealed class TFGameEventTapRigTests : IDisposable
         public bool InSetup => false;
         public float SetupSecondsLeft => 0f;
         public float RoundSecondsLeft { get; set; } = 240f;
+        public bool RoundTimerPaused { get; set; }
         public float NextRespawnWaveIn(TFTeam team) => 0f;
         public bool IsWaitingForPlayers => false;
         public TFTeam WinningTeam { get; set; } = TFTeam.Unassigned;
@@ -196,6 +197,27 @@ public sealed class TFGameEventTapRigTests : IDisposable
         Assert.Equal([_bots.Bots[0].Id, _bots.Bots[1].Id], told.Select(e => e.Bot));
     }
 
+    /// <summary>
+    /// Review N3: one bot leaving and another joining between two frames leaves the count as it was; the new bot is briefed
+    /// all the same.
+    /// </summary>
+    [Fact]
+    public void ABotJoiningAsAnotherLeavesIsBriefed()
+    {
+        TFGameEventTap tap = Tap();
+        tap.OnPostThink(0.015f);
+        ActorId first = _bots.Bots[0].Id;
+        Assert.Equal(1, _bots.Kick("Alyx"));
+        _bots.OnPreThink(0.015f);
+        new AiBotAddCommand(new AiRoster(_bots, new NoProfiles(), new BotRosterTests.Slots(), _log, new FakeRosterTeams()), _log, new RecordingNotices())
+            .RunLine("Barney hard");
+        ActorId second = Assert.Single(_bots.Bots).Id;
+        Assert.NotEqual(first, second);
+        _tick++;
+        tap.OnPostThink(0.015f);
+        Assert.Equal([first, second], Told().Select(e => e.Bot));
+    }
+
     /// <summary>While a round runs the brief is the timer alone.</summary>
     [Fact]
     public void ABotAddedWhileTheRoundRunsIsToldTheTimerAlone()
@@ -211,4 +233,97 @@ public sealed class TFGameEventTapRigTests : IDisposable
     public void TheCountersRouteReadsTheGamesCounters()
         => Assert.Equal([typeof(AiBotRoutes).FullName!],
                         SourceSharp.Tests.IlCallCensus.Callers(m => m.DeclaringType == typeof(IAiGameCounters), typeof(AiBotRoutes).Assembly, typeof(TFGameEventTap).Assembly));
+
+    /// <summary>
+    /// Review N1: the setup's end fires with the setup timer at 0 and the round's time set after it (TeamRoundTimer's order,
+    /// stock's): the bot is told 0, and on the next frame, the HUD timer showing the round's 600 s, it is told that.
+    /// </summary>
+    [Fact]
+    public void TheRoundsTimeSetAfterTheSetupsEndIsToldOnTheNextFrame()
+    {
+        TFGameEventTap tap = Tap();
+        tap.OnPostThink(0.015f);
+        _tick++;
+        _round.RoundSecondsLeft = 0f;
+        tap.OnSetupFinished();
+        _round.RoundSecondsLeft = 600f;
+        _tick++;
+        tap.OnPostThink(0.015f);
+        List<AiEvent> told = Told();
+        Assert.Equal([(AiEventKind.TimerUpdated, 240f), (AiEventKind.SetupFinished, 0f), (AiEventKind.TimerUpdated, 600f)],
+                     told.Select(e => (e.Kind, e.Amount)));
+    }
+
+    /// <summary>
+    /// A timer paused is told on the next frame with its pause (a Pause input fires no event), and not again as 300 frames
+    /// pass with it standing.
+    /// </summary>
+    [Fact]
+    public void APausedTimerIsToldOnceWithItsPause()
+    {
+        TFGameEventTap tap = Tap();
+        tap.OnPostThink(0.015f);
+        _round.RoundTimerPaused = true;
+        _tick++;
+        tap.OnPostThink(0.015f);
+        for (int i = 0; i < 300; i++)
+        {
+            _tick++;
+            tap.OnPostThink(0.015f);
+        }
+
+        List<AiEvent> told = Told();
+        Assert.Equal([(new Tick(70), 240f, 0f), (new Tick(71), 240f, 1f)], told.Select(e => (e.Tick, e.Amount, e.Velocity.X)));
+    }
+
+    /// <summary>A running timer that falls as the bots count it is told nothing more: 300 frames, 4.5 s, the HUD's seconds falling with the ticks.</summary>
+    [Fact]
+    public void ARunningTimerTheBotsCountAlikeIsNotToldAgain()
+    {
+        TFGameEventTap tap = Tap();
+        tap.OnPostThink(0.015f);
+        for (int i = 0; i < 300; i++)
+        {
+            _tick++;
+            _round.RoundSecondsLeft -= 0.015f;
+            tap.OnPostThink(0.015f);
+        }
+
+        Assert.Single(Told());
+        Assert.Equal(0, tap.TimerCorrections);
+    }
+
+    /// <summary>A SetTime with no event (the HUD's seconds jump 60 s): told on the next frame, a correction counted.</summary>
+    [Fact]
+    public void ATimeSetWithNoEventIsToldOnTheNextFrame()
+    {
+        TFGameEventTap tap = Tap();
+        tap.OnPostThink(0.015f);
+        _round.RoundSecondsLeft = 180f;
+        _tick++;
+        tap.OnPostThink(0.015f);
+        Assert.Equal((1L, 180f), (tap.TimerCorrections, Told()[^1].Amount));
+    }
+
+    /// <summary>
+    /// Review P1: a bot joining in the frame the HUD timer changes (the waiting timer created just before the last add, live)
+    /// does not hide the change from the bots already there: Alyx, told 240 s, is told the new 28 s with Barney, and Barney
+    /// is told it once (review Q3: the brief does not tell him again what the frame's correction told every bot).
+    /// </summary>
+    [Fact]
+    public void ABotJoiningAsTheTimerChangesHidesItFromNoBot()
+    {
+        TFGameEventTap tap = Tap();
+        tap.OnPostThink(0.015f);
+        ActorId alyx = _bots.Bots[0].Id;
+        _round.RoundSecondsLeft = 28f;
+        new AiBotAddCommand(new AiRoster(_bots, new NoProfiles(), new BotRosterTests.Slots(), _log, new FakeRosterTeams()), _log, new RecordingNotices())
+            .RunLine("Barney hard");
+        ActorId barney = Assert.Single(_bots.Bots, b => b.Id != alyx).Id;
+        _tick++;
+        tap.OnPostThink(0.015f);
+        List<AiEvent> told = Told();
+        Assert.Equal([240f, 28f], told.Where(e => e.Bot == alyx).Select(e => e.Amount));
+        Assert.Equal([28f], told.Where(e => e.Bot == barney).Select(e => e.Amount));
+    }
 }

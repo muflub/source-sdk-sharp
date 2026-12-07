@@ -600,10 +600,10 @@ public sealed class BotMemory
                 break;
             case AiEventKind.RoundStarted or AiEventKind.RoundActive:
                 RoundEnd = null;
-                RoundTimer = (e.Tick, e.Amount);
+                RoundTimer = (e.Tick, e.Amount, e.Velocity.X != 0f);
                 break;
             case AiEventKind.SetupFinished or AiEventKind.TimerUpdated or AiEventKind.TimerTimeAdded or AiEventKind.TimerSecondsLeft:
-                RoundTimer = (e.Tick, e.Amount);
+                RoundTimer = (e.Tick, e.Amount, e.Velocity.X != 0f);
                 break;
             case AiEventKind.RoundWon:
                 RoundEnd = (e.Code, e.Tick);
@@ -637,9 +637,10 @@ public sealed class BotMemory
 
     /// <summary>
     /// The round timer as the bot's HUD last showed it with a timer event (format 14's timer-bearing kinds carry it in
-    /// Amount): when, and its seconds left then (-1: no timer); null before any.
+    /// Amount, its pause in Velocity's X): when, its seconds left then (-1: no timer), and whether it stood paused; null
+    /// before any.
     /// </summary>
-    public (Tick Told, float SecondsLeft)? RoundTimer { get; private set; }
+    public (Tick Told, float SecondsLeft, bool Paused)? RoundTimer { get; private set; }
 
     /// <summary>
     /// Seconds left on the round timer at <paramref name="now"/>, counted down from what the bot was last shown: 0 with no
@@ -649,6 +650,7 @@ public sealed class BotMemory
     public float RoundTimeLeft(Tick now)
         => RoundTimer is not { } t ? float.PositiveInfinity
            : t.SecondsLeft < 0f ? 0f
+           : t.Paused ? t.SecondsLeft
            : MathF.Max(0f, t.SecondsLeft - (now - t.Told) * Dt);
 
     /// <summary>Captures begun the bot was told of, all told, and the last: the point, its owner, the team taking it, when.</summary>

@@ -25,6 +25,9 @@ public interface ITFRoundFacts
     /// <summary>The HUD timer's seconds left; -1 when no timer is elected.</summary>
     float RoundSecondsLeft { get; }
 
+    /// <summary>Whether the HUD timer stands paused (its seconds left do not fall); false with none.</summary>
+    bool RoundTimerPaused { get; }
+
     /// <summary>Seconds until the team's next respawn wave; 0 when none is scheduled.</summary>
     float NextRespawnWaveIn(TFTeam team);
 
@@ -52,6 +55,8 @@ public sealed class TFRoundFacts(ITeamRoundState round, ITeamRespawnWaves waves,
     public float SetupSecondsLeft => round.InSetup && timers.Active is { } setup ? setup.TimeRemaining : 0f;
 
     public float RoundSecondsLeft => timers.Active?.TimeRemaining ?? -1f;
+
+    public bool RoundTimerPaused => timers.Active?.IsPaused ?? false;
 
     public float NextRespawnWaveIn(TFTeam team)
     {

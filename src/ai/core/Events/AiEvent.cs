@@ -137,7 +137,9 @@ public enum AiEventKind : byte
     BuildingDestroyed = 64,
 
     // the round, its timer, the objectives (format 14, lane r5evt): a team game's events, which every client is sent and its
-    // HUD shows (TF2's teamplay events). A team is the game's number; a point is the game's index of it.
+    // HUD shows (TF2's teamplay events). A team is the game's number; a point is the game's index of it. A timer-bearing kind
+    // (RoundStarted, RoundActive, SetupFinished, TimerUpdated, TimerTimeAdded, TimerSecondsLeft) carries the HUD timer's
+    // seconds left in Amount (-1 none) and 1 in Velocity's X when the timer stands paused.
 
     /// <summary>A round began (the pre-round): Code 1 when the whole map was reset; Amount the round timer's seconds left (-1 none), as each timer-bearing kind carries it.</summary>
     RoundStarted = 66,

@@ -99,4 +99,36 @@ public sealed class TFAmmoErrandTests
         Assert.Equal((TFDecider.ClassBranch, dispenser), LowAfter(50f));
         Assert.NotEqual(TFDecider.ClassBranch, LowAfter(65f).Branch);
     }
+
+    /// <summary>
+    /// Lane r5evt, review N5: an attacker on a points level with under 120 s left is in a hurry (stock's ShouldHurry YES,
+    /// tf_bot_capture_point.cpp:226) and runs no ammo errand (the tactical monitor's errands wait on not hurrying,
+    /// tf_bot_tactical_monitor.cpp:285-311); with 200 s left the same empty Soldier goes for the pack.
+    /// </summary>
+    [Fact]
+    public void AnAttackerShortOfTimeRunsNoAmmoErrand()
+    {
+        var level = new ObjectiveKnowledge([
+            new Objective(20, ObjectiveKind.Capture, TFField.Blue, 1 << TFField.Red, ObjectiveState.Open, new AiVector(3000f, 256f, 0f)),
+            new Objective(21, ObjectiveKind.Capture, TFField.Red, 1 << TFField.Blue, ObjectiveState.Open, new AiVector(3600f, 256f, 0f)),
+        ]);
+        List<string> Verdicts(float timer)
+        {
+            var f = new TFField(packs: Packs(), mates: [3], tune: p => p with { GlanceRate = 0f, ScoreNoise = 0f },
+                                plays: (d, c) => c == TFClass.Soldier ? new ErrandPlay(d, new TFAmmoErrand(10, 0.95f)) : null);
+            var verdicts = new List<string>();
+            for (int i = 0; i < 4 * StepsPerSecond; i++)
+            {
+                f.Decider.HoldStance(TFStance.Points);
+                AiEvent[] told = i == 0 ? [AiEvent.Game(AiEventKind.TimerUpdated, f.Bot, new Tick(f.Tick + DecideSchedule.Period), amount: timer)] : [];
+                f.StepHearing(TFField.Self(Mid, clip: 0, reserve: 0), level, told);
+                verdicts.Add(f.Branch + "/" + f.Decider.Doing.Verdict);
+            }
+
+            return verdicts;
+        }
+
+        Assert.DoesNotContain(OnErrand, Verdicts(100f));
+        Assert.Contains(OnErrand, Verdicts(200f));
+    }
 }

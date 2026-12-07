@@ -110,4 +110,13 @@ public sealed class GameEventMemoryTests
         m.Apply(AiEvent.Game(AiEventKind.TimerTimeAdded, Bot, new Tick(100), 9, 30, 5f));
         Assert.Equal(0f, m.RoundTimeLeft(new Tick(100 + (int)(60f / 0.015f))));
     }
+
+    /// <summary>Review N1: a timer told paused (Velocity's X 1) does not count down: 200 s ten seconds on.</summary>
+    [Fact]
+    public void APausedTimerDoesNotCountDown()
+    {
+        BotMemory m = Memory();
+        m.Apply(AiEvent.Game(AiEventKind.TimerUpdated, Bot, new Tick(100), amount: 200f) with { Velocity = new AiVector(1f, 0f, 0f) });
+        Assert.Equal(200f, m.RoundTimeLeft(new Tick(100 + (int)(10f / 0.015f))));
+    }
 }
