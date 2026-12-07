@@ -492,6 +492,17 @@ public sealed class ClientStandaloneRegistry : IClientStandalones
                 continue;
             }
 
+            // The services it entered at its spawn, entered again (OnRestored).
+            try
+            {
+                instance.OnRestored();
+            }
+            catch (Exception e)
+            {
+                Log.Warning($"[SourceSharp] {state.ClassName}: OnRestored threw ({e.Message}); " +
+                            $"its state is back but a service it enters may not know it\n");
+            }
+
             restored++;
         }
 

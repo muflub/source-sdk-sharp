@@ -69,7 +69,7 @@ internal sealed class PlayerRig
             new AttributeHooks(), Engine, Engine, Log);
 
         var source = new Source(this);
-        Composites = new PlayerComposites(Log, new ListHooks<IPlayerComponentSource>(source), Engine, Engine);
+        Composites = new PlayerComposites(Log, new ListHooks<IPlayerComponentSource>(source), Engine, Engine, Engine, Engine);
     }
 
     private sealed class Source(PlayerRig rig) : IPlayerComponentSource

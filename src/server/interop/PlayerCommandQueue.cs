@@ -5,6 +5,8 @@
 //
 //=============================================================================//
 
+using System.Runtime.InteropServices;
+
 using SourceSharp.Server.Interop;
 
 namespace SourceSharp.Abi;
@@ -633,6 +635,83 @@ public sealed unsafe class PlayerCommandQueue
     {
         _queues.Clear();
         _lastCommandTime.Clear();
+    }
+
+    /// <summary>The reload section's format; any other is refused.</summary>
+    public const int ReloadVersion = 1;
+
+    /// <summary>
+    /// The queues across a hot reload (2026-12-06, TF2 live): the commands a
+    /// packet queued and the frame had not run yet, each player's last command
+    /// (what a dropped packet replays) and command time. A fresh queue dropped
+    /// them, so every reload lost the in-flight commands and the client's
+    /// tick base ran ahead of the server's: a TickBase misprediction per
+    /// reload, then the clock correction's jump.
+    /// </summary>
+    public byte[] SaveForReload()
+    {
+        using var stream = new MemoryStream();
+        using var writer = new BinaryWriter(stream);
+        var players = new HashSet<uint>(_queues.Keys);
+        players.UnionWith(_lastCommandTime.Keys);
+
+        writer.Write(ReloadVersion);
+        writer.Write(players.Count);
+        foreach (uint player in players)
+        {
+            writer.Write(player);
+            writer.Write(_lastCommandTime.TryGetValue(player, out float t) ? t : float.NaN);
+
+            var q = _queues.GetValueOrDefault(player);
+            writer.Write(q?.Count ?? -1);
+            if (q is null)
+                continue;
+
+            writer.Write(q.Stamp);
+            writer.Write(MemoryMarshal.AsBytes(new ReadOnlySpan<DecodedUserCmd>(in q.Last)));
+            writer.Write(MemoryMarshal.AsBytes(q.Commands.AsSpan(0, q.Count)));
+        }
+
+        writer.Flush();
+        return stream.ToArray();
+    }
+
+    /// <summary>Puts <see cref="SaveForReload"/>'s queues back; answers the players restored, -1 for a refused section.</summary>
+    public int RestoreAfterReload(byte[] section)
+    {
+        try
+        {
+            using var reader = new BinaryReader(new MemoryStream(section));
+            if (reader.ReadInt32() != ReloadVersion)
+                return -1;
+
+            int players = reader.ReadInt32();
+            for (int i = 0; i < players; i++)
+            {
+                uint player = reader.ReadUInt32();
+                float time = reader.ReadSingle();
+                if (!float.IsNaN(time))
+                    _lastCommandTime[player] = time;
+
+                int count = reader.ReadInt32();
+                if (count < 0)
+                    continue;
+
+                var q = new PlayerQueue { Stamp = reader.ReadInt64() };
+                reader.Read(MemoryMarshal.AsBytes(new Span<DecodedUserCmd>(ref q.Last)));
+                foreach (UserCmd cmd in MemoryMarshal.Cast<byte, UserCmd>(reader.ReadBytes(count * sizeof(UserCmd))))
+                    q.Add(cmd);
+                if (q.Count != count)
+                    return -1;
+                _queues[player] = q;
+            }
+
+            return players;
+        }
+        catch (EndOfStreamException)
+        {
+            return -1;
+        }
     }
 
     /// <summary>How deep a player's queue is right now.</summary>

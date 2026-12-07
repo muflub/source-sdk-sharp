@@ -83,7 +83,7 @@ internal sealed class HeroRig
         var source = new HeroComponents(new ModeState(this), new BotList(this), Engine, new Directory(this), Sheets, Heroes,
                                         new ListHooks<IHeroContributionSource>(Contributions),
                                         new ListHooks<IHeroStatsWatcher>(Watchers), Health, Log);
-        Composites = new PlayerComposites(Log, new ListHooks<IPlayerComponentSource>([source]), Engine, Engine);
+        Composites = new PlayerComposites(Log, new ListHooks<IPlayerComponentSource>([source]), Engine, Engine, Engine, Engine);
     }
 
     /// <summary>The player in <paramref name="index"/> becomes active: the composite attaches its components.</summary>
@@ -105,7 +105,7 @@ internal sealed class HeroRig
         var source = new HeroComponents(new ModeState(this), new BotList(this), Engine, new Directory(this), Sheets, heroes,
                                         new ListHooks<IHeroContributionSource>(Contributions),
                                         new ListHooks<IHeroStatsWatcher>(Watchers), Health, Log);
-        return (new PlayerComposites(Log, new ListHooks<IPlayerComponentSource>([source]), Engine, Engine), heroes);
+        return (new PlayerComposites(Log, new ListHooks<IPlayerComponentSource>([source]), Engine, Engine, Engine, Engine), heroes);
     }
 
     /// <summary>The level ends: every component detaches, as at a map change.</summary>

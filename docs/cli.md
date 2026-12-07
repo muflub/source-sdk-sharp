@@ -76,6 +76,35 @@ tools/debug-api route /ai/counters      # a route a mod adds (GET /routes lists 
 tools/debug-api route-post /ai/replay/load path=/x/s.airec
 ```
 
+## The C# loop: hot reload
+
+```bash
+make run RUN_MOD_ID=tf2_descent ...     # or make descent: the game plays from a snapshot
+make hot                                # build only its C#, put it in, reload: seconds
+make hot-watch                          # the same on every C# change under src/
+make hot PID=12345 FORCE=1              # one game; past a mods.yaml reload_safe: false
+make hot-reload DRY_RUN=1               # what bin's build, as it stands, would do
+```
+
+`make run` and `make descent` play from a copy of `bin/<config>/bin/managed`
+(`tools/.run/<id>`), so no build reaches a running game by itself.
+`tools/hot-reload` (`make hot`) finds the games started from this checkout,
+builds only the managed projects they load (no native build, CMake, web UI or
+tests), copies the changed files into each snapshot by rename, and runs
+`cs_sv_reload` and `cs_cl_reload` for the sides whose assemblies changed,
+waiting for each `managed reload complete` line. A change to the client UI's
+own assemblies is only copied: the UI swaps itself (`cs_ui_autoreload`).
+
+It refuses, and says to restart, when the change holds what a reload cannot
+swap: native libraries, `src/abi`, `src/host`, `src/mods`, the ABI tables,
+`vendor/` or `Directory.Build.props` (compared by the build stamp's `host=`
+fingerprint, so an uncommitted edit counts). A mod whose `mods.yaml` row says
+`reload_safe: false` (tf2 and tf2_descent, until TF2's weapons and Descent's
+level services carry across a reload: docs/todo.md) is refused unless
+`FORCE=1`; the refusal names the restart command. A Descent game's unhosted
+save is backed up beside itself before a reload. The tool's header has the
+rest; `tools/hot-reload --self-test` holds it.
+
 ## The live gate
 
 ```bash

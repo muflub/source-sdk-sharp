@@ -218,6 +218,23 @@ public class WorldSkyboxTests
         Assert.Equal(afterFirst, skybox.Writes);
     }
 
+    /// <summary>
+    /// A hot reload's carried level is written at once, not at the next
+    /// client update: the reload runs after the frame's update, so the frame
+    /// went out with whatever the carry left (2026-12-06, TF2 live).
+    /// </summary>
+    [Fact]
+    public void ACarriedLevelIsPolledAtOnce()
+    {
+        var registry = WithSky(SkyEnt, ("scale", "16"));
+        var skybox = new WorldSkybox(registry);
+
+        ((IGameLifecycle)skybox).OnLevelCarried("ctf_2fort");
+
+        Assert.Equal(1, skybox.Polls);
+        Assert.True(skybox.Current.Valid);
+    }
+
     [Fact]
     public void ALevelShutdownForgetsTheCamera()
     {

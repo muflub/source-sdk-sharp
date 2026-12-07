@@ -35,6 +35,15 @@ public interface IClientLifecycle
     void OnClientActive(int entIndex) { }
 
     /// <summary>
+    /// A hot reload put this composition under a client already in the game:
+    /// called once for each occupied slot, after every participant's
+    /// <c>OnLevelCarried</c>. No <see cref="OnClientActive"/> comes for a
+    /// carried client (the engine saw no join), so per-client state built
+    /// there is built here from what the reload carried.
+    /// </summary>
+    void OnClientCarried(int entIndex) { }
+
+    /// <summary>
     /// The client left, by any route the engine reports (its
     /// <c>player_disconnect</c>: a quit, a kick, a time-out, a leave while the
     /// next level loads), while its player still stands when it has one; the

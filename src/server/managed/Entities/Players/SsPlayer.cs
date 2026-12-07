@@ -472,13 +472,13 @@ public sealed class SsPlayer : AnimatingEntity
     /// because that is what it is. Toggled — out loud, behind sv_cheats — by
     /// <see cref="DamageCheats"/>.
     /// </summary>
-    public bool GodMode { get; set; }
+    [SaveField] public bool GodMode { get; set; }
 
     /// <summary>
     /// buddha: takes damage but never dies — health floors at 1. Stock's
     /// OVERLAY_BUDDHA_MODE, kept as a damage rule for the same reason.
     /// </summary>
-    public bool BuddhaMode { get; set; }
+    [SaveField] public bool BuddhaMode { get; set; }
 
     /// <summary>
     /// The damage rule. Stock's — everything lands — unless a cheat says

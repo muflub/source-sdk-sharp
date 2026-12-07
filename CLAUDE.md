@@ -80,6 +80,7 @@ make setup                           make debug | make release
 make test [CONFIG=release]           make check    (debug + test-full, before merging to main)
 make test-full                       make census-test | make cpp-test | make managed-test
 make live-gate (daily, tools/daily-gate) make run | make headless | make run-debug
+make hot | make hot-watch            (C# into a running make run/descent game, docs/cli.md)
 ```
 
 - Native build: CMake + Ninja on the host (clang 22 + lld): root

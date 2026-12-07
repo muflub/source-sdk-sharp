@@ -133,12 +133,13 @@ public class PlayerCompositesTests
             Sink.Clear();
             Engine.Returns("Host.ActiveSide", Side.Server);
             Engine.Returns("Players.GetHandle", Handle);
-            Composites = new PlayerComposites(Log, new ListHooks<IPlayerComponentSource>(sources), Engine, Engine);
+            Composites = new PlayerComposites(Log, new ListHooks<IPlayerComponentSource>(sources), Engine, Engine, Engine, Engine);
         }
 
         public static readonly EntityHandle Handle = new(0x0001_0002u);
 
         public void Active(int entIndex = 1) => ((IClientLifecycle)Composites).OnClientActive(entIndex);
+        public void Carried(int entIndex = 1) => ((IClientLifecycle)Composites).OnClientCarried(entIndex);
         public void Left(int entIndex = 1) => ((IClientLifecycle)Composites).OnClientDisconnected(entIndex);
         public void Frame() => ((IFrameLifecycle)Composites).OnThink(0.1f);
         public void Shutdown() => ((IGameLifecycle)Composites).OnLevelShutdown();
@@ -190,6 +191,58 @@ public class PlayerCompositesTests
         rig.Active();
 
         Assert.True(Sink.SequenceEqual(new[] { "B1:attach", "D1:attach" }), string.Join(", ", Sink));
+    }
+
+    /// <summary>A component that takes a carried player up (or throws trying), as a hot reload asks.</summary>
+    public sealed class CarryingComponent(string name, int order, bool takes, bool throws = false) : TracedComponent(name, order), IPlayerComponent
+    {
+        private readonly string _name = name;
+
+        public int CarriedAttaches { get; private set; }
+
+        public bool AttachCarried(EntityHandle player)
+        {
+            CarriedAttaches++;
+            Sink.Add($"{_name}:carried");
+            if (throws)
+                throw new InvalidOperationException($"{_name} carried attach is broken");
+            return takes;
+        }
+    }
+
+    [Fact]
+    public void A_carried_player_holds_only_the_components_that_took_him_up_and_one_that_threw_trying()
+    {
+        var takes = new CarryingComponent("T", 0, takes: true);
+        var declines = new CarryingComponent("N", 1, takes: false);
+        var throws = new CarryingComponent("X", 2, takes: true, throws: true);
+        var plain = (TracedComponent)Activator.CreateInstance(Emitted("ZFakeMod", "P1", "P1", 0))!;
+        var rig = new Rig(new Source(_ => [takes, declines, throws]), new Source(_ => [plain]));
+
+        rig.Carried();
+        Assert.Equal(1, takes.CarriedAttaches);
+        Assert.Equal(1, declines.CarriedAttaches);
+        Assert.Empty(plain.Events);   // the default declines: no attach of any kind
+
+        Sink.Clear();
+        rig.Frame();
+        rig.Left();
+
+        Assert.Equal(["T:tick", "X:tick", "X:detach", "T:detach"], Sink);   // a throwing attach stays in, as AttachPlayer keeps one
+        Assert.Contains(rig.Log.Lines, l => l.Text.Contains("player 1 carried across the reload: 2 of 4 component(s) took him up"));
+    }
+
+    [Fact]
+    public void A_carried_player_already_in_the_composite_is_not_taken_up_twice()
+    {
+        var takes = new CarryingComponent("T", 0, takes: true);
+        var rig = new Rig(new Source(_ => [takes]));
+
+        rig.Active();
+        rig.Carried();
+
+        Assert.Equal(0, takes.CarriedAttaches);
+        Assert.Equal(["attach"], takes.Events);
     }
 
     [Fact]
@@ -454,5 +507,73 @@ public class PlayerCompositesTests
         Assert.True(unseamed.Count == 0,
             "sealed classes dispatch to player components with no hook: " +
             string.Join(", ", unseamed.Select(t => t.FullName)));
+    }
+
+    //---------------------------------------------------------------------
+    // A component's own record across a hot reload (2026-12-06, TF2 live):
+    // what the player's entities do not hold -- a condition's duration, a
+    // stun's stack -- is written by the component at the save and handed
+    // back to its new-build twin BEFORE it is asked to take the player up.
+    //---------------------------------------------------------------------
+
+    public sealed class CountedComponent : IPlayerComponent, ISaveCustom
+    {
+        public int Count { get; set; }
+        public int CountWhenTaken { get; private set; } = -1;
+        public int Order => 0;
+        public void Attach(EntityHandle player) => Count = 0;
+        public bool AttachCarried(EntityHandle player) { CountWhenTaken = Count; return true; }
+        public void Tick(float now) => Count++;
+        public void Detach() { }
+        public void OnSave(ISaveWriter writer) => writer.Write("count", Count);
+        public void OnRestore(ISaveReader reader) => Count = reader.ReadInt("count");
+    }
+
+    private static ReloadRecord SavedComposites(Rig rig)
+    {
+        var record = new ReloadRecord(typeof(PlayerComposites).FullName!);
+        ((ISaveCustom)rig.Composites).OnSave(new SaveRecordAccess(record, record.Owner, new RecordingLog()));
+        return record;
+    }
+
+    private static void RestoredComposites(Rig rig, ReloadRecord record)
+        => ((ISaveCustom)rig.Composites).OnRestore(
+            new SaveRecordAccess(record, record.Owner, new RecordingLog(), new SavedHandles(rig.Engine, rig.Engine)));
+
+    [Fact]
+    public void AComponentsRecordIsBackBeforeItTakesTheCarriedPlayerUp()
+    {
+        var before = new CountedComponent();
+        var rigBefore = new Rig(new Source(_ => [before]));
+        rigBefore.Active();
+        rigBefore.Frame();
+        rigBefore.Frame();
+        var record = SavedComposites(rigBefore);
+
+        var after = new CountedComponent();
+        var rigAfter = new Rig(new Source(_ => [after]));
+        RestoredComposites(rigAfter, record);
+        rigAfter.Carried();
+
+        Assert.Equal(2, after.CountWhenTaken);
+        rigAfter.Frame();
+        Assert.Equal(3, after.Count);
+    }
+
+    [Fact]
+    public void ARecordIsHandedBackOnceAndOnlyToItsOwnPlayer()
+    {
+        var before = new CountedComponent();
+        var rigBefore = new Rig(new Source(_ => [before]));
+        rigBefore.Active();
+        rigBefore.Frame();
+        var record = SavedComposites(rigBefore);
+
+        var other = new CountedComponent();
+        var rigAfter = new Rig(new Source(_ => [other]));
+        RestoredComposites(rigAfter, record);
+        rigAfter.Carried(entIndex: 2);
+
+        Assert.Equal(0, other.CountWhenTaken);
     }
 }

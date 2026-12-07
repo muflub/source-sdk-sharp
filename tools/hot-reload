@@ -43,12 +43,11 @@ names (the engine's pid or its source# launcher's):
      builds carry one, so a build of an edited tree (make hot's) is judged
      exactly; else by commit, refusing a dirty build. Also refused: bin's
      build older than the game's, or off its line.
-     And a mod whose mods.yaml row says `reload_safe: false` (tf2,
-     tf2_descent today), for any change but a UI-only one, unless --force:
-     TF2 weapons (the viewmodel stuck mid-deploy, switching dead) and
-     Descent's levels (the horde controller rebuilt empty, the robots frozen)
-     carry nothing across a managed reload yet (docs/todo.md; both seen live
-     by the user, 2026-12-06). The refusal names the restart command and the
+     And a mod whose mods.yaml row says `reload_safe: false` (none of the
+     shipped mods since 2026-12-06: tf2's weapons and Descent's levels, both
+     seen broken live by the user that day, are carried now; docs/todo.md
+     names what a reload still loses), for any change but a UI-only one,
+     unless --force. The refusal names the restart command and the
      override; --force reloads and says what it risked.
      The game's build is its dev API status (build.managed.commit), else the
      snapshot's own stamp (bin/managed/sourcesharp.build); bin's is
@@ -1340,7 +1339,7 @@ def self_test():
        and mod_client_ui(yaml, 'nosuchmod') == [], repr(mod_client_ui(yaml, 'tf2_descent')))
     real = {m: mod_settings(yaml, m) for m in ('test', 'tf2', 'tf2_descent')}
     ck('the real mods.yaml\'s reload_safe and assemblies are read (defaults under the mod)',
-       real['test']['reload_safe'] and not real['tf2']['reload_safe'] and not real['tf2_descent']['reload_safe']
+       real['test']['reload_safe'] and real['tf2']['reload_safe'] and real['tf2_descent']['reload_safe']
        and 'TF2.Descent.Server' in real['tf2_descent']['server'] and 'SourceSharp.Client' in real['tf2']['client'],
        repr(real))
 

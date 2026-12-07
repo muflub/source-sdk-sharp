@@ -2258,6 +2258,13 @@ public sealed class Arsenal : IWeaponGiver, IGameLifecycle, IFrameLifecycle, ISa
     // a weapon they already owned then took it as new and built a second pair
     // (the daily gate's "2 gained, a ss_weapon"). Weapons and ammo go by NAME,
     // never by table index: a build may reorder the table between the two.
+    //
+    // AND THE REST OF THE CARRY (2026-12-06, TF2 live). The attachment riding
+    // the hands, the attached models, the holster window, the RPG's missile and
+    // dot, the told reload and each holstered weapon's meter, refire and
+    // special clock went nowhere: after cs_sv_reload the next deploy built a
+    // SECOND ss_viewmodel_attachment and the first stayed in front of the
+    // camera in its last pose, and every holstered charge restarted from zero.
     //-------------------------------------------------------------------------
     private const string RowKind = "kind";
 
@@ -2275,7 +2282,24 @@ public sealed class Arsenal : IWeaponGiver, IGameLifecycle, IFrameLifecycle, ISa
                   .Set("w", carry.Weapon)
                   .Set("v", carry.ViewModel)
                   .Set("a", active)
-                  .Set("l", _weapons.ByIndex(carry.LastTypeIndex)?.Name ?? string.Empty);
+                  .Set("l", _weapons.ByIndex(carry.LastTypeIndex)?.Name ?? string.Empty)
+                  .Set("ah", carry.Attachment)
+                  .Set("hu", carry.HolsterUntil)
+                  .Set("m", carry.Missile)
+                  .Set("d", carry.LaserDot)
+                  .Set("rt", _weapons.ByIndex(carry.ToldReloadType)?.Name ?? string.Empty)
+                  .Set("rc", carry.ToldReloadClip);
+
+            // The attached models by position: a switch shows or hides them by
+            // index, so the order is the carry.
+            for (int i = 0; i < carry.AttachedModels.Count; i++)
+            {
+                writer.AddRow()
+                      .Set(RowKind, "attached")
+                      .Set("p", carry.Player)
+                      .Set("i", i)
+                      .Set("h", carry.AttachedModels[i]);
+            }
 
             foreach (var owned in carry.Weapons)
             {
@@ -2284,7 +2308,11 @@ public sealed class Arsenal : IWeaponGiver, IGameLifecycle, IFrameLifecycle, ISa
                       .Set("p", carry.Player)
                       .Set("t", _weapons.ByIndex(owned.TypeIndex)?.Name ?? string.Empty)
                       .Set("c", owned.Clip)
-                      .Set("s", owned.Special);
+                      .Set("s", owned.Special)
+                      .Set("st", owned.SpecialTime)
+                      .Set("me", owned.Meter)
+                      .Set("mt", owned.MeterTime)
+                      .Set("rf", owned.Refire);
             }
 
             foreach (var (ammo, count) in carry.Ammo)
@@ -2316,10 +2344,29 @@ public sealed class Arsenal : IWeaponGiver, IGameLifecycle, IFrameLifecycle, ISa
                     carry.Weapons.Clear();
                     carry.Ammo.Clear();
                     carry.ActiveSlot = -1;
+                    carry.AttachedModels.Clear();
                     carry.Weapon = reader.Resolve(row.GetHandle("w"));
                     carry.ViewModel = reader.Resolve(row.GetHandle("v"));
                     carry.LastTypeIndex = _weapons.IndexOf(row.GetString("l"));
+                    carry.Attachment = reader.Resolve(row.GetHandle("ah"));
+                    carry.HolsterUntil = row.GetFloat("hu");
+                    carry.Missile = reader.Resolve(row.GetHandle("m"));
+                    carry.LaserDot = reader.Resolve(row.GetHandle("d"));
+                    carry.ToldReloadType = row.GetString("rt") is { Length: > 0 } told ? _weapons.IndexOf(told) : -1;
+                    carry.ToldReloadClip = row.GetInt("rc");
                     active[player.Value] = row.GetString("a");
+                    break;
+                }
+
+                case "attached":
+                {
+                    // A model that did not outlive the reload keeps its place
+                    // as None: the next deploy that wants it builds it there.
+                    var models = CarryFor(player).AttachedModels;
+                    int at = row.GetInt("i");
+                    while (models.Count <= at)
+                        models.Add(EntityHandle.None);
+                    models[at] = reader.Resolve(row.GetHandle("h"));
                     break;
                 }
 
@@ -2333,7 +2380,12 @@ public sealed class Arsenal : IWeaponGiver, IGameLifecycle, IFrameLifecycle, ISa
                         break;
                     }
 
-                    CarryFor(player).Weapons.Add(new Owned { TypeIndex = type, Clip = row.GetInt("c"), Special = row.GetInt("s") });
+                    CarryFor(player).Weapons.Add(new Owned
+                    {
+                        TypeIndex = type, Clip = row.GetInt("c"), Special = row.GetInt("s"),
+                        SpecialTime = row.GetFloat("st"), Meter = row.GetFloat("me"),
+                        MeterTime = row.GetFloat("mt"), Refire = row.GetFloat("rf"),
+                    });
                     break;
                 }
 

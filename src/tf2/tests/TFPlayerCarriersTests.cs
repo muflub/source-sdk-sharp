@@ -66,7 +66,7 @@ public sealed class TFPlayerCarriersTests
                                                 Engine, Engine,
                                                 new TF2.Shared.TFWeaponScripts(Log, TF2.Tests.Weapons.WeaponFixtures.ShippedWithClasses()),
                                                 new TF2.Server.Combat.TFDamageScopes(), Engine);
-            Composites = new PlayerComposites(Log, new Hooks<IPlayerComponentSource>(source), Engine, Engine);
+            Composites = new PlayerComposites(Log, new Hooks<IPlayerComponentSource>(source), Engine, Engine, Engine, Engine);
         }
 
         public void Join() => ((IClientLifecycle)Composites).OnClientActive(PlayerIndex);

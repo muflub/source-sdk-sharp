@@ -50,7 +50,8 @@ public sealed record Mod(
     BrowserSettings? Browser = null,
     IReadOnlyList<string> ClientUiAssemblies = default!,
     IReadOnlyList<string> Localisation = default!,
-    string? EncryptionKey = null)
+    string? EncryptionKey = null,
+    bool ReloadSafe = true)
 {
     /// <summary>
     /// The variable source# sets when the game runs on a game directory other
@@ -206,6 +207,7 @@ public sealed class ModsConfig
             },
             Localisation = mod.Localisation ?? defaults.Localisation,
             EncryptionKey = mod.EncryptionKey ?? defaults.EncryptionKey,
+            ReloadSafe = mod.ReloadSafe ?? defaults.ReloadSafe,
             Browser = Merge(defaults.Browser, mod.Browser),
         };
     }
@@ -294,7 +296,8 @@ public sealed class ModsConfig
             e.Browser is null ? null : Browser(where, e.Browser),
             e.Assemblies?.ClientUi ?? [],
             e.Localisation ?? [],
-            string.IsNullOrEmpty(e.EncryptionKey) ? null : e.EncryptionKey);
+            string.IsNullOrEmpty(e.EncryptionKey) ? null : e.EncryptionKey,
+            e.ReloadSafe ?? true);
     }
 
     private static BrowserSettings Browser(string where, BrowserEntry b)
