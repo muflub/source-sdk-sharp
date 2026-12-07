@@ -1691,8 +1691,11 @@ objectives some times and fight with team other times".
   (Teamwork 3) from calling.
 - **Left of C.6.1 for the main plan:** the no-progress trigger and "a
   winning team never regroups", the cooldown and the lowest-slot caller,
-  the choke-map spot, the class rules (the Medic's charge, Spies and
-  Snipers), humans' pushes, and its scripted facts.
+  the choke-map spot, the class rules (Spies and Snipers), humans'
+  pushes, and its scripted facts. The Medic's charge is built (lane
+  r5med4, 2026-12-06: a Medic at the rally, his Über full and leading,
+  his patient in the beam and the team gathered, calls the push), on a
+  points level only: CTF has no team stance, so no charged push there.
 - **A replay needs** nothing new: the say slot, the callouts and the
   seeded stance stream are recorded; to check, that the view carries every
   point's `MayAct` and state at every decide.

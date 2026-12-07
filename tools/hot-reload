@@ -122,8 +122,8 @@ CORE_UI_ASSEMBLIES = ('SourceSharp.Client.Ui.Toolkit', 'SourceSharp.Client.Ui', 
 ASSEMBLY_SUFFIXES = ('.deps.json', '.runtimeconfig.json', '.dll', '.pdb', '.xml')
 
 # Why a mod mods.yaml calls not reload-safe (reload_safe: false) is so: the
-# declaration decides, this only explains it (docs/todo.md, "TF2's and
-# Descent's state does not survive a managed reload").
+# declaration decides, this only explains it (docs/todo.md, "What a managed
+# reload still loses in TF2 and Descent").
 UNSAFE_WHY = {
     'tf2': 'TF2 weapons (the viewmodel and its deploy state) do not survive a managed reload yet',
     'tf2_descent': 'TF2 weapons (the viewmodel and its deploy state) and Descent\'s levels (horde, level memory, '
