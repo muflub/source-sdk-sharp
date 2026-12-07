@@ -393,6 +393,22 @@ public sealed class TFSniperRifleBehaviourTests
         Assert.Empty(world.Effects.Zooms);
     }
 
+    /// <summary>
+    /// Off the ground in water (swimming), the press zooms in: stock's TF movement clears the jumping flag when the feet meet water
+    /// (tf_gamemovement.cpp:1471), which the zoom-in refusal reads (:483).
+    /// </summary>
+    [Fact]
+    public void A_swimmers_press_zooms_in()
+    {
+        var (world, w, vm) = Sniper();
+        world.Owners.Airborne = true;
+        world.Owners.Wading = true;
+
+        world.Run(w, vm, Attack2, 10f);
+
+        Assert.True(world.Owners.Of(TFWeaponWorld.Owner).Has(TFCond.Zoomed));
+    }
+
     // ---- the charge's rate (ItemPostFrame :377-384, ApplyChargeSpeedModifications :643-645) ----
 
     private static AttributeContainer PercentageItem(int defIndex, string hook, float value)

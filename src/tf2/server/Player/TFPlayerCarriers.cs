@@ -22,7 +22,7 @@ namespace TF2.Server.Player;
 /// which is what the client matches its local carrier by. It enters
 /// <see cref="TFPlayerCarriers"/> under that index for as long as it lives.
 /// </summary>
-public sealed class TFPlayerCarrier : IPlayerComponent
+public sealed class TFPlayerCarrier : IPlayerComponent, ISaveCustom
 {
     private readonly IEngineEntities _entities;
     private readonly IEntityDirectory _directory;
@@ -85,6 +85,101 @@ public sealed class TFPlayerCarrier : IPlayerComponent
         _index = _entities.GetIndex(player);
         State.OwnerIndex = _index;
         _carriers.Enter(_index, this);
+    }
+
+    /// <summary>
+    /// A hot reload carried the player (<see cref="IPlayerComponent.AttachCarried"/>):
+    /// the carrier the reload kept standing is taken up again, never made
+    /// twice -- the one the record named, else the one that names the player
+    /// as its owner -- and the conditions' managed half (durations, providers,
+    /// the prevented damage, the crit boost's window) goes back over its
+    /// carried words. Before it the carrier stood with nobody writing it, and
+    /// an addcond reached nobody (2026-12-06, TF2 live).
+    /// </summary>
+    public bool AttachCarried(EntityHandle player)
+    {
+        _player = player;
+        int index = _entities.GetIndex(player);
+        var entity = _directory.Get(_carrier) as TFPlayerDataEntity;
+        if (entity is null
+            && _directory.OfClass(TFEntityNames.PlayerData).OfType<TFPlayerDataEntity>()
+                         .FirstOrDefault(e => e.State.OwnerIndex == index) is { } owned)
+        {
+            entity = owned;
+            _carrier = owned.Handle;
+        }
+        if (entity is null)
+        {
+            _log.Warning($"[TF2/Player] player {index} was carried across the reload with no " +
+                         $"{TFEntityNames.PlayerData} of his: his TF state comes at his next activation\n");
+            _carrier = EntityHandle.None;
+            _carried = null;
+            return false;
+        }
+
+        State = entity.State;
+        Conditions = new TFConditions(authoritative: true, new TFCarrierCondWords(entity.State));
+        if (_carried is { } carried)
+        {
+            carried.Bits = Conditions.Bits;
+            Conditions.Restore(in carried);
+        }
+        _carried = null;
+        _index = index;
+        _carriers.Enter(_index, this);
+        return true;
+    }
+
+    // The conditions' managed half between the record's restore and AttachCarried.
+    private TFConditionState? _carried;
+
+    void ISaveCustom.OnSave(ISaveWriter writer)
+    {
+        writer.Write("carrier", _carrier);
+        if (Conditions is not { } conditions)
+            return;
+
+        ref readonly TFConditionState state = ref conditions.State;
+        for (int word = 0; word < TFCondMask.WordCount; word++)
+            writer.Write($"prev{word}", state.PrevActive.WordAt(word));
+        writer.Write("critMax", state.CritBoostMaxDuration);
+        writer.Write("critMin", state.CritBoostMinDuration);
+
+        for (int cond = 0; cond < TFConditions.Count; cond++)
+        {
+            float expire = state.ExpireTimes[cond];
+            EntityHandle provider = state.Providers[cond];
+            int prevented = state.PreventedDamage[cond];
+            if (expire == 0f && provider == EntityHandle.None && prevented == 0)
+                continue;
+
+            writer.AddRow().Set("c", cond).Set("e", expire).Set("p", provider).Set("d", prevented);
+        }
+    }
+
+    void ISaveCustom.OnRestore(ISaveReader reader)
+    {
+        _carrier = reader.ReadHandle("carrier");
+        if (!reader.Has("critMax"))
+            return;
+
+        var state = default(TFConditionState);
+        for (int word = 0; word < TFCondMask.WordCount; word++)
+            state.PrevActive.SetWord(word, reader.ReadInt($"prev{word}"));
+        state.CritBoostMaxDuration = reader.ReadFloat("critMax");
+        state.CritBoostMinDuration = reader.ReadFloat("critMin");
+
+        foreach (var row in reader.Rows)
+        {
+            int cond = row.GetInt("c", -1);
+            if (cond < 0 || cond >= TFConditions.Count)
+                continue;
+            state.ExpireTimes[cond] = row.GetFloat("e");
+            state.Providers[cond] = reader.Resolve(row.GetHandle("p"));
+            state.PreventedDamage[cond] = row.GetInt("d");
+        }
+
+        _carried = state;
     }
 
     /// <summary>
@@ -168,7 +263,8 @@ public sealed class TFPlayerComponents(IEngineEntities entities, IEntityDirector
                                        IUniformRandom random,
                                        IEngineEffects effects, IEnginePrecache precache, TFBlastApplier blast,
                                        ITempEnts temps, ITFMedigunWeapons mediguns, ITFPlayerStats stats,
-                                       ITFProjectileEffects projectiles, WeaponCatalog catalog)
+                                       ITFProjectileEffects projectiles, WeaponCatalog catalog,
+                                       IServiceLocator services)
     : IPlayerComponentSource, IOrderedHook
 {
     public int HookOrder => TFPlayerOrders.Components;
@@ -193,6 +289,7 @@ public sealed class TFPlayerComponents(IEngineEntities entities, IEntityDirector
         yield return new TFRespawnOverride(carriers, clock);
         yield return new TFBuffRageTicker(carriers, buffs, enginePlayers);
         yield return new TFHypeDrain(carriers, conditions, drink, drinkRegen, environment);
+        yield return new TFKitCarry(services, log);
         yield return new TFPlayerAttributes(carriers, items, schema, clock);
         yield return new TFAttributeListMirror(carriers, items, catalog, log);
         yield return new TFAmmoPoolMirror(entities, carriers, arsenal);

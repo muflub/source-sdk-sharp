@@ -35,7 +35,7 @@ internal sealed class PlayerRig
     public readonly TFPlayerItems Items = new();
     public readonly List<IPlayerComponent> Extra = [];
 
-    public PlayerRig()
+    public PlayerRig(TFPlayerDataEntity? carried = null)
     {
         Engine.Returns("Entities.Create", CarrierHandle);
         Engine.Returns("Entities.IsValid", true);
@@ -52,8 +52,17 @@ internal sealed class PlayerRig
         Engine.Returns("Clock.Now", 0f);
         Engine.Returns("Precache.PrecacheModel", 0);
 
-        Entity = new TFPlayerDataEntity(Engine);
-        Entity.State.BindLocal();
+        // A carried entity is the one a hot reload kept standing: the rig
+        // after the reload reads the same object the rig before wrote.
+        if (carried is null)
+        {
+            Entity = new TFPlayerDataEntity(Engine) { Handle = CarrierHandle };
+            Entity.State.BindLocal();
+        }
+        else
+        {
+            Entity = carried;
+        }
 
         Classes = new TFClassTable(Log, Weapons.WeaponFixtures.ShippedWithClasses());
         Catalog = new WeaponCatalog(() => [new TFWeaponTypes(
@@ -89,7 +98,8 @@ internal sealed class PlayerRig
                : rig._mateCarriers.TryGetValue(h, out var mate) ? mate
                : null;
         public ScriptedEntity? FindByName(string name) => null;
-        public IEnumerable<ScriptedEntity> OfClass(string className) => [];
+        public IEnumerable<ScriptedEntity> OfClass(string className)
+            => className == TFEntityNames.PlayerData ? [entity, .. rig._mateCarriers.Values] : [];
         public bool IsRegistered(string className) => className == TFEntityNames.PlayerData;
         public IReadOnlyList<ScriptedClassInfo> DescribeClasses() => [];
     }

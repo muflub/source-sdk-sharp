@@ -45,7 +45,7 @@ public sealed class TFPlayerCarriersTests
         public readonly PlayerComposites Composites;
         public readonly TFPlayerCarriers Carriers;
 
-        public World()
+        public World(TFPlayerDataEntity? carried = null)
         {
             Engine.Returns("Entities.Create", CarrierHandle);
             Engine.Returns("Entities.IsValid", true);
@@ -55,8 +55,15 @@ public sealed class TFPlayerCarriersTests
             Engine.Returns("GameEvents.EventCreate", IntPtr.Zero);
             Engine.Returns("Clock.Now", 0f);
 
-            Entity = new TFPlayerDataEntity(Engine);
-            Entity.State.BindLocal();
+            if (carried is null)
+            {
+                Entity = new TFPlayerDataEntity(Engine);
+                Entity.State.BindLocal();
+            }
+            else
+            {
+                Entity = carried;
+            }
 
             Carriers = new TFPlayerCarriers();
             var source = ComposedComponents.Source(Engine, new Directory(CarrierHandle, Entity), Carriers, Log, new TFPlayerItems(),
@@ -98,6 +105,34 @@ public sealed class TFPlayerCarriersTests
     public void The_carriers_need_nothing_from_the_container()
     {
         Assert.NotNull(new ServiceContainer().Create<TFPlayerCarriers>());
+    }
+
+    /// <summary>
+    /// A hot reload (2026-12-06, TF2 live): every slice TF2 composes takes a
+    /// carried player up (AttachCarried); left out, the player had no TF
+    /// component until his next activation -- no class, no conditions, no
+    /// ammo or clip mirror, no spy, no taunts.
+    /// </summary>
+    [Fact]
+    public void Every_TF2_component_takes_a_carried_player_up()
+    {
+        var before = new World();
+        before.Join();
+        var record = new ReloadRecord(typeof(PlayerComposites).FullName!);
+        ((ISaveCustom)before.Composites).OnSave(new SaveRecordAccess(record, record.Owner, new RecordingLog()));
+
+        var after = new World(before.Entity);
+        after.Engine.Returns("Host.IsInitialized", true);
+        ((ISaveCustom)after.Composites).OnRestore(
+            new SaveRecordAccess(record, record.Owner, new RecordingLog(), new SavedHandles(after.Engine, after.Engine)));
+        ((IClientLifecycle)after.Composites).OnClientCarried(PlayerIndex);
+
+        var was = before.Composites.Of(PlayerIndex)!.Select(c => c.GetType().Name).ToList();
+        var now = after.Composites.Of(PlayerIndex)?.Select(c => c.GetType().Name).ToList() ?? [];
+        Assert.True(was.Count > 20, $"the stimulus: TF2 composes its slices ({was.Count})");
+        Assert.Equal(was, now);
+        Assert.Empty(after.Engine.AllOf("Entities.Create"));
+        Assert.Same(before.Entity.State, after.Carriers.Get(PlayerIndex));
     }
 
     [Fact]

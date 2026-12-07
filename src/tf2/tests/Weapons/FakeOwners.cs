@@ -52,6 +52,8 @@ internal sealed class FakeOwners : ITFWeaponOwners
 
     public bool OffGround(int playerIndex) => Airborne;
     public bool EyesUnderwater(int playerIndex) => Underwater;
+    public bool Wading { get; set; }
+    public bool InWater(int playerIndex) => Wading;
     public bool DuckingOf(int playerIndex) => Ducking;
 
     public float NoAttackExpire(int playerIndex) => Expire;

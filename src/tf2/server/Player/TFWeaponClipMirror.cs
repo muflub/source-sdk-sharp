@@ -35,6 +35,13 @@ public sealed class TFWeaponClipMirror(IEngineEntities entities, TFPlayerCarrier
     /// <summary>After the pools (50): the clips read what the frame settled.</summary>
     public int Order => 51;
 
+    /// <summary>A hot reload carried the player: taken up as at his activation (2026-12-06, TF2 live: left out, the slice was gone until his next one).</summary>
+    public bool AttachCarried(EntityHandle player)
+    {
+        Attach(player);
+        return true;
+    }
+
     public void Attach(EntityHandle player) => _player = player;
 
     public void Tick(float now)

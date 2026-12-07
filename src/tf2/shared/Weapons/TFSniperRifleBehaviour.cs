@@ -333,11 +333,17 @@ public class TFSniperRifleBehaviour(TFWeaponParts parts) : TFWeaponBehaviour(par
     /// ItemPostFrame jump arm :360-371). The Classic's own HandleZooms
     /// (:1835-1856) runs none of these — its zoomed shot stays up.
     /// </summary>
+    /// <summary>
+    /// Stock's <c>m_Shared.IsJumping</c> (tf_weapon_sniperrifle.cpp:360, :483), ruled as off the ground and out of the water: stock's
+    /// TF movement clears the flag when the feet meet water (tf_gamemovement.cpp:1471), so a swimming Sniper scopes.
+    /// </summary>
+    private bool Jumping(int owner) => Parts.Owners.OffGround(owner) && !Parts.Owners.InWater(owner);
+
     protected void HandleZoomTimers(in WeaponAttackContext attack, TFWeaponScript script)
     {
         var weapon = attack.Weapon;
         float now = attack.Now;
-        bool offGround = attack.Command.OwnerIndex > 0 && Parts.Owners.OffGround(attack.Command.OwnerIndex);
+        bool offGround = attack.Command.OwnerIndex > 0 && Jumping(attack.Command.OwnerIndex);
 
         // Left the ground: out, and the charge and the rezoom with it
         // (ItemPostFrame's m_Shared.IsJumping arm, tf_weapon_sniperrifle.cpp:360-371).
@@ -390,7 +396,7 @@ public class TFSniperRifleBehaviour(TFWeaponParts parts) : TFWeaponBehaviour(par
                 weapon.NextPrimaryAttack = MathF.Max(weapon.NextPrimaryAttack, now + 0.1f);
                 weapon.NextSecondaryAttack = now + ZoomTime;
             }
-            else if (attack.Command.OwnerIndex <= 0 || !Parts.Owners.OffGround(attack.Command.OwnerIndex))
+            else if (attack.Command.OwnerIndex <= 0 || !Jumping(attack.Command.OwnerIndex))
             {
                 // Zoom refuses a zoom-in while jumping (tf_weapon_sniperrifle.cpp:479-490).
                 ZoomIn(in attack, script);

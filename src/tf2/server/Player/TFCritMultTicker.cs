@@ -57,6 +57,13 @@ public sealed class TFCritMultTicker(TFPlayerCarriers carriers,
     /// <summary>The byte the last think computed, beside the carrier word it wrote.</summary>
     public int CritMultByte { get; private set; }
 
+    /// <summary>A hot reload carried the player: taken up as at his activation (2026-12-06, TF2 live: left out, the slice was gone until his next one).</summary>
+    public bool AttachCarried(EntityHandle player)
+    {
+        Attach(player);
+        return true;
+    }
+
     public void Attach(EntityHandle player)
     {
         _index = player.EntryIndex;

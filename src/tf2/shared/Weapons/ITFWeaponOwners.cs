@@ -86,6 +86,13 @@ public interface ITFWeaponOwners
     bool EyesUnderwater(int playerIndex);
 
     /// <summary>
+    /// <c>GetWaterLevel() &gt; WL_NotInWater</c>: the player's feet are in water, where stock's TF movement clears the jumping flag
+    /// (<c>CTFGameMovement::CheckWater</c>, tf_gamemovement.cpp:1471), so a swimmer is not jumping though he is off the ground.
+    /// Not in water by default (a world with none).
+    /// </summary>
+    bool InWater(int playerIndex) => false;
+
+    /// <summary>
     /// <c>GetFlags() &amp; FL_DUCKING</c>: the player is crouched, which the
     /// rocket launcher reads to fire its rocket from a higher offset
     /// (<c>CTFWeaponBaseGun::FireRocket</c>,

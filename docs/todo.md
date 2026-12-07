@@ -32,7 +32,7 @@ Entries by owner (the file keeps its order; this is the index):
 - **The ABI tail**: the serialised pass ran 2026-10-20 (docs/abi-retirements.md);
   its follow-up is "Game logic the ABI pass left unreferenced" under client
   port follow-ups.
-- **TF2**: Pyro vision's facts; the convar callbacks and waiting-for-players default.
+- **TF2**: Pyro vision's facts; the convar callbacks and waiting-for-players default; the vision-filter effect translations; item replacement sounds.
 - **descent and the host**: the hosted-reload hazard; descent-death's k3s run and gate 2x; the horde's smoothing cost; the motion worker's Windows CI timeout.
 - **Unowned infrastructure**: the vtable trap's re-entry; -assertstack per
   DLL; sdk-links/windows.txt; the ai leg's 10 s waits under load.
@@ -932,6 +932,29 @@ dead-code pass's. **Next:** the server browser waits on
 C4's matchmaking; the MOTD web view and the physics props' gaps have no
 date; re-record the proxy oracle in release before a release build relies
 on it; the render budget row is the perf pass's.
+
+## TF2's vision-filter effect translations are not ported (2026-12-06)
+
+Stock's `CTFGameRules::TranslateEffectForVisionFilter` (tf_gamerules.cpp:17475) swaps a particle,
+sound or weapon effect for its Pyrovision, Halloween or Romevision form from a table its client
+builds in code (`SetUpVisionFilterKeyValues`, :17118-17480, 241 entries). This port has no table:
+`ClientTeTFExplosion` and `ClientTeTFBlood` play their effects as named (the blood carries its own
+pyro arm), so a Pyro with the goggles sees stock's plain explosions. Not cheap: the table is a port
+of its own, and every effect caller would ask it. Next step: port the table into a TF2 client
+service keyed by `localplayer_visionflags`, and route the TE players' effect names through it.
+Owner: the TF port (src/tf2/client).
+
+## Item replacement sounds are not read (2026-12-06)
+
+Stock's `CEconItemDefinition::GetWeaponReplacementSound` (econ_item_schema.h:2223) answers an
+item's `visuals` `sound_*` key for a `WeaponSound_t` slot; `TFExplosionCallback` asks it for the
+explosion (`SPECIAL1`, tf_fx_explosions.cpp:133-156) and the weapons ask it for every shot. The
+item schema here parses no `sound_` keys (`ItemDefinition`), so `ClientTeTFExplosion` plays the
+script's explosion sound for a known item (the Black Box's and the Air Strike's are stock's), and
+the shot sounds are the scripts' too. Not cheap: the visuals block's per-team sound keys are a
+schema change with every weapon sound as a caller. Next step: parse `visuals`' `sound_*` per team
+into `ItemDefinition`, then ask it at each weapon sound and at the explosion's `DefId`.
+Owner: the TF port (src/tf2/shared/Econ).
 
 ## Spectator (observer) port: what stock does that ours does not yet
 
